@@ -1,5 +1,5 @@
 import { compileCortexSql, cortexStateKeys } from "./cortex-machine.ts";
-import { PGlite } from "npm:@electric-sql/pglite@0.5.8";
+import { PGlite } from "npm:@electric-sql/pglite@0.5.17";
 import { createActor, createMachine } from "npm:xstate@5.32.6";
 import { compileCortexSources, type CortexChart } from "./cortex-sources.ts";
 export type Arrow = { state: string; key: string; index: number; to?: string };

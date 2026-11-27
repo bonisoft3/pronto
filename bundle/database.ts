@@ -1,21 +1,17 @@
 import { decodeBase64 } from '@std/encoding/base64'
 import type { Extension } from '@electric-sql/pglite'
 import { createDatabase } from 'mecha-browser/src/database.ts'
+import { ASSET_FILES, type DatabaseAssets, type DatabaseBytes } from './database-assets.ts'
+export type { DatabaseAssets }
 
-export interface DatabaseAssets {
-  wasm: string
-  data: string
-  initdb: string
-  icu: string
-  ivm: string
-  unaccent: string
-}
+const inflate = (bytes: ArrayBuffer): Promise<ArrayBuffer> =>
+  new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
 
-const inflate = (b64: string): Promise<ArrayBuffer> =>
-  new Response(new Blob([decodeBase64(b64)]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+/** A view's own bytes, as a buffer of exactly its length. */
+export const exact = (view: Uint8Array): ArrayBuffer => view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength) as ArrayBuffer
 
-// An extension's archive handed over from the page, which serves no file the
-// package would fetch it from.
+// An extension's archive handed over by the host, which serves no file the
+// package would fetch it from, unpacked from the .tar.gz its package ships.
 const inline = (name: string, archive: ArrayBuffer): Extension => ({
   name,
   setup: async (_db, options) => ({
@@ -25,13 +21,22 @@ const inline = (name: string, archive: ArrayBuffer): Extension => ({
   }),
 })
 
-export async function createPageDatabase(assets: DatabaseAssets) {
-  const [wasm, data, initdb, ivm, unaccent] = await Promise.all([assets.wasm, assets.data, assets.initdb, assets.ivm, assets.unaccent].map(inflate))
+/** A database from its assets, booted from `dataDir` (a gzipped dump) in place of initdb when given. */
+export async function openDatabase(bytes: DatabaseBytes, dataDir?: Blob) {
   return createDatabase({
-    pgliteWasmModule: await WebAssembly.compile(wasm),
-    initdbWasmModule: await WebAssembly.compile(initdb),
-    fsBundle: new Blob([data]),
-    extensions: { pg_ivm: inline('pg_ivm', ivm), unaccent: inline('unaccent', unaccent) },
-    icuDataDir: new Blob([decodeBase64(assets.icu)]),
+    ...(dataDir ? { loadDataDir: dataDir } : {}),
+    pgliteWasmModule: await WebAssembly.compile(bytes.wasm),
+    initdbWasmModule: await WebAssembly.compile(bytes.initdb),
+    fsBundle: new Blob([bytes.data]),
+    extensions: { pg_ivm: inline('pg_ivm', await inflate(bytes.ivm)), unaccent: inline('unaccent', await inflate(bytes.unaccent)) },
+    icuDataDir: new Blob([bytes.icu]),
   })
+}
+
+export async function createPageDatabase(assets: DatabaseAssets) {
+  const entries = await Promise.all(Object.entries(ASSET_FILES).map(async ([k, { gzip }]) => {
+    const raw = exact(decodeBase64(assets[k as keyof DatabaseAssets]))
+    return [k, gzip ? await inflate(raw) : raw] as const
+  }))
+  return openDatabase(Object.fromEntries(entries) as DatabaseBytes)
 }

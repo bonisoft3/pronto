@@ -23,12 +23,12 @@
 // derived.ts writes them, run after the migrations: the page runs neither, its
 // drains and its clock aside, so what they derive ships as it stood when the
 // page was bundled.
-import { seedBlobInliner } from './edge-blobs.ts'
 import { encodeBase64 } from '@std/encoding/base64'
 import * as path from 'node:path'
 import { computationPackages, computationDefinitions, computationMachine, browserComputations } from './compute.ts'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { clusterDrains, clusterSteps, releaseFiles } from './edge-scripts.ts'
+import { assetPaths, clusterLock, clusterPayload, clusterPins, pins } from './cluster-payload.ts'
+import { ASSET_FILES } from './database-assets.ts'
 
 function fail(msg: string): never {
   console.error(`bundle: ${msg}`)
@@ -202,23 +202,9 @@ for (const p of Object.keys(files)) if (p.endsWith('.css')) files[p] = inline(p,
 const clustered = !flags['--no-cluster'] && shell.migrations.length > 0
 const derived = flags['--derived']
 if (derived && !clustered) fail('--derived names rows for a cluster, and this app has no migration')
-// The scripts the edge's data directory is built from, so the page's
-// database is the same: mecha's schedule table before the seed among them.
-const scripts = clustered ? await releaseFiles(app, mecha, shell.migrations, await clusterSteps(path.join(app, '.pronto/cluster.json'))) : []
-const steps = [...scripts.map((f) => f.name), ...(derived ? [derived] : [])]
-// The page is one file with no blob storage behind it, so a seed object's URL is its bytes here.
-const seedInlined = shell.seedBlobs && scripts.length > 0 ? await seedBlobInliner(path.join(app, shell.seedBlobs.dir)) : (text: string) => text
-const sql = [...scripts.map((f) => f.sql), ...(derived ? [await Deno.readTextFile(path.resolve(derived))] : [])].map(seedInlined)
-const drains = clustered ? await clusterDrains(path.join(app, '.pronto/cluster.json')) : []
+const cluster = clustered ? await clusterPayload(app, mecha, shell, { derived, clock }) : undefined
 const programs = clustered ? await computationPackages(app, mecha) : []
 const compute = programs.length ? { ...await browserComputations(programs, mecha), computations: computationDefinitions(programs) } : undefined
-// A publication and a replica identity are a WAL reader's, which the page has
-// none of: the cluster skips them by the fence the emitter and an author write,
-// read here by the cluster's own grammar, so one outside a fence is refused.
-const { browserTier } = (await import(String(pathToFileURL(path.join(mecha, 'packages/mecha-browser/fence.ts'))))) as { browserTier: (sql: string) => string }
-for (const [i, text] of sql.entries()) {
-  if (/\bPUBLICATION\b|REPLICA IDENTITY/.test(browserTier(text))) fail(`${steps[i]} names a publication or a replica identity outside a container-tier fence`)
-}
 
 // The module's map: the cluster's pins, rebased from where they are written,
 // the bundler's own, and the two roots. The cluster's lock is the module's,
@@ -228,12 +214,10 @@ const rebase = (file: string, imports: Record<string, string>) =>
     k.startsWith('.') ? String(pathToFileURL(path.resolve(path.dirname(file), k))) : k,
     v.startsWith('.') ? String(pathToFileURL(path.resolve(path.dirname(file), v))) : v,
   ]))
-const pins = (file: string) => (JSON.parse(Deno.readTextFileSync(file)) as { imports: Record<string, string> }).imports
-const clusterPins = path.join(mecha, 'packages/mecha-browser/cluster.deno.json')
-const clusterLock = path.join(mecha, 'packages/mecha-browser/deno.lock')
+const pinsFile = clusterPins(mecha)
 const map: { imports: Record<string, string> } = {
   imports: {
-    ...rebase(clusterPins, pins(clusterPins)),
+    ...rebase(pinsFile, pins(pinsFile)),
     ...rebase(path.join(here, 'deno.json'), pins(path.join(here, 'deno.json'))),
     'omnishell/': String(pathToFileURL(path.join(omnishell, 'interpreter') + '/')),
     'mecha-browser/': String(pathToFileURL(path.join(mecha, 'packages/mecha-browser') + '/')),
@@ -269,7 +253,7 @@ try {
   const bundled = new Deno.Command(Deno.execPath(), {
     args: [
       'bundle', '--no-config', '--node-modules-dir=none', '--platform', 'browser', '--format', 'esm', '--packages', 'bundle',
-      '--import-map', mapFile, '--lock', clusterLock, '--frozen', '--output', jsFile, path.join(here, 'page.ts'),
+      '--import-map', mapFile, '--lock', clusterLock(mecha), '--frozen', '--output', jsFile, path.join(here, 'page.ts'),
     ],
     stdout: 'inherit',
     stderr: 'inherit',
@@ -288,26 +272,18 @@ try {
 }
 
 let assets = {}
-if (clustered) {
-  const pglite = /^npm:(@electric-sql\/pglite)@(.+)$/.exec(map.imports['@electric-sql/pglite']) ?? fail(`${clusterPins} pins no @electric-sql/pglite`)
-  const icu = /^npm:(@electric-sql\/pglite-icu-full)@(.+)$/.exec(map.imports['@electric-sql/pglite-icu-full']) ?? fail(`${clusterPins} pins no @electric-sql/pglite-icu-full`)
-  const ivm = /^npm:(@electric-sql\/pglite-pg_ivm)@(.+)$/.exec(map.imports['@electric-sql/pglite-pg_ivm']) ?? fail(`${clusterPins} pins no @electric-sql/pglite-pg_ivm`)
-  const info = new Deno.Command(Deno.execPath(), { args: ['info', '--json'], stdout: 'piped' }).outputSync()
-  if (!info.success) fail('deno info failed')
-  const denoDir = (JSON.parse(new TextDecoder().decode(info.stdout)) as { denoDir: string }).denoDir
-  const dist = path.join(denoDir, 'npm/registry.npmjs.org', pglite[1], pglite[2], 'dist')
-  const icuArchive = path.join(denoDir, 'npm/registry.npmjs.org', icu[1], icu[2], 'dist/icu.76.tgz')
+if (cluster) {
   const gz64 = async (f: string) => {
-    const bytes = (await Deno.readFile(path.join(dist, f))) as Uint8Array<ArrayBuffer>
+    const bytes = (await Deno.readFile(f)) as Uint8Array<ArrayBuffer>
     return encodeBase64(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).bytes())
   }
-  assets = { wasm: await gz64('pglite.wasm'), data: await gz64('pglite.data'), initdb: await gz64('initdb.wasm'), icu: encodeBase64(await Deno.readFile(icuArchive)), ivm: encodeBase64(await Deno.readFile(path.join(denoDir, 'npm/registry.npmjs.org', ivm[1], ivm[2], 'dist/pg_ivm.tar.gz'))), unaccent: encodeBase64(await Deno.readFile(path.join(dist, 'unaccent.tar.gz'))) }
+  const files = assetPaths(map.imports)
+  assets = Object.fromEntries(await Promise.all(Object.entries(ASSET_FILES).map(async ([k, { gzip }]) =>
+    [k, gzip ? await gz64(files[k as keyof typeof files]) : encodeBase64(await Deno.readFile(files[k as keyof typeof files]))])))
 }
 const payload = {
   files,
-  ...(clustered
-    ? { cluster: { sql, tables: shell.tables, drains, clock, assets, compute } }
-    : {}),
+  ...(cluster ? { cluster: { ...cluster, assets, compute } } : {}),
 }
 
 const b64 = (s: string) => encodeBase64(new TextEncoder().encode(s))
@@ -476,4 +452,4 @@ await Deno.writeTextFile(path.join(out, 'index.html'), html)
 // A host that answers an unknown path with 404.html serves the same document
 // there, and the deep link boots.
 if (base) await Deno.writeTextFile(path.join(out, '404.html'), html)
-console.error(`bundle: ${out}/index.html, ${(html.length / 1024 / 1024).toFixed(2)} MB, ${Object.keys(files).length} files, ${clustered ? `${sql.length} sql${derived ? ', derived rows last' : ''}` : 'no cluster'}`)
+console.error(`bundle: ${out}/index.html, ${(html.length / 1024 / 1024).toFixed(2)} MB, ${Object.keys(files).length} files, ${cluster ? `${cluster.sql.length} sql${derived ? ', derived rows last' : ''}` : 'no cluster'}`)

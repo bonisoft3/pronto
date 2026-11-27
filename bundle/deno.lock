@@ -10,7 +10,7 @@
     "npm:@bufbuild/cel-spec@0.5.0": "0.5.0_@bufbuild+protobuf@2.14.1",
     "npm:@bufbuild/cel@0.5.0": "0.5.0_@bufbuild+protobuf@2.14.1",
     "npm:@bufbuild/protobuf@2.14.1": "2.14.1",
-    "npm:@electric-sql/pglite@0.5.8": "0.5.8",
+    "npm:@electric-sql/pglite@0.5.17": "0.5.17",
     "npm:@types/css-tree@2.3.10": "2.3.10",
     "npm:@types/node@*": "22.15.15",
     "npm:acorn-walk@8.3.4": "8.3.4",
@@ -58,8 +58,8 @@
     "@bufbuild/protobuf@2.14.1": {
       "integrity": "sha512-agRJn3+EJDUe8AvxTx/LnHA/GErvLE62pSaSk7+MwFOtOv8eWBu/qCq2qoZjBjVZ3C2aiFJCveuSs17KMkYGOw=="
     },
-    "@electric-sql/pglite@0.5.8": {
-      "integrity": "sha512-n9tsbUOhwx2epK1V0ZG9Ar4SHWUju04dhmzZXiSBXwBoleOvIfals33NAaWgagQVAL4Rbvx/Ptsu3P+pA09f6Q=="
+    "@electric-sql/pglite@0.5.17": {
+      "integrity": "sha512-8SvKjiUjaU+0O0dbxjOfN+jXz14TEqDWbwDkYOW1aQ11y/ph2JvFVI27ABBo5nfw+ZfSqy4hKCNlbnbB1TDE+g=="
     },
     "@types/css-tree@2.3.10": {
       "integrity": "sha512-WcaBazJ84RxABvRttQjjFWgTcHvZR9jGr0Y3hccPkHjFyk/a3N8EuxjKr+QfrwjoM5b1yI1Uj1i7EzOAAwBwag=="
@@ -179,7 +179,7 @@
     "dependencies": [
       "jsr:@std/encoding@1.0.7",
       "jsr:@std/yaml@1.0.9",
-      "npm:@electric-sql/pglite@0.5.8"
+      "npm:@electric-sql/pglite@0.5.17"
     ]
   }
 }

@@ -3906,6 +3906,18 @@ _traceHeader: include_patterns: ["^traceparent$"]
 					}
 				}
 
+				// The browser tier outside the browser: the page's cluster served
+				// by Deno, so another stack's processes reach the same door.
+				if _targetSet["deno"] != _|_ {
+					deno: {
+						verb:     "release"
+						platform: "deno"
+						note:     "Pronto release@deno"
+						cmds:     [if len(_distribution.derived.tables) > 0 {_distribution.derive}, _distribution.deno]
+						publish:  [_distribution.publishDeno]
+					}
+				}
+
 				// The edge target: mecha's edge cluster in one Durable Object,
 				// where the app's machines step and their deadlines are its alarm.
 				if _targetSet["cloudflare"] != _|_ {
@@ -4661,7 +4673,7 @@ _pgrollDir: "services/database/pgroll"
 	_timedMachines: E._model._timedMachineNames
 	_clockDeclared: {
 		for t in E.code.meta.targets {
-			if (t != "pages" && t != "cloudflare" && len([for _, s in E.code.state.schedules if !s.suspend {s}]) > 0) || [if E.code.state.effects != _|_ {len(E.code.state.effects) > 0}, false][0] {
+			if (t != "pages" && t != "deno" && t != "cloudflare" && len([for _, s in E.code.state.schedules if !s.suspend {s}]) > 0) || [if E.code.state.effects != _|_ {len(E.code.state.effects) > 0}, false][0] {
 				(t): true & list.Contains(E.code.meta.clocks, t)
 			}
 		}
@@ -4671,12 +4683,33 @@ _pgrollDir: "services/database/pgroll"
 	// the bundled document's shim, so a program with one cannot be bundled yet;
 	// one user shares with nobody, while the client opens a keyed shape per
 	// grant that the page's cluster does not serve; and a validation runs in plv8, which PGlite has none of.
-	// The pages target is refused rather than released broken.
+	// The pages target, and deno serving the same cluster, are refused rather
+	// than released broken.
 	_pagesBundle: {
-		if E._targetSet["pages"] != _|_ {
-			units:       true & (len([for _, v in E.code.capabilities.vendored if v.isolation == "agent" if v.role == "presenter" {v}]) == 0)
-			shared:      true & (len([for _, e in E.code.state.entities if e.access != _|_ if (#isShared & {a: e.access}).out {e}]) == 0)
-			validations: true & (len(E._validated) == 0)
+		for t in ["pages", "deno"] if E._targetSet[t] != _|_ {
+			(t): {
+				units:       true & (len([for _, v in E.code.capabilities.vendored if v.isolation == "agent" if v.role == "presenter" {v}]) == 0)
+				shared:      true & (len([for _, e in E.code.state.entities if e.access != _|_ if (#isShared & {a: e.access}).out {e}]) == 0)
+				validations: true & (len(E._validated) == 0)
+			}
+		}
+	}
+
+	// The deno server boots the cluster alone (bundle/serve.ts): a program
+	// with no server entity has none to serve, and no airlock runs an effect
+	// nor coordinator a computation, so each is refused rather than served
+	// without.
+	_denoServer: {
+		if E._targetSet["deno"] != _|_ {
+			if len([for _, e in E.code.state.entities if e.server {e}]) == 0 {
+				cluster: "deno: a deno release serves a cluster, and this program has no server entity" & true
+			}
+			if E.code.state.effects != _|_ if len(E.code.state.effects) > 0 {
+				effects: "deno: effects need the airlock, which a deno release does not run" & true
+			}
+			if len(E.code.state.computations) > 0 {
+				computations: "deno: computations need their coordinator, which a deno release does not run" & true
+			}
 		}
 	}
 
@@ -4689,6 +4722,7 @@ _pgrollDir: "services/database/pgroll"
 	_rewriteTargets: {
 		if E.code.state.rewrites != _|_ if len(E.code.state.rewrites) > 0 {
 			pages:      true & (E._targetSet["pages"] == _|_)
+			deno:       true & (E._targetSet["deno"] == _|_)
 			cloudflare: true & (E._targetSet["cloudflare"] == _|_)
 		}
 	}
@@ -4696,7 +4730,7 @@ _pgrollDir: "services/database/pgroll"
 	// A declared token role is a role of the container's PostgreSQL, which the
 	// page's and the edge's databases have no counterpart of.
 	_tokenRoleTargets: {
-		if len(E._declaredRoles) > 0 for t in ["pages", "cloudflare"] if E._targetSet[t] != _|_ {
+		if len(E._declaredRoles) > 0 for t in ["pages", "deno", "cloudflare"] if E._targetSet[t] != _|_ {
 			(t): "tokenRoles: the \(t) target has no role a token may switch to" & true
 		}
 	}
@@ -7380,12 +7414,12 @@ _pgrollDir: "services/database/pgroll"
 			data:   E.loop.surface.tasksJson
 		}
 
-		// The pages, cloudflare and docker ceremonies run release.nu (the
+		// The pages, deno, cloudflare and docker ceremonies run release.nu (the
 		// loop's release rule), which refuses to run without a goreleaser
 		// file: this one is the shim iris uses, builds skipped and the GitHub
 		// release disabled, so there is a file to run and nothing to publish.
 		// Inert here. k8s releases by its own engine and carries none of it.
-		if len([for t in E.code.meta.targets if t == "pages" || t == "cloudflare" || t == "docker" {t}]) > 0 {
+		if len([for t in E.code.meta.targets if t == "pages" || t == "deno" || t == "cloudflare" || t == "docker" {t}]) > 0 {
 			".goreleaser.yaml": {
 				format: "yaml"
 				data:   {version: 2, project_name: E.code.meta.name, dist: "dist/goreleaser", builds: [{builder: "zig", skip: true}], release: {disable: true}, changelog: {disable: true}}

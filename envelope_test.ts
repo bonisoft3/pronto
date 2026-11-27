@@ -457,6 +457,38 @@ Deno.test("a Google tag is refused on a pages release, which serves no frame bes
   assertStringIncludes(stderr, "googleTag needs its frame served beside the app");
 });
 
+Deno.test("a Google tag is refused on a deno release, which serves the page alone", async () => {
+  const stderr = await assertCueFails(`
+    meta: {
+      name: "tagged-deno"
+      description: "a tag on deno"
+      googleTag: {id: "AW-123", hosts: ["pages.example"]}
+      consent: policy: {url: "https://pages.example/privacy", version: "1"}
+      ir: sha256: ""
+      targets: ["deno"]
+      clocks: []
+      decisions: {}
+      tests: {}
+    }
+  `);
+  assertStringIncludes(stderr, "googleTag needs its frame served beside the app");
+});
+
+Deno.test("a deno release is refused for a program whose rows all stay in the browser, which leaves its server nothing to serve", async () => {
+  const stderr = await assertCueFails(`
+    meta: {
+      name: "tab-only"
+      description: "no server entity"
+      ir: sha256: ""
+      targets: ["deno"]
+      clocks: []
+      decisions: {}
+      tests: {}
+    }
+  `);
+  assertStringIncludes(stderr, "deno: a deno release serves a cluster, and this program has no server entity");
+});
+
 Deno.test("path traversal with .. in wellKnown is refused at compile time", async () => {
   const stderr = await assertCueFails(`
     meta: {

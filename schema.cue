@@ -24,7 +24,7 @@ import (
 
 // A target is where a program is released; a tier, a rung of mecha's ladder
 // (docs/release-targets.md#targets-platforms-and-tiers).
-#Target: "pages" | "cloudflare" | "docker" | "k8s" | "gcp" | "aws"
+#Target: "pages" | "deno" | "cloudflare" | "docker" | "k8s" | "gcp" | "aws"
 #Tier:   "browser" | "edge" | "container" | "k8s" | "cloud"
 
 // An isolate pronto publishes, as an isolate hatch's `uses` names it:
@@ -4578,7 +4578,7 @@ import (
 
 	_errors: list.Concat([
 		[if enabled if len(G.raw.hosts) == 0 {"googleTag.hosts must name the hosts whose readers the tag measures"}],
-		[if enabled if list.Contains(G.targets, "pages") {"googleTag needs its frame served beside the app, which a pages release, one file, cannot"}],
+		[for t in ["pages", "deno"] if enabled if list.Contains(G.targets, t) {"googleTag needs its frame served beside the app, which a \(t) release, serving the page alone, cannot"}],
 		[if enabled if G.consent == _|_ {"googleTag stores Google's cookies only with the reader's consent: declare meta.consent"}],
 	])
 	targets: [...string]

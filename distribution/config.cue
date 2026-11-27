@@ -193,6 +193,11 @@ import (
 	// `--reset` replaces the object's data with this release's; `--temporary`
 	// deploys to a throwaway account when none is logged in.
 	publishEdge: (_run & {args: "run-mise exec -- deno run -A --config ($pronto | path join bundle deno.json) ($pronto | path join bundle publish-edge.ts) dist/cloudflare --mecha \(P._mecha) ...(if ($env.SAY_RELEASE_ARGS_RESET? | is-empty) { [] } else { ['--reset'] }) ...(if ($env.SAY_RELEASE_ARGS_TEMPORARY? | is-empty) { [] } else { ['--temporary'] })"}).out
+	// The browser tier served by Deno (bundle/deno.ts): dist/deno, and the image
+	// built from it under the app directory's name. Publishing names the image:
+	// a fake's registry is its consumer's, so there is no default.
+	deno:        (_run & {args: "run-mise exec -- deno run -A --config ($pronto | path join bundle deno.json) ($pronto | path join bundle deno.ts) . --omnishell \(P._omnishell) --mecha \(P._mecha) --out dist/deno\([if len(P.derived.tables) > 0 {" --derived \(P._derivedOut)"}, ""][0])\([if P.edgeClock == "disabled" {" --clock disabled"}, ""][0]); docker build --tag $'($env.PWD | path basename):deno' dist/deno"}).out
+	publishDeno: "use semver.nu [tag-on-head]; let tag = (tag-on-head); if ($tag | is-empty) { error make {msg: \"no release tag on HEAD to push\"} }; let image = ($env.SAY_RELEASE_ARGS_IMAGE? | default \"\"); if ($image | is-empty) { error make {msg: \"release@deno publishes the image --image names\"} }; git push origin $tag; docker tag $'($env.PWD | path basename):deno' $image; docker push $image"
 	// The container tier's artifact: the self-contained appliance image.
 	docker:        "docker compose build release-docker"
 	publishDocker: "use semver.nu [tag-on-head]; let tag = (tag-on-head); if ($tag | is-empty) { error make {msg: \"no release tag on HEAD to push\"} }; git push origin $tag; let image_tag = ($tag | path basename); with-env { BAYT_IMAGE_TAG: $image_tag } { docker compose build release-docker; docker compose push release-docker }"

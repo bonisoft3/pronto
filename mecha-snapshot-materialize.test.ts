@@ -1,7 +1,7 @@
 // The compute batch machine over mecha's snapshot coordinator, as
 // mecha-snapshot.test.ts, for a capture materialized in physical ranges
 // from a PGlite data directory on disk.
-import { PGlite } from 'npm:@electric-sql/pglite@0.5.8';
+import { PGlite } from 'npm:@electric-sql/pglite@0.5.17';
 import { assert, assertEquals, assertRejects } from 'jsr:@std/assert@1.0.11';
 import { machine } from './mecha-snapshot-fixture.ts';
 import { createSnapshotCoordinator, MATERIALIZE_BLOCKS, type Computation, type Database, type Queryable } from '../../libraries/mecha/packages/compute-snapshot/src/index.ts';

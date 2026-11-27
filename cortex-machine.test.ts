@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { PGlite } from "npm:@electric-sql/pglite@0.5.8";
+import { PGlite } from "npm:@electric-sql/pglite@0.5.17";
 import { compileCortexRecipe, compileCortexSql, type CortexSqlRecipe } from "./cortex-machine.ts";
 
 const recipe = (): CortexSqlRecipe => ({

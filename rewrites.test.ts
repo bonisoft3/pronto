@@ -168,6 +168,7 @@ Deno.test("what Next.js's rewrites allow and this subset does not is refused, no
     // The page and the edge do not apply one yet.
     [`{${good}}`, `["cloudflare"]`, "_rewriteTargets.cloudflare: conflicting values false and true"],
     [`{${good}}`, `["pages"]`, "_rewriteTargets.pages: conflicting values false and true"],
+    [`{${good}}`, `["deno"]`, "_rewriteTargets.deno: conflicting values false and true"],
   ]) assertStringIncludes(await refusal(rewritten(rewrites, targets)), error, rewrites);
   // A function's query is its arguments under GET and HEAD; a function without
   // one answers every method, and a table's query is PostgREST's under every one.

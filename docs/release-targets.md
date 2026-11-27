@@ -1,7 +1,7 @@
 ---
 type: concept
 title: Release targets
-description: "Where a program is released: each target in meta.targets becomes a sayt release@<target> rule carrying the whole app on one tier of mecha's ladder; pages, cloudflare, docker, gcp and k8s are built, and aws and azure are designed."
+description: "Where a program is released: each target in meta.targets becomes a sayt release@<target> rule carrying the whole app on one tier of mecha's ladder; pages, deno, cloudflare, docker, gcp and k8s are built, and aws and azure are designed."
 ---
 
 # Release targets
@@ -11,8 +11,9 @@ emitter projects each into a rule of sayt's `release` verb on the platform of
 the same name, so the word in `program.cue` is the word after `@` in
 `sayt release@<target>`. A release builds the immutable artifact the target
 consumes, runs the version ceremony and makes the artifact live; each target
-carries the whole app on one tier of mecha's ladder. `pages`, `cloudflare`,
-`docker` and `gcp` are built, `cloudflare` for guests with drains, durable snapshot
+carries the whole app on one tier of mecha's ladder. `pages`, `deno`, `cloudflare`,
+`docker` and `gcp` are built, `deno` as the page's cluster served by Deno for
+another stack to call, `cloudflare` for guests with drains, durable snapshot
 computations and its clock,
 `docker` as a single-container standalone appliance, `gcp` for a cluster of the
 database, crud, auth and electric alone, and `k8s` against a named kube context
@@ -25,8 +26,8 @@ and [not built](../PENDING.md#release-targets). How an author releases an app is
 - A sayt **platform** is where a verb generates its effects, the string after
   `@`. `release` and `verify` default to `preview`.
 - A pronto **target** is a place a program is released to and verified
-  against: `#Target` in `schema.cue`, which admits `pages`, `cloudflare`,
-  `docker`, `k8s`, `gcp` and `aws`, and not `azure`.
+  against: `#Target` in `schema.cue`, which admits `pages`, `deno`,
+  `cloudflare`, `docker`, `k8s`, `gcp` and `aws`, and not `azure`.
 - A mecha **tier** is what the cluster is made of there. The ladder is
   mecha's: browser, CLI, single machine, k8s, cloud and edge
   ([invariant 4](https://github.com/bonisoft3/mecha/blob/v0.36.1/README.md#4-vertical-scalability-down-and-up)).
@@ -41,6 +42,7 @@ and [not built](../PENDING.md#release-targets). How an author releases an app is
 | target | tier | the artifact | the door |
 |---|---|---|---|
 | `pages` | browser | one HTML file | none: the page's fetch shim |
+| `deno` | browser | an image: Deno, PGlite's assets, then the server, its payload and the page | Deno.serve on port 8080, HTTP/2 given a certificate |
 | `cloudflare` | edge | the app Worker and PGlite Durable Object, its data directory, and private Query/Compute Workers for declared computations | the app Worker |
 | `docker` | container | single-container appliance image running postgres, crud, caddy, auth, RisingWave + compute (when computations are declared), and process-compose | caddy on port 8080 |
 | `gcp` | cloud | images by digest in Artifact Registry, one Cloud Run service and the Job that builds its schema | caddy, the service's ingress container |
@@ -285,6 +287,51 @@ refused at release (`_authTargetRefusal`): the browser tier runs a local
 one-user cluster with guest sessions and has no server to redeem OIDC codes or
 receive callbacks. A duckstream is neither a stream nor a computation, so
 nothing in the page fills its sink.
+
+## deno
+
+`sayt release@deno` runs [`deno.ts`](../bundle/deno.ts), which writes
+`dist/deno` and builds an image from it, tagged with the app directory's name
+and `:deno`; publishing tags and pushes the image `--image` names, since a
+fake's registry is its consumer's. It is the browser tier with Deno in place of
+the page, for a program that stands in for a service in another stack's dev
+environment and tests ([[decisions/2026-11-26-deno-target|the decision]]).
+
+- **One database behind every caller.** [`serve.ts`](../bundle/serve.ts)
+  boots mecha-browser's `createCluster` over PGlite with what a page's payload
+  carries (migrations, RLS, seed, drains, its clock) from
+  [`cluster-payload.ts`](../bundle/cluster-payload.ts), shared with
+  `bundle.ts`, and answers `/crud`, `/auth` and `/electric` under
+  `Deno.serve`. The page is `bundle.ts --no-cluster`: it boots no database,
+  so its door is the server's and a write from either side reads back from
+  the other.
+- **Capabilities and refusals are pages'.** One connection, postgrest-js's
+  subset of PostgREST, one guest per boot, eventual consistency. What pages
+  refuses (presenter units, shared entities, validations, rewrites, token
+  roles, a Google tag) deno refuses, and so does a program with no server
+  entity, an effect or a computation, which the server does not run
+  (`_pagesBundle`, `_denoServer`).
+- **Layers by how often they change.** `denoland/deno:distroless` at the Deno
+  `.mise.toml` pins, by digest (`DENO_IMAGE`); PGlite's wasm, data and initdb,
+  the ICU archive and the `pg_ivm` and `unaccent` extensions at the versions
+  mecha's cluster pins; then `server.js`, `deno bundle`'s of serve.ts under
+  the cluster's frozen lock, `payload.json`, `snapshot.tar.gz` and `public/`.
+  Nothing is fetched at boot.
+- **Booted from a snapshot, ephemeral.** The release runs `server.js --dump`,
+  which applies the migrations as `createCluster` does and writes the data
+  directory; every process loads it instead of running initdb and the
+  migrations, which leave the payload. Each boot starts from that state.
+- **HTTP/2 given a certificate.** A page holds a long poll per live table,
+  and over HTTP/1.1 those take the six connections a browser allows an
+  origin, queueing its writes: Truco dealt no hand. `TLS_CERT_FILE` and
+  `TLS_KEY_FILE`, mounted under `/tls`, make the door HTTP/2. A caller that is
+  not a browser needs neither.
+- **The image's permissions** are the network, the four variables it reads
+  and reads of `/app` and `/tls`.
+
+Measured for Truco: 163 MB unpacked and 73 MB to pull, ready in 1.2–1.8 s and
+about 430–530 MB resident; booting from initdb and the migrations instead took
+about 3 s and 830 MB.
 
 ## cloudflare
 

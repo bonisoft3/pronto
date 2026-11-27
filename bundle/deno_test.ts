@@ -1,0 +1,110 @@
+// A deno release: the page's cluster served by Deno, which another process
+// reads and writes through the same door the page does.
+import assert from 'node:assert/strict'
+import * as path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { DENO_IMAGE, dockerfile } from './deno.ts'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const repo = path.resolve(here, '../../..')
+
+Deno.test('the base image is the Deno pronto pins', async () => {
+  const pin = /"github:denoland\/deno" = "v([^"]+)"/.exec(await Deno.readTextFile(path.join(here, '../.mise.toml')))
+  assert.ok(pin, '.mise.toml pins no deno')
+  assert.match(DENO_IMAGE, new RegExp(`^denoland/deno:distroless-${pin[1].replaceAll('.', '\\.')}@sha256:[0-9a-f]{64}$`))
+})
+
+Deno.test({ name: 'a deno release serves its cluster and its page from one database', sanitizeResources: false, sanitizeOps: false }, async () => {
+  const app = await Deno.makeTempDir({ prefix: 'deno-release-test-' })
+  const write = async (p: string, text: string) => {
+    await Deno.mkdir(path.dirname(path.join(app, p)), { recursive: true })
+    await Deno.writeTextFile(path.join(app, p), text)
+  }
+  const servers: Deno.ChildProcess[] = []
+  try {
+    await write('shell/shell.json', JSON.stringify({
+      routes: [{ files: { css: 'shell/screens/home.css' } }],
+      migrations: ['m/001.sql', 'm/900_seed.sql'], tables: ['tally'],
+      schema: { tally: { durability: 'live' } },
+    }))
+    for (const p of ['shell/shell.css', 'shell/design.css', 'shell/screens/home.css']) await write(p, '')
+    await write('shell/index.html', '<!doctype html><html><head>\n<link rel="stylesheet" href="./shell.css">\n<link rel="stylesheet" href="./design.css">\n</head><body><div id="app"></div>\n<script type="module" src="./boot.js"></script>\n</body></html>')
+    await write('m/001.sql', [
+      'CREATE TABLE app_user (id uuid PRIMARY KEY, handle text NOT NULL);',
+      "CREATE TABLE tally (id text PRIMARY KEY, n int NOT NULL, scope_id text GENERATED ALWAYS AS ('public:') STORED);",
+      // The role the door writes as, which an emitted app's migrations create.
+      'CREATE ROLE app_user NOLOGIN; GRANT USAGE ON SCHEMA public TO app_user; GRANT SELECT, INSERT ON tally TO app_user;',
+    ].join('\n'))
+    await write('m/900_seed.sql', "INSERT INTO tally VALUES ('seeded', 1);")
+    await write('.pronto/cluster.json', JSON.stringify({ server: true, computations: [], drains: [] }))
+
+    const out = path.join(app, 'dist/deno')
+    const built = await new Deno.Command(Deno.execPath(), {
+      env: { DENO_NO_PACKAGE_JSON: '1' },
+      args: ['run', '-A', '--config', path.join(here, 'deno.json'), path.join(here, 'deno.ts'), app,
+        '--omnishell', path.join(repo, 'plugins/omnishell'), '--mecha', path.join(repo, 'libraries/mecha')],
+      stdout: 'inherit',
+      stderr: 'inherit',
+    }).output()
+    assert.equal(built.success, true, 'deno.ts failed')
+    assert.equal(await Deno.readTextFile(path.join(out, 'Dockerfile')), dockerfile())
+    // Booting from initdb and the migrations held a fake's PGlite at 635 MB and
+    // 2.7 s; from the data directory the release dumps, 430 MB and 0.8 s. The
+    // migrations ran at release, so the server carries none.
+    assert.deepEqual(JSON.parse(await Deno.readTextFile(path.join(out, 'payload.json'))).sql, [])
+    assert.ok((await Deno.stat(path.join(out, 'snapshot.tar.gz'))).size > 0)
+    const html = await Deno.readTextFile(path.join(out, 'public/index.html'))
+    // The page boots no cluster of its own: its door is the server's.
+    const payload = JSON.parse(atob(/id="pronto-payload">([^<]+)</.exec(html)![1]))
+    assert.equal(payload.cluster, undefined, 'the page must boot no database of its own')
+
+    // The server runs as the image's CMD does, its /app being this directory
+    // and its /tls the test certificate's.
+    const serve = async (env: Record<string, string>) => {
+      const cmd = (JSON.parse(/^CMD (.+)$/m.exec(dockerfile())![1]) as string[]).map((a) => a.replaceAll('/app', out).replaceAll('/tls', path.join(here, 'testdata')))
+      const port = 18000 + Math.floor(Math.random() * 2000)
+      const child = new Deno.Command(Deno.execPath(), { args: cmd, env: { PORT: String(port), HOST: '127.0.0.1', ...env }, stdout: 'null', stderr: 'piped' }).spawn()
+      servers.push(child)
+      const reader = child.stderr.pipeThrough(new TextDecoderStream()).getReader()
+      let log = ''
+      while (!/serve: https?:\/\/127\.0\.0\.1:\d+/.test(log)) {
+        const { value, done } = await reader.read()
+        if (done) assert.fail(`server exited before listening:\n${log}`)
+        log += value
+      }
+      reader.releaseLock()
+      return port
+    }
+
+    const base = `http://127.0.0.1:${await serve({})}`
+    const rows = async () => (await (await fetch(`${base}/crud/tally?select=id,n&order=id`)).json()) as { id: string; n: number }[]
+    assert.deepEqual(await rows(), [{ id: 'seeded', n: 1 }])
+    const created = await fetch(`${base}/crud/tally`, {
+      method: 'POST', headers: { 'content-type': 'application/json', prefer: 'return=representation' }, body: JSON.stringify({ id: 'posted', n: 2 }),
+    })
+    assert.equal(created.status, 201, await created.clone().text())
+    await created.body?.cancel()
+    assert.deepEqual(await rows(), [{ id: 'posted', n: 2 }, { id: 'seeded', n: 1 }])
+    // A deep link is the page, which routes itself.
+    const deep = await fetch(`${base}/some/route`)
+    assert.equal(deep.headers.get('content-type'), 'text/html; charset=utf-8')
+    assert.equal(await deep.text(), html)
+
+    // Over HTTP/1.1 a page's long polls, one per live table, took the six
+    // connections a browser allows an origin: Truco's writes queued behind
+    // them and no hand was ever dealt. Given a certificate the door speaks
+    // HTTP/2, and a client allowed nothing else still reaches it.
+    const tlsPort = await serve({ TLS_CERT_FILE: path.join(here, 'testdata/localhost.crt'), TLS_KEY_FILE: path.join(here, 'testdata/localhost.key') })
+    const client = Deno.createHttpClient({ caCerts: [await Deno.readTextFile(path.join(here, 'testdata/ca.crt'))], http1: false, http2: true })
+    const h2 = await fetch(`https://127.0.0.1:${tlsPort}/crud/tally?select=id&order=id`, { client })
+    // A fresh process boots from the migrations and seed alone: a fake is ephemeral.
+    assert.deepEqual(await h2.json(), [{ id: 'seeded' }])
+    client.close()
+  } finally {
+    for (const server of servers) {
+      server.kill('SIGTERM')
+      await server.status
+    }
+    await Deno.remove(app, { recursive: true })
+  }
+})

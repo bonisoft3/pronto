@@ -1,7 +1,7 @@
 // The compute batch machine (mecha-snapshot-fixture.ts) driving mecha's
 // snapshot coordinator over PGlite: claims, captures, publication, replay
 // and restart.
-import { PGlite } from 'npm:@electric-sql/pglite@0.5.8';
+import { PGlite } from 'npm:@electric-sql/pglite@0.5.17';
 import { assertEquals, assertRejects } from 'jsr:@std/assert@1.0.11';
 import { machine } from './mecha-snapshot-fixture.ts';
 import { createSnapshotCoordinator, type Computation, type Database, type Queryable, type Output, type Snapshot } from '../../libraries/mecha/packages/compute-snapshot/src/index.ts';
@@ -498,9 +498,12 @@ Deno.test('staged JSON equality skips unchanged writes and empty seals delete ex
   assertEquals((await f.db.query('SELECT * FROM sink')).rows, []);
   assertEquals((await f.db.query('SELECT operation FROM audit')).rows, [{ operation: 'DELETE' }]);
   assertEquals(await captureRelations(f.db), []);
+  // The refused read aborts the transaction: PGlite 0.5.15 rejects committing
+  // it, where 0.5.8 rolled it back in silence.
   await f.db.transaction(async tx => {
     await tx.exec('SET LOCAL ROLE service');
     await assertRejects(() => tx.query('SELECT * FROM compute_snapshot_private.captures'), Error, 'permission denied');
+    await tx.rollback();
   });
   await coordinator.stop(); await f.db.close();
 });

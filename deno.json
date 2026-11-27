@@ -17,7 +17,7 @@
     "jose": "npm:jose@6.2.15",
     "@atproto/jwk-webcrypto": "npm:@atproto/jwk-webcrypto@0.3.4",
     "@atproto/oauth-client": "npm:@atproto/oauth-client@0.9.3",
-    "@electric-sql/pglite": "npm:@electric-sql/pglite@0.5.8",
+    "@electric-sql/pglite": "npm:@electric-sql/pglite@0.5.17",
     "../../libraries/mecha/packages/postgrest-js/src/rest-read.js": "../../libraries/mecha/packages/postgrest-js/src/rest-read.ts",
     "../../libraries/mecha/packages/postgrest-js/src/validate.js": "../../libraries/mecha/packages/postgrest-js/src/validate.ts",
     "@std/assert": "jsr:@std/assert@1.0.11"

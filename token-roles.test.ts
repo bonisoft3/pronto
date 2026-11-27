@@ -123,6 +123,7 @@ Deno.test("a token role named as one the cluster or Postgres holds, or on a targ
     [`{bot: {note: "x", bypassRls: true}}`, "[]", `state.tokenRoles.bot.bypassRls: field not allowed`],
     [residual, `["cloudflare"]`, "tokenRoles: the cloudflare target has no role a token may switch to"],
     [residual, `["pages"]`, "tokenRoles: the pages target has no role a token may switch to"],
+    [residual, `["deno"]`, "tokenRoles: the deno target has no role a token may switch to"],
   ]) assertStringIncludes(await refusal(served(roles, targets)), error, `${roles} on ${targets}`);
 });
 
