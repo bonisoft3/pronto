@@ -41,6 +41,11 @@ Deno.test('buildNativeApp emits an Android Gradle project and an iOS SwiftPM bun
 
     const appGradle = await Deno.readTextFile(path.join(androidOut, 'app/build.gradle.kts'))
     assert.ok(appGradle.includes('applicationId = "com.bonisoft3.realworld"'))
+    assert.ok(appGradle.includes('com.pronto:divkit-android:0.1.0'))
+    const mainActivity = await Deno.readTextFile(path.join(androidOut, 'app/src/main/kotlin/com/bonisoft3/realworld/MainActivity.kt'))
+    assert.ok(mainActivity.includes('OmnishellDiv2ViewHost'))
+    assert.ok(mainActivity.includes('onAction = {'))
+    await Deno.stat(path.join(androidOut, 'gradlew'))
     const androidManifest = await Deno.readTextFile(path.join(androidOut, 'app/src/main/AndroidManifest.xml'))
     assert.ok(androidManifest.includes('android:autoVerify="true"'))
     assert.ok(androidManifest.includes('android:host="realworld.bonisoft3.com"'))

@@ -2170,11 +2170,10 @@ import (
 				if credential != _|_ {_credentialIsGoogle: Name & "google"}
 			}
 		}
-		// The native hosts the app ships beside the web one, each for its
-		// store: every route projects deterministically to DivKit (phone) and
-		// winio (desktop) via project-native.ts. The hosts are the terminal's;
-		// this only says which the app asks for.
-		native: *[] | [...("android" | "ios")] & list.UniqueItems()
+		// The native hosts the app ships beside the web one: phone hosts project
+		// deterministically to DivKit via native.ts, and desktop hosts bundle
+		// the native/winio shell and kinetic presenter.
+		native: *[] | [...("android" | "ios" | "macos" | "windows" | "linux")] & list.UniqueItems()
 		// Switches the cluster's blob plane on (#emit): rclone-s3 object store
 		// and imgproxy behind the caddy /blobs and /img routes.
 		blobs: *false | bool

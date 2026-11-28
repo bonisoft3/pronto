@@ -77,7 +77,7 @@ import (
 		// checkout.
 		dir:         *"apps/\(app)" | string
 		domain:      *"" | string
-		native:      *[] | [...("android" | "ios")]
+		native:      *[] | [...("android" | "ios" | "macos" | "windows" | "linux")]
 		generateCmd: string
 		testCmd:     string
 		targets:     *[] | [...string]
@@ -640,7 +640,7 @@ import (
 		// cross-project dep includes a tree the mirror lacks.
 		_nativeDistribution: distribution.#Project & {domain: B.meta.domain}
 		_bundleGates: {
-			build:     {default: true, platforms: B.meta.native}
+			build:     {default: true, platforms: [for p in B.meta.native if p == "android" || p == "ios" {p}]}
 			launch:    {default: true, platforms: ["host", "compose", "cloudflare"]}
 			integrate: {default: true, platforms: ["host"]}
 			release:   {default: false, platforms: [for t in B.meta.targets if t == "pages" || t == "cloudflare" {t}]}

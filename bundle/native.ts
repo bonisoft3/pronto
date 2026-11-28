@@ -6,7 +6,7 @@
 //   deno run -A --config bundle/deno.json bundle/native.ts <appDir> --platform <android|ios> --omnishell <dir> --mecha <dir> [--out <dir>] [--domain <host>] [--derived <file>] [--android-package <id>] [--ios-bundle-id <id>] [--ice-servers <json>]
 
 import * as path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { applyHatchAttributes, readEdgeHatches } from './edge-hatches.ts'
 import { type StaticAsset, writeEdgeAssets } from './edge-assets.ts'
 import { addressEdgeAssets, realmSubdomains, releaseAddresses } from './edge-addresses.ts'
@@ -163,7 +163,70 @@ async function collectNativeBridgeBytes(omnishell: string): Promise<Uint8Array> 
   return combined
 }
 
-async function discoverAndroidTarget(webDir: string, overridePackage?: string): Promise<{
+async function verifySri(bytes: ArrayBuffer, integrity: string): Promise<void> {
+  const dash = integrity.indexOf('-')
+  if (dash <= 0) throw new Error(`Invalid SRI integrity string: ${integrity}`)
+  const algoRaw = integrity.slice(0, dash).toLowerCase()
+  const expectedB64 = integrity.slice(dash + 1)
+  const webCryptoAlgo = algoRaw === 'sha256' ? 'SHA-256' : algoRaw === 'sha384' ? 'SHA-384' : algoRaw === 'sha512' ? 'SHA-512' : ''
+  if (!webCryptoAlgo) throw new Error(`Unsupported SRI algorithm: ${algoRaw}`)
+  const digest = new Uint8Array(await crypto.subtle.digest(webCryptoAlgo, bytes))
+  if (bytesToBase64(digest) !== expectedB64) {
+    throw new Error(`SRI integrity mismatch for ${integrity}`)
+  }
+}
+
+async function vendorUnitScripts(outDir: string): Promise<void> {
+  const shellJsonPath = path.join(outDir, 'shell/shell.json')
+  let shell: { units?: Record<string, { scripts?: Array<{ url: string; integrity: string }> }> }
+  try {
+    shell = JSON.parse(await Deno.readTextFile(shellJsonPath))
+  } catch (e) {
+    if (e instanceof Deno.errors.NotFound) return
+    throw e
+  }
+  const units = shell.units ?? {}
+  let changed = false
+  const vendorDir = path.join(outDir, 'shell/vendor')
+  for (const unit of Object.values(units)) {
+    for (const script of unit.scripts ?? []) {
+      if (!script.url.startsWith('https://') && !script.url.startsWith('http://')) continue
+      const res = await fetch(script.url)
+      if (!res.ok) throw new Error(`Failed to fetch pinned script ${script.url}: ${res.status}`)
+      const rawBuf = await res.arrayBuffer()
+      if (script.integrity) {
+        await verifySri(rawBuf, script.integrity)
+      }
+      const parsed = new URL(script.url)
+      const base = path.posix.basename(parsed.pathname).replace(/[^a-zA-Z0-9._-]/g, '_') || 'script.js'
+      const urlHash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script.url)))
+      const tag = Array.from(urlHash, (b) => b.toString(16).padStart(2, '0')).join('').slice(0, 12)
+      const localName = `${tag}-${base}`
+      await Deno.mkdir(vendorDir, { recursive: true })
+      await Deno.writeFile(path.join(vendorDir, localName), new Uint8Array(rawBuf))
+      script.url = `/shell/vendor/${localName}`
+      changed = true
+    }
+  }
+  if (changed) {
+    await Deno.writeTextFile(shellJsonPath, JSON.stringify(shell))
+  }
+}
+
+async function copyDirRecursive(srcDir: string, dstDir: string): Promise<void> {
+  await Deno.mkdir(dstDir, { recursive: true })
+  for await (const entry of Deno.readDir(srcDir)) {
+    const srcPath = path.join(srcDir, entry.name)
+    const dstPath = path.join(dstDir, entry.name)
+    if (entry.isDirectory) {
+      await copyDirRecursive(srcPath, dstPath)
+    } else if (entry.isFile) {
+      await Deno.copyFile(srcPath, dstPath)
+    }
+  }
+}
+
+async function discoverAndroidTarget(webDir: string, overridePackage: string | undefined, appName: string): Promise<{
   applicationId: string
   certFingerprints: string[]
 }> {
@@ -188,14 +251,12 @@ async function discoverAndroidTarget(webDir: string, overridePackage?: string): 
   } catch (e) {
     if (!(e instanceof Deno.errors.NotFound)) throw e
   }
-  const applicationId = (overridePackage ?? discoveredPkg).trim()
-  if (!applicationId) {
-    throw new Error('Android package name is not declared in .well-known/assetlinks.json and --android-package was not provided')
-  }
+  const cleanApp = appName.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'app'
+  const applicationId = (overridePackage || discoveredPkg || `com.bonisoft3.${cleanApp}`).trim()
   return { applicationId, certFingerprints: [...fingerprints] }
 }
 
-async function discoverIosBundleId(webDir: string, overrideBundleId?: string): Promise<string> {
+async function discoverIosBundleId(webDir: string, overrideBundleId: string | undefined, appName: string): Promise<string> {
   if (overrideBundleId?.trim()) return overrideBundleId.trim()
   try {
     const raw = await Deno.readTextFile(path.join(webDir, '.well-known/apple-app-site-association'))
@@ -222,7 +283,8 @@ async function discoverIosBundleId(webDir: string, overrideBundleId?: string): P
   } catch (e) {
     if (!(e instanceof Deno.errors.NotFound)) throw e
   }
-  throw new Error('iOS bundle identifier is not declared in .well-known/apple-app-site-association and --ios-bundle-id was not provided')
+  const cleanApp = appName.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'app'
+  return `com.bonisoft3.${cleanApp}`
 }
 
 interface ExportedEntitySeed {
@@ -461,7 +523,7 @@ include(":app")
     path.join(outDir, 'build.gradle.kts'),
     `plugins {
     id("com.android.application") version "8.7.3" apply false
-    kotlin("android") version "2.1.0" apply false
+    kotlin("android") version "2.3.21" apply false
 }
 `,
   )
@@ -471,6 +533,7 @@ include(":app")
     `org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
 android.useAndroidX=true
 kotlin.code.style=official
+omnishell.androidSdk=true
 `,
   )
 
@@ -488,7 +551,7 @@ android {
     defaultConfig {
         // Preserves Play App Signing identity for seamless TWA-to-DivKit upgrades.
         applicationId = "${applicationId}"
-        minSdk = 26
+        minSdk = 30
         targetSdk = 35
         versionCode = (System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 2)
         versionName = (System.getenv("ANDROID_VERSION_NAME") ?: "2.0.0")
@@ -514,21 +577,30 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = "17"
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 }
 
+kotlin {
+    jvmToolchain(21)
+}
+
 dependencies {
-    implementation("com.pronto:omnishell")
+    implementation("com.pronto:divkit-android:0.1.0")
+    implementation("io.github.dokar3:quickjs-kt-android:1.0.14")
     implementation("androidx.appcompat:appcompat:1.7.0")
 }
 `,
   )
+
+  for (const wrapperRel of ['gradlew', 'gradlew.bat', 'gradle/wrapper/gradle-wrapper.jar', 'gradle/wrapper/gradle-wrapper.properties']) {
+    const srcWrapper = path.join(omnishellDir, 'android', wrapperRel)
+    const dstWrapper = path.join(outDir, wrapperRel)
+    await Deno.mkdir(path.dirname(dstWrapper), { recursive: true })
+    await Deno.copyFile(srcWrapper, dstWrapper)
+    if (wrapperRel === 'gradlew') await Deno.chmod(dstWrapper, 0o755)
+  }
 
   const appLinksBlock = domain
     ? `
@@ -583,23 +655,24 @@ dependencies {
     path.join(kotlinDir, 'MainActivity.kt'),
     `package ${applicationId}
 
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
-import com.pronto.omnishell.OmnishellConfig
 import com.pronto.omnishell.QuickJsOmnishellEngine
-import com.pronto.omnishell.bridge.AndroidPrintManagerHandler
+import com.pronto.omnishell.android.AndroidNativePrintHandler
+import com.pronto.omnishell.android.AndroidSqlDatabase
+import com.pronto.omnishell.android.EncryptedPrefsSessionStore
+import com.pronto.omnishell.android.OmnishellDiv2ViewHost
 import com.pronto.omnishell.bridge.AuthBridge
-import com.pronto.omnishell.bridge.CustomTabsCheckoutHandler
-import com.pronto.omnishell.bridge.EncryptedPrefsSessionStore
 import com.pronto.omnishell.bridge.NetworkBridge
 import com.pronto.omnishell.bridge.PrintBridge
 import com.pronto.omnishell.bridge.StorageBridge
 import com.pronto.omnishell.divkit.OmnishellDivKitHost
 import com.pronto.omnishell.security.ManifestVerifier
-import java.io.File
+import com.pronto.omnishell.storage.SqliteKeyValueStore
 
 class MainActivity : AppCompatActivity() {
     private lateinit var storageBridge: StorageBridge
@@ -607,57 +680,67 @@ class MainActivity : AppCompatActivity() {
     private lateinit var authBridge: AuthBridge
     private lateinit var printBridge: PrintBridge
     private lateinit var divKitHost: OmnishellDivKitHost
+    private lateinit var div2Host: OmnishellDiv2ViewHost
     private lateinit var engine: QuickJsOmnishellEngine
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val dbFile = File(filesDir, "${appName}-omnishell.sqlite")
-        val firstBoot = !dbFile.exists()
-        storageBridge = StorageBridge.openFile(dbFile.absolutePath)
-        if (firstBoot) {
+        val dbName = "${appName}-omnishell.sqlite"
+        val dbMissing = !getDatabasePath(dbName).exists()
+        val sqlDb = AndroidSqlDatabase(openOrCreateDatabase(dbName, Context.MODE_PRIVATE, null))
+        val kvStore = SqliteKeyValueStore(sqlDb)
+        storageBridge = StorageBridge(kvStore, sqlDb)
+        if (dbMissing) {
             seedOfflineStorage()
         }
 
-        val sessionStore = EncryptedPrefsSessionStore.create(this)
-        networkBridge = NetworkBridge(origin = ORIGIN)
-        authBridge = AuthBridge(
-            sessionStore = sessionStore,
-            networkBridge = networkBridge,
-            storageBridge = storageBridge
-        )
+        val sessionStore = EncryptedPrefsSessionStore(this)
+        networkBridge = NetworkBridge()
+        authBridge = AuthBridge(sessionStore = sessionStore)
         printBridge = PrintBridge(
+            handler = AndroidNativePrintHandler(this),
             networkBridge = networkBridge,
-            authBridge = authBridge,
-            printHandler = AndroidPrintManagerHandler(this),
-            checkoutHandler = CustomTabsCheckoutHandler(this)
+            origin = ORIGIN
         )
-        divKitHost = OmnishellDivKitHost(
-            actionCallback = { actionId, payloadJson ->
-                engine.dispatchAction(actionId, payloadJson)
-            },
-            printBridge = printBridge
-        )
+        divKitHost = OmnishellDivKitHost()
+        divKitHost.printBridge = printBridge
         syncDisplayConfiguration(resources.configuration)
 
-        val signedEntry = assets.open("seed-bundle.json").bufferedReader().use { it.readText() }
         ManifestVerifier.verifyKeyLength(PINNED_PUBLIC_KEY_B64)
-
+        val runtimeScript = assets.open("omnishell-runtime.js").bufferedReader().use { it.readText() }
         engine = QuickJsOmnishellEngine(
-            config = OmnishellConfig(origin = ORIGIN),
-            storageBridge = storageBridge,
             networkBridge = networkBridge,
+            storageBridge = storageBridge,
+            initialScript = runtimeScript,
             authBridge = authBridge,
-            printBridge = printBridge,
-            renderCallback = { cardJson, patchJson ->
-                runOnUiThread {
-                    if (cardJson != null) divKitHost.applyCard(cardJson)
-                    if (patchJson != null) divKitHost.applyPatch(patchJson)
+            origin = ORIGIN,
+            printBridge = printBridge
+        )
+        div2Host = OmnishellDiv2ViewHost(
+            host = divKitHost,
+            onAction = { actionUri -> engine.dispatchAction(actionUri) }
+        )
+        engine.onAstChanged = { ast ->
+            runOnUiThread {
+                if (divKitHost.render(ast) { uri -> engine.dispatchAction(uri) }) {
+                    div2Host.applyCard(ast)
                 }
             }
-        )
-        val divView = divKitHost.mountView(this)
-        setContentView(divView)
+        }
+        engine.onPatchChanged = { patch ->
+            runOnUiThread {
+                div2Host.applyPatch(patch)
+            }
+        }
+        engine.onVariableChanged = { name, value ->
+            runOnUiThread {
+                divKitHost.updateVariable(name, value)
+            }
+        }
+
+        setContentView(div2Host.mountView(this))
+        engine.start()
         intent?.dataString?.let { handleIncomingUrl(it) }
     }
 
@@ -676,20 +759,19 @@ class MainActivity : AppCompatActivity() {
         val rtl = cfg.layoutDirection == View.LAYOUT_DIRECTION_RTL
         divKitHost.configureDisplay(
             viewportWidthDp = cfg.screenWidthDp,
-            theme = if (dark) "dark" else "light",
-            direction = if (rtl) "rtl" else "ltr"
+            themeMode = if (dark) "dark" else "light",
+            layoutDirection = if (rtl) "rtl" else "ltr"
         )
     }
 
     private fun handleIncomingUrl(rawUrl: String) {
-        if (PrintBridge.parsePrintReturnUrl(rawUrl, "${scheme}") != null) {
-            printBridge.handleReturnUrl(
-                rawUrl = rawUrl,
-                origin = ORIGIN,
-                expectedScheme = "${scheme}",
-                onComplete = { payload -> engine.dispatchAction("ORDER_RECHECK", payload) },
-                onError = { err -> throw IllegalStateException(err) }
-            )
+        val link = PrintBridge.parsePrintReturnDeepLink(rawUrl)
+        if (link != null) {
+            printBridge.handlePrintReturnDeepLink(rawUrl, null) { res ->
+                res.onSuccess {
+                    engine.dispatchAction("ORDER_RECHECK:" + link.orderId)
+                }
+            }
         }
     }
 
@@ -701,8 +783,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (::div2Host.isInitialized) div2Host.destroy()
         if (::engine.isInitialized) engine.close()
-        if (::storageBridge.isInitialized) storageBridge.close()
         super.onDestroy()
     }
 
@@ -1425,7 +1507,7 @@ export async function buildNativeApp(options: BuildNativeOptions): Promise<Build
   }
 
   if (platform === 'android') {
-    const { applicationId, certFingerprints } = await discoverAndroidTarget(webDir, options.androidPackage)
+    const { applicationId, certFingerprints } = await discoverAndroidTarget(webDir, options.androidPackage, appName)
     await emitAndroidProject({
       outDir: out,
       omnishellDir: omnishell,
@@ -1445,6 +1527,25 @@ export async function buildNativeApp(options: BuildNativeOptions): Promise<Build
       divkitScreens,
       hostRuntimeJs,
     })
+
+    const isKinetic = JSON.stringify(divkitScreens).includes('"custom_type":"kinetic:')
+    if (isKinetic) {
+      const kineticDir = path.join(out, 'app/src/main/assets/kinetic')
+      await Deno.mkdir(kineticDir, { recursive: true })
+      await writeEdgeAssets(app, omnishell, kineticDir, [...terminalStatics, ...clusterStatics])
+      await applyHatchAttributes(kineticDir, hatches)
+      await vendorUnitScripts(kineticDir)
+      const appSeedDir = path.join(app, '.seed-assets')
+      const hasManifest = await Deno.stat(path.join(app, 'assets/manifest.json')).then(() => true, () => false)
+      const hasSeedDir = await Deno.stat(appSeedDir).then((s) => s.isDirectory, () => false)
+      if (hasManifest && !hasSeedDir) {
+        throw new Error(`${appName} declares assets/manifest.json but ${appSeedDir} is missing; seed .seed-assets before building Android`)
+      }
+      if (hasSeedDir) {
+        await copyDirRecursive(appSeedDir, path.join(kineticDir, 'seed-assets'))
+      }
+    }
+
     return {
       outDir: out,
       platform,
@@ -1458,7 +1559,7 @@ export async function buildNativeApp(options: BuildNativeOptions): Promise<Build
     }
   }
 
-  const bundleIdentifier = await discoverIosBundleId(webDir, options.iosBundleId)
+  const bundleIdentifier = await discoverIosBundleId(webDir, options.iosBundleId, appName)
   await emitIosProject({
     outDir: out,
     omnishellDir: omnishell,
@@ -1490,6 +1591,46 @@ export async function buildNativeApp(options: BuildNativeOptions): Promise<Build
   }
 }
 
+export async function stageDesktopShare(options: {
+  appDir: string
+  omnishellDir: string
+  outDir: string
+}): Promise<void> {
+  const app = path.resolve(options.appDir)
+  const omnishell = path.resolve(options.omnishellDir)
+  const outDir = path.resolve(options.outDir)
+  await Deno.remove(outDir, { recursive: true }).catch((e) => {
+    if (!(e instanceof Deno.errors.NotFound)) throw e
+  })
+  await Deno.mkdir(outDir, { recursive: true })
+
+  const staticsOut = await new Deno.Command('cue', {
+    args: ['export', '.', '-e', '{statics: terminal.surface.statics, clusterStatics: cluster.meta.statics}', '--out', 'json'],
+    cwd: app,
+    stdout: 'piped',
+    stderr: 'inherit',
+  }).output()
+  if (!staticsOut.success) throw new Error('cue export of public assets failed')
+  const { statics: terminalStatics, clusterStatics } = JSON.parse(new TextDecoder().decode(staticsOut.stdout)) as {
+    statics: StaticAsset[]
+    clusterStatics: StaticAsset[]
+  }
+  const hatches = await readEdgeHatches(app)
+  await writeEdgeAssets(app, omnishell, outDir, [...terminalStatics, ...clusterStatics])
+  await applyHatchAttributes(outDir, hatches)
+  await vendorUnitScripts(outDir)
+
+  const appSeedDir = path.join(app, '.seed-assets')
+  const hasManifest = await Deno.stat(path.join(app, 'assets/manifest.json')).then(() => true, () => false)
+  const hasSeedDir = await Deno.stat(appSeedDir).then((s) => s.isDirectory, () => false)
+  if (hasManifest && !hasSeedDir) {
+    throw new Error(`${app} declares assets/manifest.json but ${appSeedDir} is missing; seed .seed-assets before staging desktop share`)
+  }
+  if (hasSeedDir) {
+    await copyDirRecursive(appSeedDir, path.join(outDir, 'seed-assets'))
+  }
+}
+
 if (import.meta.main) {
   function fail(msg: string): never {
     console.error(`native: ${msg}`)
@@ -1498,7 +1639,7 @@ if (import.meta.main) {
 
   const args = Deno.args.slice()
   const usage =
-    'usage: native.ts <appDir> --platform <android|ios> --omnishell <dir> --mecha <dir> [--out <dir>] [--domain <host>] [--derived <file>] [--android-package <id>] [--ios-bundle-id <id>] [--ice-servers <json>]'
+    'usage: native.ts <appDir> --platform <android|ios|desktop-share> --omnishell <dir> --mecha <dir> [--out <dir>] [--domain <host>] [--derived <file>] [--android-package <id>] [--ios-bundle-id <id>] [--ice-servers <json>]'
   const appDir = args.shift() ?? fail(usage)
   const flags: Record<string, string> = {}
   while (args.length) {
@@ -1519,21 +1660,30 @@ if (import.meta.main) {
   for (const flag of Object.keys(flags)) {
     if (!allowed.has(flag)) fail(`unknown flag ${flag}`)
   }
-  const platform = flags['--platform'] as NativePlatform | undefined
-  if (platform !== 'android' && platform !== 'ios') fail('--platform must be android or ios')
-  const omnishellDir = flags['--omnishell'] ?? fail('--omnishell names the interpreter root')
-  const mechaDir = flags['--mecha'] ?? fail('--mecha names the mecha root')
+  const platform = flags['--platform']
+  if (platform === 'desktop-share') {
+    const omnishellDir = flags['--omnishell'] ?? fail('--omnishell names the interpreter root')
+    await stageDesktopShare({
+      appDir,
+      omnishellDir,
+      outDir: flags['--out'] ?? path.join(appDir, 'dist/share'),
+    })
+  } else {
+    if (platform !== 'android' && platform !== 'ios') fail('--platform must be android, ios, or desktop-share')
+    const omnishellDir = flags['--omnishell'] ?? fail('--omnishell names the interpreter root')
+    const mechaDir = flags['--mecha'] ?? fail('--mecha names the mecha root')
 
-  await buildNativeApp({
-    appDir,
-    platform,
-    omnishellDir,
-    mechaDir,
-    outDir: flags['--out'],
-    domain: flags['--domain'],
-    derivedFile: flags['--derived'],
-    androidPackage: flags['--android-package'],
-    iosBundleId: flags['--ios-bundle-id'],
-    iceServersJson: flags['--ice-servers'],
-  })
+    await buildNativeApp({
+      appDir,
+      platform,
+      omnishellDir,
+      mechaDir,
+      outDir: flags['--out'],
+      domain: flags['--domain'],
+      derivedFile: flags['--derived'],
+      androidPackage: flags['--android-package'],
+      iosBundleId: flags['--ios-bundle-id'],
+      iceServersJson: flags['--ice-servers'],
+    })
+  }
 }

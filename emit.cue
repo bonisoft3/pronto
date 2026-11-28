@@ -3115,7 +3115,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	// The native hosts the app ships beside the web one, carried into
 	// shell.yaml so project-native.ts projects its screens to DivKit and winio
 	// and a host's bundle is built only for a host the program names.
-	native: [...("android" | "ios")]
+	native: [...("android" | "ios" | "macos" | "windows" | "linux")]
 	// The tables the terminal registers, each with the durability it builds
 	// the collection from (#App.#collections says which).
 	// Development admits declared capabilities before markup first uses them.
@@ -7426,14 +7426,158 @@ _pgrollDir: "services/database/pgroll"
 			}
 		}
 
-		// The mirror release: the workflow bundles and deploys the app on its
-		// mirror, where copybara moves it to the root GitHub reads.
 		let hasPages = E._targetSet["pages"] != _|_
 		let hasCloudflare = E._targetSet["cloudflare"] != _|_
-		if hasPages || hasCloudflare {
+		let hasNative = len(E.code.capabilities.native) > 0
+		let hasAndroid = list.Contains(E.code.capabilities.native, "android")
+		let hasIos = list.Contains(E.code.capabilities.native, "ios")
+		let hasMacos = list.Contains(E.code.capabilities.native, "macos")
+		let hasWindows = list.Contains(E.code.capabilities.native, "windows")
+		let hasLinux = list.Contains(E.code.capabilities.native, "linux")
+		let appDomain = [if E.code.meta.domain != "" {"https://\(E.code.meta.domain)"}, "https://github.com/bonisoft3/\(E.code.meta.name)"][0]
+		let appDescription = [if E.code.meta.description != _|_ && E.code.meta.description != "" {E.code.meta.description}, E.code.meta.name][0]
+
+		let hasDesktopArchive = hasLinux || hasWindows
+		let desktopArchiveIds = [
+			if hasLinux {"\(E.code.meta.name)-linux"},
+			if hasWindows {"\(E.code.meta.name)-windows"},
+		]
+
+		// Dedicated GoReleaser v2 config for native installers and dev-mode mobile
+		// assets. Kept separate from .goreleaser.yaml so sayt release.nu's web
+		// deployments never trip over missing native build artifacts.
+		if hasNative {
+			".goreleaser.native.yaml": {
+				format: "yaml"
+				data: {
+					version:      2
+					project_name: E.code.meta.name
+					dist:         "dist/goreleaser"
+					if hasDesktopArchive {
+						builds: [
+							if hasLinux {
+								id:            "\(E.code.meta.name)-linux"
+								goos: ["linux"]
+								goarch: ["amd64"]
+								binary:        E.code.meta.name
+								no_main_check: true
+								tool:          "sh"
+								command:       "-c"
+								flags: [
+									"for a in \"$@\"; do if [ \"${prev:-}\" = \"-o\" ]; then mkdir -p \"$(dirname \"$a\")\" && cp dist/linux/\(E.code.meta.name) \"$a\" && chmod +x \"$a\"; exit $?; fi; prev=\"$a\"; done; exit 1",
+								]
+							},
+							if hasWindows {
+								id:            "\(E.code.meta.name)-windows"
+								goos: ["windows"]
+								goarch: ["amd64"]
+								binary:        E.code.meta.name
+								no_main_check: true
+								tool:          "sh"
+								command:       "-c"
+								flags: [
+									"for a in \"$@\"; do if [ \"${prev:-}\" = \"-o\" ]; then mkdir -p \"$(dirname \"$a\")\" && cp dist/windows/\(E.code.meta.name).exe \"$a\"; exit $?; fi; prev=\"$a\"; done; exit 1",
+								]
+							},
+						]
+						archives: [{
+							id:            "desktop-archives"
+							ids:           desktopArchiveIds
+							name_template: "{{ .ProjectName }}-{{ .Version }}-{{ .Os }}-{{ .Arch }}"
+							formats: ["tar.gz"]
+							format_overrides: [{
+								goos: "windows"
+								formats: ["zip"]
+							}]
+							files: [{
+								src: "share/**"
+							}]
+						}]
+						nfpms: [
+							if hasLinux {
+								id:                 "\(E.code.meta.name)-linux"
+								ids:                ["\(E.code.meta.name)-linux"]
+								package_name:       E.code.meta.name
+								file_name_template: "{{ .ProjectName }}-{{ .Version }}-linux-{{ .Arch }}"
+								homepage:           appDomain
+								maintainer:         "bonisoft3"
+								description:        appDescription
+								license:            "MIT"
+								bindir:             "/usr/bin"
+								formats: ["deb", "rpm"]
+								contents: [
+									{src: "scripts/\(E.code.meta.name).desktop", dst: "/usr/share/applications/\(E.code.meta.name).desktop"},
+									{src: "share/**", dst: "/usr/share/\(E.code.meta.name)"},
+								]
+							},
+							if hasWindows {
+								id:                 "\(E.code.meta.name)-windows"
+								ids:                ["\(E.code.meta.name)-windows"]
+								package_name:       E.code.meta.name
+								file_name_template: "{{ .ProjectName }}-{{ .Version }}-windows-{{ .Arch }}"
+								homepage:           appDomain
+								maintainer:         "bonisoft3"
+								description:        appDescription
+								license:            "MIT"
+								bindir:             "/"
+								formats: ["msix"]
+								contents: [
+									{src: "share/**", dst: "share"},
+									{src: "scripts/\(E.code.meta.name)-logo.png", dst: "Assets/logo.png"},
+								]
+								msix: {
+									publisher: "CN=bonisoft3"
+									properties: {
+										display_name:           E.code.meta.name
+										publisher_display_name: "bonisoft3"
+										logo:                   "Assets/logo.png"
+									}
+									applications: [{
+										id:          E.code.meta.name
+										executable:  "\(E.code.meta.name).exe"
+										entry_point: "Windows.FullTrustApplication"
+										visual_elements: {
+											display_name:       E.code.meta.name
+											description:        appDescription
+											square150x150_logo: "Assets/logo.png"
+											square44x44_logo:   "Assets/logo.png"
+										}
+									}]
+									capabilities: restricted: ["runFullTrust"]
+								}
+							},
+						]
+					}
+					if !hasDesktopArchive {
+						builds: [{skip: true}]
+					}
+					checksum: {
+						name_template: "checksums.txt"
+						algorithm:     "sha256"
+					}
+					changelog: {
+						use: "git"
+					}
+					release: {
+						disable:    false
+						draft:      false
+						prerelease: "auto"
+						mode:       "replace"
+						extra_files: [
+							{glob: "dist/release/*"},
+						]
+					}
+				}
+			}
+		}
+
+		// The mirror release: the workflow bundles and deploys the app on its
+		// mirror, where copybara moves it to the root GitHub reads.
+		if hasPages || hasCloudflare || hasNative {
 			// An app at the mirror's root releases from there.
 			let pagesDir = [if E.build.project.dir != "" {"\n        working-directory: \(E.build.project.dir)"}, ""][0]
 			let pagesPrefix = [if E.build.project.dir != "" {"\(E.build.project.dir)/"}, ""][0]
+			let releaseWorkdir = [if E.build.project.dir != "" {E.build.project.dir}, "."][0]
 
 			// The app's tools, the runtime among them, are its pinned releases,
 			// which setup installs.
@@ -7505,11 +7649,253 @@ _pgrollDir: "services/database/pgroll"
 				      - run: sayt verify@cloudflare --target="$(cat dist/cloudflare/origin.txt)"\(pagesDir)
 				"""
 
+			let macosJob = """
+				  build-macos:
+				    runs-on: macos-15
+				    steps:
+				      - uses: actions/checkout@v7
+				      - uses: bonisoft3/sayt/.github/actions/sayt/install@v\(distribution.#SaytVersion)
+				        with:
+				          version: v\(distribution.#SaytVersion)\(pagesSetup)
+				      - uses: dtolnay/rust-toolchain@stable
+				      - name: Build macOS installer and archive
+				        run: |
+				          VER="${GITHUB_REF_NAME:-0.0.0-dev}"
+				          VER="${VER#v}"
+				          mkdir -p dist/release
+				          APEXRUN_VERSION="${VER}" ./build-mac-app.sh --version "${VER}" --dmg "dist/release/\(E.code.meta.name)-${VER}-macos-arm64.dmg" --zip "dist/release/\(E.code.meta.name)-${VER}-macos-arm64.zip"\(pagesDir)
+				      - uses: actions/upload-artifact@v7
+				        with:
+				          name: release-macos
+				          path: \(pagesPrefix)dist/release/*
+				"""
+
+			let iosJob = """
+				  build-ios:
+				    runs-on: macos-15
+				    steps:
+				      - uses: actions/checkout@v7
+				      - uses: bonisoft3/sayt/.github/actions/sayt/install@v\(distribution.#SaytVersion)
+				        with:
+				          version: v\(distribution.#SaytVersion)\(pagesSetup)
+				      - uses: dtolnay/rust-toolchain@stable
+				        with:
+				          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+				      - name: Build iOS dev-mode assets
+				        run: |
+				          VER="${GITHUB_REF_NAME:-0.0.0-dev}"
+				          VER="${VER#v}"
+				          mkdir -p dist/release
+				          if [ -x scripts/build-ios-dev.sh ]; then
+				            APEXRUN_VERSION="${VER}" ./scripts/build-ios-dev.sh dist/release
+				          else
+				            sayt build@ios
+				            (cd dist/ios && swift build)
+				            (cd dist/ios && zip -qr "../release/\(E.code.meta.name)-${VER}-ios-dev-project.zip" . -x '.build/*' '*/.build/*' '.swiftpm/*')
+				          fi\(pagesDir)
+				      - uses: actions/upload-artifact@v7
+				        with:
+				          name: release-ios
+				          path: \(pagesPrefix)dist/release/*
+				"""
+
+			let windowsShareBlock = [
+				if !hasLinux {
+					"""
+					          $pronto = if ($env:PRONTO_DIR -and (Test-Path $env:PRONTO_DIR)) { $env:PRONTO_DIR } else { (mise where github:bonisoft3/pronto).Trim() }
+					          deno run -A --config "$pronto/bundle/deno.json" "$pronto/bundle/native.ts" . --platform desktop-share --omnishell $omnishell --out dist/share
+					"""
+				},
+				"",
+			][0]
+			let windowsShareSection = [if windowsShareBlock != "" {"\n\(windowsShareBlock)"}, ""][0]
+			let windowsShareUpload = [
+				if !hasLinux {
+					"""
+					      - uses: actions/upload-artifact@v7
+					        with:
+					          name: release-desktop-share
+					          path: \(pagesPrefix)dist/share
+					"""
+				},
+				"",
+			][0]
+			let windowsShareUploadSection = [if windowsShareUpload != "" {"\n\(windowsShareUpload)"}, ""][0]
+
+			let windowsJob = """
+				  build-windows:
+				    runs-on: windows-latest
+				    steps:
+				      - uses: actions/checkout@v7
+				      - uses: bonisoft3/sayt/.github/actions/sayt/install@v\(distribution.#SaytVersion)
+				        with:
+				          version: v\(distribution.#SaytVersion)\(pagesSetup)
+				      - uses: dtolnay/rust-toolchain@stable
+				      - name: Build Windows binary
+				        shell: pwsh
+				        run: |
+				          if (Test-Path scripts/prepare-native.ts) { deno run -A scripts/prepare-native.ts }
+				          $omnishell = if ($env:OMNISHELL_DIR -and (Test-Path $env:OMNISHELL_DIR)) { $env:OMNISHELL_DIR } elseif (Test-Path ../../plugins/omnishell/desktop) { (Resolve-Path ../../plugins/omnishell).Path } else { (mise where github:bonisoft3/omnishell).Trim() }
+				          $buildDir = (Resolve-Path desktop).Path
+				          $tmpStage = $null
+				          if (-not (Test-Path ../../plugins/omnishell/desktop)) {
+				            $tmpStage = Join-Path ([System.IO.Path]::GetTempPath()) ("desktop-" + [System.Guid]::NewGuid().ToString("N"))
+				            New-Item -ItemType Directory -Force -Path $tmpStage | Out-Null
+				            Copy-Item -Recurse -Force desktop/* $tmpStage
+				            Remove-Item -Recurse -Force (Join-Path $tmpStage "target") -ErrorAction SilentlyContinue
+				            $cargoToml = Join-Path $tmpStage "Cargo.toml"
+				            $omSlash = $omnishell.Replace([string][char]92, "/")
+				            (Get-Content $cargoToml -Raw).Replace("../../../plugins/omnishell/desktop/", "$omSlash/desktop/") | Set-Content $cargoToml -Encoding UTF8
+				            $buildDir = $tmpStage
+				          }
+				          try {
+				            Push-Location $buildDir
+				            cargo build --release --bin \(E.code.meta.name)
+				            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+				          } finally {
+				            Pop-Location
+				          }
+				          New-Item -ItemType Directory -Force -Path dist/windows | Out-Null
+				          Copy-Item -Force (Join-Path $buildDir "target/release/\(E.code.meta.name).exe") "dist/windows/\(E.code.meta.name).exe"
+				          if ($tmpStage) { Remove-Item -Recurse -Force $tmpStage }\(windowsShareSection)\(pagesDir)
+				      - uses: actions/upload-artifact@v7
+				        with:
+				          name: release-windows-bin
+				          path: \(pagesPrefix)dist/windows\(windowsShareUploadSection)
+				"""
+
+			let linuxJob = """
+				  build-linux:
+				    runs-on: ubuntu-24.04
+				    steps:
+				      - uses: actions/checkout@v7
+				      - uses: bonisoft3/sayt/.github/actions/sayt/install@v\(distribution.#SaytVersion)
+				        with:
+				          version: v\(distribution.#SaytVersion)\(pagesSetup)
+				      - uses: dtolnay/rust-toolchain@stable
+				      - name: Build Linux binary and desktop share bundle
+				        run: |
+				          if [ -f scripts/prepare-native.ts ]; then deno run -A scripts/prepare-native.ts; fi
+				          OMNISHELL_DIR="${OMNISHELL_DIR:-$( [ -d ../../plugins/omnishell/desktop ] && (cd ../../plugins/omnishell && pwd) || mise where github:bonisoft3/omnishell )}"
+				          PRONTO_DIR="${PRONTO_DIR:-$( [ -d ../../plugins/pronto/bundle ] && (cd ../../plugins/pronto && pwd) || mise where github:bonisoft3/pronto )}"
+				          BUILD_DIR="desktop"
+				          TMP_STAGE=""
+				          if [ ! -d ../../plugins/omnishell/desktop ]; then
+				            TMP_STAGE="$(mktemp -d)"
+				            trap 'rm -rf "${TMP_STAGE}"' EXIT
+				            cp -R desktop/. "${TMP_STAGE}/"
+				            rm -rf "${TMP_STAGE}/target"
+				            python3 -c 'import pathlib, sys; p = pathlib.Path(sys.argv[1]) / "Cargo.toml"; p.write_text(p.read_text().replace("../../../plugins/omnishell/desktop/", sys.argv[2] + "/desktop/"))' "${TMP_STAGE}" "${OMNISHELL_DIR}"
+				            BUILD_DIR="${TMP_STAGE}"
+				          fi
+				          (cd "${BUILD_DIR}" && cargo build --release --bin \(E.code.meta.name))
+				          rm -rf dist/linux dist/share
+				          mkdir -p dist/linux
+				          cp "${BUILD_DIR}/target/release/\(E.code.meta.name)" "dist/linux/\(E.code.meta.name)"
+				          chmod +x "dist/linux/\(E.code.meta.name)"
+				          deno run -A --config "${PRONTO_DIR}/bundle/deno.json" "${PRONTO_DIR}/bundle/native.ts" . --platform desktop-share --omnishell "${OMNISHELL_DIR}" --out dist/share\(pagesDir)
+				      - uses: actions/upload-artifact@v7
+				        with:
+				          name: release-linux-bin
+				          path: \(pagesPrefix)dist/linux
+				      - uses: actions/upload-artifact@v7
+				        with:
+				          name: release-desktop-share
+				          path: \(pagesPrefix)dist/share
+				"""
+
+			let androidJob = """
+				  build-android:
+				    runs-on: ubuntu-24.04
+				    steps:
+				      - uses: actions/checkout@v7
+				      - uses: actions/setup-java@v5
+				        with:
+				          distribution: temurin
+				          java-version: '21'
+				      - uses: bonisoft3/sayt/.github/actions/sayt/install@v\(distribution.#SaytVersion)
+				        with:
+				          version: v\(distribution.#SaytVersion)\(pagesSetup)
+				      - name: Build Android dev-mode APK
+				        run: |
+				          VER="${GITHUB_REF_NAME:-0.0.0-dev}"
+				          VER="${VER#v}"
+				          mkdir -p dist/release
+				          if [ -f scripts/prepare-native.ts ]; then deno run -A scripts/prepare-native.ts; fi
+				          sayt build@android
+				          (cd dist/android && ANDROID_VERSION_NAME="${VER}" ./gradlew :app:assembleDebug --no-daemon)
+				          cp dist/android/app/build/outputs/apk/debug/app-debug.apk "dist/release/\(E.code.meta.name)-${VER}-android-dev.apk"\(pagesDir)
+				      - uses: actions/upload-artifact@v7
+				        with:
+				          name: release-android
+				          path: \(pagesPrefix)dist/release/*
+				"""
+
+			let nativeNeeds = [
+				if hasMacos {"build-macos"},
+				if hasIos {"build-ios"},
+				if hasWindows {"build-windows"},
+				if hasLinux {"build-linux"},
+				if hasAndroid {"build-android"},
+			]
+			let nativeDownloads = strings.Join([
+				for pair in [
+					if hasMacos {{art: "release-macos", dst: "\(pagesPrefix)dist/release"}},
+					if hasIos {{art: "release-ios", dst: "\(pagesPrefix)dist/release"}},
+					if hasAndroid {{art: "release-android", dst: "\(pagesPrefix)dist/release"}},
+					if hasLinux {{art: "release-linux-bin", dst: "\(pagesPrefix)dist/linux"}},
+					if hasWindows {{art: "release-windows-bin", dst: "\(pagesPrefix)dist/windows"}},
+					if hasDesktopArchive {{art: "release-desktop-share", dst: "\(pagesPrefix)share"}},
+				] {
+					"""
+					      - uses: actions/download-artifact@v8
+					        with:
+					          name: \(pair.art)
+					          path: \(pair.dst)
+					"""
+				},
+			], "\n")
+			let linuxChmodStep = [
+				if hasLinux {
+					"""
+					      - run: chmod +x "\(pagesPrefix)dist/linux/\(E.code.meta.name)"
+					"""
+				},
+				"",
+			][0]
+			let linuxChmodSection = [if linuxChmodStep != "" {"\n\(linuxChmodStep)"}, ""][0]
+			let releaseJob = """
+				  github-release:
+				    needs: [\(strings.Join(nativeNeeds, ", "))]
+				    if: startsWith(github.ref, 'refs/tags/v')
+				    runs-on: ubuntu-24.04
+				    steps:
+				      - uses: actions/checkout@v7
+				        with:
+				          fetch-depth: 0
+				\(nativeDownloads)\(linuxChmodSection)
+				      - uses: goreleaser/goreleaser-action@v6
+				        with:
+				          distribution: goreleaser
+				          version: v2.18.3
+				          workdir: \(releaseWorkdir)
+				          args: release --config .goreleaser.native.yaml --clean
+				        env:
+				          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+				"""
+
 			let jobsList = [
 				if hasPages {pagesJob},
 				if hasCloudflare {cloudflareJob},
+				if hasMacos {macosJob},
+				if hasIos {iosJob},
+				if hasWindows {windowsJob},
+				if hasLinux {linuxJob},
+				if hasAndroid {androidJob},
+				if hasNative {releaseJob},
 			]
 			let jobsBody = strings.Join(jobsList, "\n")
+			let contentsPerm = [if hasNative {"write"}, "read"][0]
 
 			".github/workflows/cd.yml": {
 				format: "yaml"
@@ -7535,7 +7921,7 @@ _pgrollDir: "services/database/pgroll"
 					  workflow_dispatch:
 
 					permissions:
-					  contents: read
+					  contents: \(contentsPerm)
 					  pages: write
 					  id-token: write
 
