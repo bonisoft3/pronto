@@ -5,7 +5,7 @@
     "manual": true,
     "build": {
       "additional_contexts": {
-        "plugins_omnishell-runtime-image": "${MONOREPO_COMPOSE_MODE:-docker-image://bonitao/omnishell:0.37.0@sha256:7e3c81ba5c117736c8e9c3cc99f7c238544c4a51fa4bc2ee1a71dcf85bb7452d}${MONOREPO_COMPOSE_MODE:+:plugins_omnishell-runtime-image}"
+        "plugins_omnishell-runtime-image": "${MONOREPO_COMPOSE_MODE:-docker-image://bonitao/omnishell:0.38.0@sha256:e07e94876db31a3fb3aaf77cadb1d6f7bfed7a41051e1a942b3c8c64e7d74b16}${MONOREPO_COMPOSE_MODE:+:plugins_omnishell-runtime-image}"
       },
       "secrets": [],
       "args": {}
