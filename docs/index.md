@@ -6,9 +6,12 @@ Writing an app needs these entries; the rest of this index is for when a gate or
 
 * [Agents](../AGENTS.md) - howto: Start here — time travel, the five languages, the lineage, the stack, the component split, machines, and the loop, in one screen.
 * [Idioms](../idioms/README.md) - howto: One small compiled screen per concept — reduce, forms, fold, machine and time — to copy before reading a full app.
-* [Bootstrap](../skills/pronto-turn/references/bootstrap.md) - howto: the pinned seed phase that makes a repository a pronto consumer module with its sayt wrappers and toolchain.
-* [pronto-turn](../skills/pronto-turn/SKILL.md) - howto: the outer loop an agent drives over a pronto app — scope, sayt verbs, review by consequence, one simplify pass, evidence.
-* [One turn](../commands/turn.md) - howto: the Claude Code command that drives one turn of the outer loop over a problem statement.
+* [Bootstrap](../skills/pronto-change/references/bootstrap.md) - howto: the pinned seed phase that makes a repository a pronto consumer module with its sayt wrappers and toolchain.
+* [pronto-change](../skills/pronto-change/SKILL.md) - howto: the outer loop an agent drives over a pronto app, one change (also called a turn) at a time — scope, sayt verbs, review by consequence, one simplify pass, evidence.
+* [pronto-bugfix](../skills/pronto-bugfix/SKILL.md) - howto: sayt's TDD loop over one defect, from a failing check to one commit.
+* [pronto-sprint](../skills/pronto-sprint/SKILL.md) - howto: the wrap after four changes — brief refresh, journal collection, the whole ledger, a verified release, the harvest.
+* [pronto-epic](../skills/pronto-epic/SKILL.md) - howto: four sprints aimed at one launch — the press release written backwards in `prfaq.md`, then rollout and the campaign in `prfaq/`.
+* [Claude Code commands](../commands/change.md) - howto: `/pronto:change` (alias `/pronto:turn`), `/pronto:bugfix`, `/pronto:sprint` and `/pronto:epic`, thin adapters over the skills.
 
 # Reference
 
@@ -16,7 +19,7 @@ Open one when a gate or a lint names it; the idioms already show what each descr
 
 * [Pronto](../README.md) - concept: A programming language whose source is markdown and whose compiler is an LLM, targeting an architecture in which whole classes of bugs cannot exist.
 * [Philosophy](../PHILOSOPHY.md) - concept: The thesis that software is a loop of moving data, transforming data and updating invariants, and the classical works each part of pronto stands on.
-* [Writing a pronto app](../GUIDE.md) - howto: The app author's tour — starting an app and running a turn, the layout, the build loop, data modelling, screens, i18n, the capability bar, testing and release.
+* [Writing a pronto app](../GUIDE.md) - howto: The app author's tour — starting an app and running a change, the layout, the build loop, data modelling, screens, i18n, the capability bar, testing and release.
 * [Pronto artifact spec](../SPEC.md) - reference: What a conforming brief.md, ir.html and program.cue contain, and the lints that enforce it.
 * [The pronto prelude](../prelude.md) - reference: The component knowledge implicit in every brief-to-ir compilation — entities, durability, pipelines, screens, capability, identity, hatches, the team, the loop, tiers and tests.
 
@@ -73,6 +76,7 @@ How pronto works inside, what it decided and what it superseded.
 * [[container-bridges|Container bridges]] - exposing an application container hatch to Airlock; SMTP recipe and callback ownership.
 * [[isolate-hatches|Isolate hatches]] - a container of another shape: a Workers-format module pronto bundles once and serves with Deno, or as its own Worker on Cloudflare; pronto publishes one, `pronto/pdf`, that renders pdfmake documents.
 * [External effects](decisions/2026-10-03-external-effects.md) - decision, partially built: How a machine reaches outside the cluster — a state invokes an external effect, the interpreter claims a ledger row and enqueues a Graphile job in the transition's commit, mecha's airlock runs the effect's Jessie handler against one declared sink through its Dapr binding, and the outcome returns through the interpreter as the machine's next event.
+* [Units of work](decisions/2026-11-28-units-of-work.md) - decision, accepted: Four units, each closed by one sayt pair and owning one document — a bugfix commits, a change (the old turn) merges and writes the journal, a sprint of four changes releases and rewrites the brief, an epic of four sprints advertises and rewrites `prfaq.md`; replaces [Sprints](decisions/2026-10-29-sprints.md).
 * [Agent onboarding](decisions/2026-10-14-agent-onboarding.md) - decision, partially built: What a cold agent needs to write its first pronto app inside a 128k context — an idioms package shipped and gated with the module, a first generate that compiles a hand-authored program, an author's card under 8k tokens, links that resolve in the mirror, and gates that refuse an app nobody can play.
 * [Machine contracts](decisions/2026-10-15-machine-contracts.md) - decision, partially built: Rules out the races and stalls Truco's review found by construction — steps that hold their players, recorded time and randomness, rules declaring the inputs they read and the fields they write, and an app-independent lint that every event carries what its rules read, no reachable state is stuck, and every projected value fits its column — instead of simulating backends; Z3 deferred until a property needs it.
 * [Releases by content](decisions/2026-10-16-releases-by-content.md) - decision, proposed: Replaces per-file revalidation, verified live-update releases and the edge's content addresses with the third for every target, so a page cannot run files from two deployments, a first visit never restarts, and a tab left open takes each deployment at the least disruptive level its changes allow.

@@ -13,15 +13,16 @@
   "interface": {
     "displayName": "Pronto",
     "shortDescription": "A consequence-based outer loop for Codex.",
-    "longDescription": "Routes mechanical checks to Sayt and consequential design or code decisions to a small, scoped Codex review panel.",
+    "longDescription": "Four units of work — bugfix, change, sprint, epic — that route mechanical checks to Sayt and consequential design or code decisions to a small, scoped Codex review panel.",
     "developerName": "bonisoft3",
     "category": "Development",
     "capabilities": ["Write"],
     "websiteURL": "https://github.com/bonisoft3/pronto",
     "defaultPrompt": [
-      "Use Pronto to implement this slice: ",
-      "Run a Pronto review of this change: ",
-      "Design and deliver this Pronto app change: "
+      "Use Pronto to deliver this change: ",
+      "Fix this Pronto bug and commit: ",
+      "Wrap this Pronto sprint: ",
+      "Write the Pronto epic press release for: "
     ]
   }
 }

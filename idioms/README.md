@@ -18,7 +18,7 @@ Replay any screen with `?clock=manual` and `?seed=`.
 ## Start an app
 
 Bootstrap the app's directory as pronto's
-`skills/pronto-turn/references/bootstrap.md` says; it writes only there and in
+`skills/pronto-change/references/bootstrap.md` says; it writes only there and in
 mise's cache. Copy the authored files, change
 them, and loop until each exits 0:
 
@@ -30,5 +30,5 @@ Then launch it and use it as a person would, play the game or walk the flow,
 and capture what you saw. The app is done when `integrate` exits 0 and using it
 shows what the brief promised: a page written by hand or a test written around
 the handlers is not the app. Rewrite the app's journal with the turn's before and
-after, as the pronto-turn skill says.
+after, as the pronto-change skill says.
 

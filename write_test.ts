@@ -6,7 +6,7 @@ import {
 } from "jsr:@std/assert@1.0.11";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { AGENT_INSTRUCTIONS, writeAgentInstructions } from "./agent-instructions.ts";
+import { AGENT_INSTRUCTIONS, AGENT_REFERENCE, writeAgentInstructions } from "./agent-instructions.ts";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const writer = join(repo, "plugins/pronto/write.ts");
@@ -803,18 +803,32 @@ Deno.test("app-root agent instructions create, preserve, and avoid repeated appe
   try {
     const path = join(app, "AGENTS.md");
     await writeAgentInstructions(app);
-    assertEquals(await Deno.readTextFile(path), `${AGENT_INSTRUCTIONS}\n`);
+    assertEquals(await Deno.readTextFile(path), `${AGENT_INSTRUCTIONS}\n\n${AGENT_REFERENCE}\n`);
+    // An app bootstrapped before the reference paragraph gains it once.
+    await Deno.writeTextFile(path, `${AGENT_INSTRUCTIONS}\n`);
+    await writeAgentInstructions(app);
+    assertEquals(await Deno.readTextFile(path), `${AGENT_INSTRUCTIONS}\n\n${AGENT_REFERENCE}\n`);
     for (const authored of ["", "# App rules\n\nKeep app-specific instructions.", "# App rules\r\n\r\nKeep app-specific instructions.\r\n"]) {
       await Deno.writeTextFile(path, authored);
       await writeAgentInstructions(app);
       const first = await Deno.readTextFile(path);
       assert(first.startsWith(authored), "generation rewrote app-owned instructions");
       assertStringIncludes(first, AGENT_INSTRUCTIONS);
+      assertStringIncludes(first, AGENT_REFERENCE);
       await Deno.utime(path, 1, 1);
       await writeAgentInstructions(app);
       assertEquals(await Deno.readTextFile(path), first);
       assertEquals((await Deno.stat(path)).mtime?.getTime(), 1000);
     }
+    // A superseded wording is replaced in place, not appended beside.
+    const old = "Pronto's reference is `llms.txt` in the installed Pronto source, at `$(mise where github:bonisoft3/pronto)/llms.txt`: the program, screens, gates and the errors each gate prints. Read it before writing `program.cue` or a screen, and search it for a failing gate's message before reading Pronto's source.";
+    await Deno.writeTextFile(path, `# Mine\n\n${AGENT_INSTRUCTIONS}\n\n${old}\n`);
+    await writeAgentInstructions(app);
+    assertEquals(await Deno.readTextFile(path), `# Mine\n\n${AGENT_INSTRUCTIONS}\n\n${AGENT_REFERENCE}\n`);
+    // A CRLF file stays CRLF.
+    await Deno.writeTextFile(path, "# Mine\r\n");
+    await writeAgentInstructions(app);
+    assertEquals(await Deno.readTextFile(path), `# Mine\r\n\r\n${AGENT_INSTRUCTIONS}\r\n\r\n${AGENT_REFERENCE}\r\n`);
   } finally {
     await Deno.remove(app, {recursive: true});
   }

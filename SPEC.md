@@ -14,7 +14,7 @@ Scope: all three artifacts of the review ladder.
 An app directory holds `brief.md` → `ir.html` → `program.cue`, per the
 review ladder in [`README.md`](README.md). This spec defines the first two,
 plus their satellites: `acceptance.md` (transcluded checklist), `DESIGN.md`
-(visual identity), `journal.html` and `journal/` (the turn log), and agent
+(visual identity), `journal.html` and `journal/` (the change log), and agent
 cards under `plugins/pronto/agents/`.
 
 ### DESIGN.md
@@ -45,9 +45,9 @@ directions, and what each token and chrome posture means — in prose.
 ## brief.md
 
 The product-altitude source: a plain markdown file saying what the app is
-today and what the next sprint's turns deliver, in the product's words. The
+today and what the next sprint's changes deliver, in the product's words. The
 compiler reads brief.md; every other rendering of it is presentation. People
-edit it at any time; the sprint wrap rewrites it; a turn never does. The
+edit it at any time; the sprint wrap rewrites it; a change never does. The
 journal carries no requirements: a new requirement is an edit here.
 
 `brief.html` is that presentation: a fixed page the compiler emits beside
@@ -59,21 +59,21 @@ under Subresource Integrity, the admission ir.html's mermaid has. The ladder's
 pages answer with a Content-Security-Policy of their own, not the terminal's.
 An edit goes to brief.md and is current on reload.
 
-### journal.html and journal/: the turn log
+### journal.html and journal/: the change log
 
 `journal.html` is the app's rich HTML log, served at `/docs/journal.html`
-beside `ir.html`. Turns author it; people and models read it for what
-happened, never as state to resume a turn:
+beside `ir.html`. Changes author it; people and models read it for what
+happened, never as state to resume a change:
 
 - **Product-centric `<header>`:** `<header>` always opens with a
   product-centric `<h1>` title (naming the product and what it does for people,
-  never an internal turn or mechanism headline) followed by one paragraph
+  never an internal change or mechanism headline) followed by one paragraph
   saying what the product is, so a reader knows the product before scanning
   the log.
 - **Most recent first:** Below `<header>`, `<article>` entries appear in reverse
   chronological order (newest at the top), recording both product and technical
   achievements.
-- **Dated composition (`journal/`):** Each turn prepends an `<article>` entry
+- **Dated composition (`journal/`):** Each change prepends an `<article>` entry
   showing what changed (before/after screenshots, recordings, diagrams, or gate
   output) and what the product and engineering achieved. Compose larger entries
   and assets from `journal/` using dated filenames (`journal/YYYY-MM-DD-<slug>.html`,
@@ -81,7 +81,18 @@ happened, never as state to resume a turn:
   `/docs/journal/`.
 - **Collection, once a sprint:** The sprint wrap deletes superseded entries and
   their `journal/` files from `HEAD`. Git holds the full history; `HEAD` keeps
-  the subset worth a reader's time. A turn does not collect on its own.
+  the subset worth a reader's time. A change does not collect on its own.
+
+### prfaq.md and prfaq/: the launch
+
+An app that has opened an epic carries `prfaq.md`: the press release and FAQ
+for its next launch, written backwards from that launch in the product's
+words, with no mechanism in it. People edit it at any time; the epic wrap
+rewrites it; a sprint or a change never does. `prfaq/` holds the campaign the
+epic wrap builds from it and from the production release: the landing page
+(`prfaq/index.html`), social cards, screenshots and recordings, and launch
+copy. Every claim in either traces to the press release, and every image is a
+capture of the release.
 
 ### Format
 

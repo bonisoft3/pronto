@@ -90,7 +90,14 @@ The battle chess of the AI era. Built by a third party with no prior knowledge o
 
 Pronto does not need to be installed; just ask your LLM to write code using the bonisoft3/pronto programming language. For example, "Create a minesweeper clone using bonisoft3/pronto as a programming language". Nonetheless, it gets more powerful if you install the Pronto plugin as shown below.
 
-The plugin packages the [`pronto-turn`](skills/pronto-turn/SKILL.md) outer-loop skill and the [`pronto-sprint`](commands/sprint.md) command that runs four turns and a wrap, with a specialized harness and project bootstrap knowledge.
+The plugin packages one skill per unit of work, with a specialized harness and project bootstrap knowledge:
+
+| Unit | The unit you | What it runs | What it updates |
+| --- | --- | --- | --- |
+| [`pronto-bugfix`](skills/pronto-bugfix/SKILL.md) | commit | sayt's TDD loop over one defect, from a failing check to a commit | the commit |
+| [`pronto-change`](skills/pronto-change/SKILL.md) (also `turn`) | merge | one slice end to end: oracle, gates up to `integrate`, review seats, a live walk | `journal.html` |
+| [`pronto-sprint`](skills/pronto-sprint/SKILL.md) | release | four changes and a wrap that walks the whole ledger and cuts a release | `brief.md` |
+| [`pronto-epic`](skills/pronto-epic/SKILL.md) | advertise | four sprints aimed at one launch, written backwards as a press release | `prfaq.md` and the campaign in `prfaq/` |
 
 **Antigravity (`agy`):**
 
@@ -128,7 +135,7 @@ As we go down the hops, things become less probabilistic. LLM interpretation giv
 
 Every box, arrow and sketch in `ir.html` carries an ID the CUE points back at, and a checker enforces the bijection. These IDs are Pronto's sourcemaps: they map design objects rather than lines, and they guide code evolution, forcing diffs where it matters most.
 
-While the brief is the spec that gets refined into code, the journal collects the evidence of success. Pronto plugins define workflows for LLMs to code in Pronto and communicate their progress. You do not need to use them; your LLM can figure out what flow is best. But Pronto gets more effective following the predefined patterns in `pronto:sprint`, which yield journal entries with reports of progress.
+While the brief is the spec that gets refined into code, the journal collects the evidence of success. Pronto plugins define workflows for LLMs to code in Pronto and communicate their progress. You do not need to use them; your LLM can figure out what flow is best. But Pronto gets more effective following the predefined units: each change yields a journal entry with its evidence, each sprint rewrites the brief and cuts a release, and each epic turns a press release written before the work into the campaign that announces it.
 
 ## The unified lattice
 

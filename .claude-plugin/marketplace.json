@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "bonisoft3-pronto",
-  "description": "The outer loop, plus the third-party plugins a turn borrows — pinned, because nothing here ships with them",
+  "description": "The outer loop, plus the third-party plugins a change borrows — pinned, because nothing here ships with them",
   "owner": {
     "name": "bonisoft3",
     "url": "https://www.bonisoft3.com/"
@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "pronto",
-      "description": "The outer loop. Drives one turn of design, the sayt TDD loop, and review, routing each obligation to the budget that can settle it.",
+      "description": "The outer loop in four units: a bugfix you commit, a change (turn) you merge, a sprint you release and an epic you advertise, each routing every obligation to the gate or review that can settle it.",
       "version": "1.18.0",
       "author": {
         "name": "bonisoft3",
@@ -27,7 +27,7 @@
     },
     {
       "name": "frontend-design",
-      "description": "Distinctive, production-grade frontend interfaces. The turn and designer seat borrow it for visual direction; review remains grounded in ir.html and the token scale.",
+      "description": "Distinctive, production-grade frontend interfaces. The change, the epic's campaign and the designer seat borrow it for visual direction; review remains grounded in ir.html and the token scale.",
       "version": "1.1.0",
       "author": {
         "name": "Prithvi Rajasekaran & Alexander Bricken"

@@ -37,7 +37,7 @@ Every stall falls into one of five classes. Each section below closes one.
 Truco is a reference app. It has a 1.4 MB shell, mecha machines, online play
 and seven handlers. An agent copying idioms from it pays for all of that. The
 mirror also pins `pronto@v0.9.1` while
-[bootstrap](../../skills/pronto-turn/references/bootstrap.md) installs
+[bootstrap](../../skills/pronto-change/references/bootstrap.md) installs
 v0.12.0. The first `generate` error was a `note` field v0.12.0 requires on
 every handler and truco never shows. The `text` and `int` field types it
 copied are older spellings too.
@@ -176,7 +176,7 @@ The runs after sections 1–4 shipped found three more stalls, each built:
   verbs green, the app used as a person would, screenshots, and the app's
   journal rewritten last from that evidence. The journal is a log for
   people, never state a turn resumes from
-  ([pronto-turn](../../skills/pronto-turn/SKILL.md), step 5).
+  ([pronto-turn](../../skills/pronto-change/SKILL.md), step 5).
 - **The references were read before a line was written.** The
   [index](../index.md) files README, GUIDE, SPEC and the prelude under
   Reference, opened when a gate names one, and `AGENTS.md` says so first.

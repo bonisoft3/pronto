@@ -1,7 +1,7 @@
 {
   "name": "pronto",
   "version": "1.18.0",
-  "description": "The outer loop. Drives one turn of design, the sayt TDD loop, and review, routing each obligation to the budget that can settle it.",
+  "description": "The outer loop in four units: a bugfix you commit, a change (turn) you merge, a sprint you release and an epic you advertise, each routing every obligation to the gate or review that can settle it.",
   "agents": [
     "./agents/pipeline-designer.md",
     "./teams/seats/product.md",

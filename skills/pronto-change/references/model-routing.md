@@ -6,7 +6,7 @@ implementation, or review that survives those commands.
 ## Phase defaults
 
 These are Pronto's routing choices, not a claim that a skill can switch the
-running conversation's model. Phase numbers also apply to Claude's turn command.
+running conversation's model. Phase numbers also apply to Claude's change command.
 
 | Phase / Rung | Codex | Claude | Agy |
 | --- | --- | --- | --- |
@@ -83,7 +83,7 @@ of claiming the phase ran on another model.
 
 ## Budget
 
-The portable turn runs one lead and launches each selected review seat
+The portable change runs one lead and launches each selected review seat
 (`product`, `architect`, `engineer`, `qa`) as a **background subagent** the
 moment its rung's mechanical gate turns green, continuing immediately to the
 next rung while the seat reviews in parallel. By the time downstream work is

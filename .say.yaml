@@ -248,9 +248,9 @@ say:
     # where it names one.
     shared:
       - pattern: '(?:#Version: +"|Pronto \*\*|"name": "pronto",\s+(?:"description": "[^"]+",\s+)?"version": ")(?<v>\d+\.\d+\.\d+)'
-        files: [distribution/config.cue, skills/pronto-turn/references/bootstrap.md, plugin.json, .claude-plugin/plugin.json, .claude-plugin/marketplace.json, .codex-plugin/plugin.json]
+        files: [distribution/config.cue, skills/pronto-change/references/bootstrap.md, plugin.json, .claude-plugin/plugin.json, .claude-plugin/marketplace.json, .codex-plugin/plugin.json]
       - pattern: '(?:#SaytVersion: +"|Sayt \*\*|bonisoft3/sayt/v)(?<v>\d+\.\d+\.\d+)'
-        files: [distribution/config.cue, skills/pronto-turn/references/bootstrap.md]
+        files: [distribution/config.cue, skills/pronto-change/references/bootstrap.md]
     rulemap:
       omnishell-bundle:
         priority: -2

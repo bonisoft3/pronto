@@ -2,7 +2,7 @@
 // The outer loop's checkable budget, levied on the loop itself.
 //
 // Checking is mechanical and total (docs/compiler.md, "The bijection"). The
-// turn command and its workflow scripts are prose an agent reads, so nothing
+// change command and its workflow scripts are prose an agent reads, so nothing
 // downstream would notice a verb that does not exist, an agentType naming no
 // card, or a phase title the progress tree never groups under. Those are all
 // checkable, so they are checked here rather than left to review.
@@ -30,7 +30,7 @@ const VERBS = new Set([
 /**
  * What a command's prose commits it to, and the tool that makes it possible. A
  * grant naming a tool under a pattern — `Bash(sayt:*)` — does not satisfy a
- * command that drives a toolchain, which is how a turn dies at its first `git`.
+ * command that drives a toolchain, which is how a change dies at its first `git`.
  */
 const NEEDS: [(text: string) => boolean, string][] = [
   [(t) => saytVerbs(t).length > 0 || /`(?:git|docker|deno|gh|just|mise|npm|pnpm|bun)\s/.test(t) ||
@@ -41,7 +41,7 @@ const NEEDS: [(text: string) => boolean, string][] = [
   [(t) => /\bAgent tool\b/.test(t) || /dispatch the `[^`]+` agent/.test(t), "Agent"],
 ];
 
-/** The inner loop's surfaces. A turn that codes without naming these is not driving sayt. */
+/** The inner loop's surfaces. A change that codes without naming these is not driving sayt. */
 const INNER_LOOP = ["sayt:tdd", "sayt:sayt-dev-loop"];
 
 /** Globals a workflow script may not touch: they throw at runtime because they would break resume. */
@@ -201,13 +201,13 @@ export function checkCommands(fails: Failure[]): number {
     }
   }
 
-  const turn = read("commands/turn.md");
-  if (turn === null) {
-    fails.push({ where: "commands/turn.md", want: "the turn command", got: "absent" });
+  const change = read("commands/change.md");
+  if (change === null) {
+    fails.push({ where: "commands/change.md", want: "the change command", got: "absent" });
   } else {
     for (const surface of INNER_LOOP) {
-      if (!turn.includes(surface)) {
-        fails.push({ where: "commands/turn.md", want: `names ${surface}`, got: "absent" });
+      if (!change.includes(surface)) {
+        fails.push({ where: "commands/change.md", want: `names ${surface}`, got: "absent" });
       }
     }
   }

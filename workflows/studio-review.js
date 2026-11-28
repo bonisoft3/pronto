@@ -7,7 +7,7 @@ export const meta = {
   ],
 }
 
-// The reviewable budget of one turn. Each of the four seats owns a distinct
+// The reviewable budget of one change. Each of the four seats owns a distinct
 // rung surface and gates it right after that rung's mechanical verb pair turns
 // green; the brief's team (squad, studio, arcade, ops) sets the business bar.
 // Callers pass args.seat (e.g. 'architect' at Rung 2) or args.seats, or omit
@@ -106,7 +106,7 @@ const reviewed = await pipeline(
         `owns the rest and will say so itself.\n\n` +
         `A finding is BLOCKING only when you can name the invariant that must hold and the ` +
         `evidence that it does not. Anything you merely dislike is advisory.\n\n` +
-        `If your surface is untouched by this turn, that is outcome nothing_to_report and it ` +
+        `If your surface is untouched by this change, that is outcome nothing_to_report and it ` +
         `is a good result. If you needed to look at something you could not reach, that is ` +
         `could_not_look and you must name what stopped you. Never report one as the other.`,
       { label: `seat:${seat}`, phase: 'Seats', agentType: `pronto:${seat}`, schema: FINDINGS, ...seatRoute(seat) },
@@ -114,7 +114,7 @@ const reviewed = await pipeline(
   (review, seat) => {
     // A seat that died and a seat that found nothing are different results, and
     // a shape that reports both as an empty finding list is the conflation the
-    // turn's own report forbids. The outcome rides along so the turn can tell
+    // change's own report forbids. The outcome rides along so the change can tell
     // a quiet surface from one nobody looked at.
     if (!review) return seatResult(seat, 'died', 'no result')
     // Findings are evidence the seat looked, whatever outcome it claims; dropping

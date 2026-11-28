@@ -150,7 +150,7 @@ in the monorepo's module and imports HEAD. The mirror's module,
 `.mirror/cue.mod/module.cue`, declares `github.com/bonisoft3/<app>` and
 requires the platform's modules at the releases that resolve them from the
 registry. A pronto release can carry a tool version that lags its CUE module
-([[../skills/pronto-turn/references/bootstrap|bootstrap]] says why). The two
+([[../skills/pronto-change/references/bootstrap|bootstrap]] says why). The two
 pins are related, not equal: `apps/platform_pins.nu check` holds each
 installed app's platform tools to what bootstrap writes, requires each in the
 mirror's module within its major and no older than the tool. It also refuses

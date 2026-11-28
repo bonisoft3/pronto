@@ -1,30 +1,39 @@
 ---
 type: howto
 title: Writing a pronto app
-description: The app author's tour — starting an app and running a turn, the layout, the build loop, data modelling, screens, i18n, the capability bar, testing and release.
+description: The app author's tour — starting an app and running a change, the layout, the build loop, data modelling, screens, i18n, the capability bar, testing and release.
 ---
 
 # Writing a pronto app
 
-The author's tour of one app, from the first turn to a release. What a
+The author's tour of one app, from the first change to a release. What a
 conforming `brief.md`, `ir.html` and `program.cue` contain is
 [`SPEC.md`](SPEC.md); the component knowledge every compile assumes is
 [`prelude.md`](prelude.md); a screen, in detail, is omnishell's
 [`GUIDE.md`](https://github.com/bonisoft3/omnishell/blob/v0.37.0/GUIDE.md), and every attribute it may carry is
 omnishell's [`REFERENCE.md`](https://github.com/bonisoft3/omnishell/blob/v0.37.0/REFERENCE.md).
 
-## Starting an app and running a turn
+## Starting an app and running a change
 
 Pronto is a CUE module and a source distribution, not a CLI; the agent plugin
 carries the installation knowledge, and the
-[bootstrap contract](skills/pronto-turn/references/bootstrap.md) is the seed
+[bootstrap contract](skills/pronto-change/references/bootstrap.md) is the seed
 phase that ends in `./saytw setup`, `doctor`, `generate` and `lint`.
 
-Everything after that is a **turn**: the [`pronto-turn`](skills/pronto-turn/SKILL.md)
-skill on every host, [`commands/turn.md`](commands/turn.md) in Claude Code. A
-turn routes each obligation to the budget that can decide it — checkable to a
-sayt verb, reviewable to a seat — and each step ends in a verdict. It writes no
-state file: the tree is the state, and re-running the turn resumes it.
+Everything after that runs in four units, each a skill on every host and a
+command in Claude Code:
+
+| Unit | The unit you | Skill | Claude Code |
+|---|---|---|---|
+| bugfix | commit | [`pronto-bugfix`](skills/pronto-bugfix/SKILL.md) | [`/pronto:bugfix`](commands/bugfix.md) |
+| change (older name: turn) | merge | [`pronto-change`](skills/pronto-change/SKILL.md) | [`/pronto:change`](commands/change.md), alias [`/pronto:turn`](commands/turn.md) |
+| sprint, four changes | release | [`pronto-sprint`](skills/pronto-sprint/SKILL.md) | [`/pronto:sprint`](commands/sprint.md) |
+| epic, four sprints | advertise | [`pronto-epic`](skills/pronto-epic/SKILL.md) | [`/pronto:epic`](commands/epic.md) |
+
+A change routes each obligation to the budget that can decide it — checkable
+to a sayt verb, reviewable to a seat — and each step ends in a verdict. It
+writes no state file: the tree is the state, and re-running the change resumes
+it.
 
 ## The layout
 
@@ -32,8 +41,9 @@ An app is one directory. What you author:
 
 | File | What it is |
 |---|---|
-| `brief.md` | the product-altitude source: what the app is today and the next sprint's turns; rewritten at the sprint wrap, edited by people at any time (`brief.html`, a fixed emitted page, renders it in the browser) |
-| `journal.html`, `journal/*` | the reverse-chronological turn log, authored by turns and read by people and models (dated entries and assets in `journal/`, collected at the sprint wrap) |
+| `brief.md` | the product-altitude source: what the app is today and the next sprint's changes; rewritten at the sprint wrap, edited by people at any time (`brief.html`, a fixed emitted page, renders it in the browser) |
+| `journal.html`, `journal/*` | the reverse-chronological change log, authored by changes and read by people and models (dated entries and assets in `journal/`, collected at the sprint wrap) |
+| `prfaq.md`, `prfaq/*` | the epic's press release and FAQ, written backwards from the launch, and the campaign built from it (landing page, social cards, screenshots, launch copy); rewritten at the epic wrap |
 | `ir.html`, `ir/*.html` | the engineering design doc, pinned per compile (optionally composed from `ir/*.html` fragments) |
 | `acceptance.md` | the flat checklist whose `{#accept-…}` ids every test and path cites |
 | `DESIGN.md` | the design block in its frontmatter, the argument in its body |
@@ -56,10 +66,12 @@ what it derives from and run the writer. `.pronto/` is the compiler's own record
 and is committed: `manifest.json`, `identity.json` (see [Identity](#identity)),
 `cel.json`, `facts.json`, `seeds.json`.
 
-Generation also creates the app-root `AGENTS.md`, or appends Pronto’s file-discovery
-instruction once while preserving existing app-specific content. This file stays
+Generation also creates the app-root `AGENTS.md`, or appends Pronto’s two
+paragraphs once while preserving existing app-specific content: the
+file-discovery instruction, and where Pronto's reference `llms.txt` is. A
+reworded paragraph replaces its earlier wording in place. This file stays
 app-owned and outside the generated-file manifest; existing apps receive the
-instruction on their next generation after upgrading Pronto.
+paragraphs on their next generation after upgrading Pronto.
 
 ## Document splash
 
