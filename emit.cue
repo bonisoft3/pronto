@@ -8101,8 +8101,12 @@ _pgrollDir: "services/database/pgroll"
 				      - run: sayt verify@cloudflare --target="$(cat dist/cloudflare/origin.txt)"\(pagesDir)
 				"""
 
+			let nativeBuildIf = "(startsWith(github.ref, 'refs/tags/v') && endsWith(github.ref, '.0.0') && github.ref != 'refs/tags/v0.0.0') || (github.event_name == 'workflow_dispatch' && inputs.native == true)"
+			let nativeReleaseIf = "startsWith(github.ref, 'refs/tags/v') && ((endsWith(github.ref, '.0.0') && github.ref != 'refs/tags/v0.0.0') || (github.event_name == 'workflow_dispatch' && inputs.native == true))"
+
 			let macosJob = """
 				  build-macos:
+				    if: \(nativeBuildIf)
 				    runs-on: macos-15
 				    steps:
 				      - uses: actions/checkout@v7
@@ -8124,6 +8128,7 @@ _pgrollDir: "services/database/pgroll"
 
 			let iosJob = """
 				  build-ios:
+				    if: \(nativeBuildIf)
 				    runs-on: macos-15
 				    steps:
 				      - uses: actions/checkout@v7
@@ -8176,6 +8181,7 @@ _pgrollDir: "services/database/pgroll"
 
 			let windowsJob = """
 				  build-windows:
+				    if: \(nativeBuildIf)
 				    runs-on: windows-latest
 				    steps:
 				      - uses: actions/checkout@v7
@@ -8257,6 +8263,7 @@ _pgrollDir: "services/database/pgroll"
 
 			let linuxJob = """
 				  build-linux:
+				    if: \(nativeBuildIf)
 				    runs-on: ubuntu-24.04
 				    steps:
 				      - uses: actions/checkout@v7
@@ -8297,6 +8304,7 @@ _pgrollDir: "services/database/pgroll"
 
 			let androidJob = """
 				  build-android:
+				    if: \(nativeBuildIf)
 				    runs-on: ubuntu-24.04
 				    steps:
 				      - uses: actions/checkout@v7
@@ -8360,7 +8368,7 @@ _pgrollDir: "services/database/pgroll"
 			let releaseJob = """
 				  github-release:
 				    needs: [\(strings.Join(nativeNeeds, ", "))]
-				    if: startsWith(github.ref, 'refs/tags/v')
+				    if: \(nativeReleaseIf)
 				    runs-on: ubuntu-24.04
 				    steps:
 				      - uses: actions/checkout@v7
@@ -8389,6 +8397,19 @@ _pgrollDir: "services/database/pgroll"
 			]
 			let jobsBody = strings.Join(jobsList, "\n")
 			let contentsPerm = [if hasNative {"write"}, "read"][0]
+			let dispatchBlock = [
+				if hasNative {
+					"""
+					  workflow_dispatch:
+					    inputs:
+					      native:
+					        description: "Build native installers and mobile assets"
+					        type: boolean
+					        default: false
+					"""
+				},
+				"  workflow_dispatch:",
+			][0]
 
 			".github/workflows/cd.yml": {
 				format: "yaml"
@@ -8403,7 +8424,8 @@ _pgrollDir: "services/database/pgroll"
 					#
 					# Pages bundles use the repository's path prefix and a 404 document
 					# for deep links. Cloudflare publishes its Worker and verifies the
-					# deployed origin.
+					# deployed origin. Native builds and GitHub releases run on major
+					# version tags (`v*.0.0`) or workflow_dispatch with `native=true`.
 
 					name: cd
 
@@ -8411,7 +8433,7 @@ _pgrollDir: "services/database/pgroll"
 					  push:
 					    tags:
 					      - 'v*'
-					  workflow_dispatch:
+					\(dispatchBlock)
 
 					permissions:
 					  contents: \(contentsPerm)
