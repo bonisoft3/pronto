@@ -30,7 +30,7 @@ import { SEED_TYPES } from './edge-blobs.ts'
 import { releaseEvents } from './edge-events.ts'
 import { builtRelease, deployedRelease, holdIceServers, releasedIceServers } from './edge-ice.ts'
 import { migrateKeptDirectory, previousDeployment, rollbackRefusedMigration } from './publish-edge-state.ts'
-import { keptJwtSecrets, releaseRefusals, selectedRouteKeys, validateJwtMode } from './publish-edge-secrets.ts'
+import { keptJwtSecrets, missingDispatcherSecrets, releaseRefusals, selectedRouteKeys, validateJwtMode } from './publish-edge-secrets.ts'
 import { prepareStorage } from './publish-edge-storage.ts'
 import { releaseJwtSecret } from './edge-jwt.ts'
 import { releaseSealKey } from './edge-seal.ts'
@@ -230,15 +230,10 @@ if (airlock) {
   // invents one, and a first deploy without it would run every effect keyless.
   // A provider's key is any one of the names tsbifrost reads for it; a routed
   // one's, only where the AI setting this publish carries selects its route.
-  const absent = airlock.secrets.filter(name => !Deno.env.get(name))
-  const keyed = [...airlock.providers, ...selectedRouteKeys(airlock.routes, name => Deno.env.get(name))]
-  const unkeyed = keyed.filter(names => !names.some(name => Deno.env.get(name)))
-  if (absent.length || unkeyed.length) {
-    const dispatcher = path.join(out, airlock.deployment)
-    const held = await previousVersion(dispatcher) === null ? [] : (JSON.parse(await runWrangler(['secret', 'list', '--config', dispatcher, '--format', 'json'])) as { name: string }[]).map(b => b.name)
-    const missing = [...absent.filter(name => !held.includes(name)), ...unkeyed.filter(names => !names.some(name => held.includes(name))).map(names => names.join(' or '))]
-    if (missing.length) fail(`the dispatcher needs ${missing.join(', ')}: set them in the environment of this publish, or on the deployed ${airlock.queue} Worker`)
-  }
+  const dispatcher = path.join(out, airlock.deployment)
+  const missing = await missingDispatcherSecrets(airlock, name => Deno.env.get(name), async () =>
+    await previousVersion(dispatcher) === null ? [] : (JSON.parse(await runWrangler(['secret', 'list', '--config', dispatcher, '--format', 'json'])) as { name: string }[]).map(b => b.name))
+  if (missing.length) fail(`the dispatcher needs ${missing.join(', ')}: set them in the environment of this publish, or on the deployed ${airlock.queue} Worker`)
 }
 // The seal key a secret field is sealed to: the dispatcher's private half, the
 // object's public half, from this publish's environment or already deployed,

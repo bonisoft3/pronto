@@ -12,6 +12,7 @@ import { pathToFileURL } from "node:url";
 import { admitsReaderImages, verifyHttp, type EdgeHints, type EdgeRoute } from "./http-sweep.ts";
 import { verifyBrowser } from "./browser-sweep.ts";
 import { dispatcherSecrets, requireSecrets, wranglerSecretNames } from "./secrets.ts";
+import { appManifest, conversionsFlag } from "../bundle/edge-conversions.ts";
 
 function parseArgs(args: string[]) {
   const flags: Record<string, string> = {};
@@ -189,12 +190,8 @@ export function airlockTarget(name: string, configPath: string, built: string | 
 
 /** The dispatcher Worker's secret names against those its effects declare; compose refuses
  * to start without them and the GCP release checks Secret Manager. */
-async function verifyEdgeSecrets(appDir: string, mecha: string, name: string | undefined) {
-  const manifest = await Deno.readTextFile(path.join(appDir, "services/airlock/effects.json")).catch((e) => {
-    if (e instanceof Deno.errors.NotFound) return undefined;
-    throw e;
-  });
-  if (manifest === undefined) return;
+async function verifyEdgeSecrets(appDir: string, mecha: string, name: string | undefined, manifest: string | null) {
+  if (manifest === null) return;
   const { routedSettings } = await import(pathToFileURL(path.join(mecha, "services/airlock/ai-models.ts")).href);
   const { ai } = JSON.parse(await Deno.readTextFile(path.join(appDir, "shell/shell.json")));
   const declared = dispatcherSecrets(manifest, routedSettings(ai, "cloudflare"));
@@ -235,13 +232,16 @@ export async function main(argv = Deno.args) {
   }
   // A name given empty or malformed is refused before anything is asked.
   if ("name" in flags && !WORKER_NAME.test(flags.name)) throw new Error(`--name ${JSON.stringify(flags.name)} is no Worker name`);
+  const conversions = conversionsFlag(flags.conversions ?? Deno.env.get("SAY_VERIFY_ARGS_CONVERSIONS"));
+  if (conversions === "off" && platform !== "cloudflare") throw new Error(`--conversions off is a cloudflare deployment's, not ${platform}'s`);
+  const manifest = platform === "cloudflare" ? await appManifest(appDir, conversions) : null;
   const targetUrl = await resolveTargetUrl(appDir, platform, flags);
 
   console.log(`Verifying deployment at ${targetUrl} (platform: ${platform})`);
   const startTime = Date.now();
 
   if (platform === "cloudflare") {
-    await verifyEdgeSecrets(appDir, mechaRoot(flags), flags.name);
+    await verifyEdgeSecrets(appDir, mechaRoot(flags), flags.name, manifest);
   }
 
   const hints = await loadHints(appDir, platform);

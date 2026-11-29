@@ -7,6 +7,7 @@ import * as path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { bridgeBinding, bridgeBuild, bridgeDockerfile, bridgeNames, clusterBridges, isolateWorkerName, onCloudflare, writeIsolateWorker } from './edge-bridges.ts'
 import { dispatcherSecrets } from '../verify/secrets.ts'
+import { type Conversions, deploymentManifest } from './edge-conversions.ts'
 import { PRONTO_RUNTIME_CLOUDFLARE_WORKER_COMPATIBILITY_DATE } from './cloudflare-runtime.ts'
 
 interface Config {
@@ -51,7 +52,7 @@ export function dispatcherName(host: string): string {
 const read = async (file: string) => JSON.parse(await Deno.readTextFile(file)) as Config
 
 
-export async function writeEdgeDispatcher(out: string, mecha: string, app: string, ai: unknown): Promise<AirlockRelease> {
+export async function writeEdgeDispatcher(out: string, mecha: string, app: string, ai: unknown, conversions: Conversions = 'on'): Promise<AirlockRelease> {
   const main = path.join(out, 'wrangler.jsonc')
   let hostFile = main
   try {
@@ -76,7 +77,8 @@ export async function writeEdgeDispatcher(out: string, mecha: string, app: strin
   }
   const providers = providerKeyGroups(ai, 'cloudflare')
   const routes = routedSettings(ai, 'cloudflare')
-  const secrets = dispatcherSecrets(await Deno.readTextFile(path.join(app, 'services/airlock/effects.json')), routes)
+  const effectsManifest = deploymentManifest(await Deno.readTextFile(path.join(app, 'services/airlock/effects.json')), conversions)
+  const secrets = dispatcherSecrets(effectsManifest, routes)
   const mechaEdge = (file: string) => {
     const rel = path.relative(path.join(out, 'src'), path.join(mecha, 'packages/mecha-edge/src', file)).replaceAll('\\', '/')
     return rel.startsWith('.') ? rel : `./${rel}`
@@ -145,7 +147,7 @@ ${classes.join('')}`)
       exports: Object.fromEntries(bridges.map(b => [bridgeNames(b.name).className, { type: 'durable-object', storage: 'sqlite' }])),
     } : {}),
   }, null, 2) + '\n')
-  const manifest = JSON.parse(await Deno.readTextFile(path.join(app, 'services/airlock/effects.json'))) as { effects: Record<string, { secretFields?: string[] }> }
+  const manifest = JSON.parse(effectsManifest) as { effects: Record<string, { secretFields?: string[] }> }
   const seal = Object.values(manifest.effects).some(e => (e.secretFields ?? []).length > 0)
   const release: AirlockRelease = { queue, deployment: 'airlock/wrangler.jsonc', secrets, providers, routes, containers: bridges.map(b => b.name), isolates: isolates.map(i => i.deployment), seal }
   await Deno.writeTextFile(path.join(out, 'src/airlock.json'), JSON.stringify(release))

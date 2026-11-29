@@ -380,8 +380,11 @@ other piece is named after it — `<worker>-airlock` and its queue, the R2
 bucket `<worker>-mecha-objects`, `<worker>-database`, the renderer, reader,
 query and compute Workers — so two names are two deployments with their own
 data. `sayt verify@cloudflare --name=<worker>` asks that deployment's airlock
-for its secrets. A name given empty or outside `^[a-z0-9][a-z0-9-]{0,62}$` is
-refused by `edge.ts` and `verify.ts` before they read the app. An app names its
+for its secrets. `--conversions=off` releases and verifies a deployment that
+reports no conversions, a sandbox's
+([[component-contracts#conversions-metaadsbuyconversions|conversions]]). A
+name given empty or outside `^[a-z0-9][a-z0-9-]{0,62}$` is refused by
+`edge.ts` and `verify.ts` before they read the app. An app names its
 deployments as platforms of its own, in a hand-written `.say.cue` beside the
 generated `.say.yaml` that runs the cloudflare rule's commands with these
 flags set (`release@staging`, say). The tree names no realm subdomain's

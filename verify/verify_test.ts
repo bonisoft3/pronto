@@ -190,3 +190,26 @@ Deno.test("verify refuses a Worker name given empty or malformed before asking a
     await assertRejects(() => main([".", "--target=https://app.example.com", `--name=${name}`]), Error, "is no Worker name");
   }
 });
+
+// Staging's verify asked for the conversion keys its publish no longer holds.
+Deno.test("verify reads --conversions as the flag or SAY_VERIFY_ARGS_CONVERSIONS, and refuses what it cannot honour", async () => {
+  const app = await Deno.makeTempDir();
+  const original = Deno.env.get("SAY_VERIFY_ARGS_CONVERSIONS");
+  try {
+    for (const value of ["", "true", "OFF"]) {
+      await assertRejects(() => main([app, "--target=https://app.example.com", `--conversions=${value}`]), Error, "--conversions must be on or off");
+    }
+    await assertRejects(() => main([app, "--target=https://app.example.com", "--platform=k8s", "--conversions=off"]), Error, "is a cloudflare deployment's, not k8s's");
+    Deno.env.set("SAY_VERIFY_ARGS_CONVERSIONS", "off");
+    await assertRejects(() => main([app, "--target=https://app.example.com", "--platform=pages"]), Error, "is a cloudflare deployment's, not pages's");
+    // No effects.json, then one without conversions.
+    await assertRejects(() => main([app, "--target=https://app.example.com", "--platform=cloudflare"]), Error, "declares no conversions to turn off");
+    await Deno.mkdir(`${app}/services/airlock`, { recursive: true });
+    await Deno.writeTextFile(`${app}/services/airlock/effects.json`, JSON.stringify({ effects: { pay: { secrets: ["PAY_KEY"] } } }));
+    await assertRejects(() => main([app, "--target=https://app.example.com", "--platform=cloudflare"]), Error, "declares no conversions to turn off");
+  } finally {
+    if (original !== undefined) Deno.env.set("SAY_VERIFY_ARGS_CONVERSIONS", original);
+    else Deno.env.delete("SAY_VERIFY_ARGS_CONVERSIONS");
+    await Deno.remove(app, { recursive: true });
+  }
+});

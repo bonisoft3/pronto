@@ -32,6 +32,21 @@ export function selectedRouteKeys(routes: Record<string, Record<string, string[]
   })
 }
 
+/** The dispatcher's secrets (edge-dispatcher.ts's airlock.json) neither this
+ * publish carries nor the deployed dispatcher holds, a provider's as the
+ * names any one of which serves; `held` is asked only when one is absent. */
+export async function missingDispatcherSecrets(
+  airlock: { secrets: string[]; providers: string[][]; routes: Record<string, Record<string, string[][]>> },
+  carried: (name: string) => string | undefined,
+  held: () => Promise<string[]>,
+): Promise<string[]> {
+  const absent = airlock.secrets.filter(name => !carried(name))
+  const unkeyed = [...airlock.providers, ...selectedRouteKeys(airlock.routes, carried)].filter(names => !names.some(name => carried(name)))
+  if (!absent.length && !unkeyed.length) return []
+  const names = await held()
+  return [...absent.filter(name => !names.includes(name)), ...unkeyed.filter(group => !group.some(name => names.includes(name))).map(group => group.join(' or '))]
+}
+
 /** What the program refuses to this release and the local stack accepts
  * (pronto's #conversionPlan and #eventsPlan), as edge.ts carried it into <out>. */
 export async function releaseRefusals(out: string): Promise<string[]> {

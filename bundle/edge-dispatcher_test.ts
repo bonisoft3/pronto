@@ -3,6 +3,8 @@ import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { renderEffects } from './edge-effects.ts'
 import { dispatcherName, writeEdgeDispatcher } from './edge-dispatcher.ts'
+import { conversionsFlag, deploymentManifest } from './edge-conversions.ts'
+import { missingDispatcherSecrets } from './publish-edge-secrets.ts'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const mecha = path.join(root, 'libraries/mecha')
@@ -74,6 +76,67 @@ Deno.test("an AI setting is the dispatcher's secret, and its route's key is the 
   } finally {
     await Deno.remove(out, { recursive: true })
   }
+})
+
+// Staging's Stripe test orders would land at Google and Meta as purchases,
+// and its publish refused for want of their keys; a placeholder key would
+// pass that refusal and send anyway. Off, the deployment holds no
+// conversion effect to run: the object settles each not deployed, as
+// release@docker does, and the publish asks for neither key.
+Deno.test('a deployment with conversions off needs neither key, and one with them on still refuses without them', async () => {
+  const { undeployed } = await import(`file://${mecha}/services/airlock/reentry.ts`)
+  const { ai } = JSON.parse(await Deno.readTextFile(path.join(snapcards, 'shell/shell.json')))
+  const conversionKeys = ['GOOGLE_DATA_MANAGER_KEY', 'META_CAPI_TOKEN']
+  const build = async (conversions: 'on' | 'off') => {
+    const out = await Deno.makeTempDir()
+    try {
+      await Deno.mkdir(path.join(out, 'src'))
+      await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({ name: 'snapcards', durable_objects: { bindings: [{ name: 'CLUSTER', class_name: 'Cluster' }] } }))
+      const release = await writeEdgeDispatcher(out, mecha, snapcards, ai, conversions)
+      const { effects, declarations } = await renderEffects('snapcards', snapcards, mecha, out, conversions)
+      await Deno.writeTextFile(path.join(out, 'src/effect-declarations.js'), declarations)
+      const { default: declared } = await import(`file://${out}/src/effect-declarations.js`)
+      return { release, declared, effects }
+    } finally {
+      await Deno.remove(out, { recursive: true })
+    }
+  }
+  const on = await build('on')
+  const off = await build('off')
+  for (const key of conversionKeys) {
+    assert.ok(on.release.secrets.includes(key))
+    assert.ok(!off.release.secrets.includes(key))
+  }
+  assert.deepEqual(off.release.secrets, on.release.secrets.filter((name: string) => !conversionKeys.includes(name)))
+  // The publish carries every other secret, each AI setting on its cloudflare
+  // route, and the dispatcher holds none.
+  const carried = (secrets: string[]) => (name: string) => !secrets.includes(name) || conversionKeys.includes(name) ? undefined : name in on.release.routes ? 'cloudflare' : 'set'
+  assert.deepEqual(await missingDispatcherSecrets(off.release, carried(off.release.secrets), async () => []), [])
+  assert.deepEqual(await missingDispatcherSecrets(on.release, carried(on.release.secrets), async () => []), conversionKeys)
+  // The dispatcher holds no address of either platform, so even a run it is
+  // handed cannot reach them (mecha-edge's dispatch.ts refuses a bridge here).
+  assert.match(on.effects, /datamanager\.googleapis\.com"\}/)
+  for (const host of ['datamanager.googleapis.com', 'graph.facebook.com']) {
+    assert.doesNotMatch(off.effects, new RegExp(`"kind":"origin","url":"https://${host.replaceAll('.', '\\.')}"`))
+  }
+  for (const name of ['conversion-google-ads', 'conversion-meta']) {
+    assert.deepEqual(off.declared[name].target, { kind: 'bridge', bridge: 'ads' })
+    assert.equal(undeployed(on.declared[name].declaration, 'cloudflare'), null)
+    assert.deepEqual(undeployed(off.declared[name].declaration, 'cloudflare')?.data, { bridge: 'ads', target: 'cloudflare', reason: 'not deployed' })
+  }
+  // Every other effect is deployed alike.
+  for (const name of Object.keys(on.declared).filter(name => !name.startsWith('conversion-'))) {
+    assert.deepEqual(off.declared[name], on.declared[name])
+  }
+})
+
+Deno.test('--conversions is on or off, and off where the program declares none is refused', async () => {
+  assert.equal(conversionsFlag(undefined), 'on')
+  assert.equal(conversionsFlag('off'), 'off')
+  for (const value of ['', 'true', 'false', 'OFF']) assert.throws(() => conversionsFlag(value), /--conversions must be on or off/)
+  const bridgedManifest = await Deno.readTextFile(path.join(bridged, 'services/airlock/effects.json'))
+  assert.equal(deploymentManifest(bridgedManifest, 'on'), bridgedManifest)
+  assert.throws(() => deploymentManifest(bridgedManifest, 'off'), /declares no conversions to turn off/)
 })
 
 // The base name was held to Cloudflare's 63 characters and the dispatcher's

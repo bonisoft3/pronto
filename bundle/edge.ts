@@ -5,6 +5,7 @@
 //
 //   deno run -A --config bundle/deno.json bundle/edge.ts <appDir> --omnishell <dir> --mecha <dir> --ice-servers <json> [--out <dir>] [--name <worker-name>] [--domain <host>]
 //     [--derived <file> | --from <dir>] [--assets-from <previous-public-dir>] [--ssr-origin <https-origin>] [--ssr-database existing|separate] [--clock ticker|disabled]
+//     [--conversions on|off]
 //
 // <out>/public   the terminal and app assets; data requests reach the Worker
 // <out>/pglite   pglite-workerd's package, baked from mecha's pinned sources
@@ -41,6 +42,7 @@ import { writeEdgeCompute } from './edge-compute.ts'
 import { writeEdgeReader } from './edge-reader.ts'
 import { type Functions, renderFunctions } from './edge-functions.ts'
 import { renderEffects } from './edge-effects.ts'
+import { appManifest, conversionsFlag, NO_CONVERSIONS } from './edge-conversions.ts'
 import { eventsPlan, eventsRelease } from './edge-events.ts'
 import { clusterEntry, entrySpecifier } from './edge-entry.ts'
 import { dispatcherName, writeEdgeDispatcher } from './edge-dispatcher.ts'
@@ -55,7 +57,7 @@ function fail(msg: string): never {
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const args = Deno.args.slice()
-const usage = 'usage: edge.ts <appDir> --omnishell <dir> --mecha <dir> --ice-servers <json> [--out <dir>] [--name <worker-name>] [--domain <host>] [--derived <file> | --from <dir>] [--assets-from <previous-public-dir>] [--ssr-origin <https-origin>] [--ssr-database existing|separate] [--clock ticker|disabled] [--no-register]'
+const usage = 'usage: edge.ts <appDir> --omnishell <dir> --mecha <dir> --ice-servers <json> [--out <dir>] [--name <worker-name>] [--domain <host>] [--derived <file> | --from <dir>] [--assets-from <previous-public-dir>] [--ssr-origin <https-origin>] [--ssr-database existing|separate] [--clock ticker|disabled] [--conversions on|off] [--no-register]'
 const app = path.resolve(args.shift() ?? fail(usage))
 const flags: Record<string, string> = {}
 let noRegister = false
@@ -68,10 +70,12 @@ while (args.length) {
   flags[flag] = args.shift() ?? fail(`${flag} takes a value`)
 }
 for (const flag of Object.keys(flags)) {
-  if (!['--omnishell', '--mecha', '--ice-servers', '--out', '--name', '--domain', '--derived', '--from', '--assets-from', '--ssr-origin', '--ssr-database', '--clock'].includes(flag)) fail(`unknown flag ${flag}`)
+  if (!['--omnishell', '--mecha', '--ice-servers', '--out', '--name', '--domain', '--derived', '--from', '--assets-from', '--ssr-origin', '--ssr-database', '--clock', '--conversions'].includes(flag)) fail(`unknown flag ${flag}`)
 }
 const clock = flags['--clock'] ?? 'ticker'
 if (clock !== 'ticker' && clock !== 'disabled') fail('--clock must be ticker or disabled')
+// Whether this deployment reports the program's conversions (edge-conversions.ts).
+const conversions = conversionsFlag(flags['--conversions'])
 const databaseMode = flags['--ssr-database'] ?? 'existing'
 if (databaseMode !== 'existing' && databaseMode !== 'separate') fail('--ssr-database must be existing or separate')
 if (flags['--ssr-database'] && !flags['--ssr-origin']) fail('--ssr-database requires --ssr-origin')
@@ -124,6 +128,10 @@ const hatches = await readEdgeHatches(app)
 if (hatches.length && flags['--ssr-origin']) fail('edge hatches are not packaged for SSR releases')
 if (hatches.length && !clustered) fail('edge hatches run in the cluster, which an app with no migration does not have')
 const drains = clustered ? await clusterDrains(path.join(app, '.pronto/cluster.json')) : []
+if (conversions === 'off') {
+  if (!clustered) fail(NO_CONVERSIONS)
+  await appManifest(app, conversions)
+}
 
 // Asked before anything is cleared: a refused release leaves the last one's output standing.
 const seedOut = await new Deno.Command('cue', { args: ['export', '.', '-e', EDGE_CAPABILITIES_CUE, '--out', 'json'], cwd: app, stdout: 'piped', stderr: 'inherit' }).output()
@@ -356,7 +364,7 @@ const withEffects = await hasEffects(app)
 if (withEffects) {
   // The dispatcher is named after the script that holds the object.
   dispatcherName(flags['--ssr-origin'] ? databaseScript(name, databaseMode) : name)
-  const { effects, declarations } = await renderEffects(name, app, mecha, out)
+  const { effects, declarations } = await renderEffects(name, app, mecha, out, conversions)
   await Deno.writeTextFile(path.join(out, 'src/effects.js'), effects)
   await Deno.writeTextFile(path.join(out, 'src/effect-declarations.js'), declarations)
 }
@@ -428,7 +436,7 @@ if (flags['--ssr-origin']) {
 }
 // Written last: the queue's producer is whichever script holds the object.
 if (withEffects) {
-  const airlock = await writeEdgeDispatcher(out, mecha, app, shell.ai)
+  const airlock = await writeEdgeDispatcher(out, mecha, app, shell.ai, conversions)
   console.error(`edge: dispatcher ${airlock.queue}`)
 }
 console.error(`edge: ${out}`)

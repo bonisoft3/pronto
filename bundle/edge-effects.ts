@@ -5,6 +5,7 @@
 import * as path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { bridgeBinding, CLOUDFLARE, type ClusterBridge, clusterBridges, onCloudflare } from './edge-bridges.ts'
+import { type Conversions, deploymentManifest } from './edge-conversions.ts'
 
 export type EffectTarget =
   | { kind: 'tsbifrost'; url?: string }
@@ -36,7 +37,7 @@ function bridgeTarget(name: string, bridge: string, targets: string[] | undefine
  * bound to its handler module, which only the dispatcher Worker imports, and
  * `declarations`, the declarations and targets alone, which the object reads
  * without loading a handler into its isolate. */
-export async function renderEffects(app: string, appDir: string, mecha: string, outDir: string): Promise<{ effects: string; declarations: string }> {
+export async function renderEffects(app: string, appDir: string, mecha: string, outDir: string, conversions: Conversions = 'on'): Promise<{ effects: string; declarations: string }> {
   const { parseManifest } = await import(pathToFileURL(path.join(mecha, 'services/airlock/reentry.ts')).href) as {
     parseManifest: (text: string) => Record<string, {
       table: string
@@ -58,7 +59,7 @@ export async function renderEffects(app: string, appDir: string, mecha: string, 
       bridge?: { name: string; targets: string[]; simulated: boolean }
     }>
   }
-  const manifestText = await Deno.readTextFile(path.join(appDir, 'services/airlock/effects.json'))
+  const manifestText = deploymentManifest(await Deno.readTextFile(path.join(appDir, 'services/airlock/effects.json')), conversions)
   const effects = parseManifest(manifestText)
   const names = Object.keys(effects).sort()
   const imports: string[] = []
@@ -81,7 +82,11 @@ export async function renderEffects(app: string, appDir: string, mecha: string, 
     // The effect's sink on cloudflare, which may be other than its own
     // bridge: an origin, the AI gateway, or another bridge.
     const edgeBridge = decl.edgeAi ? undefined : decl.edgeBridge ?? decl.bridge?.name
-    const target: EffectTarget = typeof decl.edgeOrigin === 'string'
+    // An origin's effect not deployed here (edge-conversions.ts's off) is
+    // named by its bridge, which the dispatcher refuses to dial.
+    const target: EffectTarget = decl.edgeOrigin !== undefined && decl.bridge !== undefined && !decl.bridge.targets.includes(CLOUDFLARE)
+      ? { kind: 'bridge', bridge: decl.bridge.name }
+      : typeof decl.edgeOrigin === 'string'
       ? { kind: 'origin', url: decl.edgeOrigin }
       : decl.edgeOrigin
       ? { kind: 'origin', secret: decl.edgeOrigin.secret }

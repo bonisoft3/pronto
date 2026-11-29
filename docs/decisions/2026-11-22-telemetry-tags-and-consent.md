@@ -521,7 +521,11 @@ behind an `ads` bridge, stand in for both sinks in `launch` and `integrate`, the
 runs against Stripe's, and the airlock signs with a test-only fixture key, so nothing reaches
 Google or Meta. A release settles per target: `docker` has no such bridge, so its
 conversions settle `failed` "not deployed", as Stripe does; `k8s` and `cloudflare` send for
-real. Every release refuses a google action or a meta pixel of `"0"`, which launch and
+real. Whether a deployment reports is its own, not the build's, as Stripe's sandbox is: a
+cloudflare deployment released with `--conversions off` (Snapcards' staging, which pays with
+Stripe's test keys) settles them "not deployed" as `docker` does and holds neither
+platform's key. A placeholder key would pass the publish's refusal of a missing one and send
+staging's test orders as purchases. Every release refuses a google action or a meta pixel of `"0"`, which launch and
 integrate accept: once per key, a conversion reported to a placeholder is never reported
 again. `validateOnly` and Meta's `test_event_code` are a staging check, not a gate.
 

@@ -23,6 +23,18 @@ Deno.test("the dispatcher's secrets are the effects' and its AI settings', once 
   assertEquals(dispatcherSecrets(manifest, { AI_IMAGE_HEAVY: {}, PAY_KEY: {} }), ["AI_IMAGE_HEAVY", "PAY_KEY", "SIGNING_KEY", "VENDOR_ORIGIN"]);
 });
 
+// The object settles an effect whose bridge is not deployed on cloudflare
+// without a dispatch, so its keys are no deployment's to hold.
+Deno.test("an effect not deployed on cloudflare asks the dispatcher for none of its secrets", () => {
+  const bridged = JSON.stringify({
+    effects: {
+      sent: { secrets: ["SENT_KEY"], bridge: { name: "b", targets: ["cloudflare"], simulated: true } },
+      settled: { secrets: ["SETTLED_KEY"], credential: { header: "Authorization", secret: "SETTLED_TOKEN" }, bridge: { name: "b", targets: ["k8s"], simulated: true } },
+    },
+  });
+  assertEquals(dispatcherSecrets(bridged, {}), ["SENT_KEY"]);
+});
+
 // Regression: a missing key reached the edge's sink as a 401 on the first order.
 Deno.test("a declared secret the target lacks is named, and a value is never asked for", () => {
   requireSecrets(["A"], ["A", "B"]);

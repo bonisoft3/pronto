@@ -14,10 +14,14 @@ export function declaredSecrets(manifest: string): string[] {
   ]))].sort();
 }
 
-/** The dispatcher's secrets: the effects', and the AI settings its routed
- * tiers read (mecha's routedSettings), each deployment's choice of route. */
+/** The dispatcher's secrets: those of the effects deployed on cloudflare,
+ * since the object settles any other not deployed and never dispatches it
+ * (mecha's reentry.ts undeployed), and the AI settings its routed tiers read
+ * (mecha's routedSettings), each deployment's choice of route. */
 export function dispatcherSecrets(manifest: string, routed: Record<string, unknown>): string[] {
-  return [...new Set([...declaredSecrets(manifest), ...Object.keys(routed)])].sort();
+  const { effects } = JSON.parse(manifest) as { effects: Record<string, { bridge?: { targets: string[] } }> };
+  const deployed = Object.fromEntries(Object.entries(effects).filter(([, e]) => e.bridge === undefined || e.bridge.targets.includes("cloudflare")));
+  return [...new Set([...declaredSecrets(JSON.stringify({ effects: deployed })), ...Object.keys(routed)])].sort();
 }
 
 /** Names a target's own listing holds, or throws what is missing. */
