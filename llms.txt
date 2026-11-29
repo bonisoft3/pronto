@@ -26,7 +26,7 @@ Pronto is a federated relational application compiler. It is maintained across m
 | :--- | :--- | :--- |
 | **1** | **Zero Ambient State** | No global `window`, `localStorage`, `sessionStorage`, manual `fetch()`, raw `WebSocket`, or unmanaged background threads. The client is a closed, deterministic relational projection. |
 | **2** | **Relational Equivalence** | Every domain concept, UI view state, user gesture, network packet, timer tick, or peer sync event is a row in a table. DOM holds no primary state (`data-live` projects local store tables). Mutations are discrete row ops: `{ op: "put" \| "patch" \| "delete", entity, id, row }`. |
-| **3** | **SES / Pure Jessie Sandbox** | Client folds and machines run in hardened SES compartments with **zero ambient endowments**. Signature: `(state, event) => ({ updates, then? })`. `Math.random()`, `Date.now()`, `crypto.getRandomValues()`, and `setTimeout()` are forbidden. Entropy and clock arrive exclusively via `{ then: { type: "<event>", seed: true, delay: ms } }`. |
+| **3** | **SES / Pure Jessie Sandbox** | Client folds and machines run in hardened SES compartments with **zero ambient endowments**. Signature: `({ context, event }) => ({ updates, then? })`, XState's one argument; `sayt lint` refuses the earlier positional `(state, event)` form (`completion:positional`). `Math.random()`, `Date.now()`, `crypto.getRandomValues()`, and `setTimeout()` are forbidden. Entropy and clock arrive exclusively via `{ then: { type: "<event>", seed: true, delay: ms } }`. |
 | **4** | **RLS Tenancy Floor** | Multi-tenant isolation and access control live at PostgreSQL Row-Level Security (`003_rls.sql`, `016_mecha_actors.sql`), not middleware. `RESTRICTIVE` policies abort unauthorized writes or forged revisions transactionally. |
 | **5** | **CUE Single Source of Truth** | `program.cue` is the algebraic specification. SQL DDL, RLS, Mecha actors, sync shapes, shell manifests, and build graphs are derived by `mise x -- ./saytw generate`. Never hand-edit emitted files (`services/database/migrations/`, `compose.yaml`, `program_*.cue`, `shell/boot.js`). |
 | **6** | **Hermetic Tooling (Mise & D2)** | Toolchain binaries (`d2`, `duckdb`, `cue`, `buf`) are pinned in `.mise.toml`. `ir-render.ts` resolves D2 through the pinned mise toolchain. **Zero-Bypass Rule:** Never strip `<section data-kind="screen">` or skip neighbourhood diagrams assuming `d2` is absent from ambient `$PATH`. |
@@ -193,7 +193,7 @@ Access modes map mechanically to PostgreSQL RLS policies:
 
 | Scope | CUE Syntax | Enforcement | Use Case |
 | :--- | :--- | :--- | :--- |
-| `public` | `access: { scope: "public" }` | Read-only for all subjects (signed-in or anonymous). Writes forbidden from client unless `write: true`. | Global catalogues, high-score leaderboards, game static assets. |
+| `public` | `access: { scope: "public" }` | Read-only for all subjects (signed-in or anonymous). Writes forbidden from client unless `write: true`, which lets every session insert, update and delete any row, or `write: "update"`, which lets every session update the non-key fields of existing rows but not create or delete them. Insert-only is a raw migration (below). | Global catalogues, high-score leaderboards, game static assets. |
 | `private` | `access: { scope: "private", owner: "user_id" }` | Row is strictly accessible by the subject matching `auth_uid() == owner`. | Private user profile, account settings, drafts. |
 | `folder` | `access: { scope: "folder", parent: "ParentEntity", on: "parent_id" }` | Inherits tenant access from parent row joined on foreign key `on`. | Child comments, order line items, game turns within a match. |
 | `internal` | `access: { scope: "internal" }` | Inaccessible from browser PostgREST APIs; accessible strictly to backend workers and pipelines. | Secret tokens, encryption keys, background queue jobs. |
@@ -259,7 +259,7 @@ Before the first compiler run on a new app, prepare these **7 prerequisite group
    - `<article id="<screen>" data-kind="screen" data-route="/">`, `<article id="<screen>-<state>" data-kind="state">`, and `<script type="application/json" data-kind="paths" data-of="<screen>">{"start":{"states":["ready","playing"],"accepts":["accept-start"]}}</script>`.
    - `<article id="<flow_id>" data-kind="flow">`: Every flow key in `program.cue` `surface.flows` must have a matching element.
    - `<article id="decision-01" data-kind="decision"><p>...</p></article>`: Every decision key in `program.cue` `meta.decisions` must match an `id="decision-XX"` tag with a single-sentence `<p>` summary.
-6. `shell/handlers/<name>.js`: Pure Jessie fold ending with a bare `(state, event) => { ... }` arrow expression. Guard `(state.items ?? [])[0]` and `state.rows?.<table> ?? []` because `omnishell check battery` fuzz-invokes handlers with partial/empty state.
+6. `shell/handlers/<name>.js`: Pure Jessie fold ending with a bare `({ context, event }) => { ... }` arrow expression. Guard `(context.items ?? [])[0]` and `context.rows?.<table> ?? []` because `omnishell check battery` fuzz-invokes handlers with partial/empty state.
 7. `program.cue` (optionally split across sibling `.cue` files in the root package such as `screens.cue` or `seed.cue`): App contract (`#App` + `cluster`, `terminal`, `loop`, `build`, `out`). Always pass `statics: terminal.surface.statics` to `pronto.#DefaultCluster`.
 
 `mise x -- ./saytw generate` parses `ir.html`, mints missing entity/field IDs into `.pronto/identity.json`, emits `program_derived.cue` + `.say.yaml` + `shell/screens/<screen>.html`, and renders SVG diagrams through the pinned D2 tool. **Guided Cold-Start Tip:** `meta.ir.sha256` defaults to `""`, and running the resolved compiler command below as soon as `program.cue` is written reports every missing companion file (`brief.md`, `ir.html`, `acceptance.md`, `DESIGN.md`, `journal.html`, `shell/screens/<screen>.css`, `shell/handlers/<name>.js`) along with the exact `<article id="..." data-kind="...">` tags, `paths` blocks, and `#accept-...` claim IDs your `program.cue` owes in one pass.
@@ -278,7 +278,7 @@ Before the first compiler run on a new app, prepare these **7 prerequisite group
 | `data-text="{col}"` | Text Projection | Placed on any element whose text content comes from a row column. | Updates `textContent` on row change (`bindTexts`). **Must include `{}` braces** (`data-text="{title}"`, NOT `data-text="title"`). **Never write raw `{col}` inside HTML text nodes** (`<div>{col}</div>` renders literal `{col}`); `{col}` interpolation without `data-text` works only inside attributes (`id="c-{id}"`, `class="st-{state}"`). |
 | `data-filter="<postgrest_filter>"` | Query Predicate | PostgREST filter string (e.g. `id=eq.the`, `status=eq.waiting&seat=eq.a`). | Evaluated against table rows; supports `{column}` and `{param.x}` interpolation. |
 | `data-order="<col>.<asc\|desc>"` | Ordering | Column and sort direction (e.g. `ord.asc`, `created_at.desc`). | Orders instantiated template children. |
-| `data-reads="a,b,c"` | Context Injection | Comma-separated list of tables to provide in `state.rows`. | Passive read: does NOT wake the fold on change, but supplies `state.rows.<table>` on wake. **Always include the region's own `data-live` table in `data-reads` if the handler reads `state.rows.<own_table>`** (otherwise only `state.items` holds the region's own rows). |
+| `data-reads="a,b,c"` | Context Injection | Comma-separated list of tables to provide in `context.rows`. | Passive read: does NOT wake the fold on change, but supplies `context.rows.<table>` on wake. **Always include the region's own `data-live` table in `data-reads` if the handler reads `context.rows.<own_table>`** (otherwise only `context.items` holds the region's own rows). A table left out reads as empty, and a handler unit test that passes rows by hand cannot show it: walk the running app. |
 | `data-empty="<text>"` | Empty Copy | Fallback text (or `""` for blank) when a list or nested slot returns 0 rows. | Use `data-empty=""` on pre-seeded singleton slots or lists without `data-empty-row`. |
 | `data-select="*,alias:table!fk_col(cols)"` | Embed | A PostgREST resource embed named by its foreign-key column; `!inner` filters the parent by the child. | `{alias.col}` binds in `data-text`; a table with two keys to one parent names each embed by its column. `{msg[col]}` resolves only on the bound row's own column, never through an embed — nest a one-row region on the parent to translate its column. A filter through an embed path (`alias.col=eq.x`) is untranslatable to the live store, so that region reads through PostgREST and does not update live. |
 | `data-project='{"n":"count"}'` | Projection | A region whose one row is a tally over the filter. | `<b data-live="fan" data-filter="idol_id=eq.{id}" data-project='{"n":"count"}' data-empty="0"><template data-item><i data-text="{n}"></i></template></b>` |
@@ -322,10 +322,10 @@ Client folds (`shell/handlers/*.js`) and validations (`shell/validations/*.js`) 
 const indexOf = (r, c) => r * 9 + c;
 
 // Final top-level expression MUST be the arrow function (no `export default`):
-(state, event) => {
-    const rows = state.rows ?? {};
+({ context, event }) => {
+    const rows = context.rows ?? {};
     // rows:  Record<string, Row[]>  (ONLY tables explicitly listed in data-reads! Include the region's own table in data-reads if reading rows.<own_table>)
-    // state.items: Row[]            (The waking region's own data-live rows in DOM order)
+    // context.items: Row[]            (The waking region's own data-live rows in DOM order)
     
     // event shapes:
     // { type: "mutation" }
@@ -365,11 +365,12 @@ const indexOf = (r, c) => r * 9 + c;
     ...
   </div>
   ```
-  - **Machine `assign` module (`shell/handlers/tick.js`):** Unlike a gesture/mutation handler (which returns `{ updates: [...] }`), a module referenced in `data-machine` `"assign": {"n": "tick"}` receives `(state, event)` (`state.items[0]` is the machine's row) and **returns the new scalar value for that column directly**:
+  - **Machine `assign` module (`shell/handlers/tick.js`):** Unlike a gesture/mutation handler (which returns `{ updates: [...] }`), a module referenced in `data-machine` `"assign": {"n": "tick"}` receives the same one argument (`context.items[0]` is the machine's row) and **returns the new scalar value for that column directly**:
     ```javascript
     // File: shell/handlers/tick.js
-    (state) => Number(state.items[0]?.n ?? 0) + 1
+    ({ context }) => Number(context.items[0]?.n ?? 0) + 1
     ```
+  - **One spelling per column:** a column a machine writes takes the same form in every transition: a literal in one `assign` and a module in another is refused ("spell every write of a column the same way"). A reset to a constant is a module too (`() => 1500`).
   - **Machine ownership:** Only the `data-machine` may write its `"field"` column (`run`), and buttons wired via `click@<dom-id>` inside the `data-machine` region must NOT also carry `data-on-click`.
   - **Deterministic Clock in Playwright (`?clock=manual` & `?tempo=50`):** Open `/?clock=manual` in Playwright to hold all `after` timers and step time deterministically via `await page.evaluate(() => (window as any).__prontoClock.advance(1000))` (or open `/?tempo=50` to speed up timers 50×).
 
@@ -383,7 +384,7 @@ In multiplayer and turn-based games (`truco`, `apexrun`), multi-player coordinat
 | :--- | :--- | :--- |
 | **1. Admission** | `<machine>_open` → `hybrid_<machine>.open()` | Client puts `{ id, instance_id, kind: "create" \| "join", input: {...} }`. Trigger verifies capacity + RLS and inserts player into `hybrid_<machine>.member`. |
 | **2. Commands** | `<machine>_command` | Keyed by `id = "${instance_id}/${revision}/${seat}/${kind}"`. PG locks instance (`FOR UPDATE`), checks `expected_revision == current_revision`, runs transition in embedded plv8/SES. |
-| **3. Revisions** | `instance.revision` | Increments atomically on each accepted command. Stale commands are marked `{ outcome: "rejected", reason: "stale_revision" }`; client fold observes rejection in `state.rows.<machine>_command` and resubmits at new revision. |
+| **3. Revisions** | `instance.revision` | Increments atomically on each accepted command. Stale commands are marked `{ outcome: "rejected", reason: "stale_revision" }`; client fold observes rejection in `context.rows.<machine>_command` and resubmits at new revision. |
 | **4. Deadlines** | `hybrid_<machine>.arm` / `public.schedule` | Timed states register a `public.schedule` row. On deadline, `machine_timer_tick` fires `hybrid_<machine>.fire()`, advancing to timeout state (`abandoned` / `expired`). |
 
 ---
@@ -473,15 +474,15 @@ In multiplayer and turn-based games (`truco`, `apexrun`), multi-player coordinat
 ### 6. Reading Auxiliary Tables in Handlers (Pure Jessie Completion)
 ```diff
 - // WRONG: Using `export default` or querying store imperatively inside a handler
-- export default async (state, event) => {
+- export default async ({ context, event }) => {
 -     const user = await store.get("app_user", authId);
 - };
 
 + // RIGHT: Declare table in data-reads on DOM element; end file with bare arrow function
 + // HTML: <div data-live="match" data-reads="app_user,player">
-+ (state, event) => {
-+     const users = state.rows.app_user ?? [];
-+     const players = state.rows.player ?? [];
++ ({ context, event }) => {
++     const users = context.rows.app_user ?? [];
++     const players = context.rows.player ?? [];
 +     return { updates: [] };
 + }
 ```

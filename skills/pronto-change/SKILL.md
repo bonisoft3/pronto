@@ -1,6 +1,6 @@
 ---
 name: pronto-change
-description: "Drive one Pronto change, also called a turn: the unit you merge. One slice end to end — a design oracle when needed, Sayt as the mechanical gate up to integrate, a small consequence-based review panel, a live walk and a journal entry."
+description: "Drive one Pronto change, also called a turn: the unit you merge. One slice end to end — a design oracle when needed, Sayt as the mechanical gate up to integrate, a small consequence-based review panel, a live walk, a journal entry and a commit."
 ---
 
 # Pronto change
@@ -143,6 +143,11 @@ is the quicker loop while fixing what integrate found, and it is what
 pull-request CI runs. The container `sayt integrate` stays the gate the change
 merges on, because that is what `main` runs.
 
+**No container tier:** when `sayt integrate` cannot start (`docker info` fails,
+or the Docker socket is denied), run `sayt integrate@host` in its place and
+report the container gate as not run, with its error. The host run is a named
+substitute, never reported as the gate the change merges on.
+
 Then use what the change built as a person would: launch it (`sayt launch`, or
 `sayt launch@host` on the host tier) and play the game, file the form, walk the
 flow the brief describes. A gate can pass an app nobody
@@ -150,8 +155,18 @@ can use; a person looking at it cannot. Capture screenshots of what you saw and
 look at them: two states that look alike, such as an opened square drawn like a
 closed one, are a bug. Look at every viewport the app declares, phone first: a
 control that wraps or overflows at phone width is a bug even when `integrate
-visual` passed. Keep the stack up until `qa` has reported: the fixes, the
-journal's screenshots and `qa` all need the running app.
+visual` passed. Walk a state that fills the layout too, such as a game in play
+with its counters full, not only the state at rest: a counter that fits at rest
+can overflow the phone width during play. Keep the stack up until `qa` has
+reported: the fixes, the journal's screenshots and `qa` all need the running app.
+
+A walk waits on what it asserts. A fold applies after the gesture, so a value
+read straight after a click, a clock step or a write can be the old one: poll
+each expected value until it matches or a timeout expires, and let a failed
+click fail the walk. A unit test hands a handler its rows directly, so it
+passes whether or not each region's `data-reads` names every table the handler
+reads; the live walk is the check for that, and a change that adds a list or a
+limit walks enough records to cross it.
 
 **Collect background seat verdicts (`product`, `architect`, `engineer`) and run
 `qa`:** By the time `sayt integrate` and the initial playtest finish, the
@@ -201,12 +216,16 @@ Stop the stack, as
 [bootstrap](references/bootstrap.md#stopping-a-launched-stack) says: a stack
 left running holds its ports and starves the next gate.
 
-A change ends committed: the hand-written sources, `journal.html` and its
+A change ends committed, whether or not the request mentions a commit: the
+request to make a change is the request to commit it, and the last message
+gives the hash, never an offer to commit. Commit the hand-written sources, `journal.html` and its
 `journal/` files, and whatever `sayt generate` emitted, on the current branch
 unless the person named another, until `git status` shows nothing of the
 change's left over. Never commit local machinery: `.certs/` holds mkcert's
-private keys, and `.task/` and scratch screenshots are per-machine; put them in
-`.gitignore` if the app has none. Do not push, open a pull request or merge
+private keys, and `.task/` and scratch screenshots are per-machine. Ignore them
+before staging: if `.gitignore` does not name them, add them, confirm each with
+`git check-ignore -v <path>`, and read `git diff --cached --name-only` before
+committing. Do not push, open a pull request or merge
 unless the person asked; merging is the person's call, and `sayt integrate`
 green on the commit is what they merge on.
 
