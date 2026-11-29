@@ -590,6 +590,7 @@ dependencies {
     implementation("com.pronto:divkit-android:0.1.0")
     implementation("io.github.dokar3:quickjs-kt-android:1.0.14")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
 }
 `,
   )
