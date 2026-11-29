@@ -546,7 +546,7 @@ omnishell.androidSdk=true
 
 android {
     namespace = "${applicationId}"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         // Preserves Play App Signing identity for seamless TWA-to-DivKit upgrades.
@@ -622,6 +622,7 @@ dependencies {
 
     <application
         android:label="@string/app_name"
+        android:theme="@style/Theme.AppCompat.DayNight.NoActionBar"
         android:supportsRtl="true"
         android:allowBackup="false">
         <activity
@@ -707,7 +708,9 @@ class MainActivity : AppCompatActivity() {
         divKitHost.printBridge = printBridge
         syncDisplayConfiguration(resources.configuration)
 
-        ManifestVerifier.verifyKeyLength(PINNED_PUBLIC_KEY_B64)
+        require(ManifestVerifier.decodeBase64Flexible(PINNED_PUBLIC_KEY_B64).size == 32) {
+            "Expected 32-byte Ed25519 public key"
+        }
         val runtimeScript = assets.open("omnishell-runtime.js").bufferedReader().use { it.readText() }
         engine = QuickJsOmnishellEngine(
             networkBridge = networkBridge,
@@ -767,11 +770,12 @@ class MainActivity : AppCompatActivity() {
     private fun handleIncomingUrl(rawUrl: String) {
         val link = PrintBridge.parsePrintReturnDeepLink(rawUrl)
         if (link != null) {
-            printBridge.handlePrintReturnDeepLink(rawUrl, null) { res ->
-                res.onSuccess {
+            Thread {
+                val result = runCatching { printBridge.handlePrintReturnDeepLink(rawUrl, null) }
+                if (result.isSuccess && result.getOrNull() != null) {
                     engine.dispatchAction("ORDER_RECHECK:" + link.orderId)
                 }
-            }
+            }.start()
         }
     }
 
