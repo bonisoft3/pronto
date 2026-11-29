@@ -642,7 +642,7 @@ Deno.test("an effect's cluster keeps the wake's names, and the service role the 
   assertStringIncludes(roles, "CREATE ROLE service NOLOGIN;");
   assertStringIncludes(roles, "ALTER ROLE service BYPASSRLS;");
   assertEquals(roles.includes("app_user"), false);
-  assertStringIncludes((await emitFiles(program))["services/database/migrations/002_grants.sql"].text, "ON ALL TABLES IN SCHEMA public TO anon, service;");
+  assertStringIncludes((await emitFiles(program))["services/database/migrations/002_grants.sql"].text, "ON TABLE %s TO anon, service$f$, r);");
 });
 
 // The schema states electric's attributes and never its password: on

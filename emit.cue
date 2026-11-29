@@ -2090,6 +2090,26 @@ _sqlType: {
 	out:  (#alterSettings & {"role": role, quoted: true, settings: (#roleSettings & {tier: "client"}).out}).out
 }
 
+// A table grant on the base tables of a schema, never its views: GRANT ... ON
+// ALL TABLES takes views and materialized views too, so a replay on a database
+// that already holds an app's views would reopen them to the roles named until
+// whatever narrows them ran again. Only tables the migrating login may grant.
+#baseTableGrant: {
+	schema: string
+	privs:  string
+	to:     string
+	out: """
+		DO $grant$
+		DECLARE r regclass;
+		BEGIN
+		  FOR r IN SELECT c.oid::regclass FROM pg_class c WHERE c.relnamespace = to_regnamespace('\(schema)') AND c.relkind IN ('r', 'p') AND pg_has_role(current_user, c.relowner, 'USAGE') LOOP
+		    EXECUTE format($f$GRANT \(privs) ON TABLE %s TO \(to)$f$, r);
+		  END LOOP;
+		END $grant$;
+
+		"""
+}
+
 // The GRANT statements of the access model in two parts: the grants to roles
 // no token names, which 001_roles.sql states with their attributes, and the
 // rest, 002_grants.sql's.
@@ -2109,12 +2129,12 @@ _sqlType: {
 	}}
 	let stmts = list.Concat([
 		[for g in gs.schema if schemas {owned: g.owned, text: "GRANT \(g.privs) ON SCHEMA \(S) TO \(g.to);\n"}],
-		[for g in gs.table {owned: g.owned, text: "GRANT \(g.privs) ON ALL TABLES IN SCHEMA \(S) TO \(g.to);\n"}],
+		[for g in gs.table {owned: g.owned, text: (#baseTableGrant & {schema: S, privs: g.privs, to: g.to}).out}],
 		[for g in gs.default {owned: g.owned, text: "ALTER DEFAULT PRIVILEGES IN SCHEMA \(S) GRANT \(g.privs) ON TABLES TO \(g.to);\n"}],
 	])
 	owned:     strings.Join([for x in stmts if x.owned {x.text}], "")
 	requested: strings.Join([for x in stmts if !x.owned {x.text}], "")
-	published: strings.Join([for g in gs.published {"GRANT \(g.privs) ON ALL TABLES IN SCHEMA \(S) TO \(g.to);\n"}], "")
+	published: strings.Join([for g in gs.published {(#baseTableGrant & {schema: S, privs: g.privs, to: g.to}).out}], "")
 }
 
 // A role of the app's database as the emitted access model states it.
