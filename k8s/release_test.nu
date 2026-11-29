@@ -22,6 +22,7 @@ use release.nu [
 	rollouts
 	airlock-services
 	airlock-secrets
+	simulated-airlock-env
 	roles-reconciled
 	opaque-secret
 	release-tree
@@ -63,6 +64,8 @@ def run-tests [] {
 	test_airlock_seal
 	test_airlock_refusals
 	test_release_refusals
+	test_simulated_release
+	test_simulators_on_kind
 	test_resolve_app_by_path
 	test_resolve_app_nonexistent_fails
 	test_schema_jobs
@@ -249,6 +252,9 @@ def test_schema_jobs [] {
 	let rerun = ($yaml | from yaml | where kind == Job and metadata.name == sample-initdb | first | get spec.template.spec.containers.0.command.2)
 	assert ($rerun | str contains "for step in graphile_worker airlock; do") $rerun
 	assert ($rerun | str contains "SELECT 1 FROM pg_namespace WHERE nspname = '${step}'") $rerun
+	# A script the program holds as applied bytes is history: its CREATE
+	# SCHEMA, run again on a built database, failed the second release.
+	assert ($rerun | str contains 'case " 016_mecha_actors.sql " in *" ${f##*/} "*) continue ;; esac') $rerun
 	assert ($yaml | str contains "name: sample-migrate")
 	assert ($yaml | str contains "image: localhost:5001/sample-migrate:latest")
 	assert ($yaml | str contains "value: schedule")
@@ -300,6 +306,8 @@ def test_read_environment [] {
 	assert equal (read-environment "kind" | get registry) "localhost:5001"
 	assert equal (read-environment "eks" | get platform) "linux/amd64"
 	assert equal (read-environment "aks" | get platform) "linux/amd64"
+	assert (read-environment "kind" | get simulated)
+	assert not (read-environment "eks" | get simulated)
 }
 
 def test_crud_database_recovery [] {
@@ -426,6 +434,14 @@ def test_pods_hand_over [] {
 	let docs = (render-manifests $app.cue_path "kind" | from yaml | where kind == "Deployment")
 	let crud = (fresh-schema-runtime ($docs | where metadata.name == sample-crud | first | to yaml) | from yaml)
 	assert equal ($crud.spec.template.spec.containers | where name == crud | first | get startupProbe.httpGet.path) "/ready"
+	# render's daprd waits on render's port, and render waits on its daprd for
+	# its first reads: render listens first, and only a start probe that
+	# outlasts render's own wait for its door keeps liveness off it till then
+	# (it crash-looped under liveness alone).
+	let render = ($docs | where metadata.name == sample-render | first | get spec.template.spec.containers | where name == render | first)
+	let start = ($render.env | where name == DOOR_START_MS | first | get value | into int)
+	assert equal $render.startupProbe.httpGet.path "/health"
+	assert (($render.startupProbe.periodSeconds * $render.startupProbe.failureThreshold * 1000) > $start)
 	for c in ["crud" "electric" "auth" "caddy" "render"] {
 		let d = ($docs | where metadata.name == $"sample-($c)" | first)
 		assert equal ($d.spec.template.spec.containers | where name == $c | first | get lifecycle.preStop.sleep.seconds) 15 $"($c) pauses before it stops"
@@ -804,7 +820,8 @@ def test_airlock_manifests [] {
 	assert equal $airlock.spec.containers.0.image "localhost:5001/effects-airlock:latest"
 	let vars = $airlock.spec.containers.0.env
 	let value = {|name| $vars | where name == $name | first | get -o value }
-	assert equal (do $value AIRLOCK_TARGET) k8s
+	# kind stands for the local stack, whose airlock calls its simulators.
+	assert equal (do $value AIRLOCK_TARGET) local
 	# A changed endpoint rolls the airlock with the daprd: its read cache does
 	# not know where an endpoint leads.
 	assert equal $airlock.metadata.annotations."pronto.dev/endpoints-digest" $mesh.metadata.annotations."pronto.dev/endpoints-digest"
@@ -964,7 +981,7 @@ def test_wall_probes [] {
 	assert equal $probe.spec.template.spec.containers.0.readinessProbe.tcpSocket.port 1
 	assert equal ($probe.spec.template.spec.containers.0.env.0.value | from json) [{host: 1.1.1.1, port: 443, want: true}]
 	# Each role probes what it may reach and what it may not.
-	let probes = (wall-probes [echo:8080] pronto-wall-target)
+	let probes = (wall-probes [{container: echo, port: 8080}] pronto-wall-target)
 	let wants = ($probes | each {|p| {($p.as): ($p.targets | each {|t| $"($t.host):($t.port)=($t.want)" })} } | reduce -f {} {|r, acc| $acc | merge $r })
 	assert equal $wants {
 		airlock: ["database:5432=true" "airlock-mesh:3500=true" "1.1.1.1:443=false" "pronto-wall-target:8080=false" "echo:8080=false"]
@@ -980,7 +997,7 @@ def test_wall_probes [] {
 	assert equal $dual [1.1.1.1 "2606:4700:4700::1111"]
 	# Before the airlock's pods start, each role tries only what needs none
 	# of them: the world and the listener.
-	let before = (before-probes [echo:8080] [IPv4] | each {|p| {($p.as): ($p.targets | each {|t| $"($t.host)=($t.want)" })} } | reduce -f {} {|r, acc| $acc | merge $r })
+	let before = (before-probes [{container: echo, port: 8080}] [IPv4] | each {|p| {($p.as): ($p.targets | each {|t| $"($t.host)=($t.want)" })} } | reduce -f {} {|r, acc| $acc | merge $r })
 	assert equal $before {
 		airlock: ["1.1.1.1=false" "pronto-wall-target=false"]
 		airlock-mesh: ["1.1.1.1=true" "pronto-wall-target=false"]
@@ -988,7 +1005,7 @@ def test_wall_probes [] {
 		wall-control: ["pronto-wall-target=true"]
 	}
 	# A bridge's probe tries every other bridge.
-	assert equal (wall-probes [echo:8080 transport:8080] pronto-wall-target | where as == echo | first | get targets | where not want | get host) [database airlock-mesh pronto-wall-target transport]
+	assert equal (wall-probes [{container: echo, port: 8080} {container: transport, port: 8080}] pronto-wall-target | where as == echo | first | get targets | where not want | get host) [database airlock-mesh pronto-wall-target transport]
 	assert equal (wall-key {host: database, address: "fd00::a", port: 5432}) "database@fd00::a:5432"
 	assert equal (wall-key {host: database, port: 5432}) "database:5432"
 	# Each Job's name is its role's, which no container's name can take.
@@ -1140,6 +1157,114 @@ def test_release_refusals [] {
 	release-refusals {server: true}
 	let refused = (try { release-refusals {server: true, releaseRefusals: ["ads.buy.meta.pixel is \"0\", a placeholder"]}; "" } catch {|e| $e.msg })
 	assert ($refused | str contains "ads.buy.meta.pixel is \"0\"") $refused
+	print "  ok"
+}
+
+# kind stands for the local stack: a conversion released there reaches the
+# ads simulator, never the platform, so its placeholder ids are accepted as
+# launch accepts them; any other cluster is refused them.
+def test_simulated_release [] {
+	print "test a simulated environment reaches the local stack's sinks, with compose's secrets..."
+	let app = (resolve-app ($fixtures_dir | path join simulated))
+	let compose = (do { hide-env -i META_CAPI_TOKEN; cd $app.dir; docker compose config --format json } | from json)
+	let facts = (open ($app.dir | path join .pronto cluster.json))
+	let refused = (try { render-manifests $app.cue_path kind; "" } catch {|e| $e.msg })
+	assert ($refused | str contains "ads.buy.meta.pixel is \"0\"") $refused
+	let airlock = (airlock-services $compose $facts --simulated)
+	assert equal $airlock.endpoints $facts.endpoints.docker
+	# The containers compose runs behind docker's sinks, the AI gateway among
+	# them, on their own compose services.
+	assert equal ($airlock.bridges | items {|c, b| [$c $b.port $b.build] }) [[ads-simulator 8080 ads-simulator] [checkout-simulator 8080 checkout-simulator] [mail-simulator 8080 mail-simulator] [tsbifrost 8090 tsbifrost] [mailpit 8025 mailpit]]
+	let secrets = (with-env {META_CAPI_TOKEN: ""} { airlock-secrets $compose $airlock })
+	assert equal $secrets.values {META_CAPI_TOKEN: simulator}
+	assert equal $secrets.bridges.tsbifrost.values {GEMINI_API_KEY: the-developers-own}
+	let docs = (render-manifests $app.cue_path kind --simulated | from yaml)
+	let endpoints = ($docs | where kind == ConfigMap and metadata.name == simulated-airlock-endpoints | first | get data)
+	assert ($endpoints."conversion-meta.yaml" | str contains "baseUrl: http://ads-simulator:8080")
+	assert equal ($docs | where {|d| $d.kind == Service and ($d.metadata.labels? | default {} | get -o "pronto.dev/bridge") == "true" } | get metadata.name | sort) [ads-simulator checkout-simulator mail-simulator mailpit tsbifrost]
+	print "  ok"
+}
+
+# Review of #2601: on kind a simulator was walled as a bridge, so the checkout
+# simulator's webhooks and the printers' artwork fetches never reached the
+# door, the mail simulator's Mailpit was never deployed, and the checkout page
+# named a host port nothing on kind listens on.
+def test_simulators_on_kind [] {
+	print "test a simulator reaches what it names and nothing else, its own containers run beside it, and a browser reaches its page..."
+	let app = (resolve-app ($fixtures_dir | path join simulated))
+	let compose = (do { hide-env -i META_CAPI_TOKEN; cd $app.dir; docker compose config --format json } | from json)
+	let facts = (open ($app.dir | path join .pronto cluster.json))
+	let airlock = (airlock-services $compose $facts --simulated)
+	assert equal $airlock.bridges.checkout-simulator {port: 8080, build: checkout-simulator, meshed: true, world: false, peers: [{container: caddy, port: 8080}], exposed: true}
+	assert equal $airlock.bridges.mail-simulator.peers [{container: mailpit, port: 8025}]
+	assert equal $airlock.bridges.mailpit {port: 8025, build: mailpit, meshed: false, world: false, peers: [], exposed: false}
+	# The AI gateway alone goes out to the world.
+	assert equal ($airlock.bridges | items {|c, b| {c: $c, w: $b.world} } | where w | get c) [tsbifrost]
+	# The release states the page's address, never the local stack's.
+	let secrets = (with-env {META_CAPI_TOKEN: ""} { airlock-secrets $compose $airlock })
+	assert ("ORIGIN" not-in $secrets.bridges.checkout-simulator.values)
+	# agy on #2601: compose resolved the effects' secrets from the host, so a
+	# key exported there reached the cluster in the simulator's place.
+	let resolved = (with-env {META_CAPI_TOKEN: live-key-from-the-host} { simulated-airlock-env $app.dir $airlock.secrets })
+	assert equal $resolved.META_CAPI_TOKEN simulator
+	let refusal = {|f| try { do $f; "" } catch {|e| $e.msg } }
+	# A stale cluster.json naming a container compose no longer runs is refused by name.
+	assert ((do $refusal { airlock-services ($compose | reject services.ads-simulator) $facts --simulated }) | str contains "name ads-simulator, which the compose project does not run")
+	assert ((do $refusal { airlock-services ($compose | upsert services.database {image: x} | upsert services.mailpit {image: x, environment: {DB: "postgres://database:5432/x"}}) $facts --simulated }) | str contains "caddy, alone")
+
+	let docs = (render-manifests $app.cue_path kind --simulated | from yaml)
+	let policy = {|c| $docs | where kind == NetworkPolicy and metadata.name == $"simulated-bridge-($c)" | first | get spec }
+	let checkout = (do $policy checkout-simulator)
+	# Out: the door alone, by its pods; no world.
+	assert equal ($checkout.egress | skip 1) [{to: [{podSelector: {matchLabels: {"app.kubernetes.io/name": simulated, "app.kubernetes.io/component": caddy}}}], ports: [{port: 8080, protocol: TCP}]}]
+	# In: the daprd, and a browser through the gateway.
+	assert equal ($checkout.ingress | length) 2
+	assert equal ($checkout.ingress | last) {from: [{namespaceSelector: {matchLabels: {"kubernetes.io/metadata.name": envoy-gateway-system}}}], ports: [{port: 8080, protocol: TCP}]}
+	# Mailpit: the mail simulator in, nothing out; the daprd never calls it.
+	let mailpit = (do $policy mailpit)
+	assert equal $mailpit.ingress [{from: [{podSelector: {matchLabels: {"app.kubernetes.io/name": simulated, "app.kubernetes.io/component": mail-simulator}}}], ports: [{port: 8025, protocol: TCP}]}]
+	assert equal ($mailpit.egress | length) 1
+	let mesh = ($docs | where kind == NetworkPolicy and metadata.name == simulated-airlock-mesh | first | get spec.egress | each {|e| $e.to?.0?.podSelector?.matchLabels?."app.kubernetes.io/component"? } | compact)
+	assert ("mailpit" not-in $mesh)
+	assert ("checkout-simulator" in $mesh)
+	# The page at its own host on the gateway, which the simulator is told.
+	let listener = ($docs | where kind == Gateway | first | get spec.listeners | where name == bridge-checkout-simulator | first)
+	assert equal [$listener.hostname $listener.port $listener.protocol] [checkout-simulator.simulated.localhost 80 HTTP]
+	let route = ($docs | where kind == HTTPRoute and metadata.name == simulated-bridge-checkout-simulator | first | get spec)
+	assert equal $route.parentRefs [{name: simulated-gateway, sectionName: bridge-checkout-simulator}]
+	assert equal $route.rules.0.backendRefs [{name: checkout-simulator, port: 8080}]
+	# The page is framed by the payments realm, which the gateway serves beside
+	# the app, under a certificate of its own, to the door.
+	let listeners = ($docs | where kind == Gateway | first | get spec.listeners)
+	assert equal ($listeners | where protocol == HTTPS | each {|l| [$l.hostname $l.tls.certificateRefs.0.name] }) [[simulated.localhost simulated-tls] [payments.simulated.localhost simulated-payments-tls]]
+	assert ("payments.simulated.localhost" in ($docs | where kind == HTTPRoute and metadata.name == simulated-route | first | get spec.hostnames))
+	let container = ($docs | where kind == Deployment and metadata.name == simulated-bridge-checkout-simulator | first | get spec.template.spec.containers.0)
+	assert equal $container.env [{name: ORIGIN, value: "http://checkout-simulator.simulated.localhost"}]
+
+	# Codex on #2601: the airlock on kind was told AIRLOCK_TARGET=k8s, so a
+	# bridge simulated locally but naming no k8s target settled as not
+	# deployed and never reached its simulator. The runtime's own check, on
+	# the target the Deployment states.
+	let target = {|d| $d | where kind == Deployment and metadata.name == simulated-airlock | first | get spec.template.spec.containers.0.env | where name == AIRLOCK_TARGET | first | get value }
+	let config = ($fixtures_dir | path join .. .. deno.json)
+	let settles = {|t| ^deno eval --config $config $"import { undeployed } from '@bonisoft3/mecha/services/airlock/reentry.ts'; console.log\(JSON.stringify\(undeployed\({ bridge: { name: 'ads', targets: ['docker'], simulated: true }, onError: 'failed' }, '($t)'\)\)\)" | str trim }
+	assert equal (do $target $docs) local
+	assert equal (do $settles (do $target $docs)) "null"
+	assert ((do $settles k8s) | str contains "not deployed")
+	assert equal ($docs | where kind == Deployment and metadata.name == simulated-airlock | first | get spec.template.spec.containers.0.env | where name == AIRLOCK_RELEASE | first | get value) k8s
+	let eks = (render-manifests (resolve-app ($fixtures_dir | path join effects)).cue_path eks | from yaml)
+	assert equal ($eks | where kind == Deployment and metadata.name == effects-airlock | first | get spec.template.spec.containers.0.env | where name == AIRLOCK_TARGET | first | get value) k8s
+
+	# The wall's probes hold a simulator to what it names: no world, its own
+	# container reached, the daprd's calls none of Mailpit.
+	let probes = (wall-probes ($airlock.bridges | items {|c, b| $b | insert container $c }) pronto-wall-target)
+	let wants = {|as| $probes | where as == $as | first | get targets | each {|t| $"($t.host)=($t.want)" } }
+	assert ("1.1.1.1=false" in (do $wants mail-simulator))
+	assert ("mailpit=true" in (do $wants mail-simulator))
+	assert ("mailpit=false" in (do $wants checkout-simulator))
+	assert ("1.1.1.1=true" in (do $wants tsbifrost))
+	assert ("mailpit=false" in (do $wants airlock-mesh))
+	assert ("mail-simulator=true" in (do $wants airlock-mesh))
 	print "  ok"
 }
 

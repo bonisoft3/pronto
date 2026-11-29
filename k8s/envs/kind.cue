@@ -14,4 +14,8 @@ Kind: schema.#Environment & {
 	// kindnet lets a new pod's first connections through before its
 	// policies hold it.
 	policiesLate: true
+	// A developer's cluster: the local stack's sinks, simulators and all.
+	simulated: true
+	// Envoy Gateway's proxies, for gatewayClassName eg.
+	gatewayNamespace: "envoy-gateway-system"
 }

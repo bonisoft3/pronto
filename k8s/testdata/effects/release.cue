@@ -7,3 +7,4 @@ import (
 
 App: schema.#ReleaseSpec & {name: "effects"}
 kindManifests: (schema.#BuildManifests & {release: App, env: envs.Kind}).manifests
+eksManifests: (schema.#BuildManifests & {release: App, env: envs.EKS}).manifests

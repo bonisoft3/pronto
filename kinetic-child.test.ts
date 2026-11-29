@@ -188,3 +188,16 @@ Deno.test("gcp and k8s each emit the container targets' tree, with Google's list
     assertEquals(targets["served"].dockerfile.epilogue[0].includes("--ice-servers"), false, `${target}: the dev stack's tree names none`);
   }
 });
+
+// release@k8s bakes the door from omnishell's tree, which is only whole with
+// its data-plane bundle: without the gate a monorepo release failed in its
+// build on interpreter/vendor/mecha-client.js.
+Deno.test("a release that ships omnishell's tree first builds its bundle, k8s's among them", async () => {
+  const files = await emitFiles(program({ targets: '["cloudflare", "k8s"]', statics: "_terminal.surface.statics", durability: "server" }));
+  // deno-lint-ignore no-explicit-any
+  const release = (files["bayt.json"] as unknown as { data: any }).data.files["say.yaml"].say.release.rulemap;
+  for (const platform of ["cloudflare", "k8s"]) {
+    assertEquals(release[`omnishell-bundle-${platform}`].platform, platform);
+    assertEquals(release[`omnishell-bundle-${platform}`].priority, -2);
+  }
+});

@@ -644,11 +644,11 @@ import (
 		}}
 		// A verb that reads omnishell's tree (OMNISHELL_DIR, else `mise
 		// where`) — build's served tree, launch's and integrate's live tree,
-		// release@pages's interpreter and release@cloudflare's fragment
-		// (bundle/bundle.ts, bundle/edge.ts) — runs this first at each such
-		// platform. sayt keeps a rule without a platform at the verb's default
-		// platform alone, and a platform's own rules alone under
-		// `verb@platform`; it runs rules in ascending priority, and the
+		// release@pages's interpreter, release@cloudflare's fragment
+		// (bundle/bundle.ts, bundle/edge.ts) and release@k8s's baked door —
+		// runs this first at each such platform. sayt keeps a rule without a
+		// platform at the verb's default platform alone, and a platform's own
+		// rules alone under `verb@platform`; it runs rules in ascending priority, and the
 		// builtin (0) and every platform rule stop. omnishell's data-plane
 		// bundle is a build product (omnishell's bayt `bundle`): in the
 		// monorepo, where the switch is set, the verb builds it from the
@@ -661,7 +661,7 @@ import (
 			build:     {default: true, platforms: [for p in B.meta.native if p == "android" || p == "ios" {p}]}
 			launch:    {default: true, platforms: ["host", "compose", "cloudflare"]}
 			integrate: {default: true, platforms: ["host"]}
-			release:   {default: false, platforms: [for t in B.meta.targets if t == "pages" || t == "cloudflare" {t}]}
+			release:   {default: false, platforms: [for t in B.meta.targets if t == "pages" || t == "cloudflare" || t == "k8s" {t}]}
 		}
 		_bundleGate: {priority: -2, cmds: [{do: "\(_omnishellBundle); omnishell-bundle"}]}
 		if len(B.meta.native) > 0 {

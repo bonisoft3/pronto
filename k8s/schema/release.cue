@@ -20,6 +20,15 @@ package schema
 	// The addresses the kubelets hand pods as their resolver, where the
 	// release cannot read them from the nodes' kubelet configuration.
 	resolvers?: [...=~"^[0-9a-fA-F.:]+$"]
+	// Whether the cluster stands for the local stack: its effects reach the
+	// sinks compose reaches, docker's, served by the containers compose runs
+	// behind them and handed compose's secrets, so nothing it does reaches a
+	// vendor or an ad platform, and what every release refuses and the local
+	// stack accepts (releaseRefusals) is accepted.
+	simulated: *false | bool
+	// The namespace the gateway's proxies run in, which alone may reach a
+	// bridge a browser opens (a simulator's hosted page).
+	gatewayNamespace?: string
 }
 
 // #ReleaseSpec defines a Pronto application workload intent independent of the target cluster.
@@ -53,6 +62,10 @@ package schema
 		// Those the program declares for another issuer's tokens, which crud
 		// tells the floor at every request; empty where none.
 		declaredRoles: *[] | [...string]
+		// The initdb scripts the program holds as applied bytes
+		// (state.rawMigrations): history, which a built database never runs
+		// again, where its generated successor would be re-run.
+		applied: *[] | [...string]
 	}
 
 	// Set where the release trusts an issuer's keys (TRUSTED_JWKS): their
@@ -66,6 +79,12 @@ package schema
 	// .pronto/cluster.json; the release fills it). Their own workloads are not
 	// deployed here.
 	doors: *[] | [...=~"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"]
+
+	// The realm subdomains caddy's door answers (`payments`), by label (the
+	// app's .pronto/cluster.json; the release fills it): the gateway serves
+	// each at `<label>.<the app's host>` beside the app's own, under a
+	// certificate of its own (`<name>-<label>-tls`).
+	realms: *[] | [...=~"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"]
 
 	// Present where the app's compose project has a migrate service: the
 	// environment compose gives it beyond its DATABASE_URL (REQUIRED_TABLES),
@@ -125,6 +144,17 @@ package schema
 			port:      int & >=1 & <=65535
 			build:     string
 			envDigest: *"" | =~"^[0-9a-f]{64}$"
+			// Whether the daprd calls it, as an effect's endpoint names it: a
+			// simulator's own container (its Mailpit) is called by it alone.
+			meshed: *true | bool
+			// Whether it goes out to the world: a simulator does not.
+			world: *true | bool
+			// What it dials by name, as its compose environment does: the door
+			// (`caddy`) or another of these.
+			peers: *[] | [...{container: string, port: int & >=1 & <=65535}]
+			// Whether a browser reaches it, through the gateway at
+			// `<container>.<the app's host>`, which its ORIGIN states.
+			exposed: *false | bool
 		}
 		// The cluster's own addresses as CIDRs, which the release reads from
 		// the cluster: its nodes', their pod ranges and the API server's. The

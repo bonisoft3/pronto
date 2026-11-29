@@ -461,11 +461,12 @@ import (
 						env: [
 							{name: "DOOR", value: "http://127.0.0.1:\(P.caddy)"},
 							{name: "DOOR_TIMEOUT_MS", value: "\(bounds.renderDoor*1000)"},
+							{name: "DOOR_START_MS", value: "\(bounds.renderStart*1000)"},
 							{name: "ENTRY", value: "/render/entry.html"},
 							if R._origin != "" {{name: "ORIGIN", value: R._origin}},
 							{name: "PORT", value: "\(P.render)"},
 						]
-						startupProbe: {httpGet: {path: "/health", port: P.render}, periodSeconds: 2, failureThreshold: 60}
+						startupProbe: {httpGet: {path: "/health", port: P.render}, periodSeconds: 2, failureThreshold: bounds.renderStart}
 					}},
 					if R.airlock.enabled && R.airlock.tsbifrost {{
 						name:  "tsbifrost"

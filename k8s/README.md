@@ -59,6 +59,7 @@ Environments project a single application `#ReleaseSpec` into platform-specific 
 | **Storage Class** | `standard` (`rancher.io/local-path`) | `gp3` (EBS CSI) | `managed-csi` (Azure Disk CSI) |
 | **Image Pull Policy** | `Always` | `Always` | `Always` |
 | **Domain Suffix** | `localhost` (`<app>.localhost` resolves to loopback) | `eks.internal.net` | `aks.internal.net` |
+| **Effect Sinks** | the local stack's, simulators included (`simulated`) | each effect's k8s sink | each effect's k8s sink |
 
 ---
 
@@ -133,6 +134,7 @@ Every hop has a bound, and on each path a hop's bound exceeds the one it wraps, 
 | Gateway, by path prefix | the whole response | HTTPRoute `timeouts.request` |
 | Caddy → each upstream | response headers, and a connect; Electric's stream also between reads | `import bounded-<hop>` |
 | Render → its door | each read | `DOOR_TIMEOUT_MS` |
+| Render → its door, as it starts | its first reads, made again until answered; the start probe outlasts it | `DOOR_START_MS` |
 | Sidecar → each app | the whole response | Dapr `Resiliency` |
 | Postgres, per token role | each statement, lock and idle transaction | the schema's `ALTER ROLE … SET` |
 

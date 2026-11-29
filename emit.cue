@@ -85,14 +85,17 @@ _publishedIsolates: pdf: {
 // A container door's own hosts, each answered by a realm subdomain's site
 // block. No tree names a realm host: each door adds its label under its own
 // hosts to its documents' frame-src, as the edge release does under its
-// domain (bundle/edge-addresses.ts).
+// domain (bundle/edge-addresses.ts), and under the host a kind release's
+// gateway gives the app (`<app>.localhost`, k8s/schema/k8s.cue), whose
+// listeners terminate the realm's TLS in front of the door.
 _doorHosts: ["localhost", "caddy"]
 #doorFrames: {
 	vendored: _
+	app:      string
 	labels: list.SortStrings([for s, _ in {
 		for _, v in vendored if v.isolation == "realm" if v.subdomain != _|_ {(v.subdomain): true}
 	} {s}])
-	out: [for s in labels for h in _doorHosts {"https://\(s).\(h):*"}]
+	out: [for s in labels for h in list.Concat([_doorHosts, ["\(app).localhost"]]) {"https://\(s).\(h):*"}]
 }
 
 // `policy` with `frames` added to its frame-src, which it must have
@@ -4693,7 +4696,7 @@ _pgrollDir: "services/database/pgroll"
 						"install -D -m 644 '\(source)' '\(omnishell.#Address.tree)\(url)'"
 					}]
 					let ice = [if _iceServers != null {" --ice-servers '\(json.Marshal(_iceServers))'"}, ""][0]
-					let doorFrames = (#doorFrames & {vendored: D.code.capabilities.vendored}).out
+					let doorFrames = (#doorFrames & {vendored: D.code.capabilities.vendored, app: D.code.meta.name}).out
 					let frames = [if len(doorFrames) > 0 {" --frames '\(json.Marshal(doorFrames))'"}, ""][0]
 
 					// The tree a container door serves carries each door hatch's
@@ -4776,6 +4779,7 @@ _pgrollDir: "services/database/pgroll"
 						env: {
 							DOOR:            {peer: "caddy", port: "http", prefix: "http://"}
 							DOOR_TIMEOUT_MS: "\(resilience.resilience.timeouts.renderDoor*1000)"
+							DOOR_START_MS:   "\(resilience.resilience.timeouts.renderStart*1000)"
 							ORIGIN:          D.out.surface.origin
 						}
 						after: {
@@ -4823,6 +4827,7 @@ _pgrollDir: "services/database/pgroll"
 						environment: {
 							DOOR:            *"http://caddy:8080" | string
 							DOOR_TIMEOUT_MS: *"\(resilience.resilience.timeouts.renderDoor*1000)" | string
+							DOOR_START_MS:   *"\(resilience.resilience.timeouts.renderStart*1000)" | string
 							ENTRY:           omnishell.#Render.entry.target
 							ORIGIN:          *D.out.surface.origin | string
 							PORT:            *"\(omnishell.#Render.port)" | string
@@ -6068,7 +6073,7 @@ _pgrollDir: "services/database/pgroll"
 		}, _html][0]
 	}
 	// A door's: the terminal's with its realm frames under the door's own hosts.
-	_doorFrames: (#doorFrames & {vendored: E.code.capabilities.vendored}).out
+	_doorFrames: (#doorFrames & {vendored: E.code.capabilities.vendored, app: E.code.meta.name}).out
 	_doorPolicy: [if E._browserPolicy != "" {(#admitFrames & {policy: E._browserPolicy, frames: E._doorFrames}).out}, ""][0]
 	_browserPolicy: [if E.terminal.surface.contentSecurityPolicy != _|_ {
 		[if len(_resources) == 0 {E.terminal.surface.contentSecurityPolicy},
@@ -6403,6 +6408,11 @@ _pgrollDir: "services/database/pgroll"
 				let doors = list.SortStrings([for hn, h in E.code.capabilities.hatches if h.door != _|_ {hn}])
 				if len(doors) > 0 {"doors": doors}
 
+				// The realm subdomains the door answers (`payments`), each a host
+				// a k8s release's gateway serves beside the app's.
+				let realms = (#doorFrames & {vendored: E.code.capabilities.vendored, app: E.code.meta.name}).labels
+				if len(realms) > 0 {"realms": realms}
+
 				// The effect steps a page or edge release places among the
 				// migrations, where the program places them, and why it may.
 				if E.code.state.steps != _|_ {steps: {graphile: E._steps.graphile, airlock: E._steps.airlock, jobKey: E._steps.jobKey, note: E.code.state.steps.note}}
@@ -6410,14 +6420,17 @@ _pgrollDir: "services/database/pgroll"
 				// Each effect's endpoint on k8s, by effect: the base URL the k8s
 				// release mounts over the one the airlock daprd's image holds,
 				// which is the compose stack's and so the docker target's. null
-				// where k8s has no sink to reach: none, or an origin only
-				// cloudflare reads from a secret.
+				// where a target has no sink to reach: none, or an origin only
+				// cloudflare reads from a secret. A simulated environment takes
+				// docker's, the sinks the local stack reaches.
 				if E.code.state.effects != _|_ if len(E.code.state.effects) > 0 {
 					let bridges = [if E.code.state.bridges != _|_ {E.code.state.bridges}, {}][0]
-					endpoints: k8s: {for n, x in E.code.state.effects {
-						let at = (#SinkAt & {sink: x.sink, target: "k8s"}).out
-						let url = [if at != null {(#EndpointUrl & {sink: x.sink, target: "k8s", "bridges": bridges}).out}, null][0]
-						(n): [if (url & string) != _|_ {url}, null][0]
+					endpoints: {for t in ["k8s", "docker"] {
+						(t): {for n, x in E.code.state.effects {
+							let at = (#SinkAt & {sink: x.sink, target: t}).out
+							let url = [if at != null {(#EndpointUrl & {sink: x.sink, target: t, "bridges": bridges}).out}, null][0]
+							(n): [if (url & string) != _|_ {url}, null][0]
+						}}
 					}}
 				}
 
@@ -7383,7 +7396,7 @@ _pgrollDir: "services/database/pgroll"
 				for _, v in E.code.capabilities.vendored if v.isolation == "realm"
 				for f in v.files {(f): true}
 			} {"/\(f)"}])
-			_subdomains: (#doorFrames & {vendored: E.code.capabilities.vendored}).labels
+			_subdomains: (#doorFrames & {vendored: E.code.capabilities.vendored, app: E.code.meta.name}).labels
 			// A presenter's worker script answers with the presenter's own
 			// policy, which governs the worker it starts.
 			_presenterAt: [if E._shell.presenter != _|_ {"/omnishell/interpreter/presenter.js"}]

@@ -205,7 +205,7 @@ Deno.test("a bridge on k8s ships its built container, which the daprd there reac
   const k8s = await emitFiles(program('{container: "transport", targets: ["k8s"]}')) as unknown as Emitted;
   assertEquals(k8s["services/airlock/effects.json"].data.effects!.charge.bridge, { name: "fetch", targets: ["k8s"], simulated: false });
   assertEquals(k8s[".pronto/cluster.json"].data.bridges, [{ name: "fetch", container: "transport", port: 8080, targets: ["k8s"], build: "transport-appliance" }]);
-  assertEquals(k8s[".pronto/cluster.json"].data.endpoints, { k8s: { charge: "http://transport:8080" } });
+  assertEquals(k8s[".pronto/cluster.json"].data.endpoints, { k8s: { charge: "http://transport:8080" }, docker: { charge: "http://transport:8080" } });
   assert((k8s["bayt.json"].data.targets as Record<string, unknown>)["transport-appliance"] !== undefined, "the k8s release has no target to bake the bridge's image from");
   const pulled = await cue(["export", "-", "-e", "out"], program('{container: "transport", targets: ["k8s"]}', '{activate: "", dockerfile: {from: null}, compose: image: "ghcr.io/example/transport:1"}'));
   assert(!pulled.success, "a bridge on k8s whose container pulls its image was accepted");
@@ -231,7 +231,8 @@ Deno.test("an effect's endpoint on k8s is its k8s sink", async () => {
     'sink: {bridge: "fetch", idempotent: false}',
     'sink: {bridge: "fetch", idempotent: false, targets: k8s: origin: "https://api.acquirer.example"}',
   )) as unknown as Emitted;
-  assertEquals(origin[".pronto/cluster.json"].data.endpoints, { k8s: { charge: "https://api.acquirer.example" } });
+  // A simulated cluster (kind) takes docker's: the simulator, never the vendor.
+  assertEquals(origin[".pronto/cluster.json"].data.endpoints, { k8s: { charge: "https://api.acquirer.example" }, docker: { charge: "http://transport:8080" } });
   assertEquals(origin["services/airlock/dapr/charge.yaml"].data.spec!.baseUrl, "http://transport:8080");
   // Its own bridge runs on docker alone, and its sink on k8s is an origin, so
   // the airlock there calls it rather than settling it not deployed.
@@ -246,7 +247,7 @@ Deno.test("an effect's endpoint on k8s is its k8s sink", async () => {
   assertEquals(undeployed(charge, "docker"), null);
   assertEquals(undeployed(charge, "cloudflare")?.data.reason, "not deployed");
   const plain = await emitFiles(paymentProgram()) as unknown as Emitted;
-  assertEquals(plain[".pronto/cluster.json"].data.endpoints, { k8s: { charge: "https://api.acquirer.example" } });
+  assertEquals(plain[".pronto/cluster.json"].data.endpoints, { k8s: { charge: "https://api.acquirer.example" }, docker: { charge: "https://api.acquirer.example" } });
   const unreached = await cue(["export", "-", "-e", "out"], paymentProgram().replace(
     'sink: {origin: "https://api.acquirer.example", idempotent: true}',
     'sink: {origin: "https://api.acquirer.example", idempotent: false, targets: k8s: bridge: "fetch"}\n      reentry: "repeat"',

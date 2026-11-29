@@ -211,7 +211,7 @@ Deno.test("a published isolate is pronto's module, written into the app", async 
 Deno.test("an isolate on k8s runs its hatch's image, reached by the hatch's name", async () => {
   const files = await emitFiles(program('{isolate: "pdf", targets: ["k8s"]}')) as unknown as Emitted & Record<string, { data: { endpoints?: unknown } }>;
   assertEquals(files["services/airlock/effects.json"].data.effects!.charge.bridge, { name: "fetch", targets: ["k8s"], simulated: false });
-  assertEquals(files[".pronto/cluster.json"].data.endpoints, { k8s: { charge: "http://pdf:8080" } });
+  assertEquals(files[".pronto/cluster.json"].data.endpoints, { k8s: { charge: "http://pdf:8080" }, docker: { charge: "http://pdf:8080" } });
   const target = (files["bayt.json"].data as unknown as { targets: Record<string, { entrypoint: { do: string }; dockerfile: { workdir: string } }> }).targets["pdf-appliance"];
   assertEquals(target.entrypoint.do, `exec deno 'run' '--no-config' '--allow-net' '--allow-read' '--allow-run' '--allow-sys=networkInterfaces' '.isolate/pdf/host.js' '.isolate/pdf/entry.js' "$PORT" '50000' '96'`);
   assertEquals(target.dockerfile.workdir, "/isolate");

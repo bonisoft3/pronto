@@ -61,6 +61,10 @@ import "strings"
 		// own. One read each; a page of several sequential reads can outlast
 		// the render bounds outside it.
 		renderDoor: int & >mesh.caddy & <mesh.render
+		// How long render waits, as it starts, for its door to answer its
+		// first reads: its sidecar and caddy may start after it. Longer than
+		// one read, so a read held to its bound is made again.
+		renderStart: int & >renderDoor
 
 		// A drain's call to crud from the transform, which reaches PostgREST
 		// direct: the service role's statement bound ends a slow call first.
@@ -107,7 +111,8 @@ resilience: #Resilience & {
 		electricHold: 20
 		mesh: {crud: 35, caddy: 40, render: 42, auth: 10, electric: 60, hatch: 27, events: 5}
 		door: {crud: 38, render: 44, auth: 12, electric: 70, ticker: 40, blobs: 40, hatch: 30, events: 8}
-		renderDoor: 41
+		renderDoor:  41
+		renderStart: 90
 		drain:      35
 		tickerCall: 35
 		hatchCall:  24

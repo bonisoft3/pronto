@@ -1309,6 +1309,29 @@ upgrade and the bridges named for k8s
 - **The AI gateway is not deployed.** Only the daprd calls it, so an effect
   whose sink on k8s is the gateway is refused, and one that names another
   sink for k8s (`sink.targets.k8s`) releases without it.
+- **A simulated environment is the local stack's.** kind states
+  `simulated`: its effects reach the sinks compose reaches, docker's
+  (`endpoints.docker`), not k8s's, and the containers compose runs behind
+  them, its simulators and the AI gateway, run as bridges, each on its
+  compose service's image and environment. The airlock stands on the
+  `local` target, so every simulated bridge is called whatever targets it
+  names, and takes compose's own defaults for the effects' secrets
+  (`simulator` and the ads simulator's fixture key), resolved with the
+  host's values of those variables hidden, so nothing it sends reaches a
+  vendor or an ad platform and no key the host exports reaches the cluster.
+  What every release refuses and the local stack accepts, a conversion's
+  placeholder ids, is accepted. Any other cluster reaches the k8s sinks and
+  is refused them. A simulator's policy differs from a bridge's: it has no
+  way to the world (the AI gateway alone does), and reaches what its compose
+  environment names, the door (`caddy`, for webhooks and the artwork a
+  provider fetches) and its own containers, which run beside it as bridges
+  the daprd never calls (the mail simulator's Mailpit) and admit it alone;
+  naming any other of the release's services is refused. A simulator compose
+  hands `ORIGIN` serves a browser (the checkout's hosted page): the gateway
+  gives it a plain-HTTP listener at `<container>.<app host>`, admitting only
+  the gateway's proxies, and the release sets its `ORIGIN` to that address.
+  The operator reads any of them through `kubectl port-forward`, which no
+  policy holds.
 
 ## Events, the lake and Rill
 

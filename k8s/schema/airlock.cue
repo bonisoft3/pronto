@@ -34,6 +34,8 @@ import (
 	environment: #Environment
 	// The door's origin, which a handler names to a sink that links back.
 	origin: string
+	// The app's host on the gateway, under which an exposed bridge has its own.
+	hostname: string
 	images: [string]: string
 
 	let A = app.airlock
@@ -93,6 +95,9 @@ import (
 	let refused = [if app.airlock != _|_ for r in [
 		for n, url in A.endpoints if url == null {"effect \(n) names no sink the k8s release reaches: give it sink.targets.k8s"},
 		if !app.networkPolicy.enabled {"the airlock's wall is its NetworkPolicies: networkPolicy.enabled is false"},
+		for c, b in A.bridges if b.exposed && !app.gateway.enabled {"bridge \(c) serves a browser, which reaches it through the gateway: gateway.enabled is false"},
+		for c, b in A.bridges if b.exposed && environment.gatewayNamespace == _|_ {"bridge \(c) serves a browser through the gateway, and environment \(environment.name) names no gatewayNamespace its proxies run in"},
+		for c, b in A.bridges for p in b.peers if p.container != "caddy" && A.bridges[p.container] == _|_ {"bridge \(c) names \(p.container), which is neither the door nor a bridge deployed beside it"},
 		// A bridge's Service takes its container's name, which CloudNativePG's
 		// own Services for the database hold.
 		for c, _ in A.bridges for s in ["rw", "ro", "r"] if c == "\(app.name)-db-\(s)" {"a bridge on k8s names container \(c), which the database's Service names: rename the container"},
@@ -191,8 +196,10 @@ import (
 								[{name: "DATABASE_URL", value: "postgresql://postgres:$(PGPASSWORD)@database:5432/\(app.name)?sslmode=disable"}],
 								[{name: "ORIGIN", value: origin}],
 								// Bridges named for k8s are called; the rest settle
-								// as not deployed.
-								[{name: "AIRLOCK_TARGET", value: "k8s"}],
+								// as not deployed. A simulated environment is the local
+								// stack, whose airlock calls every simulated bridge (its
+								// simulator runs beside it) whatever targets it names.
+								[{name: "AIRLOCK_TARGET", value: [if environment.simulated {"local"}, "k8s"][0]}],
 								// A release's airlock: it refuses the development seal key by
 								// its id, however it is spelled, and refuses to start where the
 								// local stack's AIRLOCK_SEAL_DEV reaches it too (seal.ts sealLocal).
@@ -259,7 +266,7 @@ import (
 				}]
 				egress: list.Concat([
 					[dns],
-					[for c, b in A.bridges {to: [{podSelector: matchLabels: (component & {"c": c}).out}], ports: [{port: b.port, protocol: "TCP"}]}],
+					[for c, b in A.bridges if b.meshed {to: [{podSelector: matchLabels: (component & {"c": c}).out}], ports: [{port: b.port, protocol: "TCP"}]}],
 					[if app.runtime["rclone-s3"] != _|_ {to: [{podSelector: matchLabels: (component & {c: "rclone-s3"}).out}], ports: [{port: 3900, protocol: "TCP"}]}],
 					[{to: outside}],
 				])
@@ -292,7 +299,10 @@ import (
 							ports:           [{name: "http", containerPort: b.port}]
 							// The environment compose gives the container, secrets
 							// among it, which the release writes and no manifest holds.
-							envFrom:        [{secretRef: {name: "\(app.name)-bridge-\(c)", optional: true}}]
+							envFrom: [{secretRef: {name: "\(app.name)-bridge-\(c)", optional: true}}]
+							if b.exposed {
+								env: [{name: "ORIGIN", value: "http://\(c).\(hostname)"}]
+							}
 							resources:      app.airlockResources
 							startupProbe:   {tcpSocket: port: b.port, periodSeconds: 2, failureThreshold: 90}
 							readinessProbe: {tcpSocket: port: b.port, periodSeconds: 5}
@@ -311,7 +321,9 @@ import (
 				ports:    [{name: "http", port: b.port, targetPort: b.port, protocol: "TCP"}]
 			}
 		},
-		// compose's `bridge-<name>-egress`: the daprd in, the world out.
+		// compose's `bridge-<name>-egress`: the daprd in, the world out; and
+		// what it names in (a simulator's own containers) and out (the door,
+		// those containers), and a browser in through the gateway.
 		// Named `bridge-` within the app, so no container's name takes one of
 		// the release's own, the Secret auth reads among them.
 		{
@@ -321,11 +333,38 @@ import (
 			spec: {
 				podSelector: matchLabels: (component & {"c": c}).out
 				policyTypes: ["Ingress", "Egress"]
-				ingress: [{
-					from:  [{podSelector: matchLabels: (component & {c: "airlock-mesh"}).out}]
-					ports: [{port: b.port, protocol: "TCP"}]
-				}]
-				egress: [dns, {to: outside}]
+				ingress: list.Concat([
+					[if b.meshed {
+						from:  [{podSelector: matchLabels: (component & {c: "airlock-mesh"}).out}]
+						ports: [{port: b.port, protocol: "TCP"}]
+					}],
+					[for o, ob in A.bridges for p in ob.peers if p.container == c {
+						from:  [{podSelector: matchLabels: (component & {"c": o}).out}]
+						ports: [{port: b.port, protocol: "TCP"}]
+					}],
+					[if b.exposed {
+						from: [{namespaceSelector: matchLabels: "kubernetes.io/metadata.name": environment.gatewayNamespace}]
+						ports: [{port: b.port, protocol: "TCP"}]
+					}],
+				])
+				egress: list.Concat([
+					[dns],
+					[for p in b.peers {
+						to:    [{podSelector: matchLabels: (component & {"c": p.container}).out}]
+						ports: [{port: p.port, protocol: "TCP"}]
+					}],
+					[if b.world {to: outside}],
+				])
+			}
+		},
+		if b.exposed {
+			apiVersion: "gateway.networking.k8s.io/v1"
+			kind:       "HTTPRoute"
+			metadata:   {name: "\(app.name)-bridge-\(c)", namespace: app.namespace, labels: (component & {"c": c}).out & {(#bridgeLabel): "true"}}
+			spec: {
+				parentRefs: [{name: "\(app.name)-gateway", sectionName: "bridge-\(c)"}]
+				hostnames: ["\(c).\(hostname)"]
+				rules: [{backendRefs: [{name: c, port: b.port}]}]
 			}
 		},
 	] {object}]]) {object}]])
