@@ -522,7 +522,7 @@ include(":app")
   await Deno.writeTextFile(
     path.join(outDir, 'build.gradle.kts'),
     `plugins {
-    id("com.android.application") version "8.7.3" apply false
+    id("com.android.application") version "8.13.2" apply false
     kotlin("android") version "2.3.21" apply false
 }
 `,

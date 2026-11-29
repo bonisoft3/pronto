@@ -7727,9 +7727,31 @@ _pgrollDir: "services/database/pgroll"
 				    runs-on: windows-latest
 				    steps:
 				      - uses: actions/checkout@v7
-				      - uses: bonisoft3/sayt/.github/actions/sayt/install@v\(distribution.#SaytVersion)
-				        with:
-				          version: v\(distribution.#SaytVersion)\(pagesSetup)
+				      - name: Setup sayt and toolchain (Windows)
+				        shell: pwsh
+				        env:
+				          SAYT_VERSION: v\(distribution.#SaytVersion)
+				        run: |
+				          $env:MISE_TRUSTED_CONFIG_PATHS = $env:GITHUB_WORKSPACE
+				          $env:MISE_WINDOWS_SHIM_MODE = "file"
+				          "MISE_TRUSTED_CONFIG_PATHS=$($env:GITHUB_WORKSPACE)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+				          "MISE_WINDOWS_SHIM_MODE=file" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+				          if (Test-Path ./saytw.ps1) {
+				            ./saytw.ps1 setup
+				          } else {
+				            $tmp = Join-Path $env:RUNNER_TEMP "saytw.ps1"
+				            Invoke-WebRequest -Uri "https://raw.githubusercontent.com/bonisoft3/sayt/v\(distribution.#SaytVersion)/saytw.ps1" -OutFile $tmp
+				            & $tmp setup
+				          }
+				          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+				          $paths = @(
+				            (Join-Path $env:LOCALAPPDATA "sayt"),
+				            ([IO.Path]::Combine($env:LOCALAPPDATA, "mise", "shims")),
+				            ([IO.Path]::Combine($env:USERPROFILE, ".local", "share", "mise", "shims"))
+				          ) + (Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "sayt") -Filter "mise-*" -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+				          foreach ($d in $paths) {
+				            if (Test-Path $d) { $d | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8 }
+				          }\(pagesDir)
 				      - uses: dtolnay/rust-toolchain@stable
 				      - name: Build Windows binary
 				        shell: pwsh
@@ -7823,7 +7845,7 @@ _pgrollDir: "services/database/pgroll"
 				          mkdir -p dist/release
 				          if [ -f scripts/prepare-native.ts ]; then deno run -A scripts/prepare-native.ts; fi
 				          sayt build@android
-				          (cd dist/android && ANDROID_VERSION_NAME="${VER}" ./gradlew :app:assembleDebug --no-daemon)
+				          (cd dist/android && ANDROID_VERSION_NAME="${VER}" ./gradlew :app:assembleDebug --no-daemon --stacktrace)
 				          cp dist/android/app/build/outputs/apk/debug/app-debug.apk "dist/release/\(E.code.meta.name)-${VER}-android-dev.apk"\(pagesDir)
 				      - uses: actions/upload-artifact@v7
 				        with:
