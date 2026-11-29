@@ -4250,6 +4250,9 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	cluster!: _
 	// The terminal, whose own statics the build serves from omnishell's image.
 	terminal!: _
+	_hatchDirSet: {for _, h in D.code.capabilities.hatches if h.edge != _|_ {
+		(strings.Split(h.edge.src, "/")[0]): true
+	}}
 	out: prontobuild.#Build & {
 		"cluster":       D.cluster
 		terminalStatics: [for s in D.terminal.surface.statics {file: s.file, target: s.target}]
@@ -4264,6 +4267,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			generateCmd: distribution.#Project.compiler
 			testCmd:     D.loop.surface.testCmd
 			targets:     D.code.meta.targets
+			hatchDirs:   list.SortStrings([for d, _ in _hatchDirSet {d}])
 			releaseRefusals: D.code._envelope.conversions.releaseRefusals
 			// The key the airlock signs Google's token with against the ads
 			// simulator, compose's default in containers (#conversionState).
@@ -4751,6 +4755,46 @@ _pgrollDir: "services/database/pgroll"
 					_iceServers: distribution.#IceServers.container
 					compose: manual: true
 				}
+			}
+		}
+
+		// The terminal's server rasterizer (omnishell.#Raster): single-seat frame
+		// capture in Playwright Chromium without egress.
+		if D.code.capabilities.raster {
+			surface: targets: {
+				raster: bayt.healthcheck.http200 & {
+					cmd: "builtin": null
+					activate: ""
+					"process-compose": activate: "mise x --"
+					healthcheck: {
+						port:         omnishell.#Raster.port
+						path:         "/health"
+						start_period: "30s"
+					}
+					expose: http: {port: omnishell.#Raster.port, env: "PORT"}
+					entrypoint: {
+						shell: "nu"
+						do:    "let omni = (if (($env.OMNISHELL_DIR? | default '') != '') { $env.OMNISHELL_DIR } else { (^mise where github:bonisoft3/omnishell | str trim) }); ^deno run --frozen --cached-only --config ($omni | path join 'server/deno.json') --lock ($omni | path join 'server/deno.lock') --allow-net --allow-env --allow-read --allow-write=/tmp --allow-run --allow-sys ($omni | path join 'server/raster.ts')"
+						env: {}
+					}
+					dockerfile: {
+						from: name: omnishell.#Raster.playwright
+						workdir: omnishell.#Raster.workdir
+						copy: [
+							{from: {name: omnishell.#Raster.deno}, srcs: ["/usr/bin/deno"], dst: "/usr/local/bin/deno"},
+							{from: {name: omnishell.#RuntimeImage}, srcs: ["/server"], dst: "\(omnishell.#Raster.workdir)/server"},
+						]
+						preamble: ["ENV DENO_DIR=/raster/.deno PORT=\(omnishell.#Raster.port)"]
+						epilogue: ["RUN \(omnishell.#Raster.cache)"]
+						user:     "pwuser"
+						cmd:      omnishell.#Raster.command
+					}
+					compose: {
+						environment: PORT: *"\(omnishell.#Raster.port)" | string
+						restart: "on-failure"
+					}
+				}
+				launch: compose: depends_on: raster: {condition: "service_healthy"}
 			}
 		}
 
@@ -6407,6 +6451,14 @@ _pgrollDir: "services/database/pgroll"
 				// dials and bounds each as it does the cluster's own services.
 				let doors = list.SortStrings([for hn, h in E.code.capabilities.hatches if h.door != _|_ {hn}])
 				if len(doors) > 0 {"doors": doors}
+
+				if E.code.capabilities.raster {
+					raster: {
+						port:       omnishell.#Raster.port
+						playwright: omnishell.#Raster.playwright
+						deno:       omnishell.#Raster.deno
+					}
+				}
 
 				// The realm subdomains the door answers (`payments`), each a host
 				// a k8s release's gateway serves beside the app's.

@@ -81,6 +81,7 @@ import (
 		generateCmd: string
 		testCmd:     string
 		targets:     *[] | [...string]
+		hatchDirs:   *[] | [...string]
 		// What the program refuses to every release (#conversionPlan), which
 		// the appliance, built for a release alone, refuses at its build.
 		releaseRefusals: *[] | [...string]
@@ -689,6 +690,27 @@ import (
 			}
 		}}
 		_omnishellBundle: "use tools.nu [run-mise]; def --wrapped omnishell-bundle [...args] { let omnishell = (if ($env.OMNISHELL_DIR? | default '') != '' { $env.OMNISHELL_DIR } else { (run-mise where github:bonisoft3/omnishell | str trim) }); if (run-mise env --json | from json | get -o MONOREPO_COMPOSE_MODE | default '') != '' { run-mise tool-stub ((run-mise where github:bonisoft3/sayt | str trim) | path join task.toml) -t ($omnishell | path join .bayt Taskfile.yml) bayt:bundle } else if not ($omnishell | path join interpreter vendor mecha-client.js | path exists) { error make {msg: $\"($omnishell) carries no interpreter/vendor/mecha-client.js, the terminal's data-plane bundle an omnishell release ships\"} } }"
+		if len(B.meta.hatchDirs) > 0 {
+			_hatchBuildCmd: strings.Join([for d in B.meta.hatchDirs {
+				"if ('\(d)/build.ts' | path exists) { run-mise exec -- deno run -A '\(d)/build.ts' }"
+			}], "; ")
+			_hatchGate: {priority: -1, cmds: [{do: "use tools.nu [run-mise]; \(_hatchBuildCmd)"}]}
+			_hatchGates: {
+				generate:  {default: true, platforms: []}
+				build:     {default: true, platforms: []}
+				lint:      {default: true, platforms: []}
+				test:      {default: true, platforms: []}
+				launch:    {default: true, platforms: ["host", "compose", "cloudflare"]}
+				integrate: {default: true, platforms: ["host"]}
+				release:   {default: false, platforms: [for t in B.meta.targets if t == "cloudflare" || t == "docker" || t == "k8s" {t}]}
+			}
+			files: "say.yaml": say: {for verb, g in _hatchGates if g.default || len(g.platforms) > 0 {
+				(verb): rulemap: {
+					if g.default {"hatch-build": _hatchGate}
+					for p in g.platforms {"hatch-build-\(p)": _hatchGate & {platform: p}}
+				}
+			}}
+		}
 		// The app is its repository's root, in its mirror and in the monorepo
 		// alike: the files it commits are its mirror's. Its images take the
 		// monorepo's layout where the switch is on.

@@ -289,7 +289,7 @@ admits it, which is narrower than ECMAScript — `while (n --> 0)`, the text
 `eval(` in a string, and top-level await are each refused — without the
 clock, randomness, time zone and locale. `endowments` grants it what it names
 of `Crypto` (WebCrypto's deterministic-by-specification subset),
-`TextEncoder`, `TextDecoder`, `URL`, `URLSearchParams`, `Cheerio`, `Pdf` and `Xlsx`, as a surface module
+`TextEncoder`, `TextDecoder`, `URL`, `URLSearchParams`, `Cheerio`, `Xml`, `Pdf` and `Xlsx`, as a surface module
 is granted `Intl`; an undeclared one throws where it is reached.
 
 `Cheerio.load(html)` creates a private mutable document using the pinned Cheerio
@@ -299,6 +299,8 @@ is frozen and exposes only `load`, not the top-level network or stream loaders.
 Documents are local scratch state, not sink values; return plain records. The cage
 is discarded after a computation, so mutated documents and parser prototypes do not
 cross runs. Parsed HTML does not sanitize strings for later rendering.
+
+`Xml.parse(source, {maxBytes?, maxDepth?})`, `Xml.escape(text)` and `Xml.element(name, attrs, ...children)` expose a strict namespace-aware XML 1.0 parser and serializer over `saxes`: DTDs, processing instructions, entity expansion, text outside root, duplicate attributes and inputs exceeding byte or depth limits throw. The endowment itself is frozen and returns plain element records without host constructors.
 
 `Pdf.fromJpegs({size, title?, pages})` writes a PDF of JPEG pages with the pinned
 `@pdfme/pdf-lib`: `size` is `{width, height}` in points, and each page is

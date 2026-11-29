@@ -53,7 +53,8 @@ published: runtime: "bonitao/omnishell:0.38.2@sha256:e07e94876db31a3fb3aaf77cadb
 
 // Re-exported because the cluster runs it: a route rendered on request is
 // served by this target, which the emitter adds where a route asks for one.
-#Render: impl.#Render
+#Render:  impl.#Render
+#Raster:  impl.#Raster
 #Address: impl.#Address
 
 #BkidCheck: impl.#BkidCheck

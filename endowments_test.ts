@@ -49,3 +49,14 @@ Deno.test("Cheerio requires opt-in in each Mecha seat and is unavailable in term
     assertEquals(jessieFacts(source, role, ["Cheerio"]).references, ["Cheerio"], role);
   }
 });
+
+Deno.test("Xml requires opt-in in each Mecha seat and is unavailable in terminal seats", () => {
+  const source = '(input) => Xml.parse(input.body)';
+  for (const role of ["computation", "effect"]) {
+    assertEquals(jessieFacts(source, role).references, ["Xml"], role);
+    assertEquals(jessieFacts(source, role, ["Xml"]).references, [], role);
+  }
+  for (const role of ["handler", "adapter", "renderer", "validation", "fold", "engine"]) {
+    assertEquals(jessieFacts(source, role, ["Xml"]).references, ["Xml"], role);
+  }
+});

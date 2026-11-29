@@ -39,6 +39,7 @@ export const DENIED: { name: string; reason: string; exceptRole?: string }[] = [
   ...[
     "Crypto",
     "Cheerio",
+    "Xml",
     "Pdf",
     "Xlsx",
     "TextEncoder",
@@ -72,7 +73,7 @@ export const DENIED: { name: string; reason: string; exceptRole?: string }[] = [
  * mecha's #CageEndowment spell the same two lists, and endowments_test.ts
  * holds all four together. An adapter is granted Intl without asking. */
 const TERMINAL = ["Intl", "TextEncoder", "TextDecoder", "URL", "URLSearchParams", "Statechart"] as const;
-const MECHA = ["Crypto", "Cheerio", "Pdf", "Xlsx", "TextEncoder", "TextDecoder", "URL", "URLSearchParams"] as const;
+const MECHA = ["Crypto", "Cheerio", "Xml", "Pdf", "Xlsx", "TextEncoder", "TextDecoder", "URL", "URLSearchParams"] as const;
 export const ENDOWABLE: Record<string, readonly string[]> = {
   handler: TERMINAL,
   adapter: TERMINAL,

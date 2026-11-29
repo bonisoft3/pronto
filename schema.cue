@@ -2464,6 +2464,9 @@ import (
 		// Switches the cluster's blob plane on (#emit): rclone-s3 object store
 		// and imgproxy behind the caddy /blobs and /img routes.
 		blobs: *false | bool
+		// Switches the cluster's raster terminal on (#emit): omnishell's
+		// server/raster.ts in Playwright Chromium for single-seat frame capture.
+		raster: *false | bool
 		// The edge's image service, the layer above blob storage (R2 there,
 		// docs/release-targets.md#cloudflare): /img transforms what the bucket holds.
 		edgeImages?: {
@@ -3984,6 +3987,13 @@ import (
 		if A.meta.llms != _|_ || A.meta.events != _|_ || [if A.meta.ads != _|_ if A.meta.ads.buy != _|_ if A.meta.ads.buy.conversions != _|_ {true}, false][0] {state: A.state}
 	}
 	_envelopeRefusal: [if len(_envelope._errors) == 0 {true}, _envelope._errors[0]][0] & true
+
+	_rasterViolations: [
+		if A.capabilities.raster && A._targetSet["cloudflare"] != _|_ && !A.meta.cloudflare.workersPaid {
+			"capabilities.raster on cloudflare requires meta.cloudflare.workersPaid: true"
+		},
+	]
+	_rasterRefusal: [if len(_rasterViolations) == 0 {true}, _rasterViolations[0]][0] & true
 }
 
 #faviconMime: {

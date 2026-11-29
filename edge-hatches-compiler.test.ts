@@ -58,3 +58,20 @@ Deno.test('door hatch routes the cluster door, joins the launch and marks the se
   assertEquals(result.success, false);
  }
 });
+
+Deno.test('capabilities.raster emits compose service and cluster metadata, and refuses cloudflare without workersPaid', async () => {
+ const program = `${paymentProgram()}\napp: capabilities: raster: true\n`;
+ const files = await emitFiles(program);
+ const clusterMeta = files['.pronto/cluster.json'] as unknown as { data: { raster?: { port: number; playwright: string; deno: string } } };
+ assertEquals(clusterMeta.data.raster?.port, 8091);
+ const cluster = await cue(['export', '-', '-e', '_cluster.surface.targets', '--out', 'json'], program);
+ if (!cluster.success) throw new Error(cluster.stderr);
+ const targets = JSON.parse(cluster.stdout);
+ assertEquals(targets.raster.expose.http.port, 8091);
+ assertEquals(targets.launch.compose.depends_on.raster, { condition: 'service_healthy' });
+ const unpaid = await cue(['export', '-', '-e', 'out'], program.replace('targets: []', 'targets: ["cloudflare"]'));
+ assertEquals(unpaid.success, false);
+ assertStringIncludes(unpaid.stderr, 'workersPaid');
+ const paid = await cue(['export', '-', '-e', 'out'], `${program.replace('targets: []', 'targets: ["cloudflare"]')}\napp: meta: cloudflare: workersPaid: true\n`);
+ assertEquals(paid.success, true);
+});

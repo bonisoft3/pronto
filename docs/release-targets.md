@@ -457,6 +457,8 @@ that declaration with the existing namespace; legacy migration tags are not
 carried forward. Existing data stays in place. The switch from legacy migrations
 to exports is one-way for subsequent deployments.
 
+`capabilities.raster: true` adds Omnishell's single-seat Chromium rasterizer (`server/raster.ts`). On Compose it emits the `raster` service (`#DefaultCluster`); on Cloudflare it requires `meta.cloudflare.workersPaid: true` and binds a `Raster` Container Durable Object (`RASTER`, no egress) on the cluster Worker (`bundle/edge-raster.ts`).
+
 Speculative document requests use cached HTML without starting or refreshing a
 render. A cache miss returns `204` with `no-store`. Actual navigation may render
 or revalidate stale HTML under public RLS without guest login. Language

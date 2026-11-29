@@ -4,6 +4,7 @@
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { EdgeHatchSpec } from './edge-hatches.ts'
+import { rasterBridgeClass, type ClusterRaster } from './edge-raster.ts'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -13,7 +14,7 @@ export const entrySpecifier = (out: string, p: string): string => {
   return rel.startsWith('.') ? rel : `./${rel}`
 }
 
-export function clusterEntry({ out, name, mecha, omnishell, app, blobs, eventsCode, compute, reader, hatches, clock, shell, drains, realmDocuments, subdomainArgs, iceServers, machines, functions, effects }: {
+export function clusterEntry({ out, name, mecha, omnishell, app, blobs, eventsCode, compute, reader, hatches, raster, clock, shell, drains, realmDocuments, subdomainArgs, iceServers, machines, functions, effects }: {
   out: string
   name: string
   mecha: string
@@ -24,6 +25,7 @@ export function clusterEntry({ out, name, mecha, omnishell, app, blobs, eventsCo
   compute?: { paged?: unknown[]; services: { service: string }[]; definitions: unknown }
   reader?: { script_name: string }
   hatches: EdgeHatchSpec[]
+  raster?: ClusterRaster
   clock: string
   shell: { tables: string[]; schema?: Record<string, unknown>; presenter?: { scripted: string[] } }
   drains: unknown
@@ -38,7 +40,7 @@ export function clusterEntry({ out, name, mecha, omnishell, app, blobs, eventsCo
   return `// Written by pronto's edge.ts for ${name}.
 import { edgeObject } from '${from(path.join(mecha, 'packages/mecha-edge/src/object.ts'))}'
 import { edgeWorker } from '${from(path.join(mecha, 'packages/mecha-edge/src/worker.ts'))}'
-import { edgeHints } from '${from(path.join(here, 'edge-hints.ts'))}'
+${raster ? `import { Bridge } from '${from(path.join(mecha, 'packages/mecha-edge/src/bridge.ts'))}'\n` : ''}import { edgeHints } from '${from(path.join(here, 'edge-hints.ts'))}'
 import { originAssets } from '${from(path.join(here, 'edge-templates.ts'))}'
 ${blobs ? `import { edgeImage } from '${from(path.join(here, 'edge-images.ts'))}'\n` : ''}import { acceptedLanguages, IMAGE_WIDTHS, routeAt } from '${from(path.join(omnishell, 'interpreter/fragment.js'))}'
 import hints from './hints.json'
@@ -130,6 +132,6 @@ ${eventsCode.route}    if (req.method === 'GET' && url.pathname === '/rtc-ice') 
     result.headers.set('Link', edgeHints(req, hints, routeAt, acceptedLanguages(req.headers.get('accept-language') ?? '')))
     return result
   },
-}
+}${raster ? `\n${rasterBridgeClass(raster)}` : ''}
 `
 }
