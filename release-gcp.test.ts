@@ -25,6 +25,25 @@ Deno.test("the release signs the service token with its pinned runtime", async (
   assertEquals(text(result.stdout), "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJtZWNoYTpzdGFjayIsInJvbGUiOiJzZXJ2aWNlIiwic3ViIjoiMDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAwIn0.3AS7TlxXoUPLZnMpqt8NyTkxfbsxYvoAqcDncjlRVrw");
 });
 
+// Regression: the migrate Job took compose's migrate environment whole, so a
+// production lake role got compose's development password, and lake_reader
+// would have too. The release states the database and the lake's secret; the
+// reader's password waits for a release that runs one.
+Deno.test("the migrate Job takes none of compose's development passwords", async () => {
+  const compose = { services: { migrate: { environment: {
+    DATABASE_URL: "postgres://postgres:postgres@database:5432/app",
+    LAKE_PASSWORD: "dev-lake-password",
+    LAKE_READER_PASSWORD: "dev-lake-reader-password",
+    REQUIRED_TABLES: "schedule",
+  } } } };
+  const result = await new Deno.Command("nu", {
+    args: ["-c", `source gcp/release.nu; migrate-env ('${JSON.stringify(compose)}' | from json) | to json`],
+    cwd: new URL(".", import.meta.url), stdout: "piped", stderr: "piped",
+  }).output();
+  assertEquals(result.success, true, new TextDecoder().decode(result.stderr));
+  assertEquals(JSON.parse(new TextDecoder().decode(result.stdout)), { REQUIRED_TABLES: "schedule" });
+});
+
 Deno.test("generated database secrets are URL-safe and use the pinned runtime", async () => {
   const result = await new Deno.Command("nu", {
     args: ["-c", "source gcp/release.nu; [ (random-secret) (random-secret) ] | to json"],

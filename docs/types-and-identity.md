@@ -163,7 +163,7 @@ DuckDB reads a base column as its own type rather than as text.
 | PostgreSQL | `type-sql.ts` → `004_types.sql` | a `portable_*` domain and the representation functions PostgREST calls as casts, for the six types whose default output is not canonical; a `portable_<type>_valid` predicate each `checked` column's `CHECK` calls |
 | Electric | the mecha client's `normalizeRow(t.fields, value, "electric")`, in the shape's `write` wrapper | canonicalizes each synced row on arrival, before it can become an optimistic original or reach the outbox |
 | a write from the terminal | the mecha client's `normalizeRow` | canonicalizes before the write, and a value it cannot canonicalize throws |
-| the bus | `assets/cdc-types.blobl`, prepended to every pipeline | turns Conduit's output into canonical form: a domain as Postgres's text, a base column as Conduit decodes it natively; an unexpected spelling throws, and the pipeline logs and drops the event |
+| the bus | `assets/cdc-types.blobl`, prepended to every pipeline | turns Conduit's output into canonical form: a domain as Postgres's text, a base column as Conduit decodes it natively (a `timestamptz` column, the base type and not `timestamp`'s domain, as RFC 3339 under a carrier of its own); an unexpected spelling throws, and the pipeline logs and drops the event |
 | the lake | `libraries/mecha/packages/lake/src/lake-types.ts` | projects typed columns inside DuckDB, before Arrow builds JavaScript values |
 | the emitted `.proto` | `type-proto.ts` | `timestamp` and `duration` as well-known types, `json` and `geojson` as `Value`, the rest as scalars or strings |
 

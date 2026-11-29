@@ -21,7 +21,7 @@ Deno.test('the object reads the effects as declarations alone, and only the disp
     assert.doesNotMatch(declarations, /^import /m)
     await Deno.writeTextFile(path.join(out, 'src/effect-declarations.js'), declarations)
     const { default: declared } = await import(`file://${out}/src/effect-declarations.js`)
-    assert.deepEqual(Object.keys(declared).sort(), ['heavy-draft', 'illustrate-card', 'print-alert', 'print-check', 'print-confirm', 'print-fx', 'print-place', 'print-place-br', 'print-quote', 'print-quote-br', 'print-record', 'print-session', 'print-shipped', 'print-status', 'print-status-br', 'smollm3-draft'])
+    assert.deepEqual(Object.keys(declared).sort(), ['conversion-google-ads', 'conversion-meta', 'heavy-draft', 'illustrate-card', 'print-alert', 'print-check', 'print-confirm', 'print-fx', 'print-place', 'print-place-br', 'print-quote', 'print-quote-br', 'print-record', 'print-session', 'print-shipped', 'print-status', 'print-status-br', 'smollm3-draft'])
     assert.deepEqual(declared['print-quote-br'].target, { kind: 'origin', url: 'https://api.cloudprinter.com' })
     for (const effect of Object.values(declared) as { declaration: { handler: string }; target: { kind: string }; issue?: unknown }[]) {
       assert.equal(typeof effect.declaration.handler, 'string')
@@ -183,6 +183,38 @@ Deno.test('a release without a bridge on cloudflare declares no container', asyn
   }
 })
 
+// Snapcards' conversions, as its cloudflare release ships them: pronto's two
+// handlers in the dispatcher, sent to Google and Meta themselves, under the
+// deployment's own secrets. The ads simulator is compose's alone, and so is the
+// fixture key it verifies: a release carrying either would report nothing real.
+Deno.test("a cloudflare release sends Snapcards' conversions to Google and Meta under its own secrets", async () => {
+  const out = await Deno.makeTempDir()
+  try {
+    await Deno.mkdir(path.join(out, 'src'))
+    await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({ name: 'snapcards', durable_objects: { bindings: [{ name: 'CLUSTER', class_name: 'Cluster' }] } }))
+    const { effects, declarations } = await renderEffects('snapcards', snapcards, mecha, out)
+    for (const handler of ['conversion-google-ads', 'conversion-meta']) {
+      assert.match(effects, new RegExp(`^import \\* as handler_\\d+ from ".*/apps/snapcards/effects/${handler}\\.js"$`, 'm'))
+    }
+    await Deno.writeTextFile(path.join(out, 'src/effect-declarations.js'), declarations)
+    const { default: declared } = await import(`file://${out}/src/effect-declarations.js`)
+    assert.deepEqual(declared['conversion-google-ads'].target, { kind: 'origin', url: 'https://datamanager.googleapis.com' })
+    assert.deepEqual(declared['conversion-meta'].target, { kind: 'origin', url: 'https://graph.facebook.com' })
+    const release = await writeEdgeDispatcher(out, mecha, snapcards, undefined)
+    for (const secret of ['GOOGLE_DATA_MANAGER_KEY', 'META_CAPI_TOKEN']) assert.ok(release.secrets.includes(secret), secret)
+    assert.ok(!release.containers.includes('ads'))
+    const fixture = JSON.parse(await Deno.readTextFile(new URL('../simulators/ads-fixture-key.json', import.meta.url))).client_email
+    for (const file of ['src/dispatcher.ts', 'src/airlock.json', 'airlock/wrangler.jsonc', 'wrangler.jsonc']) {
+      const text = await Deno.readTextFile(path.join(out, file))
+      assert.doesNotMatch(text, /ads-simulator|ADS_SIMULATOR/, file)
+      assert.ok(!text.includes(fixture), file)
+    }
+    assert.ok(!effects.includes(fixture) && !declarations.includes(fixture))
+  } finally {
+    await Deno.remove(out, { recursive: true })
+  }
+})
+
 // An isolate's bridge on cloudflare is a Worker of its own, not a class of the
 // dispatcher's: its isolate bounds its memory and time. The dispatcher binds
 // it by service, the publish deploys it first, and what deploys is the bundle
@@ -266,6 +298,73 @@ Deno.test("an isolate's bundle serves under deno serve, its WebAssembly a module
       await server.status.catch(() => {})
     }
   } finally {
+    await Deno.remove(out, { recursive: true })
+  }
+})
+
+// The dispatcher defined Pdf and Xlsx for its handlers and not Crypto, so on
+// Cloudflare a conversion handler's Crypto was the platform's WebCrypto
+// constructor, with no importKey or sign, and every Google conversion threw.
+// The test runs the rendered module as the Worker does, the realm's globals
+// untouched by the test.
+Deno.test("the dispatcher endows Crypto to the conversion handlers, which sign and send", async () => {
+  const app = await Deno.makeTempDir()
+  const out = await Deno.makeTempDir()
+  try {
+    await Deno.mkdir(path.join(app, 'services/airlock'), { recursive: true })
+    await Deno.mkdir(path.join(app, 'effects'))
+    await Deno.mkdir(path.join(app, '.pronto'))
+    await Deno.mkdir(path.join(out, 'src'))
+    await Deno.writeTextFile(path.join(app, '.pronto/cluster.json'), '{}')
+    const effectsDir = path.join(root, 'plugins/pronto/effects')
+    for (const n of ['conversion-google-ads', 'conversion-meta']) await Deno.copyFile(path.join(effectsDir, `${n}.js`), path.join(app, `effects/${n}.js`))
+    const declared = (field: string, handler: string, extra: Record<string, unknown>) => ({
+      table: 'conversion', field, state: 'sending', onDone: 'sent', onError: 'failed', row: ['id'], key: ['id'], attempts: 5, handler, ...extra,
+    })
+    await Deno.writeTextFile(path.join(app, 'services/airlock/effects.json'), JSON.stringify({
+      effects: {
+        'conversion-google-ads': declared('google_status', 'effects/conversion-google-ads.js', {
+          idempotent: true, secrets: ['GOOGLE_DATA_MANAGER_KEY'], endowments: ['Crypto', 'TextEncoder'], edgeOrigin: 'https://datamanager.googleapis.com',
+        }),
+        'conversion-meta': declared('meta_status', 'effects/conversion-meta.js', {
+          idempotent: false, reentry: 'repeat', edgeOrigin: 'https://graph.facebook.com',
+          credential: { header: 'Authorization', scheme: 'Bearer', secret: 'META_CAPI_TOKEN' },
+        }),
+      },
+      reads: {},
+    }))
+    const { effects } = await renderEffects('fixture', app, mecha, out)
+    await Deno.writeTextFile(path.join(out, 'src/effects.js'), effects)
+    const { default: rendered } = await import(`file://${out}/src/effects.js`)
+    // One handler cannot replace it for the next in the isolate they share.
+    const fixed = Object.getOwnPropertyDescriptor(globalThis, 'Crypto')
+    assert.deepEqual([fixed?.writable, fixed?.configurable], [false, false])
+    const simulators = path.join(root, 'plugins/pronto/simulators')
+    const { createSimulator } = await import(`file://${simulators}/ads.ts`)
+    const sim = createSimulator({ publicKey: await Deno.readTextFile(path.join(simulators, 'ads-fixture-key.pem')) })
+    const sink = {
+      key: 'k', at: '2026-11-28T10:00:00.000Z',
+      async fetch(p: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}) {
+        const res = await sim.fetch(new Request(`http://sink${p}`, {
+          method: init.method, body: JSON.stringify(init.body),
+          headers: { Authorization: 'Bearer token', ...init.headers, 'Content-Type': 'application/json' },
+        }))
+        return { status: res.status, body: await res.json() }
+      },
+    }
+    const input = {
+      id: '3f2a6c1e-8b0d-5e4f-9a7c-2d1b0e9f8a6c', key: 'k1', name: 'purchase', person: 'ana', amount: 3003, currency: 'USD', minor: true,
+      at: '2026-11-26T10:00:00Z', time: 1_795_687_200, email: null, click: { kind: 'gclid', click_id: 'G1' }, customer: '1234567890', login: null, action: '777',
+      pixel: '555', event: 'Purchase', landing: 'https://example.com/lp', user_agent: 'Mozilla/5.0', page: null, fbclick: { click_id: 'F1', clicked_ms: 1 },
+    }
+    const secrets = { GOOGLE_DATA_MANAGER_KEY: (await Deno.readTextFile(path.join(simulators, 'ads-fixture-key.json'))).trim() }
+    const google = await rendered['conversion-google-ads'].issue(input, sink, secrets)
+    assert.equal(typeof google.done?.requestId, 'string', JSON.stringify(google))
+    const meta = await rendered['conversion-meta'].issue(input, sink, {})
+    assert.equal(meta.done?.events_received, 1, JSON.stringify(meta))
+    assert.deepEqual(sim.recorded.map((r: { api: string }) => r.api), ['google', 'meta'])
+  } finally {
+    await Deno.remove(app, { recursive: true })
     await Deno.remove(out, { recursive: true })
   }
 })

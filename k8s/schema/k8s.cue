@@ -151,6 +151,13 @@ import (
 					inherit: false
 					inRoles: release.database.tokenRoles
 					passwordSecret: name: "\(release.name)-authenticator-db"
+				}, if release.events != _|_ {
+					// The lake writer's, which the migrate Job's `databases`
+					// reconcile gives the lake database.
+					name:   "lake"
+					ensure: "present"
+					login:  true
+					passwordSecret: name: "\(release.name)-lake-db"
 				}]
 				bootstrap: initdb: {
 					database:       release.name
@@ -276,6 +283,7 @@ import (
 				env: list.Concat([schemaEnv, [
 					{name: "DATABASE_URL", value: "postgres://postgres:$(PGPASSWORD)@database:5432/\(release.name)?sslmode=disable"},
 					for k, v in release.migrate.env {name: k, value: v},
+					if release.events != _|_ {{name: "LAKE_PASSWORD", valueFrom: secretKeyRef: {name: "\(release.name)-lake-db", key: "password"}}},
 				]])
 			}).out
 		},
@@ -316,6 +324,8 @@ import (
 		{key: "ELECTRIC_PASSWORD", length: 32, target: "\(release.name)-electric-db", role: "electric"},
 		{key: "AUTHENTICATOR_PASSWORD", length: 32, target: "\(release.name)-authenticator-db", role: "authenticator"},
 		{key: "POSTGRES_PASSWORD", length: 32, target: "\(release.name)-db-postgres", role: "postgres"},
+		// The lake writer's login (meta.events), which owns the lake database alone.
+		if release.events != _|_ {{key: "LAKE_PASSWORD", length: 32, target: "\(release.name)-lake-db", role: "lake"}},
 	]
 
 	let prontoSecretGeneratorObj = [
@@ -434,11 +444,14 @@ import (
 		}
 		spec: {
 			policies: {
-				timeouts: {for id, s in bounds.mesh {(id): "\(s)s"}}
+				timeouts: {for id, s in bounds.mesh if id != "events" || release.events != _|_ {(id): "\(s)s"}}
 			}
 			targets: apps: {
-				for id, _ in bounds.mesh if id != "hatch" {
+				for id, _ in bounds.mesh if id != "hatch" && id != "events" {
 					(id): timeout: id
+				}
+				if release.events != _|_ {
+					vector: timeout: "events"
 				}
 				for id in release.doors {
 					(id): timeout: "hatch"
@@ -824,8 +837,11 @@ import (
 								name:  "ORIGIN"
 								value: originValue
 							},
-							for up in list.Concat([["CRUD", "AUTH", "ELECTRIC", "TICKER", "RCLONE_S3", "IMGPROXY", "RENDER"], [for id in release.doors {strings.ToUpper(strings.Replace(id, "-", "_", -1))}]]) {name: "PRONTO_UPSTREAM_\(up)", value: "localhost:3500"},
+							for up in list.Concat([["CRUD", "AUTH", "ELECTRIC", "TICKER", "RCLONE_S3", "IMGPROXY", "RENDER"], [for id in release.doors {strings.ToUpper(strings.Replace(id, "-", "_", -1))}], [if release.events != _|_ {"EVENTS"}]]) {name: "PRONTO_UPSTREAM_\(up)", value: "localhost:3500"},
 							{name: "PRONTO_TRACING", value: "on"},
+							// The Gateway, in the cluster's private addresses, is the
+							// proxy whose X-Forwarded-For names the reader.
+							{name: "PRONTO_TRUSTED_PROXIES", value: "private_ranges"},
 							for e in (#otelExport & {service: "caddy", port: 4317}).env {e},
 							{
 								name: "ELECTRIC_SECRET"
@@ -1380,6 +1396,12 @@ import (
 		}
 	}).objects
 
+	let eventsObjects = (#Events & {
+		app:         release
+		environment: targetEnv
+		images: {for svc in ["vector", "lake"] {(svc): (#appImage & {"svc": svc}).out}}
+	}).objects
+
 	// objects collects all generated Kubernetes API definitions in standard order
 	objects: [
 		for list in [
@@ -1403,6 +1425,7 @@ import (
 			prontoRenderServiceObj,
 			runtimeObjects,
 			airlockObjects,
+			eventsObjects,
 			gatewayObj,
 			httpRouteObj,
 			backendTrafficPolicyObj,

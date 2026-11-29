@@ -18,6 +18,8 @@
 // Findings print as {severity, path, message} JSON (SPEC.md lint format);
 // exit 1 when any error is reported.
 
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { readCheckInputs } from "./check-inputs.ts";
 type Finding = { severity: "error" | "advisory"; path: string; message: string };
 
@@ -162,6 +164,83 @@ export function walkAst(obj: unknown, detected: Set<string>) {
   }
 }
 
+/** DuckDB's AST of `sql`, or its `{error, error_message}` when it does not parse. */
+async function duckParse(sql: string, name: string, appDir: string): Promise<unknown> {
+  const escaped = sql.replaceAll("'", "''");
+  const cmd = new Deno.Command("mise", {
+    args: ["exec", "--", "duckdb", "-dark-mode", "-batch", "-json", "-c", `SELECT json_serialize_sql('${escaped}');`],
+    cwd: appDir,
+    stdout: "piped",
+    stderr: "piped",
+  });
+  const res = await cmd.output();
+  if (!res.success) {
+    const err = new TextDecoder().decode(res.stderr).trim();
+    throw new Error(`duckdb failed to parse "${name}": ${err}`);
+  }
+
+  const stdoutText = new TextDecoder().decode(res.stdout).trim();
+  if (!stdoutText) {
+    throw new Error(`duckdb returned empty output for "${name}"`);
+  }
+  const rows = JSON.parse(stdoutText);
+  const firstRow = rows[0];
+  return firstRow[Object.keys(firstRow)[0]];
+}
+
+/** lake.events's columns, from the lake writer of the mecha the app's mise
+ * resolves, as derive.ts's terminalPath resolves omnishell. */
+async function lakeColumns(appDir: string): Promise<string> {
+  const where = await new Deno.Command("mise", {
+    args: ["where", "github:bonisoft3/mecha"],
+    cwd: appDir,
+    stdout: "piped",
+    stderr: "inherit",
+  }).output();
+  if (!where.success) throw new Error("mise does not resolve github:bonisoft3/mecha");
+  const mecha = new TextDecoder().decode(where.stdout).trim();
+  const { EVENTS_COLUMNS } = await import(pathToFileURL(resolve(mecha, "services/lake/event.ts")).href);
+  if (typeof EVENTS_COLUMNS !== "string") throw new Error(`${mecha}/services/lake/event.ts exports no EVENTS_COLUMNS: this mecha predates the lake's columns`);
+  return EVENTS_COLUMNS;
+}
+
+/** The Rill models (rill/), DuckDB's SQL, each bound by EXPLAIN against an
+ * empty lake.events of `columns` and an events_dedup like it, in a DuckDB
+ * that, as Rill's does, fetches and autoloads no extension, and reaches no
+ * file or network: a syntax error, a second statement, a column the lake
+ * lacks, a malformed pattern, a constant that cannot be cast or is out of
+ * range, what DuckDB does not implement and a file read are findings; any
+ * other failure is DuckDB's or mise's, and throws. */
+export async function checkRillModels(appDir: string, paths: string[], columns: string): Promise<Finding[]> {
+  const lake = `ATTACH ':memory:' AS lake;
+CREATE TABLE lake.events (${columns});
+CREATE TABLE events_dedup AS FROM lake.events;
+SET autoinstall_known_extensions = false;
+SET autoload_known_extensions = false;
+SET enable_external_access = false;
+`;
+  const out: Finding[] = [];
+  for (const path of paths) {
+    const child = new Deno.Command("mise", {
+      args: ["exec", "--", "duckdb", "-dark-mode", "-batch", "-bail", ":memory:"],
+      cwd: appDir,
+      stdin: "piped",
+      stdout: "piped",
+      stderr: "piped",
+    }).spawn();
+    const writer = child.stdin.getWriter();
+    // A subquery, so a model is one query: a second statement is a syntax error.
+    await writer.write(new TextEncoder().encode(`${lake}EXPLAIN SELECT * FROM (\n${await Deno.readTextFile(`${appDir}/${path}`)}\n);\n`));
+    await writer.close();
+    const res = await child.output();
+    if (res.success) continue;
+    const err = new TextDecoder().decode(res.stderr).trim();
+    if (!/^(Parser|Binder|Catalog|Invalid Input|Conversion|Out of Range|Not implemented|Permission) Error/m.test(err)) throw new Error(`duckdb failed on ${path}: ${err || `exit ${res.code}`}`);
+    out.push({ severity: "error", path, message: `${path}: ${err.split("\n").filter(Boolean).join(" ")}` });
+  }
+  return out;
+}
+
 export async function checkDuckStreams(
   duckstreams: Record<string, DuckStream>,
   appDir: string,
@@ -173,27 +252,7 @@ export async function checkDuckStreams(
     const declaredOps = new Set(ds.operators ?? []);
     const sql = ds.sql;
 
-    const escaped = sql.replaceAll("'", "''");
-    const cmd = new Deno.Command("mise", {
-      args: ["exec", "--", "duckdb", "-dark-mode", "-batch", "-json", "-c", `SELECT json_serialize_sql('${escaped}');`],
-      cwd: appDir,
-      stdout: "piped",
-      stderr: "piped",
-    });
-    const res = await cmd.output();
-    if (!res.success) {
-      const err = new TextDecoder().decode(res.stderr).trim();
-      throw new Error(`duckdb failed to parse "${name}": ${err}`);
-    }
-
-    const stdoutText = new TextDecoder().decode(res.stdout).trim();
-    if (!stdoutText) {
-      throw new Error(`duckdb returned empty output for "${name}"`);
-    }
-    const rows = JSON.parse(stdoutText);
-    const firstRow = rows[0];
-    const key = Object.keys(firstRow)[0];
-    const parsed = firstRow[key];
+    const parsed = await duckParse(sql, name, appDir);
 
     if ((parsed as { error?: boolean })?.error) {
       const errMsg = (parsed as { error_message?: string })?.error_message ?? "syntax error";
@@ -246,7 +305,8 @@ async function main(appDir: string) {
   const skip = withheld(hatches, raw);
   const all = await sqlFiles(appDir);
   const duckstreamPaths = new Set(Object.keys(duckstreams).map((n) => `pipelines/duckstream/${n}.sql`));
-  const read = all.filter((f) => !skip.has(f) && !duckstreamPaths.has(f));
+  const rill = all.filter((f) => !skip.has(f) && f.startsWith("rill/"));
+  const read = all.filter((f) => !skip.has(f) && !duckstreamPaths.has(f) && !f.startsWith("rill/"));
 
   // A hatch naming a file the app does not have is an exemption for nothing:
   // it reads as protection while protecting no one, so it is an error here
@@ -264,7 +324,7 @@ async function main(appDir: string) {
     Deno.exit(1);
   }
 
-  const duckFindings = await checkDuckStreams(duckstreams, appDir);
+  const duckFindings = [...await checkDuckStreams(duckstreams, appDir), ...(rill.length > 0 ? await checkRillModels(appDir, rill, await lakeColumns(appDir)) : [])];
 
   let squawkReported: Squawk[] = [];
   if (read.length > 0) {

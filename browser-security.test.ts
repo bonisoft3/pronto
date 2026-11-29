@@ -28,9 +28,9 @@ const sha256 = async (text: string) =>
   `'sha256-${btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))))}'`;
 const inlineScript = (html: string) => /<script>([\s\S]*?)<\/script>/.exec(html)![1];
 const metaPolicy = (html: string) => /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(html)![1].replaceAll("&#39;", "'");
-const consentDeclaration = `app: meta: consent: policy: {url: "https://shop.example/privacy", version: "3"}`;
+const consentDeclaration = `app: meta: privacy: policy: {url: "https://shop.example/privacy", version: "3"}`;
 const googleTagProgram = paymentProgram() + `
-app: meta: googleTag: {id: "AW-123", hosts: ["shop.example"]}
+app: meta: ads: buy: google: {id: "AW-123", hosts: ["shop.example"]}
 ${consentDeclaration}
 `;
 
@@ -115,23 +115,23 @@ Deno.test("the app's bridge mounts the frame with the terminal's consent on a de
 });
 
 Deno.test("a declared signup reaches the terminal as its send_to, and a label Google would not issue is refused", async () => {
-  const declared = (signup: string) => googleTagProgram + `app: meta: googleTag: conversions: signup: ${JSON.stringify(signup)}\n`;
+  const declared = (signup: string) => googleTagProgram + `app: meta: ads: buy: google: conversions: signup: ${JSON.stringify(signup)}\n`;
   assertEquals((await emitFiles(declared("BAXr-C_28")))["shell/shell.json"].data.conversions, { signup: "AW-123/BAXr-C_28" });
   assertEquals("conversions" in (await emitFiles(googleTagProgram))["shell/shell.json"].data, false);
   // A label pasted with its id, or with the snippet's quoting, would send to
   // a conversion action that does not exist, which Google drops unreported.
-  for (const program of [declared("AW-123/BAXr"), declared("BAXr'"), declared(""), googleTagProgram + `app: meta: googleTag: conversions: purchase: "BAXr"\n`]) {
+  for (const program of [declared("AW-123/BAXr"), declared("BAXr'"), declared(""), googleTagProgram + `app: meta: ads: buy: google: conversions: purchase: "BAXr"\n`]) {
     const res = await cue(["export", "-", "-e", "app"], program);
     assertEquals(res.success, false, program.split("\n").at(-2));
-    assertStringIncludes(res.stderr, "googleTag.conversions");
+    assertStringIncludes(res.stderr, "ads.buy.google.conversions");
   }
 });
 
 Deno.test("a declared link conversion reaches the terminal as its send_to, beside signup, and a name or label it cannot carry is refused", async () => {
-  const declared = (name: string, label: string) => googleTagProgram + `app: meta: googleTag: conversions: links: ${JSON.stringify(name)}: ${JSON.stringify(label)}\n`;
+  const declared = (name: string, label: string) => googleTagProgram + `app: meta: ads: buy: google: conversions: links: ${JSON.stringify(name)}: ${JSON.stringify(label)}\n`;
   assertEquals((await emitFiles(declared("github", "WcE5-C_x")))["shell/shell.json"].data.conversions, { links: { github: "AW-123/WcE5-C_x" } });
   assertEquals(
-    (await emitFiles(declared("github", "WcE5") + `app: meta: googleTag: conversions: signup: "BAXr"\n`))["shell/shell.json"].data.conversions,
+    (await emitFiles(declared("github", "WcE5") + `app: meta: ads: buy: google: conversions: signup: "BAXr"\n`))["shell/shell.json"].data.conversions,
     { signup: "AW-123/BAXr", links: { github: "AW-123/WcE5" } },
   );
   // A name is what a link's data-conversion spells, so it is an attribute
@@ -139,7 +139,7 @@ Deno.test("a declared link conversion reaches the terminal as its send_to, besid
   for (const program of [declared("GitHub", "WcE5"), declared("", "WcE5"), declared("github", "AW-123/WcE5"), declared("github", "")]) {
     const res = await cue(["export", "-", "-e", "app"], program);
     assertEquals(res.success, false, program.split("\n").at(-2));
-    assertStringIncludes(res.stderr, "googleTag.conversions.links");
+    assertStringIncludes(res.stderr, "ads.buy.google.conversions.links");
   }
 });
 
@@ -187,14 +187,14 @@ Deno.test("the tag frame answers its parent alone, and states consent before it 
 });
 
 Deno.test("a Google tag that names no host, or asks no consent, is refused, as is consent with no tag to govern or a mode none that states nothing", async () => {
-  const tag = `app: meta: googleTag: {id: "AW-123", hosts: ["shop.example"]}`;
-  const policy = `app: meta: consent: policy: {url: "https://shop.example/privacy", version: "3"}`;
+  const tag = `app: meta: ads: buy: google: {id: "AW-123", hosts: ["shop.example"]}`;
+  const policy = `app: meta: privacy: policy: {url: "https://shop.example/privacy", version: "3"}`;
   for (const [declared, refusal] of [
-    [`app: meta: googleTag: {id: "AW-123", hosts: []}\n${consentDeclaration}`, "googleTag.hosts must name the hosts whose readers the tag measures"],
-    [tag, "googleTag stores Google's cookies only with the reader's consent: declare meta.consent"],
-    [consentDeclaration, "consent governs what a tag sends, and the app declares none: declare meta.googleTag"],
-    [`${tag}\n${policy}\napp: meta: consent: mode: "none"`, "consent mode none asks nobody, so it states what everyone gets: write none.advertising"],
-    [`${tag}\n${policy}\napp: meta: consent: none: advertising: "denied"`, "consent.none is what mode none states; the bar asks instead"],
+    [`app: meta: ads: buy: google: {id: "AW-123", hosts: []}\n${consentDeclaration}`, "meta.ads.buy.google.hosts must name the hosts whose readers the tag measures"],
+    [tag, "meta.ads.buy.google stores Google's cookies only with the reader's consent: declare meta.privacy"],
+    [consentDeclaration, "meta.privacy governs what the ads.buy destinations are sent, and the app declares none: declare meta.ads.buy.google or meta.ads.buy.meta"],
+    [`${tag}\n${policy}\napp: meta: privacy: consent: "none"`, "meta.privacy.consent none asks nobody, so it states what everyone gets: write none.advertising"],
+    [`${tag}\n${policy}\napp: meta: privacy: none: advertising: "denied"`, "meta.privacy.none is what consent none states; the bar asks instead"],
   ]) {
     const res = await cue(["export", "-", "-e", "app"], paymentProgram() + "\n" + declared);
     assertEquals(res.success, false, declared);
@@ -202,13 +202,32 @@ Deno.test("a Google tag that names no host, or asks no consent, is refused, as i
   }
 });
 
-Deno.test("consent hands the terminal its mode, policy and the tag's hosts, and nothing of where a reader is", async () => {
+Deno.test("consent hands the terminal its mode, policy and whether a tag hears it, and nothing of where a reader is", async () => {
   const files = await emitFiles(googleTagProgram);
-  assertEquals(files["shell/shell.json"].data.consent, { mode: "bar", policy: { url: "https://shop.example/privacy", version: "3" }, hosts: ["shop.example"] });
-  assertStringIncludes(files["shell/design.css"].text, ".shell-consent-open");
-  const none = await emitFiles(googleTagProgram + `app: meta: consent: {mode: "none", none: advertising: "granted"}\n`);
+  assertEquals(files["shell/shell.json"].data.consent, { mode: "bar", policy: { url: "https://shop.example/privacy", version: "3" }, tag: true });
+  // Reopened from the nav's Privacy choices, never a control floating over the page.
+  assertStringIncludes(files["shell/design.css"].text, "body > nav > .shell-privacy");
+  assertEquals(files["shell/design.css"].text.includes(".shell-consent-open"), false);
+  const none = await emitFiles(googleTagProgram + `app: meta: privacy: {consent: "none", none: advertising: "granted"}\n`);
   assertEquals(none["shell/shell.json"].data.consent.none, { advertising: "granted" });
   assertEquals(none["shell/design.css"].text.includes(".shell-consent"), false);
+});
+
+Deno.test("meta.events hands the terminal whether actions are sent, and an app without it carries no events key", async () => {
+  const events = (decl: string) =>
+    emitFiles(paymentProgram().replace("ir: sha256: \"\"", `ir: sha256: ""\n    ${decl}`).replace("capabilities: {hatches: {},", "capabilities: {auth: {required: false, service: \"/auth\"}, hatches: {},"));
+  assertEquals((await events("events: {}"))["shell/shell.json"].data.events, { actions: true });
+  assertEquals((await events("events: {actions: false}"))["shell/shell.json"].data.events, { actions: false });
+  assertEquals("events" in (await emitFiles(paymentProgram()))["shell/shell.json"].data, false);
+});
+
+// Consent was refused without Google's tag, so an app whose one destination
+// is Meta's server-side conversions could not declare it, and the bar, which
+// drew only on the tag's hosts, never asked its readers.
+Deno.test("a Meta destination alone takes consent: the bar asks, with no tag to tell", async () => {
+  const files = await emitFiles(paymentProgram() + `\napp: meta: ads: buy: meta: pixel: "987654321"\n${consentDeclaration}`);
+  assertEquals(files["shell/shell.json"].data.consent, { mode: "bar", policy: { url: "https://shop.example/privacy", version: "3" }, tag: false });
+  assertStringIncludes(files["shell/design.css"].text, "body > nav > .shell-privacy");
 });
 
 Deno.test("resource declarations cannot relax scripts, omit a reason or broaden non-image origins", async () => {
@@ -286,5 +305,13 @@ Deno.test("projected emission refuses undeclared, unserved and malformed host-DO
   ]) {
     const result = await cue(["export", "-", "-e", "out", "--out", "json"], paymentProgram() + change);
     assertEquals(result.success, false, change);
+  }
+});
+
+Deno.test("a Google Ads customer and login are the ten digits Google shows, and nothing looser", async () => {
+  const accounts = (customer: string, login: string) => googleTagProgram + `app: meta: ads: buy: google: {customer: ${JSON.stringify(customer)}, login: ${JSON.stringify(login)}}\n`;
+  assertEquals((await cue(["export", "-", "-e", "app"], accounts("1234567890", "0987654321"))).success, true);
+  for (const bad of [accounts("123-456-7890", "0987654321"), accounts("1234567890", "98765")]) {
+    assertEquals((await cue(["export", "-", "-e", "app"], bad)).success, false, bad);
   }
 });

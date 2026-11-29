@@ -1,0 +1,10 @@
+services:
+  vector:
+    image: events-vector:test
+  lake:
+    image: events-lake:test
+    environment:
+      LAKE_CATALOG: postgresql://postgres:dev-password@database:5432/lake
+      LAKE_DATA: /lake/data
+      LAKE_MAINTAIN_EVERY: "300"
+      LAKE_RETAIN_SNAPSHOTS: "86400"

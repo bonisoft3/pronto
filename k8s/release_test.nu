@@ -18,6 +18,8 @@ use release.nu [
 	auth-provider-environment
 	auth-provider-secret
 	runtime-services
+	migrate-env
+	rollouts
 	airlock-services
 	airlock-secrets
 	roles-reconciled
@@ -37,6 +39,7 @@ use release.nu [
 	wall-verdict
 	wall_probe_program
 	unranged-pod-addresses
+	release-refusals
 ]
 
 def main [] {
@@ -50,12 +53,16 @@ def run-tests [] {
 
 	test_operators_metadata
 	test_native_runtime
+	test_events_manifests
+	test_migrate_env
+	test_events_rollouts
 	test_airlock_manifests
 	test_airlock_wall
 	test_wall_probes
 	test_airlock_secrets
 	test_airlock_seal
 	test_airlock_refusals
+	test_release_refusals
 	test_resolve_app_by_path
 	test_resolve_app_nonexistent_fails
 	test_schema_jobs
@@ -280,6 +287,9 @@ def test_schema_jobs [] {
 	assert not ($yaml | str contains "from: All")
 	# caddy's tracing exports OTLP over gRPC, Deno over HTTP.
 	assert ($yaml | str contains "name: PRONTO_TRACING\n              value: \"on\"")
+	# Regression: behind the Gateway the door forwarded the Gateway's address,
+	# so every reader shared one /e rate limit.
+	assert ($yaml | str contains "name: PRONTO_TRUSTED_PROXIES\n              value: private_ranges")
 	assert ($yaml | str contains "value: http://jaeger.observability.svc.cluster.local:4317")
 	assert ($yaml | str contains "value: http://jaeger.observability.svc.cluster.local:4318")
 }
@@ -457,7 +467,8 @@ def test_timeout_budget_nests [] {
 	let route = ($objects | where kind == "HTTPRoute" | first | get spec.rules | each {|r| [($r.matches | first | get path.value) $r.timeouts.request] } | into record)
 	assert equal $route {"/": $"($budget.gateway.default)s", "/electric/": $"($budget.gateway.electric)s"}
 	let resiliency = ($objects | where kind == "Resiliency" | first | get spec)
-	assert equal $resiliency.policies.timeouts ($budget.mesh | items {|id, s| [$id $"($s)s"] } | into record)
+	# The `events` hop is an app's that declares events (test_events_manifests).
+	assert equal $resiliency.policies.timeouts ($budget.mesh | reject events | items {|id, s| [$id $"($s)s"] } | into record)
 	# Timeouts alone. Dapr 1.14 counts every answer outside 200-399 as a
 	# failure, so a breaker opened on clients' 401s and shapes' 409s; and no
 	# retry policy, so a write is never replayed.
@@ -473,8 +484,8 @@ def test_timeout_budget_nests [] {
 	# Caddy names hops; the numbers are the budget's alone.
 	let caddyfile = (open ($pronto_dir | path join "assets" "Caddyfile"))
 	assert not ($caddyfile | str contains "_timeout ")
-	# The render and hatch hops are emitted per app (emit.cue), not in the asset.
-	assert equal ($caddyfile | parse --regex '(?m)^\s*import bounded-(?<hop>[a-z]+)$' | get hop | uniq | sort) ($budget.door | columns | where $it not-in ["render" "hatch"] | sort)
+	# The render, hatch and events hops are emitted per app (emit.cue), not in the asset.
+	assert equal ($caddyfile | parse --regex '(?m)^\s*import bounded-(?<hop>[a-z]+)$' | get hop | uniq | sort) ($budget.door | columns | where $it not-in ["render" "hatch" "events"] | sort)
 	# A budget that does not nest is refused, not deployed: a sidecar bound past
 	# caddy's in front of it, and a gateway bound under Electric's gate plus
 	# Electric, which run one after the other on the same request.
@@ -678,6 +689,86 @@ def test_native_runtime [] {
 	assert ($gcp.stdout | str contains "MESH_SUBSCRIPTIONS_DIR")
 }
 
+
+# Regression: the release deployed Vector and the lake writer and waited on
+# neither, so a writer in CrashLoopBackOff or a Vector without the daprd that
+# caddy's /e dials through still reported success.
+def test_events_rollouts [] {
+	print "test a release with events waits on Vector, meshed, and the lake writer..."
+	let with = (rollouts ["ticker" "compute"] false true)
+	assert equal $with.meshed ["crud" "electric" "auth" "caddy" "ticker" "vector"]
+	assert equal $with.bare ["lake"]
+	let without = (rollouts [] true false)
+	assert equal $without {meshed: ["crud" "electric" "auth" "caddy" "render"], bare: []}
+}
+
+def test_events_manifests [] {
+	print "test an app with events runs Vector behind caddy's sidecar and one lake writer on a volume..."
+	let app = (resolve-app ($fixtures_dir | path join events))
+	let rendered = (render-manifests $app.cue_path kind)
+	assert not ($rendered | str contains "dev-password")
+	let docs = ($rendered | from yaml)
+	let deployment = {|name| $docs | where kind == Deployment and metadata.name == $name | first }
+	let vector = (do $deployment events-vector)
+	assert equal $vector.spec.template.metadata.annotations."dapr.io/app-id" vector
+	assert equal $vector.spec.template.metadata.annotations."dapr.io/app-port" "8686"
+	let lake = (do $deployment events-lake)
+	# One writer: a second would maintain the lake beside the first.
+	assert equal $lake.spec.replicas 1
+	assert equal $lake.spec.strategy.type Recreate
+	let writer = $lake.spec.template.spec.containers.0
+	let vars = ($writer.env | reduce -f {} {|e, acc| $acc | insert $e.name ($e.value? | default $e.valueFrom?) })
+	# Its own login, whose password libpq reads from PGPASSWORD and no URI holds.
+	assert equal $vars.PGPASSWORD {secretKeyRef: {name: events-lake-db, key: password}}
+	assert equal $vars.LAKE_CATALOG 'postgresql://lake@database:5432/lake'
+	let cluster = ($docs | where kind == Cluster | first | get spec)
+	assert equal ($cluster.managed.roles | where name == lake | first) {name: lake, ensure: present, login: true, passwordSecret: {name: events-lake-db}}
+	assert equal ($docs | where kind == ExternalSecret and metadata.name == events-lake-db | first | get spec.target.template.data.username) lake
+	let migrate = ($docs | where kind == Job and metadata.name == events-migrate | first | get spec.template.spec.containers.0.env)
+	assert equal ($migrate | where name == LAKE_PASSWORD | first | get valueFrom.secretKeyRef) {name: events-lake-db, key: password}
+	assert equal [$vars.LAKE_DATA $vars.LAKE_MAINTAIN_EVERY $vars.LAKE_RETAIN_SNAPSHOTS] [/lake/data "300" "86400"]
+	assert equal $writer.volumeMounts.0 {name: data, mountPath: /lake/data}
+	assert equal $lake.spec.template.spec.volumes.0 {name: data, persistentVolumeClaim: {claimName: events-lake}}
+	# Its health reads the catalog behind maintenance: readiness alone, and patient.
+	assert ($writer.livenessProbe? == null)
+	assert ($writer.readinessProbe.timeoutSeconds >= 30)
+	assert equal ($docs | where kind == PersistentVolumeClaim | get metadata.name) [events-lake]
+	let caddy = (do $deployment events-caddy | get spec.template.spec.containers.0.env)
+	assert equal ($caddy | where name == PRONTO_UPSTREAM_EVENTS | first | get value) "localhost:3500"
+	let resiliency = ($docs | where kind == Resiliency | first | get spec)
+	assert equal $resiliency.targets.apps.vector {timeout: events}
+	assert equal $resiliency.policies.timeouts.events "5s"
+	let policy = {|name| $docs | where kind == NetworkPolicy and metadata.name == $name | first | get spec }
+	let lake_policy = (do $policy events-lake)
+	assert equal $lake_policy.ingress.0.from.0.podSelector.matchLabels."app.kubernetes.io/component" vector
+	assert equal $lake_policy.ingress.0.ports.0.port 8700
+	assert equal (do $policy events-vector | get egress | where {|r| ($r.to?.0?.podSelector?.matchLabels?."app.kubernetes.io/component"? | default "") == lake } | first | get ports.0.port) 8700
+	# Regression: every pod of the app reached Vector's sidecar, past the door's
+	# 64 KB bound; caddy's alone does.
+	assert equal (do $policy events-vector | get ingress.0.from.0.podSelector.matchLabels."app.kubernetes.io/component") caddy
+
+	print "test an app without events renders none of it..."
+	let sample = (render-manifests (resolve-app ($fixtures_dir | path join sample)).cue_path kind)
+	for word in [vector lake PRONTO_UPSTREAM_EVENTS "events:"] {
+		assert not ($sample | str contains $word)
+	}
+}
+
+# Regression: the migrate Job took compose's migrate environment whole, so a
+# production lake role got compose's development password, and lake_reader
+# would have too. The release states the database and the lake's secret; the
+# reader's password waits for a release that runs one.
+def test_migrate_env [] {
+	print "test the migrate Job takes none of compose's development passwords..."
+	let compose = {services: {migrate: {environment: {
+		DATABASE_URL: "postgres://postgres:postgres@database:5432/app"
+		LAKE_PASSWORD: "dev-lake-password"
+		LAKE_READER_PASSWORD: "dev-lake-reader-password"
+		REQUIRED_TABLES: "schedule"
+	}}}}
+	assert equal (migrate-env $compose) {REQUIRED_TABLES: "schedule"}
+	assert equal (migrate-env {services: {migrate: {}}}) {}
+}
 
 # The fixture's compose project and facts: an effect through an origin, one
 # through a container bridge, one through an isolate bridge, and one through
@@ -1042,6 +1133,16 @@ def test_airlock_seal [] {
 	assert equal (with-env {ACQUIRER_KEY: a, AIRLOCK_SEAL_KEY: ""} { airlock-secrets $plain $unsealed }).values {ACQUIRER_KEY: a}
 }
 
+# Once per key: a conversion reported to a placeholder destination is never
+# reported again, so the release refuses what the local stack accepts.
+def test_release_refusals [] {
+	print "test what the program refuses to every release stops the k8s release..."
+	release-refusals {server: true}
+	let refused = (try { release-refusals {server: true, releaseRefusals: ["ads.buy.meta.pixel is \"0\", a placeholder"]}; "" } catch {|e| $e.msg })
+	assert ($refused | str contains "ads.buy.meta.pixel is \"0\"") $refused
+	print "  ok"
+}
+
 def test_airlock_refusals [] {
 	print "test what the k8s release cannot deploy of the airlock is refused, not omitted..."
 	let app = (resolve-app ($fixtures_dir | path join effects))
@@ -1054,7 +1155,7 @@ def test_airlock_refusals [] {
 	let gateway = (do $refusal { airlock-services $compose ($facts | upsert endpoints.k8s.charge "http://tsbifrost:4000") })
 	assert ($gateway | str contains "effect charge reaches the AI gateway on k8s") $gateway
 	# A bridge's container may not take a name the release's own services hold.
-	for name in [redis crud-dapr pronto-wall-target] {
+	for name in [redis crud-dapr pronto-wall-target lake vector-dapr] {
 		let taken = (do $refusal { airlock-services ($compose | upsert services.x-appliance {image: x}) ($facts | upsert bridges.1.container $name | upsert bridges.1.build x-appliance) })
 		assert ($taken | str contains $"names container ($name)") $taken
 	}

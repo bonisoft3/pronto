@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { clusterSteps, EDGE_CAPABILITIES_CUE, EDGE_STATE_CUE, releaseFiles, releaseScripts } from './edge-scripts.ts'
+import { clusterRefusals, clusterSteps, EDGE_CAPABILITIES_CUE, EDGE_STATE_CUE, releaseFiles, releaseScripts } from './edge-scripts.ts'
 import { cue, emitFiles, paymentProgram } from '../effects-fixtures.ts'
 import { browserTier } from '../../../libraries/mecha/packages/mecha-browser/fence.ts'
 
@@ -179,7 +179,10 @@ Deno.test('edge CUE queries preserve mecha reducers, functions, and optional cap
 
   const emptyCaps = await cue(['export', '-', '-e', EDGE_CAPABILITIES_CUE, '--out', 'json'], base)
   assert.equal(emptyCaps.success, true, emptyCaps.stderr)
-  assert.deepEqual(JSON.parse(emptyCaps.stdout), { assets: null, seedBlobs: null, blobs: false, images: null, signIn: {} })
+  assert.deepEqual(JSON.parse(emptyCaps.stdout), { assets: null, seedBlobs: null, blobs: false, images: null, signIn: {}, events: false })
+  const evented = await cue(['export', '-', '-e', EDGE_CAPABILITIES_CUE, '--out', 'json'], base + 'app: meta: events: {}\napp: capabilities: auth: {required: false, service: "/auth"}\n')
+  assert.equal(evented.success, true, evented.stderr)
+  assert.equal(JSON.parse(evented.stdout).events, true)
 
   const populated = base + `
 app: state: mecha: reducers: presence: {
@@ -205,4 +208,17 @@ app: state: functions: normalize: {rules: "functions/normalize.js", fuel: 1000, 
   assert.equal(parsedState.reducers.presence.reducer.name, 'presence')
   assert.equal(typeof parsedState.reducers.presence.reducer.fuel, 'number')
   assert.deepEqual(Object.keys(parsedState.functions), ['normalize'])
+})
+
+Deno.test('the refusals a release carries are the facts\' own, none where they name none', async () => {
+  const dir = await Deno.makeTempDir()
+  try {
+    const file = path.join(dir, 'cluster.json')
+    await Deno.writeTextFile(file, JSON.stringify({ server: true }))
+    assert.deepEqual(await clusterRefusals(file), [])
+    await Deno.writeTextFile(file, JSON.stringify({ server: true, releaseRefusals: ['x is "0"'] }))
+    assert.deepEqual(await clusterRefusals(file), ['x is "0"'])
+  } finally {
+    await Deno.remove(dir, { recursive: true })
+  }
 })

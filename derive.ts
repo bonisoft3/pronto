@@ -368,18 +368,34 @@ export async function terminalPath(path: string, appDir: string): Promise<string
   return `${new TextDecoder().decode(where.stdout).trim()}/${path}`;
 }
 
+/** The effects whose handler pronto ships, emit.cue's _frameworkHandlers. */
+export const SHIPPED_HANDLERS: readonly string[] = ["conversion-google-ads", "conversion-meta"];
+
+/** The handler pronto ships for an effect, or null for the app's own: pronto
+ * ships them where the program declares conversions (`shipped`), as emit.cue's
+ * _frameworkEffects writes them. Emit writes the app's copy after derive, so
+ * derive reads pronto's. */
+const shippedHandler = (name: string, shipped: boolean) =>
+  shipped && SHIPPED_HANDLERS.includes(name) ? Deno.readTextFile(new URL(`./effects/${name}.js`, import.meta.url)) : Promise.resolve(null);
+
+/** An effect's handler source, or null where there is none. */
+async function effectSource(appDir: string, name: string, shipped: boolean): Promise<string | null> {
+  return await shippedHandler(name, shipped) ?? await ifMissing(Deno.readTextFile(`${appDir}/effects/${name}.js`), null);
+}
+
 /** Scan the app's screens and write program_derived.cue beside program.cue. */
 /** An effect's handler as a fact row, read in the airlock's cage's terms:
  * endowed with what the effect declares, completing in its exports. */
 export async function effectModules(
   appDir: string,
   effects: Record<string, { endowments?: string[]; request?: unknown }>,
+  shipped: boolean,
 ): Promise<{ path: string; references: string[]; completion: string; role: string }[]> {
   const rows = [];
   // A read has no handler: its request is the declaration.
   for (const [ename, e] of Object.entries(effects).filter(([, e]) => e.request === undefined)) {
     const path = `effects/${ename}.js`;
-    const src = await ifMissing(Deno.readTextFile(`${appDir}/${path}`), null);
+    const src = await effectSource(appDir, ename, shipped);
     if (src === null) fail(`effect ${ename}: its handler ${path} is not a file`);
     rows.push({ path, references: jessieFacts(src, "effect", e.endowments ?? []).references, completion: "exports", role: "effect" });
   }
@@ -580,8 +596,9 @@ export async function derive(appDir: string): Promise<{ entities: Record<string,
       mecha?: { rows?: Record<string, unknown>; reducers?: Record<string, unknown> };
       seed?: { src: string };
     };
-    meta?: { i18n?: { default?: string; locales?: Record<string, { path: string }> } };
+    meta?: { i18n?: { default?: string; locales?: Record<string, { path: string }> }; ads?: { buy?: { conversions?: unknown } } };
   };
+  const shipsHandlers = appMeta?.ads?.buy?.conversions !== undefined;
   const defaultLocale = appMeta?.i18n?.default ?? null;
   const locales = Object.keys(appMeta?.i18n?.locales ?? {});
   const catalogs: Record<string, Record<string, unknown>> = {};
@@ -673,7 +690,7 @@ export async function derive(appDir: string): Promise<{ entities: Record<string,
     if (await ifMissing(Deno.readTextFile(path), null) !== text) await Deno.writeTextFile(path, text);
   }
 
-  modules.push(...await effectModules(appDir, state.effects ?? {}));
+  modules.push(...await effectModules(appDir, state.effects ?? {}, shipsHandlers));
 
   // One parse per distinct constraint, and then the parser is done: the IR
   // goes to disk and everything downstream — the CHECK bodies, the CUE
@@ -1199,7 +1216,8 @@ export async function derive(appDir: string): Promise<{ entities: Record<string,
     artifacts.push({ path, sha256: await sha(path), derived });
   }
   for (const c of Object.values(state.computations ?? {})) artifacts.push({ path: c.src, sha256: await sha(c.src), derived: false });
-  for (const [name, e] of Object.entries(state.effects ?? {})) if (e.request === undefined) artifacts.push({ path: `effects/${name}.js`, sha256: await sha(`effects/${name}.js`), derived: false });
+  // A shipped handler is no source of the app's: its copy is emit's output.
+  for (const [name, e] of Object.entries(state.effects ?? {})) if (e.request === undefined && await shippedHandler(name, shipsHandlers) === null) artifacts.push({ path: `effects/${name}.js`, sha256: await sha(`effects/${name}.js`), derived: false });
   // The stylesheets the rules above read, so that editing one and not
   // regenerating is a stale-row finding rather than a green literal lint over
   // yesterday's numbers. A screen's row hashes the STRING scanned rather than a

@@ -20,6 +20,16 @@ map pg_timestamp {
   root = this.ts_parse("2006-01-02 15:04:05Z07").ts_format("2006-01-02T15:04:05.000000Z", "UTC")
 }
 
+# A column of the physical label timestamptz is the base type, which conduit
+# decodes natively and spells RFC 3339, its fraction trimmed.
+map pg_timestamptz {
+  root = if this.type() != "string" || !this.re_match("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$") {
+    throw("timestamptz is not RFC 3339: " + this.string())
+  } else {
+    this.ts_parse("2006-01-02T15:04:05Z07:00").ts_format("2006-01-02T15:04:05.000000Z", "UTC")
+  }
+}
+
 # An interval without a day or month part prints as clock text, hours
 # unbounded; the carrier is total seconds with the fraction's zeros trimmed.
 map pg_duration {
@@ -111,6 +121,7 @@ map carrier {
   root = if (this.type == null) || (this.value == null) { this.value } else {
     match {
       this.type == "timestamp" => this.value.apply("pg_timestamp"),
+      this.type == "timestamptz" => this.value.apply("pg_timestamptz"),
       this.type == "duration" => this.value.apply("pg_duration"),
       this.type == "time" => this.value.apply("pg_time"),
       this.type == "decimal" => this.value.apply("pg_decimal"),

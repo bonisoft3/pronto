@@ -1042,6 +1042,10 @@ import (
 	key?:          [...string]
 	where?:        {[string]: _}
 	rawWhere?:     string
+	// An ensure's lock: before proposing, the transaction takes the advisory
+	// lock of `key`'s text where `when` holds, so two writes proposing one
+	// row serialize and the later one's rawWhere sees the earlier's commit.
+	lock?: {key: string, when: string}
 	accumulate?:   [...string]
 	updateValues?: {[string]: _}
 }
@@ -1350,6 +1354,11 @@ import (
 	// What its handler may use past the language, as an omnishell module
 	// declares Intl: Crypto to sign with, TextEncoder to give it bytes.
 	endowments?: [...mechaCluster.#CageEndowment]
+	// A query the airlock's host runs right before each run, the frozen input
+	// as $1 (jsonb): unless it answers true, the effect settles done as
+	// {skipped: skip} and its handler is not called. The handler's realm
+	// reads no database, so a condition of the send's own moment is the host's.
+	precondition?: {sql: string & !="", skip: string & !=""}
 }
 
 // A provider's word that a row may have changed: `POST /signal/<name>[/<id>]`.
@@ -1882,10 +1891,14 @@ import (
 // first-party _gcl_* cookies for the readers of `hosts`, run in a frame of the
 // app's origin. Any other host loads nothing, so a launch or a test reaches no
 // Google server. Every storage starts denied and follows what the terminal
-// states from meta.consent, which the tag requires.
-#GoogleTag: {
+// states from meta.privacy, which the tag requires.
+#AdsBuyGoogle: {
 	id:    =~"^AW-[0-9]+$"
 	hosts: [...=~"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"]
+	// The Google Ads account (and its manager, when one logs in for it) that
+	// conversions are reported to, as the ten digits Google shows.
+	customer?: =~"^[0-9]{10}$"
+	login?:    =~"^[0-9]{10}$"
 	// Conversion actions of this account the terminal reports, by the label
 	// that follows the id in their `send_to`, at moments only it sees:
 	// `signup` when a guest becomes a person, its account's id the
@@ -1897,18 +1910,276 @@ import (
 	}
 }
 
+// The app's own measurement: the terminal posts page views, and with
+// `actions` the actions a reader takes, to the door's /e, and Vector and
+// mecha's lake writer land them in a DuckLake beside the app's Postgres
+// (mecha's services/lake/event.ts is the event). Nothing of it is asked,
+// nothing leaves the cluster but the copy an operator's `sayt rill@cloudflare`
+// makes, and none of it exists where it is not declared.
+#Events: {
+	enabled:  true
+	actions?: bool | *true
+}
+
+// A funnel over the events lake: how many actors (`by`) took each step, in
+// order, each later than the last and all within `window` of a step one; any
+// of an actor's step ones may start the run that counts. A step's `event` is a page's path as `page:<path>` or an action's
+// name; `where` is a DuckDB predicate over the event row (type, name,
+// anonymous_id, user_id, "at", properties). Each compiles to a Rill model,
+// rill/models/funnel_<name>.sql, of (step, stage, event, entrants).
+#Funnel: {
+	steps:  [...{event: string & !="" & !="page:", where?: string & !="" & !~";"}] & list.MinItems(2)
+	window: =~"^[1-9][0-9]* (minutes|hours|days)$"
+	by:     *"anonymous_id" | "user_id"
+}
+
 // The reader's consent to advertising: the app's tags storing and sending
 // for ads (Consent Mode's ad_storage, ad_user_data and ad_personalization).
 // The terminal asks every reader alike, wherever they are, in a bar on the
 // first view; `none` asks nobody and states `none.advertising` for everyone.
 // Measurement, the app's own analytics into its own lake, is never asked.
-#Consent: {
-	mode: *"bar" | "none"
-	none?: advertising!: "denied" | "granted"
+#Privacy: {
 	// The privacy policy the bar links; a new version asks every reader again.
 	policy: {
 		url:     =~"^https://[^\\s]+$"
 		version: =~"^[0-9A-Za-z][0-9A-Za-z.-]*$"
+	}
+	consent: *"bar" | "none"
+	none?: advertising!: "denied" | "granted"
+}
+
+// A server-side conversion: the first commit where `when` holds for a row of
+// `entity`, every SQL over NEW. The app declares the entity Conversion with
+// #conversionFields and #conversionUniques; one row per `key` is the report.
+#ConversionDecl: {
+	entity: string
+	when:   string
+	// What makes the conversion one within its name: hashed with the name
+	// into the Conversion row's id, which the platforms receive as their
+	// transaction id, so the key itself never leaves the cluster.
+	key: string
+	// Owner of the click and the consent the report is sent under.
+	person: string
+	// Hashed per destination for matching where there is no click; the
+	// address itself is never stored.
+	email?: string
+	// `amount` is in hundredths of the currency's unit (cents) unless `minor`
+	// is false, whatever the currency's own decimals: a currency with none
+	// (JPY) or three (KWD) declares `minor: false` and its amount in the unit.
+	// The Conversion row holds hundredths either way, so a third decimal is
+	// rounded away.
+	value: {amount: string, currency: string, minor: bool | *true}
+	// Required when ads.buy.google.customer is declared.
+	google?: action: =~"^[0-9]+$"
+	// Required when ads.buy.meta is declared.
+	meta?: event: string & !=""
+}
+
+// The columns mecha writes for a Conversion row, which the app declares as an
+// entity named Conversion. Destinations are app-wide: every row goes to each
+// one, because a machine's initial state, which invokes on INSERT, cannot be
+// conditional. The email is kept only as each destination's SHA-256 (hex) of
+// it normalized as that platform asks, a hash being past renormalizing.
+// Combine with `list.Concat([#conversionFields, [...]])`.
+#conversionFields: [...#Field] & [
+	{name: "id", type: "uuid", pk: true},
+	{name: "name", type: "text"}, {name: "key", type: "text"},
+	{name: "person", type: "text"},
+	{name: "email_google", type: "text", required: false}, {name: "email_meta", type: "text", required: false},
+	{name: "amount", type: "int64"}, {name: "currency", type: "text"}, {name: "minor", type: "bool"},
+	{name: "at", type: "timestamp"},
+	{name: "google_status", type: "text", required: false},
+	{name: "meta_status", type: "text", required: false},
+]
+
+// The Conversion entity's table, which the reducer writes.
+#conversionTable: "conversion"
+
+// The uniqueness the reducer's ON CONFLICT (name, key) resolves against.
+#conversionUniques: [{name: "conversion_name_key", cols: ["name", "key"]}]
+
+// What conversions compile to: per conversion an ensure reducer on its
+// entity, and per destination a machine over the Conversion row's status
+// column whose initial state invokes pronto's handler (effects/<name>.js),
+// with the ads simulator as the sink in the local stack. The claim reads
+// clicks and the consent row's browser context inside the row machine's
+// SECURITY DEFINER trigger, as the owner of the telemetry tables, which no API
+// role may read. Consent itself is read once more right before each send, by
+// the airlock's host (the effect's precondition): the person's latest choice
+// as the server received it, a grant only under the declared policy version.
+// An erased person has no row, so is no grant.
+#conversionState: {
+	let S = self
+	buy: _
+	// The declared privacy policy's version: a choice under another is no
+	// consent to this one.
+	policy: string
+	let C = S.buy.conversions
+	let outbox = #conversionTable
+	let caseOf = {
+		pick: [string]: string
+		out: "CASE NEW.\"name\" " + strings.Join([for n, value in pick {"WHEN '\(n)' THEN \((#sqlLit & {v: value}).out)"}], " ") + " END"
+	}
+	let latest = {
+		network: string
+		out:     "FROM public.pronto_attribution a WHERE a.owner = NEW.person AND a.network = '\(network)' ORDER BY a.clicked_at DESC, a.id DESC LIMIT 1"
+	}
+	let version = (#sqlLit & {v: S.policy}).out
+	// The person's latest choice under the declared policy version, the last
+	// the server received.
+	let consent = "FROM public.pronto_consent c WHERE c.owner = NEW.person AND c.version = \(version) ORDER BY c.at DESC, c.id DESC LIMIT 1"
+	// Read at the send: the person's latest choice under any version, which
+	// grants only under the declared one, so a refusal under a newer version
+	// holds through a rollback.
+	let granted = "SELECT coalesce((SELECT c.advertising = 'granted' AND c.version = \(version) FROM public.pronto_consent c WHERE c.owner = $1::jsonb ->> 'person' ORDER BY c.at DESC, c.id DESC LIMIT 1), false)"
+	// The email trimmed and lowercased, NULL unless one @ parts a non-empty
+	// local part from a non-empty domain.
+	let normalized = {
+		email: string
+		out:   "(SELECT CASE WHEN n ~ '^[^@]+@[^@]+$' THEN n END FROM (SELECT lower(regexp_replace((\(email))::text, '^\\s+|\\s+$', '', 'g')) AS n) e)"
+	}
+	let hashed = {
+		of:  string
+		out: "encode(sha256(convert_to(\(of), 'UTF8')), 'hex')"
+	}
+	let row = {
+		// The platforms' transaction id: the row's, never the app's key.
+		id:       "NEW.id"
+		key:      "NEW.key"
+		name:     "NEW.name"
+		person:   "NEW.person"
+		amount:   "NEW.amount"
+		currency: "NEW.currency"
+		minor:    "NEW.minor"
+		// RFC 3339 with its offset, the one form the handler's realm parses.
+		at: {raw: "to_char(NEW.\"at\" AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')"}
+	}
+	let precondition = {sql: granted, skip: "consent"}
+	let destination = {
+		column:  string
+		handler: string
+		out: {
+			entity:  "Conversion"
+			field:   column
+			initial: "sending"
+			states: {
+				sending: invoke: {src: handler, onDone: "sent", onError: "failed"}
+				sent: type:   "final"
+				failed: type: "final"
+			}
+		}
+	}
+
+	out: {
+		mecha: rows: {
+			for n, d in C {
+				"ConversionOf_\(n)": {
+					// Always minor units, so the integer column holds a major-unit
+					// value exactly.
+					let minorAmount = [if d.value.minor {d.value.amount}, "round((\(d.value.amount))::numeric * 100)"][0]
+					// Nor is a row without a key, a value, a currency or a person
+					// proposed, whose insert would fail the converting row's own write.
+					let proposed = "(\(d.when)) AND (\(d.key)) IS NOT NULL AND (\(d.value.amount)) IS NOT NULL AND (\(d.value.currency)) IS NOT NULL AND (\(d.person)) IS NOT NULL"
+					let ensure = {effect: {
+						op:    "ensure"
+						table: outbox
+						key: ["name", "key"]
+						// Two writes of one (name, key) at once take its lock in turn,
+						// and the later one finds the earlier's row.
+						lock: {key: "'\(n):' || (\(d.key))::text", when: proposed}
+						// An existing (name, key) is never proposed: the BEFORE INSERT
+						// triggers that claim run for a row ON CONFLICT then discards.
+						rawWhere: "\(proposed) AND NOT EXISTS (SELECT 1 FROM \"\(outbox)\" WHERE \"name\" = '\(n)' AND \"key\" = (\(d.key))::text)"
+						values: {
+							// Of the (name, key): were the lock ever bypassed, a second
+							// claim would meet the first's ledger key and fail loudly.
+							id:     {raw: "md5('\(n):' || (\(d.key))::text)::uuid"}
+							name:   n
+							key:    {raw: "(\(d.key))::text"}
+							person: {raw: "(\(d.person))::text"}
+							// Google's: for gmail.com and googlemail.com, the local part's
+							// dots and any +suffix removed, NULL where nothing remains.
+							if d.email != _|_ if S.buy.google.customer != _|_ {
+								let address = (normalized & {email: d.email}).out
+								let google = "CASE WHEN split_part(n, '@', 2) IN ('gmail.com', 'googlemail.com') THEN nullif(replace(split_part(split_part(n, '@', 1), '+', 1), '.', ''), '') || '@' || split_part(n, '@', 2) ELSE n END"
+								email_google: {raw: "(SELECT \((hashed & {of: google}).out) FROM (SELECT \(address) AS n) g WHERE n IS NOT NULL)"}
+							}
+							// Meta's: trimmed and lowercased alone.
+							if d.email != _|_ if S.buy.meta != _|_ {
+								email_meta: {raw: "(SELECT \((hashed & {of: "n"}).out) FROM (SELECT \((normalized & {email: d.email}).out) AS n) m WHERE n IS NOT NULL)"}
+							}
+							amount:   {raw: minorAmount}
+							currency: {raw: d.value.currency}
+							minor:    true
+							at:       {raw: "machine_clock()"}
+						}
+					}}
+					entity: d.entity
+					timing: "AFTER"
+					on: {insert: actions: ensure, update: actions: ensure}
+				}
+			}
+			if S.buy.google.customer != _|_ {
+				Conversion_google: (destination & {column: "google_status", handler: "conversion-google-ads"}).out
+			}
+			if S.buy.meta != _|_ {
+				Conversion_meta: (destination & {column: "meta_status", handler: "conversion-meta"}).out
+			}
+		}
+		effects: {}
+		if S.buy.google.customer != _|_ {
+			effects: "conversion-google-ads": {
+				input: row & {
+					email:    "NEW.email_google"
+					click:    {raw: "(SELECT jsonb_build_object('kind', a.kind, 'click_id', a.click_id) \((latest & {network: "google"}).out))"}
+					customer: S.buy.google.customer
+					login:    [if S.buy.google.login != _|_ {S.buy.google.login}, null][0]
+					action:   {raw: (caseOf & {pick: {for n, d in C if d.google != _|_ {(n): d.google.action}}}).out}
+				}
+				sink: {origin: "https://datamanager.googleapis.com", idempotent: true, targets: docker: bridge: "ads"}
+				secrets: ["GOOGLE_DATA_MANAGER_KEY"]
+				endowments: ["Crypto", "TextEncoder"]
+				"precondition": precondition
+				note: "Data Manager de-duplicates on transactionId, the conversion's row id, one per (name, key), within its action"
+			}
+		}
+		if S.buy.meta != _|_ {
+			effects: "conversion-meta": {
+				input: row & {
+					email:   "NEW.email_meta"
+					pixel:   S.buy.meta.pixel
+					// The row's instant in whole unix seconds, as Google's timestamp
+					// truncates it: a handler reaches no Date.
+					time:    {raw: "floor(extract(epoch FROM NEW.\"at\"))::bigint"}
+					event:   {raw: (caseOf & {pick: {for n, d in C if d.meta != _|_ {(n): d.meta.event}}}).out}
+					landing: {raw: "(SELECT a.landing \((latest & {network: "meta"}).out))"}
+					fbclick: {raw: "(SELECT jsonb_build_object('click_id', a.click_id, 'clicked_ms', (extract(epoch FROM a.clicked_at) * 1000)::bigint) \((latest & {network: "meta"}).out))"}
+					// The browser and page the choice was recorded from: a website
+					// event's context where no click gives one.
+					user_agent: {raw: "(SELECT c.user_agent \(consent))"}
+					page:       {raw: "(SELECT c.page \(consent))"}
+				}
+				sink: {
+					origin:     "https://graph.facebook.com"
+					idempotent: false
+					targets: docker: bridge: "ads"
+					credential: {header: "Authorization", scheme: "Bearer", secret: "META_CAPI_TOKEN"}
+				}
+				reentry:  "repeat"
+				attempts: 5
+				"precondition": precondition
+				note: "Meta de-duplicates event_id between its pixel and the server, not between two server sends: a duplicate costs one doubled count"
+			}
+		}
+		bridges: ads: {container: "ads-simulator", port: 8080, simulator: {}}
+	}
+}
+
+#Ads: {
+	buy?: {
+		google?: #AdsBuyGoogle
+		meta?: pixel:                          =~"^[0-9]+$"
+		conversions?: [=~"^[a-z][a-z0-9_]*$"]: #ConversionDecl
 	}
 }
 
@@ -1967,6 +2238,9 @@ import (
 			// state.migrations, the digest of what the emitter generates for
 			// its entity now: the change since is carried by a later migration.
 			carried?: [=~"^[0-9]+_[a-z0-9_]+$"]: =~"^[0-9a-f]{64}$"
+			// A later entity declared once a live database ran migrations past
+			// `after` arrives as <date>_<table>, its date sorting past them.
+			arrived?: [or([for n, e in A.state.entities if e.server if !list.Contains(entities, n) {n}])]: =~"^[0-9]+$"
 		}
 		// Each a route a provider posts to (#Signal).
 		signals?: [=~"^[a-z][a-z0-9-]*$"]: #Signal
@@ -2069,6 +2343,14 @@ import (
 			}}
 		}
 
+		// Never read from the entities, which the row machines extend.
+		if A.meta.ads.buy.conversions != _|_ {
+			let derived = (#conversionState & {buy: A.meta.ads.buy, if A.meta.privacy != _|_ {policy: A.meta.privacy.policy.version}}).out
+			mecha: rows: derived.mecha.rows
+			effects: derived.effects
+			bridges: derived.bridges
+		}
+
 		// Each also a Dapr output binding of the airlock's, and a handler the
 		// program ships at effects/<name>.js (libraries/mecha/services/airlock).
 		effects?: [string]~(Name,_): #ExternalEffect & {name: Name}
@@ -2110,6 +2392,11 @@ import (
 			}
 		}]
 	}}
+
+	// The conversions' sinks in the local stack (#conversionState's bridge).
+	if A.meta.ads.buy.conversions != _|_ {
+		capabilities: hatches: "ads-simulator": {kind: "container", note: "pronto's ads simulator: Data Manager and the Conversions API for the compose stack"}
+	}
 
 	capabilities: {
 		// Browser fetches outside the app are authored authority. Script sources
@@ -2464,8 +2751,10 @@ import (
 		wellKnown?: [string]: #WellKnownItem
 		preconnect?:  string | #PreconnectItem | [...(string | #PreconnectItem)]
 		dnsPrefetch?: string | [...string]
-		googleTag?:   #GoogleTag
-		consent?:     #Consent
+		ads?:         #Ads
+		privacy?:     #Privacy
+		events?:      #Events
+		funnels?: [=~"^[a-z][a-z0-9_]*$"]: #Funnel
 		themeColor?:  string
 		sitemap?:     #Sitemap
 		ir:           {source: *"ir.html" | string, sha256: *"" | string} // the pinned IR this program was compiled from
@@ -3691,7 +3980,8 @@ import (
 		meta:         A.meta
 		capabilities: A.capabilities
 		if A.meta.llms != _|_ || A.meta.manifest != _|_ {surface: A.surface}
-		if A.meta.llms != _|_ {state: A.state}
+		// Conversions check the entity their reducer writes.
+		if A.meta.llms != _|_ || A.meta.events != _|_ || [if A.meta.ads != _|_ if A.meta.ads.buy != _|_ if A.meta.ads.buy.conversions != _|_ {true}, false][0] {state: A.state}
 	}
 	_envelopeRefusal: [if len(_envelope._errors) == 0 {true}, _envelope._errors[0]][0] & true
 }
@@ -4545,22 +4835,95 @@ import (
 	let C = self
 	raw?:    _
 	enabled: C.raw != _|_
-	// The hosts of the tags consent governs: nowhere else is anything sent,
-	// so nowhere else is anyone asked.
-	hosts: [...string]
+	// What consent governs: the ads.buy destinations, Google's tag and Meta's
+	// conversions alike. Wherever one is declared the bar asks, on every host;
+	// the tag's hosts gate only its frame's mount (#googleTagPlan's bridge).
+	ads: {google: *false | bool, meta: *false | bool}
 
 	_errors: list.Concat([
-		[if enabled if len(C.hosts) == 0 {"consent governs what a tag sends, and the app declares none: declare meta.googleTag"}],
-		[if enabled if C.raw.mode == "none" if C.raw.none == _|_ {"consent mode none asks nobody, so it states what everyone gets: write none.advertising"}],
-		[if enabled if C.raw.mode == "bar" if C.raw.none != _|_ {"consent.none is what mode none states; the bar asks instead"}],
+		[if enabled if !C.ads.google && !C.ads.meta {"meta.privacy governs what the ads.buy destinations are sent, and the app declares none: declare meta.ads.buy.google or meta.ads.buy.meta"}],
+		[if enabled if C.raw.consent == "none" if C.raw.none == _|_ {"meta.privacy.consent none asks nobody, so it states what everyone gets: write none.advertising"}],
+		[if enabled if C.raw.consent == "bar" if C.raw.none != _|_ {"meta.privacy.none is what consent none states; the bar asks instead"}],
 	])
 
+	// `tag`: the entry carries Google's tag bridge, which hears the signals.
 	terminal: [if enabled {
-		mode:   C.raw.mode
+		mode:   C.raw.consent
 		policy: C.raw.policy
-		hosts:  C.hosts
+		tag:    C.ads.google
 		if C.raw.none != _|_ {none: C.raw.none}
 	}, null][0]
+}
+
+#conversionPlan: {
+	let C = self
+	raw?:     _
+	enabled:  C.raw != _|_
+	entities: _
+	targets:  [...string]
+	privacy:  *false | bool
+	google:   *false | bool
+	meta:     *false | bool
+	pixel?:   string
+
+	// What no release may send, though launch and integrate may, whose
+	// simulator takes any id: once per key, a conversion reported to a
+	// placeholder is never reported again.
+	releaseRefusals: list.Concat([
+		[if enabled if C.google for n, d in C.raw if d.google != _|_ if d.google.action == "0" {
+			"conversion \(n)'s google.action is \"0\", a placeholder: a release would report it once, to no conversion action, and never again; give it the action's id"
+		}],
+		[if enabled if C.meta if C.pixel == "0" {
+			"ads.buy.meta.pixel is \"0\", a placeholder: a release would report each conversion once, to no pixel, and never again; give it the pixel's id"
+		}],
+	])
+
+	_errors: list.Concat([
+		[if enabled if C.entities.Conversion == _|_ {"ads.buy.conversions needs an entity Conversion declared with #conversionFields"}],
+		[if enabled if C.entities.Conversion != _|_ for f in #conversionFields if len([for g in C.entities.Conversion.fields if g.name == f.name && g.type == f.type && g.pk == f.pk && g.required == f.required {g}]) == 0 {
+			"ads.buy.conversions needs an entity Conversion declared with #conversionFields: field \(f.name) of type \(f.type), pk \(f.pk), required \(f.required) is missing"
+		}],
+		[if enabled if C.entities.Conversion != _|_ if [if C.entities.Conversion.access != _|_ {C.entities.Conversion.access.scope}, ""][0] != "internal" {
+			"ads.buy.conversions needs an entity Conversion declared with access: scope internal: its rows hold buyers' emails, and a row an API role wrote would be reported"
+		}],
+		[if enabled if C.entities.Conversion != _|_ if C.entities.Conversion.table != #conversionTable {
+			"ads.buy.conversions needs an entity Conversion declared with table \(#conversionTable), the one its reducer writes"
+		}],
+		[if enabled if C.entities.Conversion != _|_ for q in #conversionUniques if len([for u in C.entities.Conversion.uniques if u.where == _|_ && list.SortStrings(u.cols) == list.SortStrings(q.cols) {u}]) == 0 {
+			"ads.buy.conversions needs an entity Conversion declared with #conversionUniques: unique over (\(strings.Join(q.cols, ", "))) is missing"
+		}],
+		[if enabled if len(C.raw) == 0 {"ads.buy.conversions declares no conversion: declare one, or leave the block out"}],
+		[if enabled if !C.privacy {"ads.buy.conversions need meta.privacy: a report goes out only for a person who consented"}],
+		[if enabled if !C.google && !C.meta {"ads.buy.conversions need a destination: declare ads.buy.google.customer or ads.buy.meta"}],
+		[if enabled if list.Contains(C.targets, "pages") {"ads.buy.conversions need a server: a pages release, one file, has none"}],
+		[if enabled if list.Contains(C.targets, "gcp") {"ads.buy.conversions cannot release to gcp: its airlock reaches the database and the AI gateway alone, never Google or Meta; release them to cloudflare, docker or k8s"}],
+		[if enabled if len([for t in C.targets if t != "pages" {t}]) == 0 && !list.Contains(C.targets, "pages") {"ads.buy.conversions need a server: declare a target that runs one"}],
+		[if enabled for n, d in C.raw if C.entities[d.entity] == _|_ {"conversion \(n) names the undeclared entity \(d.entity)"}],
+		[if enabled for n, d in C.raw if C.entities[d.entity] != _|_ if !C.entities[d.entity].server {
+			"conversion \(n) is of \(d.entity), whose rows do not live in the cluster: a conversion committed in a tab would be reported by every tab"
+		}],
+		[if enabled if C.google for n, d in C.raw if d.google == _|_ {"conversion \(n) needs google.action: ads.buy.google.customer is a destination"}],
+		[if enabled if C.meta for n, d in C.raw if d.meta == _|_ {"conversion \(n) needs meta.event: ads.buy.meta is a destination"}],
+	])
+}
+
+#eventsPlan: {
+	let V = self
+	raw?:     _
+	enabled:  V.raw != _|_
+	targets:  [...string]
+	auth:     *false | bool
+	// How many funnels meta.funnels declares, where it is declared.
+	funnels?: int
+
+	_errors: list.Concat([
+		[if !enabled if V.funnels != _|_ {"meta.funnels read the events lake: declare meta.events"}],
+		[if V.funnels != _|_ if V.funnels == 0 {"meta.funnels declares no funnel: name one, or leave meta.funnels out"}],
+		[if enabled if list.Contains(V.targets, "pages") {"meta.events need a server to land them: a pages release, one file, has none"}],
+		[for t in ["gcp", "aws"] if enabled if list.Contains(V.targets, t) {"events need a Vector sidecar on \(t), not yet built"}],
+		[if enabled if list.Contains(V.targets, "deno") {"events need Vector and the lake writer beside the door, which a deno release, serving the page alone, does not run"}],
+		[if enabled if !V.auth {"meta.events need capabilities.auth: its service mints the guest session that owns a visitor's events, and its Postgres holds the lake's catalog"}],
+	])
 }
 
 #googleTagPlan: {
@@ -4576,9 +4939,9 @@ import (
 	_hosts: [if enabled {json.Marshal(G.raw.hosts)}, ""][0]
 
 	_errors: list.Concat([
-		[if enabled if len(G.raw.hosts) == 0 {"googleTag.hosts must name the hosts whose readers the tag measures"}],
-		[for t in ["pages", "deno"] if enabled if list.Contains(G.targets, t) {"googleTag needs its frame served beside the app, which a \(t) release, serving the page alone, cannot"}],
-		[if enabled if G.consent == _|_ {"googleTag stores Google's cookies only with the reader's consent: declare meta.consent"}],
+		[if enabled if len(G.raw.hosts) == 0 {"meta.ads.buy.google.hosts must name the hosts whose readers the tag measures"}],
+		[for t in ["pages", "deno"] if enabled if list.Contains(G.targets, t) {"meta.ads.buy.google needs its frame served beside the app, which a \(t) release, serving the page alone, cannot"}],
+		[if enabled if G.consent == _|_ {"meta.ads.buy.google stores Google's cookies only with the reader's consent: declare meta.privacy"}],
 	])
 	targets: [...string]
 
@@ -4715,13 +5078,34 @@ import (
 
 	googleTag: #googleTagPlan & {
 		targets: P.meta.targets
-		if P.meta.googleTag != _|_ {raw: P.meta.googleTag}
-		if P.meta.consent != _|_ {consent: P.meta.consent}
+		if P.meta.ads != _|_ if P.meta.ads.buy != _|_ if P.meta.ads.buy.google != _|_ {raw: P.meta.ads.buy.google}
+		if P.meta.privacy != _|_ {consent: P.meta.privacy}
 	}
 
 	consent: #consentPlan & {
-		if P.meta.consent != _|_ {raw: P.meta.consent}
-		hosts: [if P.meta.googleTag != _|_ {P.meta.googleTag.hosts}, []][0]
+		if P.meta.privacy != _|_ {raw: P.meta.privacy}
+		if P.meta.ads != _|_ if P.meta.ads.buy != _|_ {
+			if P.meta.ads.buy.google != _|_ {ads: google: true}
+			if P.meta.ads.buy.meta != _|_ {ads: meta: true}
+		}
+	}
+
+	events: #eventsPlan & {
+		targets: P.meta.targets
+		if P.meta.events != _|_ {raw: P.meta.events}
+		if P.meta.funnels != _|_ {funnels: len(P.meta.funnels)}
+		if P.capabilities != _|_ {auth: P.capabilities.auth != _|_}
+	}
+
+	conversions: #conversionPlan & {
+		targets: P.meta.targets
+		if P.state != _|_ {entities: P.state.entities}
+		if P.meta.ads != _|_ if P.meta.ads.buy != _|_ {
+			if P.meta.ads.buy.conversions != _|_ {raw: P.meta.ads.buy.conversions}
+			if P.meta.ads.buy.meta != _|_ {meta: true, pixel: P.meta.ads.buy.meta.pixel}
+			if P.meta.ads.buy.google != _|_ if P.meta.ads.buy.google.customer != _|_ {google: true}
+		}
+		if P.meta.privacy != _|_ {privacy: true}
 	}
 
 	manifest: #manifestPlan & {
@@ -4764,6 +5148,8 @@ import (
 
 	_errors: list.Concat([
 		P.hints._errors,
+		P.conversions._errors,
+		P.events._errors,
 		P.googleTag._errors,
 		P.consent._errors,
 		P.manifest._errors,

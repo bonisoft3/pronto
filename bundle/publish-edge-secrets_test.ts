@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { keptJwtSecrets, selectedRouteKeys, validateJwtMode } from './publish-edge-secrets.ts'
+import { keptJwtSecrets, releaseRefusals, selectedRouteKeys, validateJwtMode } from './publish-edge-secrets.ts'
 
 Deno.test('kept JWT preflight only lists the auth Worker and rotates only the import token', async () => {
   for (const config of ['/release/wrangler.jsonc', '/release/database.jsonc']) {
@@ -39,4 +39,20 @@ Deno.test('a carried AI setting requires its route\'s keys, refuses an undeclare
   assert.deepEqual(selectedRouteKeys(routes, env({ AI_IMAGE_HEAVY: 'cloudflare', GEMINI_API_KEY: 'k' })), [])
   assert.deepEqual(selectedRouteKeys(routes, env({})), [])
   assert.throws(() => selectedRouteKeys(routes, env({ AI_IMAGE_HEAVY: 'AIzaLeaked' })), (e: Error) => /AI_IMAGE_HEAVY is not one of cloudflare, google/.test(e.message) && !e.message.includes('AIzaLeaked'))
+})
+
+// Once per key: a conversion reported to a placeholder destination is never
+// reported again, so the publish refuses what the local stack accepts; a
+// build that wrote no refusals is an older edge.ts's, not one with none.
+Deno.test('a publish reads the refusals its build carried, and a build without them is refused', async () => {
+  const out = await Deno.makeTempDir()
+  try {
+    await assert.rejects(() => releaseRefusals(out), /rebuild/)
+    await Deno.writeTextFile(`${out}/refusals.json`, JSON.stringify([]))
+    assert.deepEqual(await releaseRefusals(out), [])
+    await Deno.writeTextFile(`${out}/refusals.json`, JSON.stringify(['ads.buy.meta.pixel is "0", a placeholder']))
+    assert.deepEqual(await releaseRefusals(out), ['ads.buy.meta.pixel is "0", a placeholder'])
+  } finally {
+    await Deno.remove(out, { recursive: true })
+  }
 })

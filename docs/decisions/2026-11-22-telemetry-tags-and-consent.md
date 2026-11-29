@@ -1,7 +1,7 @@
 ---
 type: decision
 title: Telemetry, tags and consent
-description: Accepted and building in slices (built so far: the tag frame, the consent bar, and the sign-up and link conversions) — one first-party collection path for product events and operational telemetry, routed by Vector to stores that differ in retention (DuckLake for product events, VictoriaMetrics and Jaeger for operations) and to advertising destinations server-side; tags are declared destinations, and the few that need the vendor's cookies run in an isolated same-origin tag frame, never in the app's document; consent is a framework screen and a row checked at every send, failing closed; Rill reads the lake, and operational dashboards are Perses.
+description: Accepted and building in slices (built so far: the tag frame, the consent bar, the click and consent rows, the declared conversions, events at `/e` into the lake on compose, k8s and Cloudflare, and the Rill project with its funnels) — one first-party collection path for product events and operational telemetry, routed by Vector to stores that differ in retention (DuckLake for product events, VictoriaMetrics and Jaeger for operations) and to advertising destinations server-side; tags are declared destinations, and the few that need the vendor's cookies run in an isolated same-origin tag frame, never in the app's document; consent is a framework screen and a row checked at every send, failing closed; Rill reads the lake, and operational dashboards are Perses.
 status: accepted, building in slices
 ---
 
@@ -63,7 +63,7 @@ release target implements the same `/e` contract and carries operations its own 
 | `docker`, `k8s` | VictoriaMetrics and Jaeger, in the appliance's process-compose and as k8s workloads alike | Vector and the lake writer | the airlock | the host's loopback under `launch`; not deployed on the appliance or k8s ([open](#open)) |
 | `gcp` | Cloud Monitoring through the Managed Prometheus sidecars, which scrape the app's declared sidecars alone; traces to Cloud Trace over OTLP with `capabilities.observability`, not built | Vector as a sidecar beside the door; the lake on GCS, catalogued in Cloud SQL: refused until built | refused: Cloud Run's airlock has no `daprd`, so it reaches the database and the AI gateway alone, never Google or Meta | not deployed |
 | `aws`, `azure` | the cloud's own, as `gcp` | Vector as a sidecar: refused until built | the airlock, with the target, which is designed and not built (`azure` is not yet a target) | not deployed |
-| `cloudflare` | Workers Observability, traces exported over OTLP; Analytics Engine for custom metrics | Basin, below | the airlock's Worker and queue | local, over a copy of Basin's catalog |
+| `cloudflare` | Workers Observability, traces exported over OTLP; Analytics Engine for custom metrics | Basin, below | the airlock's Worker and queue | on the operator's machine, over a local copy (`sayt rill@cloudflare`) |
 
 `docker` is the container tier as one image, so it runs what `k8s` runs: the stack idles
 near 20 MB, and an appliance that drops it is one a reader cannot debug. On the clouds
@@ -77,13 +77,12 @@ Catalog on R2, which compacts them itself. No DuckDB runs in the write path. Tha
 twice: a Worker has 128 MB, a poor place to write a lake, and mecha's `duckdb-workerd`,
 DuckDB compiled to wasm by emscripten for edge computations, does not yet reproduce its
 pinned hashes on CI, which keeps `test@cloudflare` out of CI. Iceberg and DuckLake differ
-in their catalogs, not their files, which are Parquet in both. Rill's Iceberg connector
-does not support REST catalogs, so it cannot attach Basin's. An operator command therefore
-copies Basin's Iceberg catalog metadata into a local DuckLake with DuckDB's
-`iceberg_to_ducklake`, which copies no data files and never writes to the production
-catalog, and Rill attaches that DuckLake: one lake for Rill on every target. The copy is a
-snapshot of metadata, repeated by running the command again, not a sync. Rejected: a Worker writing Parquet to R2 and registering it with `ducklake_add_data_files`,
-which rebuilds Basin's buffering and compaction by hand.
+in their catalogs, not their files, which are Parquet in both. One DuckDB session (1.4 or
+later) attaches Basin's catalog over Iceberg REST, which Rill cannot, so an operator's
+`sayt rill@cloudflare` copies `lake.events` into a DuckLake on their machine and runs the
+same Rill over it ([[#Rill and funnels]]). Rejected: a Worker writing Parquet to R2 and
+registering it with `ducklake_add_data_files`, which rebuilds Basin's buffering and
+compaction by hand.
 
 **Nothing is rendered undeclared.** A service is opt-in the way the airlock is: present
 when the program declares what needs it, on every target and in `launch`, which has no
@@ -110,14 +109,14 @@ signals, Meta's Conversions API. Two delivery classes:
   with the user (`gclid`, `gbraid`, `wbraid`) and an idempotent transaction id
   ([below](#conversions-are-declared-rows)). Until that path exists, a conversion the
   terminal sees is reported from the tag frame.
-  Sign-up is built as `meta.googleTag.conversions.signup`, keyed by the account's id. A
+  Sign-up is built as `meta.ads.buy.google.conversions.signup`, keyed by the account's id. A
   click-through to another site is built as `conversions.links`, once per page and with
   no key. That leaves the airlock no row to hold it to, so the link has to open in a new
   tab: the page and its frame then outlive the click long enough to send it. The
   alternatives were holding the navigation until the frame acknowledges, which delays
   every reader, and a redirect through the app's door, which would add a hop to the
   measurement. The contract is in
-  [[../component-contracts#google-ads-tag-metagoogletag|component contracts]].
+  [[../component-contracts#google-ads-tag-metaadsbuygoogle|component contracts]].
 - *Signals* (page-level remarketing hits) are many and loss-tolerant: a Vector sink, the
   way server-side GTM and Zaraz fan out server to server.
 
@@ -135,7 +134,7 @@ identifiers, route changes and consent by `postMessage`, origin-checked both way
 origin keeps the `_gcl_*` cookies first-party, and is also why the frame separates policy
 and realm but not authority: the vendor's code can reach `parent`. A cross-origin frame
 would contain it and lose the first-party cookies. A GTM web container could live there too
-without reaching the app. Built for Google's tag as `meta.googleTag`; its contract is in
+without reaching the app. Built for Google's tag as `meta.ads.buy.google`; its contract is in
 [[../component-contracts|component contracts]].
 
 **Google Tag Manager is not the primitive.** GTM runs in the page because collection needs
@@ -202,7 +201,7 @@ the legal consequence:
 meta: {
 	ads: {
 		buy: {                         // the advertiser: Consent Mode
-			google: {tag: "AW-…", hosts: [...], customer: "…", login?: "…", conversions: {...}}
+			google: {id: "AW-…", hosts: [...], customer: "…", login?: "…", conversions: {...}}
 			meta: pixel: "…"
 			conversions: print_paid: {...}   // server-side, below
 		}
@@ -239,7 +238,7 @@ meta: {
 terminal's view, keeps its shape but for `hosts`, which leaves `consent` for the Google tag's
 bridge alone, and the terminal drops its host check before the bar (below).
 
-*Delayed first-interaction prompt and tab dismissal.* Advertising starts denied before any interaction, and the bar becomes eligible after the first trusted interaction with a short delay (2.5 s) rather than blocking initial paint; dismissing with `×` or `Escape` suppresses it for the browser tab (`sessionStorage`), while the corner shield reopens it anytime. A Reject is final until the reader reopens the choice, and Global Privacy Control is a Reject that shows no bar, unless the reader explicitly accepted: a standing browser default yields to an answer given on the site, as California's rules allow.
+*Delayed first-interaction prompt and tab dismissal.* Advertising starts denied before any interaction, and the bar becomes eligible after the first trusted interaction with a short delay (2.5 s) rather than blocking initial paint; dismissing with `×` or `Escape` suppresses it for the browser tab (`sessionStorage`), while Privacy choices in the nav reopens it anytime. It is the nav's, not a control floating in a corner, because on every host a floating one lay over apps' own controls (a fullscreen player's Next); an app with no nav gets a strip holding it alone. A Reject is final until the reader reopens the choice, and Global Privacy Control is a Reject that shows no bar, unless the reader explicitly accepted: a standing browser default yields to an answer given on the site, as California's rules allow.
 An `{op: "identity", consent: …}` machine step that lets a flow ask at its own moment remains planned through the identity mechanism
 ([PR #2510](https://github.com/bonisoft3/pronto/pull/2510#issuecomment-7089537089)).
 
@@ -248,8 +247,8 @@ Play's Data safety form, and the App Store's privacy labels with `PrivacyInfo.xc
 Pronto should generate those from the same declarations (`ads`, `audience` and `privacy`),
 not draw a second consent screen inside a native host.
 
-Built for the tag frame as `meta.consent`, its contract in
-[[../component-contracts#consent-metaconsent|component contracts]]. The choice is kept on the
+Built for the tag frame as `meta.privacy`, its contract in
+[[../component-contracts#privacy-metaprivacy|component contracts]]. The choice is kept on the
 device first. A `device` row is an entity of the app's, with a schema, a migration and a
 data plane that opens after the first screen; the choice has to be read before the tag
 mounts, by a terminal that owns no entity, so it sits beside the session in the device's
@@ -264,7 +263,7 @@ reaches, and operators open it on the host's loopback under `launch`. The docker
 k8s and the clouds have no such port, so Rill is not deployed there until an operator path
 is chosen ([open](#open)).
 Rill draws funnel and retention charts but computes no funnels, so pronto generates them as
-SQL models from a funnel declared in CUE (its steps, window and cohort).
+SQL models from a funnel declared in CUE (its steps, the actor it counts by, and its window).
 
 **Operational dashboards are Perses.** Rill answers what readers did; how the services
 behave is a different reader over different stores. Pronto generates a Perses dashboard per
@@ -290,7 +289,8 @@ Three gaps decide what `capabilities.observability` adds:
   `traceparent` on `/crud`, `/auth` and `/e`, and an event at `/e` carries its trace id as
   `trace_id`, a column `events` gains with `capabilities.observability`, so a funnel step in
   Rill leads to its trace. One request carries a batch of many actions, so the header alone
-  cannot.
+  cannot. Not built; on Cloudflare the new column takes a new Basin stream name, since a
+  stream's schema cannot change.
 - *Tracing is on where a collector runs, which is k8s alone.* Wherever
   `capabilities.observability` is declared, `docker` and compose included, the door traces
   and the services export; on Cloudflare the Workers export OTLP to the declared collector.
@@ -341,10 +341,10 @@ session's token, readable by no API role, and published on no change feed:
 - **`pronto_consent`**: owner, `advertising` (`granted` or `denied`), the policy version, the
   source (`bar`, `gpc`, `none`, or `renewal` for the denial the terminal records while it
   asks again a reader whose answer was under an older policy version), the time the reader
-  chose by the device's clock, which is evidence alone, the time the server received it,
-  and a sequence the server assigns as it inserts. Insert-only: each answer is a new row,
-  and the history is the evidence. The latest choice is the last the server received, by
-  that sequence, never by the device's clock nor by a timestamp two answers could share. A
+  chose by the device's clock, which is evidence alone, and `at`, the time the server
+  received it, stamped while it holds the owner's lock so two answers for one owner never
+  share it. Insert-only: each answer is a new row, and the history is the evidence. The
+  latest choice is the last the server received, by `at`, never by the device's clock. A
   grant also keeps the browser's user agent and the page's origin, which a Meta website
   event needs; a path can carry a token or an address, so no stored address keeps more
   than its origin and, for a landing, the click parameters. A denial keeps neither.
@@ -381,18 +381,19 @@ without a database keeps the device's copy alone and may declare no row conversi
 
 ### Conversions are declared rows
 
-A conversion is a state an app's row reaches, declared beside the destinations it goes to:
+Built ([[../component-contracts#conversions-metaadsbuyconversions|component contracts]]). A
+conversion is a state an app's row reaches, declared beside the destinations it goes to:
 
 ```cue
 meta: ads: buy: {
-	google: customer: "9399163358"                  // with tag, hosts and login
+	google: {id: "AW-…", hosts: [...], customer: "9399163358"}   // login? for a manager
 	meta: pixel: "1234567890"
 	conversions: print_paid: {
 		entity: "PrintOrder"
 		when:   "NEW.status IN ('placed', 'placed_br')" // a filter: rows where it holds
 		key:    "NEW.id"                                // the transaction id
 		person: "NEW.owner_id"                          // whose click and consent apply
-		email:  "NEW.customer_email"                    // hashed, for a match without a click
+		email:  "NEW.customer_email"                    // hashed per destination, never stored
 		value: {amount: "NEW.margin", currency: "'BRL'", minor: true}
 		google: action: "1234567890"                    // an "Import from clicks" action
 		meta: event: "Purchase"
@@ -400,20 +401,23 @@ meta: ads: buy: {
 }
 ```
 
-Every conversion goes to every declared destination: a mecha machine's initial state, which
-claims its effect on insert, cannot be conditional, so a destination is the app's, not the
-conversion's.
+Destinations are the app's, not the conversion's: Google when `ads.buy.google.customer` is
+set, Meta when `ads.buy.meta` is declared, and every conversion goes to every one. A mecha
+machine's initial state, which claims its effect on insert, cannot be conditional.
 
 `when`, `key`, `person`, `email` and `value` are SQL over `NEW`, as an effect's `input` is. What
 counts as value is the app's business: Snapcards reports margin, so it adds a column
-filled when the order is paid, and the framework reads a number.
+filled when the order is paid, and the framework reads a number. The outbox holds it in
+minor units: a value declared with `minor: false` is stored times 100, so 12.50 is kept
+exactly in its integer column rather than rounded to 13.
 
 The outbox is the app's `Conversion` entity, declared with the fields pronto gives as
 `#conversionFields` and the uniqueness over `(name, key)` as `#conversionUniques`, as a
 schedule's entity takes `#tickFields`: the entity a reviewer reads is the entity that
 exists. It is internal and off the change feed, since its rows identify buyers. Pronto
 derives an `ensure` reducer per conversion on the converting entity, and one machine per
-destination over a status column of the outbox row:
+destination over a status column of the outbox row, `Conversion_google` over
+`google_status` and `Conversion_meta` over `meta_status`:
 
 ```
 sending ──invoke──► sent        (skipped when the attempt finds no grant,
@@ -460,12 +464,18 @@ grant for a person whose account no longer exists, in every mode. Anything but `
 `{skipped: "consent"}` and calls no handler. An error in the lookup fails the run rather
 than sending. A revocation the server received before a send is honoured by it; one
 arriving while a request is in flight does not abort it. The handler's realm still reads
-nothing of the database: the lookup runs in the host, the edge's object alike.
+nothing of the database: the lookup runs in the host as the effect's `precondition`,
+mecha's container airlock before the run and the edge's object at the claim.
 
 Each handler also answers `{skipped: "no match key"}` when it has nothing to match the
 person by, so `failed` means a platform refused the report. The invoke is an ordinary
 [[2026-10-03-external-effects|external effect]]: claimed in the ledger, retried, replayed
-from it. Tests run against simulators of both sinks and include a conversion claimed while
+from it. A 408 or 429 is retried, as a 5xx is, and so are Google's 401 and a Meta 4xx whose
+body marks it transient or carries one of Graph API's temporary codes (1, 2, 4, 17, 341,
+613); Meta's expired or revoked token, a 400 of code 190, is a refusal no retry renews. The
+handlers ship with pronto (`plugins/pronto/effects/conversion-google-ads.js` and
+`conversion-meta.js`), embedded into the app's `effects/` when it declares conversions.
+Tests run against simulators of both sinks and include a conversion claimed while
 granted and revoked before its send, which reaches no sink, and one under a policy version
 bumped after the grant, and a grant under v1 followed by a refusal under v2 with the
 deployment rolled back to v1, which reaches no sink.
@@ -477,21 +487,23 @@ deployment rolled back to v1, which reaches no sink.
   (never the app's key, which may name a person) and the consent signals; with no click it
   carries the person's hashed email, which Google matches as an enhanced conversion. The
   credential is a service account added as a user on the advertiser or its manager
-  account, addressed as `loginAccount`. Credentials are fresh at dispatch: each attempt
+  account, addressed as `loginAccount`, its key the `GOOGLE_DATA_MANAGER_KEY` secret. Credentials are fresh at dispatch: each attempt
   signs its own bearer, a self-signed RS256 JWT carrying `aud` (`https://datamanager.googleapis.com/`, exactly) and
-  no `scope`, as AIP-4111 has it, with the key a `secrets` value and its `iat` the instant
+  no `scope`, as AIP-4111 has it, with `kid` the key's `private_key_id` and its `iat` the instant
   the host's ledger recorded the run as begun, handed to the handler as `sink.at`, since the
   realm has no clock. Google caps the token at an hour, so a time frozen at the claim would
   be expired on any retry an hour later and the conversion lost; the conversion's time and
   `transactionId` stay the claim's, so a late report is the same report. The sink
   deduplicates on `transactionId` within the conversion action, so it is declared
-  idempotent. Tested by a conversion whose retry runs more than an hour after its claim,
+  idempotent. Its 200 is the request's acceptance; Data Manager processes it asynchronously,
+  and a failure there is seen in its request diagnostics, not polled for ([open](#open)).
+  Tested by a conversion whose retry runs more than an hour after its claim,
   against a simulator that refuses an expired JWT or one living longer than an hour, as
   Google does. Rejected: minting the token in the airlock host, which would put one vendor's
   token protocol in the generic airlock; the key is a secret handed to this handler alone,
   as every effect's credential is.
 - **Meta**: the Conversions API (`graph.facebook.com/<version>/<pixel>/events`, the Graph API version pinned), a system user's
-  token as the sink's credential, the Conversion row's id as `event_id`, `fbc` from the
+  token (`META_CAPI_TOKEN`) as the sink's credential, the Conversion row's id as `event_id`, `fbc` from the
   latest Meta click, the hashed email and `action_source: website`, which Meta requires to
   carry `client_user_agent` and `event_source_url`: the frozen user agent, and the click's
   landing's origin, else the consent row's. An event lacking either is skipped rather than sent
@@ -504,9 +516,14 @@ deployment rolled back to v1, which reaches no sink.
 The compiler refuses a conversion whose `entity` has no cluster rows or is undeclared, that
 lacks the action or event of a declared destination, or an app with conversions and no
 `privacy`, no conforming internal `Conversion` entity, no destination, or a target whose
-airlock cannot reach the platforms (`pages`, `deno`, `gcp`). The simulators stand in for both sinks
-in `launch` and `integrate`, the way commerce runs against Stripe's; `validateOnly` and Meta's
-`test_event_code` are a staging check, not a gate.
+airlock cannot reach the platforms (`pages`, `deno`, `gcp`). The simulators, pronto's `ads-simulator` hatch
+behind an `ads` bridge, stand in for both sinks in `launch` and `integrate`, the way commerce
+runs against Stripe's, and the airlock signs with a test-only fixture key, so nothing reaches
+Google or Meta. A release settles per target: `docker` has no such bridge, so its
+conversions settle `failed` "not deployed", as Stripe does; `k8s` and `cloudflare` send for
+real. Every release refuses a google action or a meta pixel of `"0"`, which launch and
+integrate accept: once per key, a conversion reported to a placeholder is never reported
+again. `validateOnly` and Meta's `test_event_code` are a staging check, not a gate.
 
 Customer Match uses the same credential through Data Manager's `audienceMembers:ingest`,
 an effect over the same `pronto_consent` rows for signed-in people, with the same lookup
@@ -532,7 +549,17 @@ client address the door forwards in its header, and on Cloudflare by a Workers R
 Limiting binding. Rejected: a custom Caddy image carrying `caddy-ratelimit`, a module and
 an image to pin for what Vector already does. The worst a forged batch does is pollute the analytics; `/e`
 reads nothing back, so nothing private can be read through it. `measurement` is
-never asked and adds no storage, and nothing in the table leaves the cluster.
+never asked. The one thing the terminal stores in the browser is an event whose owner was
+still being minted when its tab was left: it is kept in that tab's `sessionStorage` and sent
+by the tab's next load, as from that load's owner when it is a guest, and dropped when it is
+a person, whom a guest never minted must not be taken for. The contract is in
+[[../component-contracts#events-metaevents|component contracts]].
+
+Nothing in the table leaves the cluster but one copy: `sayt rill@cloudflare` copies a
+Cloudflare app's whole `lake.events` to the operator's machine, under
+`.pronto/development/rill-cloudflare/runs`, where it stays until the next run replaces it.
+Only an operator holding the Basin read token can make it, and whoever holds that machine
+holds every event, so the copy is kept as the token is.
 
 Vector's `http_server` source takes the batch, validates and batches it, and its `http`
 sink hands it to the lake writer, which inserts into one `events(message_id, type, name,
@@ -544,16 +571,35 @@ timeout lands a second copy, and every generated model reads `events` deduplicat
 `message_id` rather than the writer deduplicating, which would need a lookup on the hot
 path. Events are loss-tolerant, unlike consent: a send that fails is not shown to the
 reader, and the writer's absence never blocks the app's own requests. On Cloudflare the
-Worker validates each event before sending it to Basin, which drops invalid rows silently,
-and the table is Iceberg.
+Worker validates each event before sending it to Basin, and the table is Iceberg. Basin
+cannot alter a stream's schema and drops a record that disagrees with it without a word, so
+a release that finds a held stream's schema different from the lake's columns fails instead
+of shipping a door whose events vanish.
 
 ### Rill and funnels
 
-A funnel is declared in CUE (its steps as event names or conversion names, a window, a
-cohort), and the generator writes it as a SQL model over `events` and the domain tables,
-reading the lake as copied from Basin's catalog on Cloudflare. Rill runs on its own
-internal host under `launch`, and not yet on the docker appliance or k8s, as decided above; a Cloudflare app's operators run the copy command and
-then Rill locally, as decided above.
+A funnel is declared in CUE (its steps as page paths or action names, the actor it counts
+by, `anonymous_id` or `user_id`, and a window), and the generator writes it as a SQL model
+over `events` deduplicated by `message_id`. A funnel counts an actor's best attempt: any
+step-1 event may start a run, as PostHog and Amplitude count, because anchoring on the first
+would undercount every returning visitor over a model that spans all time
+([[../component-contracts#funnels-metafunnels|component contracts]]). Rill runs on its own
+internal host under `launch`, reached by its operators through a port on the host's
+loopback and never through the door, and not yet on the docker appliance or k8s, as decided
+above; it reads the catalog as `lake_reader`, a role that can only `SELECT`, so a
+compromised Rill cannot write the lake it reports on.
+
+A Cloudflare app's operators run `sayt rill@cloudflare`: it copies Basin's `lake.events`
+into a DuckLake on their machine, which the same Rill reads, and writes nothing to
+Cloudflare. Its contract and the token's two scopes are in
+[[../component-contracts#events-metaevents|component contracts]]; the scopes are the
+least Cloudflare offers, since R2's Admin Read is account-wide over every bucket. Each run
+replaces the copy once its own is whole. Rejected:
+`iceberg_to_ducklake`, which copies the metadata alone, because DuckDB 1.5.6's refuses a
+DuckLake 1.0 catalog ("only support version 0.4") and because it would leave the files on
+R2, where Rill, offline with baked extensions, holds no key; a DuckLake whose `DATA_PATH` is
+on R2, which writes to the production bucket; and an incremental copy, whose snapshot
+bookkeeping a full copy does not need at an operator's scale.
 
 ### The country, regional consent and availability
 
@@ -615,13 +661,23 @@ handle what is reasonable, and build no machinery for unusual consent sequences.
 
 - Whether logs also go to the lake with short retention, replacing a log store.
 - Which channel alerts go to first: email, or the chat the owner watches.
-- The funnel declaration's exact grammar and the SQL it generates.
+- Funnel steps over conversions and domain tables; cohorts.
 - Customer Match eligibility for the advertiser accounts.
 - Whether Data Manager's REST endpoint takes the self-signed `aud` bearer, or wants the
   `datamanager` scope through the token exchange and `X-Goog-User-Project`: a staging call
   under `validateOnly` settles it before the handler is relied on.
 - How operators reach Rill on the docker appliance, k8s and the clouds: a port-forward, or
   a service behind the cloud's identity proxy.
+  On k8s the writer's files are on a ReadWriteOnce volume, so a Rill pod reading them must
+  share the writer's node through pod affinity, and while it holds the volume there a
+  writer recreated on another node fails on Multi-Attach. Rill's image is amd64 alone, so
+  the pod also needs an `amd64` nodeSelector, which an arm writer node contradicts. The
+  options: a ReadWriteMany volume (or object storage) both mount; a reader replica of the
+  files Rill owns; or Rill at zero replicas until an operator scales it up for a session.
+  The catalog's `lake_reader` role is already reconciled; its managed secret lands with Rill.
+- Whether a conversion Data Manager accepted and then failed to process should surface: the
+  effect settles `sent` on the request's acceptance, and following its `requestId` to the
+  processing's outcome would be a second, later read.
 - Erasure's cascade over the person's consent, attribution and Conversion rows, a
   follow-up once the slices land (above).
 - Sign-ups the terminal cannot see: a provider's sign-in by a guest that wrote nothing makes

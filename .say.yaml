@@ -10,6 +10,10 @@ say:
       types:
         cmds:
           - do: "deno run --no-config --allow-read --allow-write=portable-types.ts refresh-portable-types.ts"
+      # Vector's decoder and the door's bound, rendered from events/shape.ts.
+      events:
+        cmds:
+          - do: "deno run --config deno.json --allow-read=events,../../libraries/mecha/services/lake --allow-write=events events/render.ts"
   # secret-seal.test.ts and the distribution tests import omnishell's data-sync.js,
   # which imports the gitignored data-plane bundle omnishell builds.
   build:
@@ -42,6 +46,16 @@ say:
           - do: "deno test --parallel --no-config --allow-read --allow-write --allow-run=cue,nu,sh read.test.ts ssr.test.ts builder-inputs.test.ts release-gcp.test.ts release-docker.test.ts host-postgres.test.ts"
           - do: "deno test --config deno.json --allow-read --allow-write --allow-run=cue,sh bridge-targets.test.ts isolate-hatches.test.ts"
           - do: "deno test --no-config --allow-read --allow-write --allow-env --allow-run=git,nu,tar,sh gcp-build.test.ts"
+      # The event at /e: its module, held to the files Vector and CUE read.
+      events:
+        priority: -1
+        cmds:
+          - do: "deno test --config deno.json --allow-read events/shape_test.ts"
+          # The decoder's VRL on the cluster's pinned Vector, against mecha's validate().
+          - do: "deno test --config deno.json --allow-read --allow-write --allow-run=docker events/vrl-parity_test.ts"
+          - do: "deno test --config deno.json --allow-read --allow-write --allow-env --allow-run=cue,nu,sh events/host-vector_test.ts"
+          # Funnels as Rill models, run in the lake's DuckDB and its lint.
+          - do: "mise exec -- deno test --config deno.json --allow-read --allow-write --allow-env --allow-ffi --allow-run=cue,mise funnels_test.ts"
       access-check:
         priority: -1
         cmds:
@@ -78,7 +92,7 @@ say:
       distribution:
         priority: -1
         cmds:
-          - do: "deno test --parallel --config deno.json --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 bootstrap_test.ts installed_test.ts layout_test.ts derive-input.test.ts derive-dedup.test.ts project-config.test.ts write_test.ts terminal-corpus_test.ts"
+          - do: "deno test --parallel --config deno.json --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 bootstrap_test.ts installed_test.ts layout_test.ts derive-input.test.ts derive-dedup.test.ts project-config.test.ts write_test.ts terminal-corpus_test.ts checkout_test.ts"
       types:
         priority: -1
         cmds:
@@ -138,7 +152,10 @@ say:
         priority: -1
         cmds:
           - do: "mise exec -- deno test --no-config --unstable-raw-imports --allow-env --allow-read --allow-write --allow-run=deno,docker,cue mecha-xstate.test.ts xstate-host.integration.test.ts"
-          - do: "mise exec -- deno test --parallel --config deno.json --allow-read --allow-run=cue mecha-machine.test.ts rewrites.test.ts drive-access.test.ts lifecycle-machine.test.ts field-behavior.test.ts vendored-unit.test.ts kinetic-child.test.ts browser-security.test.ts objects_test.ts ai-capabilities.test.ts reads.test.ts token-roles.test.ts access-model.test.ts"
+          - do: "mise exec -- deno test --parallel --config deno.json --allow-read --allow-run=cue mecha-machine.test.ts rewrites.test.ts drive-access.test.ts lifecycle-machine.test.ts field-behavior.test.ts vendored-unit.test.ts kinetic-child.test.ts browser-security.test.ts conversions_test.ts objects_test.ts ai-capabilities.test.ts reads.test.ts token-roles.test.ts access-model.test.ts"
+          # pronto's conversion handlers, each admitted by the airlock (which runs
+          # deno), against the ads simulator.
+          - do: "mise exec -- deno test --parallel --config deno.json --allow-read --allow-write --allow-run=deno effects/conversion-google-ads_test.ts effects/conversion-meta_test.ts simulators/ads_test.ts"
           # The sealing the page does, through omnishell's bundled client, whose
           # debug module reads DEBUG as it loads.
           - do: "mise exec -- deno test --config deno.json --allow-read --allow-run=cue --allow-env=DEBUG secret-seal.test.ts"
@@ -152,7 +169,7 @@ say:
         priority: -1
         cmds:
           - do: "mise exec -- deno test --config deno.json --allow-read --allow-env --allow-run=cue endowments_test.ts"
-          - do: "mise exec -- deno test --config deno.json --allow-read --allow-write --allow-env derive_effects_test.ts"
+          - do: "mise exec -- deno test --config deno.json --allow-read --allow-write --allow-env --allow-run=cue derive_effects_test.ts"
           # An engine's module graph: linked here by Endo's ModuleSource,
           # imported by the terminal's cage, every way out refused at the link.
           - do: "mise exec -- deno test --config deno.json --allow-read --allow-write --allow-env engine-link.test.ts"
@@ -180,11 +197,19 @@ say:
           # effect whose compose bridge the local stack does not run, settled
           # by the airlock's own worker.
           - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net --allow-run=docker,cue,deno signals-read.integration.test.ts bridge-undeployed.integration.test.ts"
+          # Declared conversions claimed in postgres and delivered by the
+          # airlock's own main.ts to pronto's ads simulator.
+          - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net --allow-run=docker,cue,deno conversions.integration.test.ts"
           # An app's rewrites through the door's emitted blocks and PostgREST.
           - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net --allow-run=docker,cue rewrites.integration.test.ts"
           # A signal and a blob claim through the door's own routes, whose
           # path headers no caller's request supplies.
-          - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net --allow-run=docker,cue signals.integration.test.ts blob-claims.integration.test.ts"
+          - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net --allow-run=docker,cue signals.integration.test.ts blob-claims.integration.test.ts telemetry.integration.test.ts"
+          # Events through the door, Vector and mecha's lake writer into lake.events, and Rill reading it.
+          - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net --allow-run=docker,cue events.integration.test.ts"
+          # An operator's Rill over Basin: a local Iceberg REST catalog behind a
+          # recording proxy, copied into a local DuckLake that Rill serves.
+          - do: "mise exec -- deno test --config bundle/deno.json --allow-read --allow-write --allow-env --allow-net --allow-sys=uid,gid --allow-run=docker,cue,deno,duckdb bundle/rill-cloudflare.integration.test.ts"
           # A declared token role from Hydra's client credentials through the
           # door and PostgREST; Hydra is identity/hydra's tool, as signin's.
           - do: "mise -C identity/hydra x -- sh -c 'export HYDRA_BIN=$(command -v hydra); cd ../.. && deno test --no-config --allow-read --allow-write --allow-env --allow-net --allow-run=docker,cue,hydra token-roles.integration.test.ts'"
@@ -212,7 +237,7 @@ say:
       bundle:
         priority: -1
         cmds:
-          - do: "mise exec -- deno test --parallel --config bundle/deno.json --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 bundle/bundle_test.ts bundle/edge-scripts_test.ts bundle/edge-addresses_test.ts bundle/edge-deployment_test.ts bundle/edge-jwt_test.ts bundle/edge-seal_test.ts bundle/edge-hatches_test.ts bundle/edge-ssr_test.ts bundle/edge-machines_test.ts bundle/edge-static_test.ts bundle/edge-functions_test.ts mecha-reducer.test.ts database-functions.test.ts bundle/edge-dispatcher_test.ts bundle/edge-bridges_test.ts bundle/deno_test.ts"
+          - do: "mise exec -- deno test --parallel --config bundle/deno.json --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 --allow-sys=uid bundle/bundle_test.ts bundle/edge-scripts_test.ts bundle/edge-addresses_test.ts bundle/edge-deployment_test.ts bundle/edge-jwt_test.ts bundle/edge-seal_test.ts bundle/edge-hatches_test.ts bundle/edge-ssr_test.ts bundle/edge-machines_test.ts bundle/edge-static_test.ts bundle/edge-functions_test.ts mecha-reducer.test.ts database-functions.test.ts bundle/edge-dispatcher_test.ts bundle/edge-bridges_test.ts bundle/edge-events_test.ts bundle/rill-cloudflare_test.ts bundle/deno_test.ts"
       # The door's language rule against the terminal's, over an emitted
       # Caddyfile: two runtimes that cannot share code and must not disagree.
       negotiation:

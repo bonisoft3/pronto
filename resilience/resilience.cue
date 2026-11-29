@@ -36,6 +36,9 @@ import "strings"
 			// A container hatch's door (its app id is the hatch's name): the
 			// hatch's own provider calls and mail end first.
 			hatch: int & >hatchCall
+			// Vector's /e, which answers once a batch is decoded, before
+			// anything is written: a timeout here is a Vector out of reach.
+			events: int & >0
 		}
 
 		// Caddy to its upstreams, to their response headers: the door is
@@ -51,6 +54,7 @@ import "strings"
 			ticker:   int & >tickerCall
 			blobs:    int & >0
 			hatch:    int & >mesh.hatch
+			events:   int & >mesh.events
 		}
 		// Each read render makes through its door: past caddy's sidecar on
 		// Kubernetes and caddy's crud bound under compose, inside render's
@@ -79,7 +83,7 @@ import "strings"
 		// The gateway's whole request, by path prefix (HTTPRoute timeouts).
 		// Electric's gate runs before Electric itself, on the same request.
 		gateway: {
-			default:  int & >door.render & >door.crud & >door.auth & >door.blobs & >door.ticker & >door.hatch
+			default:  int & >door.render & >door.crud & >door.auth & >door.blobs & >door.ticker & >door.hatch & >door.events
 			electric: int & >(door.auth + door.electric)
 		}
 	}
@@ -101,8 +105,8 @@ resilience: #Resilience & {
 		lock: {client: 2, service: 5}
 		idleInTransaction: {client: 10, service: 60}
 		electricHold: 20
-		mesh: {crud: 35, caddy: 40, render: 42, auth: 10, electric: 60, hatch: 27}
-		door: {crud: 38, render: 44, auth: 12, electric: 70, ticker: 40, blobs: 40, hatch: 30}
+		mesh: {crud: 35, caddy: 40, render: 42, auth: 10, electric: 60, hatch: 27, events: 5}
+		door: {crud: 38, render: 44, auth: 12, electric: 70, ticker: 40, blobs: 40, hatch: 30, events: 8}
 		renderDoor: 41
 		drain:      35
 		tickerCall: 35
@@ -115,21 +119,34 @@ resilience: #Resilience & {
 }
 
 // Caddy's bound on each upstream, `import bounded-<hop>` in the Caddyfile:
-// emitted ahead of it, so the Caddyfile names hops and never a number.
+// emitted ahead of it, so the Caddyfile names hops and never a number. The
+// `events` hop's is emitted only for a door that routes /e (eventsSnippet).
+_caddySnippet: {
+	hop: string
+	s:   int
+	out: """
+		(bounded-\(hop)) {
+		  transport http {
+		    dial_timeout \(resilience.timeouts.dial)s
+		    response_header_timeout \(s)s
+		\([if hop == "electric" {"    read_timeout \(resilience.timeouts.streamRead)s\n"}, ""][0])  }
+		}
+
+		"""
+}
+// Whose X-Forwarded-For the door believes: its own host's alone, unless a
+// release puts it behind a proxy (k8s's Gateway sets PRONTO_TRUSTED_PROXIES).
+// Strict, so {client_ip} is the rightmost address no trusted proxy wrote,
+// which a client cannot choose by sending its own header.
 caddySnippets: """
 	{
 	  admin off
 	  auto_https disable_redirects
+	  servers {
+	    trusted_proxies static {$PRONTO_TRUSTED_PROXIES:127.0.0.1/32 ::1/128}
+	    trusted_proxies_strict
+	  }
 	}
 
-	""" + strings.Join([for hop, s in resilience.timeouts.door {
-	"""
-	(bounded-\(hop)) {
-	  transport http {
-	    dial_timeout \(resilience.timeouts.dial)s
-	    response_header_timeout \(s)s
-	\([if hop == "electric" {"    read_timeout \(resilience.timeouts.streamRead)s\n"}, ""][0])  }
-	}
-
-	"""
-}], "")
+	""" + strings.Join([for hop, s in resilience.timeouts.door if hop != "events" {(_caddySnippet & {"hop": hop, "s": s}).out}], "")
+eventsSnippet: (_caddySnippet & {hop: "events", s: resilience.timeouts.door.events}).out

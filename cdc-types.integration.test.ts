@@ -23,7 +23,7 @@ const IMAGE = (await Deno.readTextFile(CLUSTER)).match(/"(redpandadata\/connect:
 const types = {
   t: {
     ts: "timestamp", d: "duration", n: "int32", b: "int64", x: "decimal", ok: "bool",
-    day: "date", u: "uuid", tm: "time", f: "double", s: "string",
+    day: "date", u: "uuid", tm: "time", f: "double", s: "string", at: "timestamptz",
   },
   g: { blob: "bytes" },
   j: { v: "json", geo: "geojson" },
@@ -58,6 +58,21 @@ const cases: { name: string; row: Row; want: Row | string }[] = [
       day: "0001-01-01", u: null, tm: "00:00:00.000000", f: 1e+300, s: "", txid: 979,
     },
   },
+  // A column of the physical label timestamptz (a #tickFields tick_at) is the
+  // base type, which conduit decodes natively as RFC 3339, its fraction
+  // trimmed (v0.20.4, 2026-11-27, Snapcards' conversion.at in integrate). Its
+  // carrier was timestamp's, whose Postgres-text layout refused every row.
+  {
+    name: "a base timestamptz as conduit's RFC 3339",
+    row: { __table: "t", at: "2026-11-27T07:11:46Z" },
+    want: { __table: "t", at: "2026-11-27T07:11:46.000000Z" },
+  },
+  {
+    name: "a base timestamptz with a fraction and an offset",
+    row: { __table: "t", at: "2026-11-27T04:11:46.25-03:00" },
+    want: { __table: "t", at: "2026-11-27T07:11:46.250000Z" },
+  },
+  { name: "a base timestamptz as Postgres text", row: { __table: "t", at: "2026-11-27 07:11:46+00" }, want: "timestamptz is not RFC 3339" },
   // Conduit v0.20.4 reads a json or jsonb column as bytes, spelled as base64 of
   // the text: the column's own for json, Postgres's spaced one for jsonb
   // (2026-10-19, a logrepl pipeline over a json and a jsonb column).
@@ -94,7 +109,7 @@ Deno.test("the expected rows are canonical by the table's own reading", () => {
     if (typeof want === "string") continue;
     for (const [column, value] of Object.entries(want)) {
       const typeName = (types as Record<string, Record<string, string>>)[String(want.__table)]?.[column];
-      const entry = typeName === undefined ? undefined : table.types[typeName];
+      const entry = typeName === undefined ? undefined : table.types[table.aliases[typeName] ?? typeName];
       if (entry?.pattern === undefined || value === null) continue;
       if (!new RegExp(entry.pattern).test(String(value))) wrong.push(`${name}: ${column} is ${JSON.stringify(value)}, which ${typeName} does not admit`);
     }

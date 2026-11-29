@@ -1,7 +1,7 @@
 # GCP releases use the native Kubernetes stack when GKE is declared;
 # otherwise they run Cloud Run beside Cloud SQL.
 
-use ../k8s/release.nu [resolve-app PROGRAM_PROVIDERS register-clients]
+use ../k8s/release.nu [resolve-app PROGRAM_PROVIDERS register-clients migrate-env]
 use ../release-schema.nu [fresh-schema-runtime]
 use verify.nu [start-drivers go-drivers finish-drivers drivers-log cancel-drivers plan-of]
 use build.nu [builder stamp gc exists build-account push-images]
@@ -464,7 +464,7 @@ def deploy [app_info: record, preview: string, dry_run: bool, snapshot: bool, fr
 	let auth_own = ($auth_env | transpose key value | where {|e| $e.key starts-with "AUTH_" } | reduce -f {} {|it, acc| $acc | insert $it.key $it.value })
 	let number = if $snapshot { "000000000000" } else { (gc projects describe $plan0.project --format "value(projectNumber)" | str trim) }
 	let data_file = (mktemp -t gcp.XXXXXX.json | str trim)
-	let migrate = if $has_migrate { {migrate: {env: ($compose.services.migrate.environment? | default {} | reject -o DATABASE_URL)}} } else { {} }
+	let migrate = if $has_migrate { {migrate: {env: (migrate-env $compose)}} } else { {} }
 	let render_cfg = if $has_render { {render: {enabled: true}} } else { {} }
 	# compose's airlock holds the seal key where an effect reads a secret field.
 	let has_seal = $has_airlock and ("AIRLOCK_SEAL_KEY" in ($compose.services.airlock.environment? | default {}))

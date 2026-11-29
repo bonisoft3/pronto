@@ -135,6 +135,11 @@ package schema
 		// reads from them: DNS goes to these and to the resolver's pods.
 		resolvers: *[] | [...=~"^[0-9a-fA-F.:]+/[0-9]{1,3}$"]
 	}
+	// Present where the app's compose project runs Vector and the lake writer
+	// (meta.events), filled by the release from that project: the writer's
+	// volume, which holds the lake's Parquet files.
+	events?: storage: *"10Gi" | string
+
 	// The airlock's and each bridge's: a handler or a bridge holds a call's
 	// body and answer, an isolate up to 128 MiB of old space besides.
 	airlockResources: {

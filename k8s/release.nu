@@ -274,6 +274,28 @@ export def run-job [manifest: string, name: string, namespace: string, --timeout
 	kubectl logs -n $namespace $"job/($name)" --tail=5
 }
 
+# What compose gives the migrate service that a release's migrate Job takes:
+# never the database it names, which the release states, nor the lake's
+# passwords, which compose holds as development defaults. LAKE_PASSWORD is the
+# lake role's secret, which the Job reads from it; LAKE_READER_PASSWORD has no
+# secret until a release runs a reader, and without it the reconcile leaves
+# lake_reader no password.
+export def migrate-env [compose: record]: nothing -> record {
+	$compose.services.migrate.environment? | default {} | reject -o DATABASE_URL LAKE_PASSWORD LAKE_READER_PASSWORD
+}
+
+# The deployments a release waits on. Each `meshed` one must run beside its
+# daprd sidecar; the lake writer, which only Vector dials, runs `bare`.
+export def rollouts [runtime_names: list<string>, has_render: bool, has_events: bool]: nothing -> record {
+	{
+		meshed: (["crud" "electric" "auth" "caddy"]
+			| append ($runtime_names | where {|s| $s in ["ticker" "rclone-s3" "imgproxy"] })
+			| append (if $has_render { ["render"] } else { [] })
+			| append (if $has_events { ["vector"] } else { [] }))
+		bare: (if $has_events { ["lake"] } else { [] })
+	}
+}
+
 const runtime_supported = ["compute" "risingwave" "redis" "conduit" "mesh-events" "transform" "ticker" "clock" "rclone-s3" "imgproxy"]
 
 # The AI gateway (tsbifrost) is not among them: only the airlock's daprd calls
@@ -313,6 +335,13 @@ def pick [keys: list<string>]: record -> record {
 	transpose key value | where key in $keys | reduce -f {} {|it, acc| $acc | insert $it.key $it.value }
 }
 
+# What the program refuses to every release and the local stack accepts
+# (pronto's #conversionPlan), from the app's facts.
+export def release-refusals [facts: record]: nothing -> nothing {
+	let refused = ($facts.releaseRefusals? | default [])
+	if ($refused | is-not-empty) { error make {msg: ($refused | str join "\n")} }
+}
+
 # The airlock as compose runs it, and what of it the k8s release deploys:
 # compose's own images, the effects' endpoints on k8s from the app's facts,
 # and the bridges whose targets name k8s, by container.
@@ -332,7 +361,7 @@ export def airlock-services [compose: record, facts: record]: nothing -> record 
 	# release's own Services may hold: its services', their sidecars' `-dapr`
 	# ones the injector makes, and the wall's `pronto-` ones; the database's
 	# CloudNativePG makes, which name the app, airlock.cue refuses.
-	let own = ($runtime_supported | append [database crud electric auth caddy render migrate initdb airlock airlock-mesh airlock-upgrade tsbifrost])
+	let own = ($runtime_supported | append [database crud electric auth caddy render migrate initdb airlock airlock-mesh airlock-upgrade tsbifrost vector lake])
 	let taken = ($bridges | where {|b| $b.container in $own or $b.container in ($own | each { $"($in)-dapr" }) or ($b.container | str starts-with "pronto-") } | get container | uniq)
 	if ($taken | is-not-empty) {
 		error make {msg: $"a bridge on k8s names container ($taken | str join ', '), which the release's own services name: rename the container"}
@@ -423,13 +452,16 @@ export def render-manifests [
 	let roles_file = (mktemp -t roles.XXXXXX.json | str trim)
 	let facts = (open $facts_path)
 	if not $facts.server { error make { msg: $"($facts_path): this app has no server tier to release to Kubernetes" } }
+	release-refusals $facts
 	let app_dir = ($cue_path | path dirname)
 	let compose = if ($app_dir | path join compose.yaml | path exists) {
 		do { hide-env -i AIRLOCK_SEAL_KEY AIRLOCK_SEAL_KEY_PREVIOUS; cd $app_dir; docker compose --profile "*" config --format json } | from json
 	} else { {services: {}} }
 	let runtime = (runtime-services $compose)
 	let airlock = (airlock-services $compose $facts)
-	{App: ({database: {tokenRoles: $facts.tokenRoles, declaredRoles: ($facts.declaredRoles? | default [])}, runtime: $runtime, replays: ($facts.replays? | default []), doors: ($facts.doors? | default [])} | merge (if ($airlock | is-empty) { {} } else { {airlock: $airlock} }))} | to json | save -f $roles_file
+	# meta.events: compose runs Vector and the lake writer.
+	let events = if "vector" in $compose.services { {events: {}} } else { {} }
+	{App: ({database: {tokenRoles: $facts.tokenRoles, declaredRoles: ($facts.declaredRoles? | default [])}, runtime: $runtime, replays: ($facts.replays? | default []), doors: ($facts.doors? | default [])} | merge (if ($airlock | is-empty) { {} } else { {airlock: $airlock} }) | merge $events)} | to json | save -f $roles_file
 	let inputs = [$cue_path $roles_file] | append (if ($data | is-not-empty) { [$data] } else { [] })
 	let res = (do { cue export --expression $expr --out text ...$inputs } | complete)
 	rm $roles_file
@@ -1041,7 +1073,8 @@ export def main [
 	let airlock = (airlock-services $compose (open ($app_source_dir | path join .pronto cluster.json)))
 	let has_airlock = ($airlock | is-not-empty)
 	let airlock_svcs = if $has_airlock { ["airlock" "airlock-mesh" "airlock-upgrade"] | append ($airlock.bridges | values | get build | uniq) } else { [] }
-	let build_svcs = ($runtime | columns) | append ["database" "crud" "electric" "auth" "caddy"] | append (if $has_migrate { ["migrate"] } else { [] }) | append (if $has_render { ["render"] } else { [] }) | append $airlock_svcs
+	let events_svcs = if "vector" in $compose.services { ["vector" "lake"] } else { [] }
+	let build_svcs = ($runtime | columns) | append ["database" "crud" "electric" "auth" "caddy"] | append (if $has_migrate { ["migrate"] } else { [] }) | append (if $has_render { ["render"] } else { [] }) | append $airlock_svcs | append $events_svcs
 	print $"Building native Pronto services \(($build_svcs | str join ', ')\) for ($app_info.name)..."
 	let bake_targets = (bake-images $app_source_dir (do { cd $app_source_dir; docker compose --profile "*" config }) $build_svcs --platform ($target_env.platform? | default ""))
 	let pushed = ($build_svcs | each {|svc|
@@ -1062,7 +1095,7 @@ export def main [
 	} | reduce -f {} {|it, acc| $acc | insert $it.svc $it.ref })
 	# What compose gives the migrate service beyond the database it names.
 	let migrate = if $has_migrate {
-		{migrate: {env: (do { cd $app_source_dir; docker compose --profile "*" config --format json } | from json | get services.migrate.environment | reject DATABASE_URL)}}
+		{migrate: {env: (migrate-env (do { cd $app_source_dir; docker compose --profile "*" config --format json } | from json))}}
 	} else { {} }
 	# The providers compose gives the auth service, and each one's client:
 	# compose refuses to render a provider whose client is unset.
@@ -1257,8 +1290,9 @@ export def main [
 	if not $has_airlock {
 		kubectl-ok delete job $"($workload_name)-airlock-upgrade" -n $target_ns --ignore-not-found
 	}
-	let components = ["crud" "electric" "auth" "caddy"] | append ($runtime_names | where {|s| $s in ["ticker" "rclone-s3" "imgproxy"] }) | append (if $has_render { ["render"] } else { [] })
-	for d in ($components | each { $"deployment/($app_info.name)-($in)" }) {
+	let rolled = (rollouts $runtime_names $has_render ("vector" in $compose.services))
+	let components = $rolled.meshed
+	for d in ($components | append $rolled.bare | each { $"deployment/($app_info.name)-($in)" }) {
 		print $"Waiting for ($d) rollout..."
 		kubectl-ok rollout status $d -n $target_ns --timeout=180s
 	}

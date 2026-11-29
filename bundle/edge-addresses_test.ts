@@ -276,8 +276,8 @@ Deno.test('a new deployment can propagate before its release is checked, while p
 // An opaque-origin sandboxed realm iframe (/shell/units/...) navigated with
 // sec-fetch-mode: navigate must not receive top-level shell Link preload hints
 // carrying crossorigin=anonymous, which abort with net::ERR_FAILED under origin "null".
-Deno.test('edge.ts omits shell preload Link headers on /shell/units/*, /docs/* and the auth service\'s HTML', async () => {
-  const edgeSource = await Deno.readTextFile(new URL('./edge.ts', import.meta.url))
+Deno.test('the clustered entry omits shell preload Link headers on /shell/units/*, /docs/* and the auth service\'s HTML', async () => {
+  const edgeSource = await Deno.readTextFile(new URL('./edge-entry.ts', import.meta.url))
   assert.match(edgeSource, /\/\^\\\\\/\(\?:_immutable-\|\(\?:shell\|omnishell\|messages\|docs\|auth\)\\\\\/\)\/\.test\(url\.pathname\)/)
   const guard = new RegExp('^/(?:_immutable-|(?:shell|omnishell|messages|docs|auth)/)')
   assert.equal(guard.test('/shell/units/camera-lens/index.html'), true)

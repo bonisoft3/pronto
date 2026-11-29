@@ -780,17 +780,22 @@ What fixes its shape:
   opts in with Docker-managed named volumes (`-v <name>:/var/lib/pgsql/data` and,
   when the program declares computations, `-v <name>:/var/lib/duckstream`, and
   when it declares drains, pipelines or computations, `-v <name>:/var/lib/redis`,
-  never bind mounts). In production, mount `PGDATA`, `COMPUTE_STATE_DIR` and
+  and when it declares `meta.events`, `-v <name>:/var/lib/lake`, never bind
+  mounts). In production, mount `PGDATA`, `COMPUTE_STATE_DIR` and
   `/var/lib/redis`, where the change bus logs every write before it replies, on
   named volumes: an update stops the running container and starts the new image
   on the same volumes, applying pending migrations and reattaching RisingWave to
   its persisted Hummock state and PostgreSQL replication slots without cold
-  re-snapshotting unchanged computations.
+  re-snapshotting unchanged computations. `/var/lib/lake` and `PGDATA` go
+  together, both on named volumes or neither: the lake's catalog is the `lake`
+  database in `PGDATA` and names the Parquet files under `/var/lib/lake`, and
+  the lake writer refuses to start when a file the catalog names is missing.
 - **Configuration knobs.**
   - `COMPUTE_STATE_DIR`: computation state directory (default `/var/lib/duckstream`), storing RisingWave single-node state under `${COMPUTE_STATE_DIR}/risingwave`. Mount a named volume there in production alongside `PGDATA` so unchanged computations reattach across restarts; when unmounted or when a computation's version or SQL changes, RisingWave reconstructs that computation from PostgreSQL on startup.
   - `RISINGWAVE_MEMORY_BYTES` and `RISINGWAVE_PARALLELISM`: optional RisingWave memory budget and compute-node parallelism overrides when unset defaults do not match the host container.
   - `CADDY_DATA_HOME`: Caddy data directory (default `/var/lib/caddy`). Optionally mount a named volume there to retain ACME certificates across container replacement.
   - `PGDATA`: path to PostgreSQL database directory for an opt-in named volume (default `/var/lib/pgsql/data`).
+  - `/var/lib/lake`: the lake writer's Parquet files (`LAKE_DATA`, fixed), for a program declaring `meta.events`. Mount a named volume there whenever `PGDATA` has one, and never without it: the catalog in `PGDATA` names these files, and a writer whose catalog names files that are gone refuses to start.
   - `PORT`: external HTTP ingress port served by Caddy (default `8080`).
   - `ORIGIN`: public base URL of the service (default `http://localhost:8080`).
   - `WEBAUTHN_RP_ID` and `WEBAUTHN_ORIGIN`: WebAuthn relying party identity and origin; automatically inferred from `ORIGIN` when unset.
@@ -1301,6 +1306,24 @@ upgrade and the bridges named for k8s
 - **The AI gateway is not deployed.** Only the daprd calls it, so an effect
   whose sink on k8s is the gateway is refused, and one that names another
   sink for k8s (`sink.targets.k8s`) releases without it.
+
+## Events, the lake and Rill
+
+What `meta.events` and `meta.funnels` give each target; the contract is in
+[[component-contracts#events-metaevents|component contracts]] and the argument in
+[[decisions/2026-11-22-telemetry-tags-and-consent#Events reach the lake at `/e`|the record]].
+
+| target | `/e` and the lake | Rill |
+|---|---|---|
+| `pages` | refused: no server to land them | none |
+| `deno` | refused: the server serves the page alone | none |
+| `cloudflare` | the app Worker (the entry Worker on an SSR release) answers `/e` and sends to a Basin stream; a pipeline writes the Iceberg table `lake.events` in `<worker>-events` | `sayt rill@cloudflare` on the operator's machine, over a copy of the table |
+| `docker` | the appliance runs Vector and the lake writer as processes | none |
+| `k8s` | Vector and the lake writer in the app's namespace, the files on the PVC `<app>-lake` | none yet |
+| `gcp` | refused until a Vector sidecar is built | none |
+| `aws` | refused until a Vector sidecar is built | none |
+| `azure` | designed, not built: it is no `#Target` | none |
+| compose (`launch`, `integrate`) | Vector and the lake writer beside the app; a host launch runs the host roster's Vector | the `rill` service on `127.0.0.1:${RILL_HTTP_PORT:-25560}`, reading as `lake_reader` |
 
 ## Rejected
 

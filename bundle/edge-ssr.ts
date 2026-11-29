@@ -3,6 +3,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { edgeRoutingRules } from './edge-addresses.ts'
 import { realmDocumentsOf, subdomainRealmsOf } from './edge-templates.ts'
 import { clusterDrains } from './edge-scripts.ts'
+import { eventsRelease } from './edge-events.ts'
 import { PRONTO_RUNTIME_CLOUDFLARE_WORKER_COMPATIBILITY_DATE } from './cloudflare-runtime.ts'
 
 /** `drains` is the app's drain table (.pronto/cluster.json), which the
@@ -142,8 +143,13 @@ export class Cluster extends Base {
 }
 ${separate ? "// The Cron Trigger pokes the object from the Worker that holds it.\nexport default { fetch() { return new Response(null, { status: 404 }) }, scheduled(_controller, env) { return pokeCluster(env) } }" : 'export default { fetch() { return new Response(null, { status: 404 }) } }'}
 `)
+  // The cluster Worker answers /e (edge-events.ts) before any route renders.
+  let events
+  try { events = JSON.parse(await Deno.readTextFile(path.join(out, 'src/events.json'))) }
+  catch (error) { if (!(error instanceof Deno.errors.NotFound)) throw error }
+  const eventsCode = eventsRelease(events, fromSrc(fileURLToPath(new URL('edge-events.ts', import.meta.url))), fromSrc(path.join(mecha, 'services/lake/event.ts')), 'request')
   await Deno.writeTextFile(path.join(out, 'src/index.ts'), `
-import { edgeWorker } from '${fromSrc(path.join(edge, 'worker.ts'))}'
+${eventsCode.imports}import { edgeWorker } from '${fromSrc(path.join(edge, 'worker.ts'))}'
 import { edgeHints } from '${fromSrc(fileURLToPath(new URL('edge-hints.ts', import.meta.url)))}'
 import { originAssets } from '${fromSrc(fileURLToPath(new URL('edge-templates.ts', import.meta.url)))}'
 ${images ? `import { edgeImage } from '${fromSrc(fileURLToPath(new URL('edge-images.ts', import.meta.url)))}'\n` : ''}import { acceptedLanguages, IMAGE_WIDTHS, routeAt, stripProgressiveReads } from '${fromSrc(path.join(omnishell, 'interpreter/fragment.js'))}'
@@ -161,7 +167,7 @@ ${separate ? '' : '  scheduled: edgeWorker.scheduled,\n'}
   async fetch(request, env, ctx) {
     if (env.ASSETS) env = { ...env, ASSETS: originAssets(env.ASSETS, ${JSON.stringify(realmDocumentsOf(cfg))}${Object.keys(subdomainRealmsOf(cfg)).length ? `, ${JSON.stringify(subdomainRealmsOf(cfg))}` : ''}) }
 ${images ? '    const image = await edgeImage(request, env, caches.default, ctx, IMAGE_WIDTHS)\n    if (image) return image\n' : ''}    const url = new URL(request.url)
-    const preferred = acceptedLanguages(request.headers.get('accept-language') ?? '')
+${eventsCode.route}    const preferred = acceptedLanguages(request.headers.get('accept-language') ?? '')
     const isAsset = /^\\/(?:_immutable-|(?:shell|omnishell|messages)\\/)/.test(url.pathname)
     const found = (!isAsset && (request.method === 'GET' || request.method === 'HEAD')) ? routeAt(hints, url.pathname, url.search, preferred) : null
     // What a spa route serves: the entry shell, whose store reads the rows itself.

@@ -5,7 +5,7 @@ COPY --from=bonitao/lazybox:0.8.6@sha256:0f30c48513fac757f844f02c864802991dec045
 ENV PATH=/root/.local/bin:/root/.local/share/lazybox/bin:$PATH
 ENV MISE_TRUSTED_CONFIG_PATHS=/monorepo
 RUN --mount=type=cache,target=/apt-store,id=/apt-store,sharing=shared --mount=type=cache,target=/var/cache/apt,id=plugins_pronto-setup:/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt/lists,id=plugins_pronto-setup:/var/lib/apt/lists,sharing=locked s=/apt-store; d=/var/cache/apt/archives; mkdir -p "$s" "$d"; cp -r "$s"/. "$d"/ 2>/dev/null || true; rm -f /etc/apt/apt.conf.d/docker-clean && echo 'Binary::apt::APT::Keep-Downloaded-Packages "true";' > /etc/apt/apt.conf.d/keep-cache && apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends 'git=1:2.47.*' 'libatomic1=14.2.*' 'curl=8.14.*' 'ca-certificates=20250419*' 'procps=2:4.0.*' || exit; cd "$d" && for f in *.deb; do [ -f "$f" ] || continue; o="$s/$f"; [ -e "$o" ] && continue; t="$(mktemp "$s/.pXXXXXX")" && cp "$f" "$t" && mv -f "$t" "$o"; done; :
-COPY --parents *.ts mecha*.js scales/*.ts deno.json deno.lock ./
+COPY --parents *.ts mecha*.js effects/*.js scales/*.ts deno.json deno.lock ./
 ENV MISE_ALWAYS_KEEP_DOWNLOAD=1
 COPY --parents [m]ise.toml [.]mise.toml [m]ise.lock [.]tool-versions ./
 RUN --mount=type=cache,target=/root/.local/share/mise/downloads,id=plugins_pronto:/root/.local/share/mise/downloads,sharing=locked --mount=type=cache,target=/mise-tarball-store,id=/mise-tarball-store,sharing=shared d=/root/.local/share/mise/downloads; s=/mise-tarball-store; mkdir -p "$d" "$s"; cp -r "$s"/. "$d"/ 2>/dev/null || true; mise install || exit; cd "$d" && for f in */*/*; do [ -f "$f" ] || continue; o="$s/$f"; [ -e "$o" ] && continue; mkdir -p "$(dirname "$o")"; t="$(mktemp "$(dirname "$o")/.pXXXXXX")" && cp "$f" "$t" && mv -f "$t" "$o"; done; :
@@ -13,7 +13,7 @@ COPY .bayt/Taskfile.yml .bayt/Taskfile.bayt.yml .bayt/Taskfile.setup.yaml .bayt/
 
 FROM busybox:musl@sha256:03db190ed4c1ceb1c55d179a0940e2d71d42130636a780272629735893292223 AS setup_ctxs
 WORKDIR /monorepo/plugins/pronto
-COPY --parents *.ts mecha*.js scales/*.ts deno.json deno.lock [m]ise.toml [.]mise.toml [m]ise.lock [.]tool-versions ./
+COPY --parents *.ts mecha*.js effects/*.js scales/*.ts deno.json deno.lock [m]ise.toml [.]mise.toml [m]ise.lock [.]tool-versions ./
 ARG SOURCE_DATE_EPOCH
 ARG BAYT_CLAMP=1
 RUN if [ "${BAYT_CLAMP:-1}" != 0 ]; then mkdir -p /.bayt-clamp && find /monorepo/plugins/pronto -exec getfattr -dh {} + > /.bayt-clamp/x && if [ ! -s /.bayt-clamp/x ]; then cd / && cp -a /monorepo/plugins/pronto /.bayt-clamp/w && rm -rf /monorepo/plugins/pronto && mv /.bayt-clamp/w /monorepo/plugins/pronto; fi && rm -rf /.bayt-clamp && find /monorepo/plugins/pronto -exec touch -hd @${SOURCE_DATE_EPOCH:-0} {} + && touch -hd @${SOURCE_DATE_EPOCH:-0} /monorepo /monorepo/plugins; fi

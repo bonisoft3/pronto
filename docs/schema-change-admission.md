@@ -235,7 +235,9 @@ place in both publications, its `anon` grant and its machine. A fresh database
 applies it after the baseline; a live one applies it as a migration its ledger
 lacks. `baseline.after` must sort past every migration a live database has
 run, since a container's migrate step refuses one that sorts before them, and
-a migration of the app's that reads the new table sorts after it. The list
+a migration of the app's that reads the new table sorts after it. An entity
+declared once a live database has run migrations past `after` names its own
+date in `baseline.arrived` and arrives as `<date>_<table>`, for the same reason. The list
 never changes once a database has run it: an entity added later stays in its
 own migration for good.
 

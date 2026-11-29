@@ -45,8 +45,31 @@ import (
 }
 
 _caddyfileAsset:   _ @embed(file="assets/Caddyfile", type=text)
+// What events/shape.ts renders (events/render.ts): Vector's decoder, and
+// the bound the door holds a request to.
+_eventsVrl:   _ @embed(file="events/validate.vrl", type=text)
+_eventsShape: _ @embed(file="events/shape.json", type=json)
 _cdcTypesAsset:    _ @embed(file="assets/cdc-types.blobl", type=text)
 _cdcCarriersAsset: _cdcTypesAsset
+
+// The image the ads simulator runs in.
+_denoImage: "denoland/deno:debian-2.9.7@sha256:fa335acdf6b72106eda2cb6a8cb5f4187e7630e357467489db4b2e7352d5e432"
+
+// The handlers of the effects pronto derives (#conversionState), written into
+// the app where the airlock reads every effect's handler.
+_frameworkHandlers: {
+	"conversion-google-ads": _ @embed(file="effects/conversion-google-ads.js", type=text)
+	"conversion-meta":       _ @embed(file="effects/conversion-meta.js", type=text)
+}
+
+// The ads simulator the local stack's ads-simulator hatch serves, and the
+// service account whose token it verifies: a test-only key pair, handed to
+// the airlock where its sink is the simulator and nowhere else.
+_adsSimulator:        _ @embed(file="simulators/ads.ts", type=text)
+_adsFixtureKeyFile:   _ @embed(file="simulators/ads-fixture-key.json", type=text)
+_adsFixtureKey:       strings.TrimSpace(_adsFixtureKeyFile)
+_adsFixturePemFile:   _ @embed(file="simulators/ads-fixture-key.pem", type=text)
+_adsFixturePublicKey: strings.Replace(strings.TrimSpace(_adsFixturePemFile), "\n", "", -1)
 
 // The isolates pronto publishes, each a module of its own under
 // isolates/<name>/, which an isolate hatch names by `uses: "pronto/<name>"` and
@@ -88,8 +111,10 @@ _doorHosts: ["localhost", "caddy"]
 
 // The type a bus row's column is converted to, by its label: the physical
 // labels a program may still use name their type, and a tsvector is an
-// index, not a value anyone states, so it passes through.
-_busType:    {for k, v in #typeAlias if k != "tsvector" {(k): v}, for k, _ in #types {(k): k}}
+// index, not a value anyone states, so it passes through. A timestamptz
+// column is the base type, not timestamp's domain, and conduit spells it
+// otherwise, so it has a carrier of its own that converts to timestamp's form.
+_busType:    {for k, v in #typeAlias if k != "tsvector" if k != "timestamptz" {(k): v}, timestamptz: "timestamptz", for k, _ in #types {(k): k}}
 _busCarrier: _busType
 
 // The types cdc-types.blobl has a measured bus spelling for — the
@@ -97,7 +122,7 @@ _busCarrier: _busType
 // cdc-types.integration.test.ts. A server column of any other type would
 // wedge its whole table at runtime, every change to it dropped by every
 // pipeline and visible only in a log, so it is refused where the app is built.
-_busTypes:       ["string", "bool", "int32", "int64", "double", "uuid", "timestamp", "date", "time", "timezone", "duration", "decimal", "json", "geojson"]
+_busTypes:       ["string", "bool", "int32", "int64", "double", "uuid", "timestamp", "timestamptz", "date", "time", "timezone", "duration", "decimal", "json", "geojson"]
 _busCarriers:    _busTypes
 _busConvertible: or(_busTypes)
 
@@ -580,7 +605,18 @@ _sqlType: {
 
 	_relBranches: [
 		if _rel["op"] != _|_ if _rel.op == "create" {"        INSERT INTO \(_table) (\(strings.Join(_cols, ", "))) VALUES (\(strings.Join(_vals, ", ")));"},
-		if _rel["op"] != _|_ if _rel.op == "ensure" {"        INSERT INTO \(_table) (\(strings.Join(_cols, ", "))) VALUES (\(strings.Join(_vals, ", "))) ON CONFLICT (\(strings.Join(_keys, ", "))) DO NOTHING;"},
+		if _rel["op"] != _|_ if _rel.op == "ensure" {
+			// An ensure's rawWhere decides whether the row is proposed at all;
+			// its lock, taken first, is released at the commit.
+			[if len(_rawWherePred) > 0 {
+				strings.Join(list.Concat([
+					[if _rel["lock"] != _|_ {"        PERFORM pg_advisory_xact_lock(hashtextextended(\(_rel.lock.key), 0)) WHERE \(_rel.lock.when);"}],
+					["        INSERT INTO \(_table) (\(strings.Join(_cols, ", "))) SELECT \(strings.Join(_vals, ", ")) WHERE \(_rawWherePred[0]) ON CONFLICT (\(strings.Join(_keys, ", "))) DO NOTHING;"],
+				]), "\n")
+			}, {
+				"        INSERT INTO \(_table) (\(strings.Join(_cols, ", "))) VALUES (\(strings.Join(_vals, ", "))) ON CONFLICT (\(strings.Join(_keys, ", "))) DO NOTHING;"
+			}][0]
+		},
 		if _rel["op"] != _|_ if _rel.op == "upsert" {
 			[if len(_customUpdates) > 0 {
 				"        INSERT INTO \(_table) (\(strings.Join(_cols, ", "))) VALUES (\(strings.Join(_vals, ", "))) ON CONFLICT (\(strings.Join(_keys, ", "))) DO UPDATE SET \(strings.Join(_customUpdates, ", "));"
@@ -1579,6 +1615,146 @@ _sqlType: {
 	END $$;
 	REVOKE ALL ON FUNCTION public.claim_upload(), public.upload_allowed(text) FROM PUBLIC;
 	GRANT EXECUTE ON FUNCTION public.claim_upload(), public.upload_allowed(text) TO anon, app_user;
+	"""
+
+// The reader's consent and the ad click that brought them are rows, written by the
+// terminal through the door under the session's own subject, guests included. The
+// owner is the token's `sub`, never an argument; the tables are insert-only and no role
+// but their owner holds a grant on them, so only the RPCs and the effects' inputs touch them.
+// A consent row also keeps the browser's user agent and page, a website
+// conversion's context where no ad click gives one, and when the reader chose
+// (`chosen_at`, the terminal's clock as sent, the server's when absent). All
+// three are optional, so an older terminal's call still records; an answer
+// that repeats the owner's latest row is not a second one. The latest choice is
+// the last the server received (`at`, stamped under the owner's lock), and a
+// click is taken only while it grants advertising. app_user exists only for a
+// program with sign-in, so the grants name the roles there are. Guests' ids
+// are free, so each value's length and each owner's recent rows are bounded,
+// though never so as to refuse a withdrawal of a standing grant: oversized
+// context is dropped, not the choice. Both RPCs take one lock per owner, so a
+// click reads the choice after any in flight. The DO block after each CREATE
+// brings a live database's earlier shape to this one, and takes no lock where
+// it already is.
+#telemetrySql: """
+	CREATE TABLE IF NOT EXISTS public.pronto_consent (
+	  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+	  owner text NOT NULL,
+	  advertising text NOT NULL CHECK (advertising IN ('granted', 'denied')),
+	  version text NOT NULL,
+	  source text NOT NULL CHECK (source IN ('bar', 'gpc', 'none', 'renewal')),
+	  at timestamptz NOT NULL DEFAULT now(),
+	  user_agent text,
+	  page text,
+	  chosen_at timestamptz NOT NULL DEFAULT now()
+	);
+	DO $shape$
+	BEGIN
+	  IF NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = 'public.pronto_consent'::regclass AND attname = 'chosen_at' AND attnotnull) THEN
+	    ALTER TABLE public.pronto_consent
+	      ADD COLUMN IF NOT EXISTS user_agent text,
+	      ADD COLUMN IF NOT EXISTS page text,
+	      ADD COLUMN IF NOT EXISTS chosen_at timestamptz;
+	    UPDATE public.pronto_consent SET chosen_at = at WHERE chosen_at IS NULL;
+	    ALTER TABLE public.pronto_consent ALTER COLUMN chosen_at SET DEFAULT now(), ALTER COLUMN chosen_at SET NOT NULL;
+	  END IF;
+	  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.pronto_consent'::regclass AND conname = 'pronto_consent_source_check' AND pg_get_constraintdef(oid) LIKE '%''renewal''%') THEN
+	    ALTER TABLE public.pronto_consent
+	      DROP CONSTRAINT IF EXISTS pronto_consent_source_check,
+	      ADD CONSTRAINT pronto_consent_source_check CHECK (source IN ('bar', 'gpc', 'none', 'renewal'));
+	  END IF;
+	END $shape$;
+	CREATE INDEX IF NOT EXISTS pronto_consent_owner ON public.pronto_consent (owner, at);
+	CREATE TABLE IF NOT EXISTS public.pronto_attribution (
+	  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+	  owner text NOT NULL,
+	  network text NOT NULL CHECK (network IN ('google', 'meta')),
+	  click_id text NOT NULL,
+	  kind text NOT NULL CHECK (kind IN ('gclid', 'gbraid', 'wbraid', 'fbclid')),
+	  landing text NOT NULL,
+	  clicked_at timestamptz NOT NULL,
+	  UNIQUE (owner, kind, click_id)
+	);
+	ALTER TABLE public.pronto_consent ENABLE ROW LEVEL SECURITY;
+	ALTER TABLE public.pronto_attribution ENABLE ROW LEVEL SECURITY;
+	DO $revoke$
+	DECLARE g record;
+	BEGIN
+	  FOR g IN
+	    SELECT DISTINCT c.oid::regclass AS name, a.grantee
+	      FROM pg_class c, aclexplode(c.relacl) a
+	      WHERE c.oid IN ('public.pronto_consent'::regclass, 'public.pronto_attribution'::regclass) AND a.grantee <> c.relowner
+	  LOOP
+	    EXECUTE format('REVOKE ALL ON %s FROM %s', g.name,
+	      CASE WHEN g.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(g.grantee)) END);
+	  END LOOP;
+	END $revoke$;
+	INSERT INTO mecha.rls_exempt VALUES
+	  ('public.pronto_consent', 'consent evidence written only by record_consent as its owner; no other role holds a grant'),
+	  ('public.pronto_attribution', 'ad clicks written only by record_attribution as its owner; no other role holds a grant')
+	ON CONFLICT (table_name) DO UPDATE SET reason = EXCLUDED.reason;
+	DROP FUNCTION IF EXISTS public.record_consent(text, text, text);
+	DROP FUNCTION IF EXISTS public.record_consent(text, text, text, text, text);
+	CREATE OR REPLACE FUNCTION public.record_consent(advertising text, version text, source text, user_agent text DEFAULT NULL, page text DEFAULT NULL, chosen_at timestamptz DEFAULT NULL) RETURNS void
+	LANGUAGE plpgsql
+	SECURITY DEFINER
+	SET search_path = public, pg_catalog AS $$
+	DECLARE
+	  who text := nullif(current_setting('request.jwt.claims', true), '')::json ->> 'sub';
+	BEGIN
+	  IF who IS NULL OR who = '' THEN RAISE EXCEPTION 'consent needs a session' USING ERRCODE = 'PT401'; END IF;
+	  IF version IS NULL OR char_length(version) NOT BETWEEN 1 AND 64 THEN
+	    RAISE EXCEPTION 'consent value out of bounds' USING ERRCODE = 'PT400';
+	  END IF;
+	  PERFORM pg_advisory_xact_lock(hashtext('public.pronto_consent'), hashtext(who));
+	  IF source = 'bar' AND EXISTS (SELECT 1 FROM (SELECT * FROM public.pronto_consent c WHERE c.owner = who ORDER BY c.at DESC LIMIT 1) l
+	      WHERE l.source = 'bar' AND l.advertising = record_consent.advertising
+	        AND l.version = record_consent.version AND l.chosen_at = record_consent.chosen_at) THEN
+	    RETURN;
+	  END IF;
+	  IF (SELECT count(*) FROM public.pronto_consent c WHERE c.owner = who AND c.at > now() - interval '1 day') >= 100
+	    AND NOT (advertising = 'denied'
+	      AND (SELECT c.advertising FROM public.pronto_consent c WHERE c.owner = who ORDER BY c.at DESC LIMIT 1) = 'granted') THEN
+	    RAISE EXCEPTION 'too many recent choices' USING ERRCODE = 'PT429';
+	  END IF;
+	  INSERT INTO public.pronto_consent (owner, at, advertising, version, source, user_agent, page, chosen_at)
+	  VALUES (who, clock_timestamp(), advertising, version, source,
+	    CASE WHEN char_length(user_agent) <= 1024 THEN user_agent END,
+	    CASE WHEN char_length(page) <= 2048 THEN page END,
+	    coalesce(chosen_at, now()));
+	END $$;
+	CREATE OR REPLACE FUNCTION public.record_attribution(kind text, click_id text, landing text, clicked_at timestamptz) RETURNS void
+	LANGUAGE plpgsql
+	SECURITY DEFINER
+	SET search_path = public, pg_catalog AS $$
+	DECLARE
+	  who text := nullif(current_setting('request.jwt.claims', true), '')::json ->> 'sub';
+	BEGIN
+	  IF who IS NULL OR who = '' THEN RAISE EXCEPTION 'attribution needs a session' USING ERRCODE = 'PT401'; END IF;
+	  IF click_id IS NULL OR char_length(click_id) NOT BETWEEN 1 AND 512 OR landing IS NULL OR char_length(landing) NOT BETWEEN 1 AND 2048 OR clicked_at IS NULL THEN
+	    RAISE EXCEPTION 'click value out of bounds' USING ERRCODE = 'PT400';
+	  END IF;
+	  PERFORM pg_advisory_xact_lock(hashtext('public.pronto_consent'), hashtext(who));
+	  IF coalesce((SELECT c.advertising FROM public.pronto_consent c WHERE c.owner = who ORDER BY c.at DESC LIMIT 1), 'denied') <> 'granted' THEN
+	    RAISE EXCEPTION 'advertising is not granted' USING ERRCODE = 'PT403';
+	  END IF;
+	  IF EXISTS (SELECT 1 FROM public.pronto_attribution a WHERE a.owner = who AND a.kind = record_attribution.kind AND a.click_id = record_attribution.click_id) THEN
+	    RETURN;
+	  END IF;
+	  IF (SELECT count(*) FROM public.pronto_attribution a WHERE a.owner = who) >= 1000 THEN
+	    RAISE EXCEPTION 'too many clicks' USING ERRCODE = 'PT429';
+	  END IF;
+	  INSERT INTO public.pronto_attribution (owner, network, click_id, kind, landing, clicked_at)
+	  VALUES (who, CASE WHEN kind = 'fbclid' THEN 'meta' ELSE 'google' END, click_id, kind, landing, least(clicked_at, now()))
+	  ON CONFLICT DO NOTHING;
+	END $$;
+	REVOKE ALL ON FUNCTION public.record_consent(text, text, text, text, text, timestamptz), public.record_attribution(text, text, text, timestamptz) FROM PUBLIC;
+	DO $grant$
+	DECLARE r name;
+	BEGIN
+	  FOR r IN SELECT rolname FROM pg_roles WHERE rolname IN ('anon', 'app_user') LOOP
+	    EXECUTE format('GRANT EXECUTE ON FUNCTION public.record_consent(text, text, text, text, text, timestamptz), public.record_attribution(text, text, text, timestamptz) TO %I', r);
+	  END LOOP;
+	END $grant$;
 	"""
 
 // Whether a private entity is shared: a grant table, a group, or both.
@@ -2726,6 +2902,16 @@ _sqlType: {
 	}]]), "\n")
 }
 
+// The server tables the change feed leaves out. The Conversion outbox
+// (#conversionState) is the airlock's alone and its rows hold buyers' emails,
+// so no pipeline reads it from the bus. Every other server table rides the
+// feed, an internal one too: a schedule's tick table is internal, and drains
+// read it.
+#offFeed: {
+	code!: _
+	out: [if code.meta.ads.buy.conversions != _|_ {#conversionTable}]
+}
+
 // Column conduit stamps onto every bus row naming the table it came from. Not
 // a database column: it exists only on the wire, so it must not collide with
 // one, hence the reserved prefix.
@@ -3320,14 +3506,20 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			// A provider's settings are the cluster's (#signIn).
 			auth: {for k, v in S.code.capabilities.auth if k != "provider" {(k): v}}
 		}
-		if S.code.meta.consent != _|_ {
+		if S.code.meta.privacy != _|_ {
 			consent: (#consentPlan & {
-				raw:   S.code.meta.consent
-				hosts: [if S.code.meta.googleTag != _|_ {S.code.meta.googleTag.hosts}, []][0]
+				raw: S.code.meta.privacy
+				if S.code.meta.ads != _|_ if S.code.meta.ads.buy != _|_ {
+					if S.code.meta.ads.buy.google != _|_ {ads: google: true}
+					if S.code.meta.ads.buy.meta != _|_ {ads: meta: true}
+				}
 			}).terminal
 		}
-		if S.code.meta.googleTag != _|_ if S.code.meta.googleTag.conversions != _|_ {
-			let T = S.code.meta.googleTag
+		if S.code.meta.events != _|_ {
+			events: actions: [if S.code.meta.events.actions != _|_ {S.code.meta.events.actions}, true][0]
+		}
+		if S.code.meta.ads != _|_ if S.code.meta.ads.buy != _|_ if S.code.meta.ads.buy.google != _|_ if S.code.meta.ads.buy.google.conversions != _|_ {
+			let T = S.code.meta.ads.buy.google
 			conversions: {
 				if T.conversions.signup != _|_ {signup: "\(T.id)/\(T.conversions.signup)"}
 				if T.conversions.links != _|_ {links: {for name, label in T.conversions.links {(name): "\(T.id)/\(label)"}}}
@@ -3710,6 +3902,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		if len(M.machines) > 0 if len([for r in M.raw if r.name == M._steps.machines {r}]) == 0 {"services/database/migrations/\(M._steps.machines)"},
 		if M.code.state.signals != _|_ if len([for r in M.raw if r.name == "802_signals.sql" {r}]) == 0 {"services/database/migrations/802_signals.sql"},
 		if M.code.capabilities.blobs {"services/database/migrations/803_blob_claims.sql"},
+		if M.code.meta.privacy != _|_ if (#serverOn & {servers: [for _, e in M.code.state.entities {e.server}], auth: M.code.capabilities.auth != _|_}).out {"services/database/migrations/804_telemetry.sql"},
 		if len(M.code.state.mecha.reducers) > 0 if len([for r in M.raw if r.name == M._steps.actors {r}]) == 0 {"services/database/migrations/\(M._steps.actors)"},
 		for r in M.raw {"services/database/migrations/\(r.name)"},
 		if len(M.behaved) > 0 {"services/database/migrations/799_field_behavior.sql"},
@@ -3723,7 +3916,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 }
 
 // Each server entity an app's applied baseline lacks, as one pgroll
-// migration, <baseline.after>_<table>: what 005-010 would hold for it, so the
+// migration, <baseline.after>_<table> (or its baseline.arrived date): what 005-010 would hold for it, so the
 // baseline's bytes never change. A live database applies it as a migration
 // its ledger lacks; a fresh one runs it after the baseline.
 #laterEntityMigrations: {
@@ -3742,7 +3935,8 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	_declared: [if L.code.state.migrations != _|_ {L.code.state.migrations}, {}][0]
 	_carried:  [if L.code.state.baseline.carried != _|_ {L.code.state.baseline.carried}, {}][0]
 	later!:    _ // (#appMigrations & {code: L.code}).later
-	_all:      [for e in L.later {name: "\(L.code.state.baseline.after)_\(e.table)", entity: e}]
+	_arrived:  [if L.code.state.baseline.arrived != _|_ {L.code.state.baseline.arrived}, {}][0]
+	_all:      [for e in L.later {name: "\([if L._arrived[e.name] != _|_ {L._arrived[e.name]}, L.code.state.baseline.after][0])_\(e.table)", entity: e}]
 	_later:    [for x in L._all if L._declared[x.name] == _|_ {x}]
 	_drifted: [for x in L._all if L._declared[x.name] != _|_
 	let generated = L._up[x.entity.name]
@@ -3771,7 +3965,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				CREATE TRIGGER restamp_txid BEFORE UPDATE ON \(e.table)
 				  FOR EACH ROW EXECUTE FUNCTION restamp_txid();
 				"""],
-			["-- tier: container\n" + (#publication & {name: L._pub, tables: [e.table]}).out + [if L._capture {"\n" + (#txnMarker & {pub: L._pub, tables: [e.table]}).out}, ""][0] + "\n" +
+			["-- tier: container\n" + [if !list.Contains((#offFeed & {code: L.code}).out, e.table) {(#publication & {name: L._pub, tables: [e.table]}).out + [if L._capture {"\n" + (#txnMarker & {pub: L._pub, tables: [e.table]}).out}, ""][0] + "\n"}, ""][0] +
 				(#publication & {name: "electric_publication_default", tables: [e.table]}).out + "\nALTER TABLE \(e.table) REPLICA IDENTITY FULL;\n-- tier: any"],
 			["GRANT SELECT, INSERT, UPDATE, DELETE ON \(e.table) TO anon;"],
 			[if e.server if (#behaved & {"e": e}).out {(#fieldBehaviorSql & {"e": e, columns: L.code._machineColumns}).out}],
@@ -4002,6 +4196,16 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				sayYaml: {..., say: {..., release: {..., rulemap: {..., gcp: {..., platform: "gcp", cmds: [{..., do: _distribution.gcp}]}}}}}
 			}
 
+			// Rill over Basin's events, for an operator: compose's Rill reads
+			// the writer's lake, the edge's lands in Iceberg on R2.
+			if _targetSet["cloudflare"] != _|_ if D.code.meta.events != _|_ {
+				sayYaml: {..., say: {
+					...
+					self: {..., verbs: ["rill"]}
+					rill: {..., rulemap: {..., cloudflare: {..., platform: "cloudflare", stop: true, cmds: [{..., do: _distribution.rillEdge}]}}}
+				}}
+			}
+
 			// Post-release verification across live deployments.
 			if _targetSet["pages"] != _|_ {
 				sayYaml: {..., say: {..., verify: {..., rulemap: {..., pages: {..., platform: "pages", cmds: [{..., do: _distribution.verifyPages}]}}}}}
@@ -4057,6 +4261,12 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			generateCmd: distribution.#Project.compiler
 			testCmd:     D.loop.surface.testCmd
 			targets:     D.code.meta.targets
+			releaseRefusals: D.code._envelope.conversions.releaseRefusals
+			// The key the airlock signs Google's token with against the ads
+			// simulator, compose's default in containers (#conversionState).
+			if D.code.meta.ads != _|_ if D.code.meta.ads.buy != _|_ if D.code.meta.ads.buy.conversions != _|_ if D.code.meta.ads.buy.google != _|_ if D.code.meta.ads.buy.google.customer != _|_ {
+				localEnv: GOOGLE_DATA_MANAGER_KEY: _adsFixtureKey
+			}
 		}
 	}
 }
@@ -4204,9 +4414,12 @@ _pgrollDir: "services/database/pgroll"
 			statics: list.Concat([[for s in D.statics if !strings.HasPrefix(s.target, "/omnishell/") {s}], D._ladder, D._crawl, _envelope.statics])
 			// mecha's images by name, which the build resolves to the pinned
 			// release or, in the monorepo, to mecha's sources.
-			images: {for s in ["database", "extensions", "mesh", "conduit", "auth", "ticker", "clock", "compute", "airlock"] {
-				(s): {name: "libraries_mecha-\(s)-image"}
-			}}
+			images: {
+				for s in ["database", "extensions", "mesh", "conduit", "auth", "ticker", "clock", "compute", "airlock"] {
+					(s): {name: "libraries_mecha-\(s)-image"}
+				}
+				if D.code.meta.events != _|_ {lake: name: "libraries_mecha-lake-image"}
+			}
 			bounds: {
 				authStatementMs: resilience.resilience.timeouts.statement.client * 1000
 				tickerCallMs:    resilience.resilience.timeouts.tickerCall * 1000
@@ -4279,6 +4492,11 @@ _pgrollDir: "services/database/pgroll"
 				let rolesReconcile = {roles: [if isChecked {(#accessCheckSql & {access: _model.out}).out}, ""][0] + tokenSql}
 				let migrating = len(declared) > 0 || (_model._serverOn && (isChecked || D.code.state.tokenRoles != _|_ || len(updateOnlyNames) > 0 || len(behavedNames) > 0 || len([if D.code.state.migrations != _|_ for _, m in D.code.state.migrations {m}])+len(_appMigrations.later) > 0))
 				if migrating {rolesReconcile}
+				// The telemetry tables and RPCs, restated on every release: a live
+				// database's initdb ran before the program declared privacy.
+				// Embedded as a struct, as the roles' are above, for the same reason.
+				let telemetryReconcile = {telemetry: #telemetrySql}
+				if D.code.meta.privacy != _|_ if _model._serverOn {telemetryReconcile}
 			}
 			if D.code.state.effects != _|_ if len(D.code.state.effects) > 0 {
 				effectInterpreters: strings.Join([for _, m in D.code.state.mecha.rows if m.states != _|_ if len([for _, st in m.states if st.invoke != _|_ {true}]) > 0 {
@@ -4294,6 +4512,7 @@ _pgrollDir: "services/database/pgroll"
 			}]
 			schedules: [for _, sc in D.code.state.schedules {sc.name}]
 			(#MachineTimerState & {code: D.code}).out
+			if D.code.meta.events != _|_ {events: vrl: _eventsVrl}
 
 			// The emitted manifest, endpoints and handlers sit where the
 			// cluster looks for them by default.
@@ -4388,6 +4607,11 @@ _pgrollDir: "services/database/pgroll"
 			surface: targets: caddy: entrypoint: env: ("PRONTO_UPSTREAM_\(strings.ToUpper(strings.Replace(hn, "-", "_", -1)))"): {peer: hn, port: "http"}
 		}
 
+		// The door dials Vector for /e like any upstream.
+		if D.code.meta.events != _|_ {
+			surface: targets: caddy: entrypoint: env: PRONTO_UPSTREAM_EVENTS: {peer: "vector", port: "http"}
+		}
+
 		// An isolate hatch's container: its module bundled and served by Deno,
 		// which its bridge reaches like any container's.
 		for hn, h in D.code.capabilities.hatches if h.kind == "isolate" {
@@ -4399,6 +4623,43 @@ _pgrollDir: "services/database/pgroll"
 				source:  "activepieces/\(hn)"
 				secrets: list.SortStrings([for secret, _ in {for _, a in h.activepieces.actions if a.auth != _|_ {(a.auth.jsonSecret): true}} {secret}])
 			}).target
+		}
+
+		// The ads simulator conversions reach in the local stack, served from
+		// pronto's source (#conversionState), and the fixture key the airlock
+		// signs its Google token with there. A bridge naming no target, it runs
+		// in no release: cloudflare and k8s send to the platforms' origins, and
+		// release@docker, whose sink is this bridge, settles conversions failed
+		// as not deployed.
+		if D.code.meta.ads.buy.conversions != _|_ {
+			surface: targets: "ads-simulator": bayt.healthcheck.http & {
+				cmd: "builtin": null
+				activate: ""
+				"process-compose": activate: "mise x --"
+				expose: http: {port: 8080, env: "PORT"}
+				entrypoint: {
+					shell: "nu"
+					do:    "exec deno run --no-config --allow-env --allow-net .pronto/simulators/ads.ts"
+					env: ADS_SIMULATOR_PUBLIC_KEY: _adsFixturePublicKey
+				}
+				healthcheck: {port: 8080, path: "/_simulator/health"}
+				srcs: globs: [".pronto/simulators/ads.ts"]
+				dockerfile: {
+					from: name: _denoImage
+					workdir: "/app"
+					copy: [{srcs: [".pronto/simulators/ads.ts"], dst: "/app/"}]
+					cmd: ["run", "--no-config", "--allow-env", "--allow-net=0.0.0.0:8080", "ads.ts"]
+				}
+				compose: {
+					environment: ADS_SIMULATOR_PUBLIC_KEY: _adsFixturePublicKey
+					restart: "on-failure"
+				}
+			}
+			// A default, as a simulated effect's every secret is: a release reads
+			// the key from its own environment, never compose's.
+			if D.code.meta.ads.buy.google.customer != _|_ {
+				surface: targets: airlock: compose: environment: GOOGLE_DATA_MANAGER_KEY: "${GOOGLE_DATA_MANAGER_KEY:-\(_adsFixtureKey)}"
+			}
 		}
 
 		// The door's tree as a release (omnishell.#Address): omnishell's tree
@@ -4581,6 +4842,95 @@ _pgrollDir: "services/database/pgroll"
 	_terminal:         list.Contains([for s in D.statics {s.target}], "/srv/shell/index.html")
 }
 
+// The events every Rill model reads: one row per message_id, as first
+// received, since the lake keeps each delivery of an at-least-once batch.
+#eventsDedupSql: """
+	SELECT * FROM lake.events
+	QUALIFY row_number() OVER (PARTITION BY message_id ORDER BY received_at) = 1
+
+	"""
+
+// Rill's DuckDB, the one the project's models run in, with the lake attached
+// read-only. Rill's own extensions ship in its image and mecha's rill service
+// bakes the rest (mecha.#RillExtensions), so with autoinstall and autoload
+// off each is loaded by name and a missing one fails rather than fetching.
+// An attach connector (`attach:`) would make the lake Rill's database and
+// refuse every model. LAKE_CATALOG is DuckLake's metadata path: compose's
+// Postgres (`postgres:<conninfo>`), or rill@cloudflare's local catalog file.
+#rillLake: {
+	type:   "connector"
+	driver: "duckdb"
+	init_sql: strings.Join(list.Concat([
+		["SET autoinstall_known_extensions = false;", "SET autoload_known_extensions = false;"],
+		[for n, _ in mecha.#RillExtensions {"LOAD \(n);"}],
+		["ATTACH 'ducklake:{{ .env.LAKE_CATALOG }}' AS lake (DATA_PATH '{{ .env.LAKE_DATA }}', READ_ONLY);", ""],
+	]), "\n")
+}
+
+#rillEvents: {
+	version:      1
+	type:         "metrics_view"
+	display_name: "Events"
+	model:        "events_dedup"
+	timeseries:   "at"
+	dimensions: [
+		{name: "name", column: "name"},
+		{name: "type", column: "type"},
+		// A page's path, which its name also is; null on a track.
+		{name: "path", expression: "properties->>'path'"},
+	]
+	measures: [
+		{name: "events", expression: "count(*)"},
+		{name: "actors", expression: "count(DISTINCT anonymous_id)"},
+	]
+}
+
+// A funnel model as the metrics view its canvas widget reads.
+#rillFunnel: {
+	name: string
+	out: {
+		version:      1
+		type:         "metrics_view"
+		display_name: "Funnel \(name)"
+		model:        "funnel_\(name)"
+		dimensions: [{name: "stage", column: "stage"}, {name: "event", column: "event"}]
+		measures: [{name: "entrants", expression: "sum(entrants)"}]
+	}
+}
+
+// A funnel step's stage, its ordinal before its event: two steps on one
+// event are two stages, which the chart and the metrics view group apart.
+#funnelStage: {ordinal: int, event: string, out: "\(ordinal). \(event)"}
+
+// A #Funnel as a Rill model over events_dedup. Every step-one event is an
+// attempt (`start`); reached<k> holds, per attempt, the earliest step-k event
+// after the attempt's step k-1 and within the window of `start`. The earliest
+// leaves every later step the most room, so an attempt is in reached<k>
+// exactly when some in-order run of steps 1..k fits, and an actor is counted
+// at step k once, when any of its attempts is.
+#funnelSql: {
+	funnel: #Funnel
+	let F = funnel
+	let A = F.by
+	let quote = {in: string, out: "'\(strings.Replace(in, "'", "''", -1))'"}
+	let match = [for st in F.steps {
+		[if strings.HasPrefix(st.event, "page:") {"type = 'page' AND name = \((quote & {in: strings.TrimPrefix(st.event, "page:")}).out)"}, "type = 'track' AND name = \((quote & {in: st.event}).out)"][0] +
+		[if st.where != _|_ {" AND (\(st.where))"}, ""][0]
+	}]
+	let n = len(F.steps)
+	out: strings.Join(list.Concat([
+		["WITH"],
+		[strings.Join(list.Concat([
+			[for i, m in match {"  step\(i+1) AS (SELECT \(A) AS actor, \"at\" FROM events_dedup WHERE \(A) IS NOT NULL AND \(m))"}],
+			["  reached1 AS (SELECT actor, \"at\" AS start, \"at\" FROM step1)"],
+			[for k in list.Range(2, n+1, 1) {"  reached\(k) AS (SELECT r.actor, r.start, min(s.\"at\") AS \"at\" FROM reached\(k-1) r JOIN step\(k) s ON s.actor = r.actor AND s.\"at\" > r.\"at\" AND s.\"at\" <= r.start + INTERVAL '\(F.window)' GROUP BY r.actor, r.start)"}],
+		]), ",\n")],
+		["SELECT 1 AS step, \((quote & {in: (#funnelStage & {ordinal: 1, event: F.steps[0].event}).out}).out) AS stage, \((quote & {in: F.steps[0].event}).out) AS event, count(DISTINCT actor) AS entrants FROM reached1"],
+		[for k in list.Range(2, n+1, 1) {"UNION ALL SELECT \(k), \((quote & {in: (#funnelStage & {ordinal: k, event: F.steps[k-1].event}).out}).out), \((quote & {in: F.steps[k-1].event}).out), count(DISTINCT actor) FROM reached\(k)"}],
+		["ORDER BY step", ""],
+	]), "\n")
+}
+
 // The components of an app package — code, cluster, terminal, loop, build —
 // are inputs; program.cue wires the defaults (#DefaultCluster and the rest)
 // and bayt.cue redeclares cluster, terminal and loop as the escape-hatch seams.
@@ -4651,7 +5001,8 @@ _pgrollDir: "services/database/pgroll"
 	_localEntities: [for e in E._entities if !e.server {e}]
 	// Derived rows can be another computation's inputs. Consumers select their
 	// dependencies; publication membership does not decide execution cycles.
-	_cdcEntities: E._serverEntities
+	_cdcEntities:   [for e in E._serverEntities if !list.Contains((#offFeed & {code: E.code}).out, e.table) {e}]
+	_cdcBaseTables: [for e in E._baseServer if !list.Contains((#offFeed & {code: E.code}).out, e.table) {e.table}]
 	_cdcTables:   strings.Join([for e in E._cdcEntities {e.table}], ",")
 	// Every table the publication carries, column by column, as the carrier
 	// cdc-carriers.blobl converts a bus row into before a pipeline reads it.
@@ -5149,7 +5500,8 @@ _pgrollDir: "services/database/pgroll"
 		},
 		if E._design.shell.nav == "none" {
 			"""
-				/* None posture (`shell.nav: "none"`): no shell navigation strip is mounted. */
+				/* None posture (`shell.nav: "none"`): no shell navigation strip is mounted,
+				   but one holding Privacy choices alone where the consent bar asks. */
 				"""
 		},
 		"""
@@ -5175,13 +5527,16 @@ _pgrollDir: "services/database/pgroll"
 		if E._design.shell.nav == "dock" || E._design.shell.nav == "tabbar" {"-1"},
 		"1",
 	][0]
-	// The consent card and the control that reopens it (omnishell consent.js):
-	// a floating bottom-end card that leaves the page usable. Accept and Reject
-	// wear one style: a refusal no harder to see or reach than consent.
+	// The consent card (omnishell consent.js): a floating bottom-end card that
+	// leaves the page usable. Accept and Reject wear one style: a refusal no
+	// harder to see or reach than consent. It is reopened from the nav's
+	// Privacy choices, a control in the strip's flow like its links, so it
+	// never lies over the page; an app with no nav of its own gets a strip
+	// holding that control alone.
 	// Joined to the sign-in rules, so an app without consent emits no line.
-	_consentCss: [if E.code.meta.consent != _|_ if E.code.meta.consent.mode == "bar" {
+	_consentCss: [if E.code.meta.privacy != _|_ if E.code.meta.privacy.consent == "bar" {
 		"\n" + """
-			.shell-consent[hidden], .shell-consent-open[hidden] { display: none; }
+			.shell-consent[hidden] { display: none; }
 			:where(.shell-consent) { position: fixed; z-index: 2147483000;
 			  inset-inline-end: var(--sp-md, 16px); inset-block-end: var(--sp-md, 16px);
 			  width: min(22rem, calc(100vw - 2 * var(--sp-md, 16px))); box-sizing: border-box;
@@ -5204,13 +5559,15 @@ _pgrollDir: "services/database/pgroll"
 			  border: 0; border-radius: var(--r-md, 8px); background: transparent; color: inherit; }
 			:where(.shell-consent-close:hover) { background: color-mix(in srgb, currentColor 7%, transparent); }
 			:where(.shell-consent-close svg) { width: 16px; height: 16px; }
-			:where(.shell-consent-open) { position: fixed; z-index: 2147483000; inset-inline-end: var(--sp-md, 16px); inset-block-end: var(--sp-md, 16px);
-			  width: 40px; height: 40px; padding: 0; display: grid; place-items: center; cursor: pointer;
-			  background: var(--surface, Canvas); color: var(--primary, CanvasText);
-			  border: 1px solid var(--shell-rule, currentColor); border-radius: 50%; box-shadow: var(--shadow-2, none); }
-			:where(.shell-consent-open svg) { width: 20px; height: 20px; }
-			:where(.shell-consent :is(a, button), .shell-consent-open):focus-visible { outline: 3px solid var(--accent, currentColor); outline-offset: 3px; }
-			"""
+			:where(body > nav > .shell-privacy) { flex: none; display: inline-flex; align-items: center; justify-content: center;
+			  min-width: var(--control-h-sm, 32px); min-height: var(--control-h-sm, 32px); padding: 0; cursor: pointer;
+			  font: inherit; color: inherit; background: transparent; border: 0;
+			  border-radius: var(--shell-nav-radius, var(--r-md, 8px)); }
+			:where(body > nav > .shell-privacy:hover) { background: var(--shell-nav-hover-bg, color-mix(in srgb, currentColor 7%, transparent)); }
+			:where(.shell-consent :is(a, button), body > nav > .shell-privacy):focus-visible { outline: 3px solid var(--accent, currentColor); outline-offset: 3px; }
+			""" + [if E._design.shell.nav == "none" {"""
+			:where(body > nav) { display: flex; justify-content: flex-end; padding: var(--sp-sm, 8px) var(--sp-md, 16px); }
+			"""}, ""][0]
 	}, ""][0]
 	_signinCss: """
 		body > nav .shell-me [hidden] { display: none; }
@@ -5606,6 +5963,8 @@ _pgrollDir: "services/database/pgroll"
 		cluster: capabilities: ai: E.code.capabilities.ai
 	}
 	_serverOn: E._model._serverOn
+	// The derived effects whose handler is pronto's own (_frameworkHandlers).
+	_frameworkEffects: {if E.code.meta.ads.buy.conversions != _|_ for n, t in _frameworkHandlers if E.code.state.effects[n] != _|_ {(n): t}}
 	// The served route table, resolved once: shell.yaml IS this, and the
 	// Caddyfile's own matcher list is read out of the same addresses, so the
 	// door and the router cannot disagree about what a route is.
@@ -5937,12 +6296,53 @@ _pgrollDir: "services/database/pgroll"
 			[for s, _ in mecha.published {"\(up)libraries/mecha/.bayt/compose.\(s)-image.yaml"}],
 			[for s in mecha.#Sourced if mecha.published[s] == _|_ {"\(up)libraries/mecha/.bayt/compose.\(s)-image.yaml"}],
 			[for s in mecha.#Sourced for b in *mecha.#Builds[s] | [] {"\(up)libraries/mecha/.bayt/compose.\(b).yaml"}],
+			[if E.code.meta.events != _|_ for s in mecha.#EventsImages {"\(up)libraries/mecha/.bayt/compose.\(s)-image.yaml"}],
 			["\(up)plugins/omnishell/.bayt/compose.runtime-image.yaml", "\(up).bayt/compose.pronto-sources.yaml"],
 		])
 	}
 	files: "monorepo/docker-image.yaml": {
 		format: "yaml"
 		data:   {}
+	}
+	// The app's Rill project over the lake, which mecha's rill service runs:
+	// its events, and each funnel as a model, a metrics view and a widget.
+	if E.code.meta.events != _|_ {
+		files: {
+			"rill/rill.yaml": {format: "yaml", data: {
+				compiler:       "rillv1"
+				olap_connector: "lake"
+				// A metrics view over a model caches until the model refreshes,
+				// and the models are views of a lake the writer keeps growing:
+				// each refreshes every minute, under `rill start` too, so a
+				// dashboard is a minute behind the lake at most.
+				models: refresh: {cron: "* * * * *", run_in_dev: true}
+			}}
+			"rill/connectors/lake.yaml":    {format: "yaml", data: #rillLake}
+			"rill/models/events_dedup.sql": {format: "sql", text: #eventsDedupSql}
+			"rill/metrics/events.yaml":     {format: "yaml", data: #rillEvents}
+			"rill/dashboards/events.yaml":  {format: "yaml", data: {type: "explore", display_name: "Events", metrics_view: "events", dimensions: "*", measures: "*"}}
+		}
+	}
+	if E.code.meta.funnels != _|_ {
+		for fn, f in E.code.meta.funnels {
+			files: "rill/models/funnel_\(fn).sql":   {format: "sql", text: (#funnelSql & {funnel: f}).out}
+			files: "rill/metrics/funnel_\(fn).yaml": {format: "yaml", data: (#rillFunnel & {name: fn}).out}
+		}
+		files: "rill/dashboards/funnels.yaml": {format: "yaml", data: {
+			type:         "canvas"
+			display_name: "Funnels"
+			rows: [for fn, f in E.code.meta.funnels {
+				items: [{
+					width: 12
+					funnel_chart: {
+						title:        fn
+						metrics_view: "funnel_\(fn)"
+						stage:        {field: "stage", sort: [for i, st in f.steps {(#funnelStage & {ordinal: i + 1, event: st.event}).out}]}
+						measure: field: "entrants"
+					}
+				}]
+			}]
+		}}
 	}
 	files: {
 		for hn, h in E.code.capabilities.hatches if h.activepieces != _|_ {
@@ -5993,6 +6393,10 @@ _pgrollDir: "services/database/pgroll"
 					let replays = [for p in E.cluster.state.pipelines if p.replay != _|_ if p.group != _|_ {name: p.name, group: p.group}]
 					if len(replays) > 0 {"replays": replays}
 				}
+
+				// What every release refuses and the local stack accepts
+				// (#conversionPlan): a release reads it before it deploys.
+				if len(E._envelope.conversions.releaseRefusals) > 0 {releaseRefusals: E._envelope.conversions.releaseRefusals}
 
 				// The container hatches the door routes to, by app id: a release
 				// dials and bounds each as it does the cluster's own services.
@@ -6268,11 +6672,11 @@ _pgrollDir: "services/database/pgroll"
 				_wal: #Tier & "container"
 				// Marked only where the feed runs: with nothing reading the WAL,
 				// a marker is a write per statement for nobody.
-				_marker: [if E.cluster.capabilities.capture {"\n" + (#txnMarker & {pub: E._pub, tables: E._baseTables}).out}, ""][0]
+				_marker: [if E.cluster.capabilities.capture {"\n" + (#txnMarker & {pub: E._pub, tables: E._cdcBaseTables}).out}, ""][0]
 				text: [
 					if len(E._baseTables) > 0 {
 						"""
-							\([if len(E._baseTables) > 0 {"-- tier: \(_wal)\n" + (#publication & {name: E._pub, tables: E._baseTables}).out + _marker + "\n-- tier: any"}, "-- No authoritative source entity: nothing for the bus to read."][0])
+							\([if len(E._cdcBaseTables) > 0 {"-- tier: \(_wal)\n" + (#publication & {name: E._pub, tables: E._cdcBaseTables}).out + _marker + "\n-- tier: any"}, "-- No authoritative source entity: nothing for the bus to read."][0])
 
 							-- Electric's own publication, declared rather than left to it.
 							-- ELECTRIC_MANUAL_TABLE_PUBLISHING makes it validate this instead of
@@ -6410,6 +6814,17 @@ _pgrollDir: "services/database/pgroll"
 				}
 			}
 
+			if E.code.meta.ads.buy.conversions != _|_ {
+				".pronto/simulators/ads.ts": {format: "js", text: _adsSimulator}
+			}
+
+			if E.code.meta.privacy != _|_ if E._serverOn {
+				"services/database/migrations/804_telemetry.sql": {
+					format: "sql"
+					text:   #telemetrySql
+				}
+			}
+
 			// What the airlock runs (libraries/mecha/services/airlock): one entry
 			// per effect, naming the state that invokes it and where its outcome
 			// lands; the sink as a Dapr output binding; and the handler the program
@@ -6467,6 +6882,7 @@ _pgrollDir: "services/database/pgroll"
 							// Or the AI gateway, where the bridge is another target's.
 							if E._targetSet["cloudflare"] != _|_ if edge != null if edge.ai != _|_ if len(named) > 0 {edgeAi: true}
 							if i.effect.endowments != _|_ {endowments: i.effect.endowments}
+							if i.effect.precondition != _|_ {precondition: i.effect.precondition}
 							if len(named) > 0 {bridge: settledBy.out}
 						}
 					}}
@@ -6502,8 +6918,11 @@ _pgrollDir: "services/database/pgroll"
 						spec: baseUrl: (#EndpointUrl & {sink: i.effect.sink, target: "docker", bridges: [if E.code.state.bridges != _|_ {E.code.state.bridges}, {}][0]}).out
 					}
 				}
-				if i.effect.request == _|_ {
+				if i.effect.request == _|_ if E._frameworkEffects[i.effect.name] == _|_ {
 					"effects/\(i.effect.name).js": {format: "jessie", src: "effects/\(i.effect.name).js"}
+				}
+				if E._frameworkEffects[i.effect.name] != _|_ {
+					"effects/\(i.effect.name).js": {format: "js", text: E._frameworkEffects[i.effect.name]}
 				}
 			}
 
@@ -7015,6 +7434,39 @@ _pgrollDir: "services/database/pgroll"
 			// routes' tail: dialed like every upstream, at its
 			// PRONTO_UPSTREAM_<HATCH> when set, under the `hatch` hop's bound.
 			_doorAnchor: "  handle /health {\n"
+			// The terminal's events, held to the batch's bound in bytes here and
+			// to its shape and count by Vector's decoder. A refused body is left
+			// unread, so a 413 closes the connection: kept alive, the rest of the
+			// body would be read as the next request. handle_errors is the
+			// site's, so this closes on any 413 the door answers; /e's is the one
+			// the door is sure to answer.
+			// X-Forwarded-For is the one client address Vector's throttle keys on.
+			// A body with a Content-Encoding is refused 415: Vector would inflate
+			// it past the bound, which holds on the bytes the door reads.
+			_eventsDoor: [if E.code.meta.events != _|_ {
+				"""
+					  handle_errors 413 {
+					    respond 413 {
+					      close
+					    }
+					  }
+					  handle /e {
+					    @encoded header Content-Encoding *
+					    respond @encoded 415 {
+					      close
+					    }
+					    request_body {
+					      max_size \(_eventsShape.maxBytes)
+					    }
+					    reverse_proxy {$PRONTO_UPSTREAM_EVENTS:vector:\(mecha.#EventsPort)} {
+					      header_up dapr-app-id vector
+					      header_up X-Forwarded-For {client_ip}
+					      import bounded-events
+					    }
+					  }
+
+					"""
+			}, ""][0]
 			_doors: strings.Join([for hn, h in E.code.capabilities.hatches if h.door != _|_ {
 				let matcher = "door_\(strings.Replace(hn, "-", "_", -1))"
 				let upstream = "PRONTO_UPSTREAM_\(strings.ToUpper(strings.Replace(hn, "-", "_", -1)))"
@@ -7130,7 +7582,7 @@ _pgrollDir: "services/database/pgroll"
 				"\n\(strings.Join([for h in _doorHosts {"https://\(s).\(h):{$CADDY_DOOR_PORT:8443}"}], ", ")) {\n  tls {$CADDY_TLS:internal}\n  import app\n}\n"
 			}], "")
 			_doorAnchored: true & strings.Contains(_caddyfileAsset, _doorAnchor)
-			text:          resilience.caddySnippets + strings.Replace(strings.Replace(_split[0]+_served+_split[1], "(app) {\n", "(app) {\n"+_security, 1), _doorAnchor, _doors+_rewriteDoors+_doorAnchor, 1) + _subdomainBlocks
+			text:          resilience.caddySnippets + [if E.code.meta.events != _|_ {resilience.eventsSnippet}, ""][0] + strings.Replace(strings.Replace(_split[0]+_served+_split[1], "(app) {\n", "(app) {\n"+_security, 1), _doorAnchor, _eventsDoor+_doors+_rewriteDoors+_doorAnchor, 1) + _subdomainBlocks
 		}
 		// The crawler files and the documents are caddy templates. `$o` is the
 		// deployment's origin, which the door holds — see the Caddyfile for why

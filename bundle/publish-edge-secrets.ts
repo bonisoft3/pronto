@@ -31,3 +31,14 @@ export function selectedRouteKeys(routes: Record<string, Record<string, string[]
     return byRoute[value]
   })
 }
+
+/** What the program refuses to this release and the local stack accepts
+ * (pronto's #conversionPlan and #eventsPlan), as edge.ts carried it into <out>. */
+export async function releaseRefusals(out: string): Promise<string[]> {
+  try {
+    return JSON.parse(await Deno.readTextFile(`${out}/refusals.json`)) as string[]
+  } catch (error) {
+    if (error instanceof Deno.errors.NotFound) throw new Error(`${out} carries no refusals.json: rebuild it with this pronto's edge.ts`)
+    throw error
+  }
+}

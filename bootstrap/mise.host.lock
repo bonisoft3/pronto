@@ -388,6 +388,31 @@ url = "https://github.com/redis/redis/archive/refs/tags/8.6.2.tar.gz"
 checksum = "sha256:08286eb017217fb18af0e70454099133ae24e3a90d9d837f67d93286f7f441d0"
 url = "https://github.com/redis-windows/redis-windows/releases/download/8.6.7/Redis-8.6.7-Windows-x64-msys2.zip"
 
+[[tools."http:vector"]]
+version = "0.62.0"
+backend = "http:vector"
+specifiers = ["0.62.0"]
+
+[tools."http:vector"."platforms.linux-arm64"]
+checksum = "sha256:99532dce9a1e36a6f604d806c325a52d45f2b738e4c04ccb43bc3db96078c581"
+url = "https://github.com/vectordotdev/vector/releases/download/v0.62.0/vector-0.62.0-aarch64-unknown-linux-gnu.tar.gz"
+
+[tools."http:vector"."platforms.linux-arm64-musl"]
+checksum = "sha256:99532dce9a1e36a6f604d806c325a52d45f2b738e4c04ccb43bc3db96078c581"
+url = "https://github.com/vectordotdev/vector/releases/download/v0.62.0/vector-0.62.0-aarch64-unknown-linux-gnu.tar.gz"
+
+[tools."http:vector"."platforms.linux-x64"]
+checksum = "sha256:e9d9cb3ee12288544c813453d0548524ab2bcc8f7e81b601f5e9d378fa6ac2f6"
+url = "https://github.com/vectordotdev/vector/releases/download/v0.62.0/vector-0.62.0-x86_64-unknown-linux-gnu.tar.gz"
+
+[tools."http:vector"."platforms.linux-x64-musl"]
+checksum = "sha256:e9d9cb3ee12288544c813453d0548524ab2bcc8f7e81b601f5e9d378fa6ac2f6"
+url = "https://github.com/vectordotdev/vector/releases/download/v0.62.0/vector-0.62.0-x86_64-unknown-linux-gnu.tar.gz"
+
+[tools."http:vector"."platforms.macos-arm64"]
+checksum = "sha256:87637d60acd7e860540951ed23c0a0dc6b07eaa446f9c518e65606fcf3e7f08f"
+url = "https://github.com/vectordotdev/vector/releases/download/v0.62.0/vector-0.62.0-arm64-apple-darwin.tar.gz"
+
 [[tools.postgres-3e889cd904bd]]
 version = "18.6.1"
 backend = "github:theseus-rs/postgresql-binaries"

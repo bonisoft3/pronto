@@ -129,7 +129,9 @@ Deno.test('installed edge helpers load the supplied runtime without a monorepo s
   try {
     const bundle = path.join(tmp, 'pronto/bundle'), runtime = path.join(tmp, 'selected runtime'), out = path.join(tmp, 'release')
     for (const dir of [bundle, path.join(runtime, 'server'), path.join(runtime, 'interpreter'), path.join(out, 'src'), path.join(out, 'public/shell')]) await Deno.mkdir(dir, { recursive: true })
-    for (const file of ['edge-ssr.ts', 'edge-hints.ts', 'edge-scripts.ts', 'edge-addresses.ts', 'edge-templates.ts', 'cloudflare-runtime.ts']) await Deno.copyFile(new URL(file, import.meta.url), path.join(bundle, file))
+    for (const file of ['edge-ssr.ts', 'edge-hints.ts', 'edge-scripts.ts', 'edge-addresses.ts', 'edge-templates.ts', 'edge-events.ts', 'cloudflare-runtime.ts']) await Deno.copyFile(new URL(file, import.meta.url), path.join(bundle, file))
+    await Deno.mkdir(path.join(tmp, 'pronto/events'))
+    await Deno.copyFile(new URL('../events/shape.json', import.meta.url), path.join(tmp, 'pronto/events/shape.json'))
     await Deno.copyFile(new URL('../../omnishell/server/prepare-worker.ts', import.meta.url), path.join(runtime, 'server/prepare-worker.ts'))
     const jessie = await Deno.readTextFile(new URL('../../omnishell/interpreter/jessie.js', import.meta.url))
     await Deno.writeTextFile(path.join(runtime, 'interpreter/jessie.js'), jessie + '\n// selected runtime witness\n')
@@ -347,6 +349,54 @@ Deno.test('generated Cluster assigns background renders to the low lane', async 
     await Promise.all(waited)
     assert.deepEqual(priorities, ['high', 'low', 'low'])
   } finally { await Deno.remove(out, { recursive: true }) }
+})
+
+// Snapcards releases with --ssr-origin: /e reaches the entry Worker, which
+// fronts the cluster's, so an SSR release that sent /e on to edgeWorker would
+// answer every beacon from the cluster and land nothing.
+Deno.test('an SSR Worker answers /e from its EVENTS stream only where the release declares events', async () => {
+  const omnishell = fileURLToPath(new URL('../../omnishell/', import.meta.url))
+  const mecha = fileURLToPath(new URL('../../../libraries/mecha/', import.meta.url))
+  const { EVENTS_COLUMNS } = await import('../../../libraries/mecha/services/lake/event.ts')
+  const { eventsPlan, eventsRelease } = await import('./edge-events.ts')
+  for (const declared of [true, false]) {
+    const out = await Deno.makeTempDir()
+    try {
+      await Deno.mkdir(path.join(out, 'src'))
+      await Deno.mkdir(path.join(out, 'public/shell'), { recursive: true })
+      await Deno.writeTextFile(path.join(out, 'public/shell/shell.json'), JSON.stringify({ routes: [], tables: [], schema: {} }))
+      await securityHeaders(out)
+      const plan = eventsPlan('app', EVENTS_COLUMNS)
+      const bindings = eventsRelease(plan, '', '').wrangler
+      await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({ assets: { directory: './public' }, ...declared ? bindings : {} }))
+      if (declared) await Deno.writeTextFile(path.join(out, 'src/events.json'), JSON.stringify(plan))
+      await writeEdgeSsr(out, omnishell, mecha, 'app', 'https://app.example', [])
+      const config = JSON.parse(await Deno.readTextFile(path.join(out, 'wrangler.jsonc')))
+      assert.deepEqual(config.pipelines, declared ? [{ binding: 'EVENTS', stream: 'app_events' }] : undefined)
+      assert.deepEqual(config.ratelimits, declared ? bindings.ratelimits : undefined)
+      await Deno.writeTextFile(path.join(out, 'src/hints.json'), JSON.stringify({ common: [], catalogues: {}, routes: [] }))
+      const source = await Deno.readTextFile(path.join(out, 'src/index.ts'))
+      const stubbed = source.replace(/^export \{ Cluster \} from .+$/m, '').replace(
+        /^import \{ edgeWorker \} from '[^']+'$/m,
+        'const edgeWorker = { fetch() { return new Response("cluster", { status: 418 }) } }',
+      )
+      const entryPath = path.join(out, 'src/index-test.ts')
+      await Deno.writeTextFile(entryPath, stubbed)
+      const worker = (await import(pathToFileURL(entryPath).href)).default
+      const sent: unknown[][] = []
+      const env = { EVENTS: { send(records: unknown[]) { sent.push(records); return Promise.resolve() } }, EVENTS_LIMIT: { limit: () => Promise.resolve({ success: true }) } }
+      const event = { message_id: '00000000-0000-4000-8000-000000000001', type: 'page', name: '/', anonymous_id: 'guest-1', user_id: null, at: '2026-11-27T10:00:00Z', properties: {} }
+      const beacon = (at: string) => new Request('https://app.example/e', { method: 'POST', body: new Blob([JSON.stringify({ batch: [{ ...event, at }] })], { type: 'application/json' }), headers: { 'cf-connecting-ip': '203.0.113.7' } })
+      // The entry's validator is mecha's event.ts, the lake writer's own: a
+      // leap second, which DuckDB refuses, is refused at the door.
+      const refused = await worker.fetch(beacon('2026-11-27T10:00:60Z'), env, { waitUntil() {} })
+      assert.equal(refused.status, declared ? 400 : 418)
+      assert.equal(sent.length, 0)
+      const res = await worker.fetch(beacon(event.at), env, { waitUntil() {} })
+      assert.equal(res.status, declared ? 200 : 418)
+      assert.equal(sent.length, declared ? 1 : 0)
+    } finally { await Deno.remove(out, { recursive: true }) }
+  }
 })
 
 Deno.test('edge SSR caches 200 renders, serves fresh hits with pronto-reads, and strips pronto-reads on stale hits while revalidating', async () => {

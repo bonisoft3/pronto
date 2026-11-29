@@ -149,6 +149,22 @@ _postgresTool:    "postgres-" + strings.SliceRunes(hex.Encode(sha256.Sum256(_pos
 		version:     _postgresVersion
 		postinstall: (_nuPostinstall & {name: "postgres", script: _postgresScript}).out
 	}
+	// Vector, which takes a host launch's /e for an app that declares
+	// meta.events. Vector publishes no Intel macOS or Windows build: there mise
+	// installs none and a host launch with events refuses.
+	"http:vector": {
+		version: "0.62.0"
+		os: ["linux", "macos/arm64"]
+		platforms: {
+			for platform, triple in {
+				"linux-x64":   "x86_64-unknown-linux-gnu"
+				"linux-arm64": "aarch64-unknown-linux-gnu"
+				"macos-arm64": "arm64-apple-darwin"
+			} {
+				"\(platform)": url: "https://github.com/vectordotdev/vector/releases/download/v{{ version }}/vector-{{ version }}-\(triple).tar.gz"
+			}
+		}
+	}
 	"http:redis": {
 		version:     "8.6.2"
 		postinstall: (_nuPostinstall & {name: "redis", script: _redisScript}).out
@@ -177,6 +193,7 @@ _postgresTool:    "postgres-" + strings.SliceRunes(hex.Encode(sha256.Sum256(_pos
 
 // The dev service token, which crud's dev secret verifies.
 #DevServiceJwt: impl.#DevServiceJwt
+#DevLakePassword: impl.#DevLakePassword
 // The development seal key, the local stack's alone: a release refuses it.
 #DevSealKey: impl.#DevSealKey
 #TenancySql:    impl.#TenancySql
@@ -197,6 +214,10 @@ _postgresTool:    "postgres-" + strings.SliceRunes(hex.Encode(sha256.Sum256(_pos
 #AppliancePorts: impl.#AppliancePorts
 #DuckdbExtensionsMarker: impl.#DuckdbExtensionsMarker
 #RedisImage: impl.#RedisImage
+#LakePort: impl.#LakePort
+#LakeExtensions: impl.#LakeExtensions
+#EventsPort: impl.#EventsPort
+#RillExtensions: impl.#RillExtensions
 #AppliancePostgres: impl.#AppliancePostgres
 #AppliancePgdg: impl.#AppliancePgdg
 #PostgresArgs: impl.#PostgresArgs
@@ -232,6 +253,7 @@ _postgresTool:    "postgres-" + strings.SliceRunes(hex.Encode(sha256.Sum256(_pos
 #Sourced: impl.#Sourced
 #Builds: impl.#Builds
 #Images:  impl.#Images
+#EventsImages: impl.#EventsImages
 
 published: impl.#Published & {
 	activepieces: "bonitao/mecha-activepieces:0.36.2@sha256:7951211cd5ddfbd707205111dd68a5236cf9e207a5940c993ea2726a4e58dd0f"

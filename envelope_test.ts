@@ -2,6 +2,7 @@ import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { decodeBase64, encodeBase64 } from "jsr:@std/encoding@1.0.7/base64";
+import { emitFiles, paymentProgram } from "./effects-fixtures.ts";
 
 async function exportCue(appCue: string): Promise<{ files: Record<string, { text?: string; data?: unknown }>; statics: { file: string; target: string; watch: boolean }[] }> {
   const cueCode = `
@@ -445,8 +446,8 @@ Deno.test("a Google tag is refused on a pages release, which serves no frame bes
     meta: {
       name: "tagged-pages"
       description: "a tag on pages"
-      googleTag: {id: "AW-123", hosts: ["pages.example"]}
-      consent: policy: {url: "https://pages.example/privacy", version: "1"}
+      ads: buy: google: {id: "AW-123", hosts: ["pages.example"]}
+      privacy: policy: {url: "https://pages.example/privacy", version: "1"}
       ir: sha256: ""
       targets: ["pages"]
       clocks: []
@@ -454,7 +455,7 @@ Deno.test("a Google tag is refused on a pages release, which serves no frame bes
       tests: {}
     }
   `);
-  assertStringIncludes(stderr, "googleTag needs its frame served beside the app");
+  assertStringIncludes(stderr, "meta.ads.buy.google needs its frame served beside the app");
 });
 
 Deno.test("a Google tag is refused on a deno release, which serves the page alone", async () => {
@@ -462,8 +463,8 @@ Deno.test("a Google tag is refused on a deno release, which serves the page alon
     meta: {
       name: "tagged-deno"
       description: "a tag on deno"
-      googleTag: {id: "AW-123", hosts: ["pages.example"]}
-      consent: policy: {url: "https://pages.example/privacy", version: "1"}
+      ads: buy: google: {id: "AW-123", hosts: ["pages.example"]}
+      privacy: policy: {url: "https://pages.example/privacy", version: "1"}
       ir: sha256: ""
       targets: ["deno"]
       clocks: []
@@ -471,7 +472,7 @@ Deno.test("a Google tag is refused on a deno release, which serves the page alon
       tests: {}
     }
   `);
-  assertStringIncludes(stderr, "googleTag needs its frame served beside the app");
+  assertStringIncludes(stderr, "meta.ads.buy.google needs its frame served beside the app");
 });
 
 Deno.test("a deno release is refused for a program whose rows all stay in the browser, which leaves its server nothing to serve", async () => {
@@ -1856,3 +1857,57 @@ Deno.test("meta.llms: true excludes entities with private or internal access sco
 
 
 
+
+const eventsMeta = (targets: string) => `
+    meta: {
+      name: "measured"
+      description: "events"
+      events: {}
+      ir: sha256: ""
+      targets: ${targets}
+      clocks: []
+      decisions: {}
+      tests: {}
+    }
+  `;
+
+Deno.test("events are refused on a pages release, which has no server to land them", async () => {
+  const stderr = await assertCueFails(eventsMeta(`["pages"]`));
+  assertStringIncludes(stderr, "meta.events need a server to land them: a pages release, one file, has none");
+});
+
+Deno.test("events are refused on gcp, where nothing runs Vector yet", async () => {
+  const stderr = await assertCueFails(eventsMeta(`["gcp"]`));
+  assertStringIncludes(stderr, "events need a Vector sidecar on gcp, not yet built");
+});
+
+Deno.test("events are refused on aws, where nothing runs Vector yet", async () => {
+  const stderr = await assertCueFails(eventsMeta(`["aws"]`));
+  assertStringIncludes(stderr, "events need a Vector sidecar on aws, not yet built");
+});
+
+// The terminal mints a guest to own a visitor's events through the auth
+// service, which an app with server entities and no auth does not run: it
+// compiled, and its boot failed on /auth/guest.
+Deno.test("events are refused for an app without auth, whose cluster runs no service to mint the guest that owns them", async () => {
+  const stderr = await assertCueFails(eventsMeta(`["docker"]`));
+  assertStringIncludes(stderr, "meta.events need capabilities.auth");
+});
+
+Deno.test("events are refused on a deno release, which runs no Vector beside the page", async () => {
+  const stderr = await assertCueFails(eventsMeta(`["deno"]`));
+  assertStringIncludes(stderr, "events need Vector and the lake writer beside the door, which a deno release");
+});
+
+// Events on cloudflare go to Basin (bundle/edge-events.ts), and its funnels
+// are read by an operator's Rill over a local copy (bundle/rill-cloudflare.ts),
+// so the edge release refuses neither.
+Deno.test("events and funnels on cloudflare release", async () => {
+  const cloudflare = paymentProgram().replace("targets: []", `targets: ["cloudflare"]`) + "app: capabilities: auth: {required: false, service: \"/auth\"}\n";
+  const funnels = `app: meta: events: {}\napp: meta: funnels: signup: {steps: [{event: "page:/"}, {event: "intent.signup"}], window: "1 hours"}\n`;
+  for (const program of [cloudflare + "app: meta: events: {}\n", cloudflare + funnels]) {
+    const facts = (await emitFiles(program))[".pronto/cluster.json"].data as { releaseRefusals?: string[]; edgeRefusals?: string[] };
+    assertEquals(facts.releaseRefusals, undefined);
+    assertEquals(facts.edgeRefusals, undefined);
+  }
+});

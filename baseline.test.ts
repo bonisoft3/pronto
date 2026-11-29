@@ -95,3 +95,18 @@ Deno.test("a released later entity keeps its applied migration, and moves on onl
     program(moved + `\n          {name: "memo", type: "string", required: false},`, kept + carrying + acknowledged));
   assertEquals(again.success, false, "a change past the acknowledged one");
 });
+
+// A live database that ran migrations past `after` refuses a later entity named
+// under it, as sorting before them (pglite-workerd's OutOfOrderScript, mecha's
+// migrate step): Snapcards' Conversion arrived when production had run
+// 20261125_*, and 20261106_conversion could never be applied there.
+Deno.test("a later entity added after later migrations arrives under its own date", async () => {
+  const program = paymentProgram({ entity: receipt }) + `\napp: state: baseline: {entities: ["Payment"], after: "20261106", arrived: Receipt: "20261127"}\n`;
+  const pgroll = await cue(["export", "-", "-e", `[for n, _ in _cluster.state.pgroll {n}]`, "--out", "json"], program);
+  assert(pgroll.success, pgroll.stderr);
+  assertEquals(JSON.parse(pgroll.stdout), ["20261127_receipt"]);
+  assert("services/database/pgroll/20261127_receipt.json" in await emitFiles(program));
+  const notLater = await cue(["export", "-", "-e", "_cluster.state.pgroll", "--out", "json"],
+    paymentProgram({ entity: receipt }) + `\napp: state: baseline: {entities: ["Payment"], after: "20261106", arrived: Payment: "20261127"}\n`);
+  assertEquals(notLater.success, false, "an arrival for an entity the baseline holds");
+});

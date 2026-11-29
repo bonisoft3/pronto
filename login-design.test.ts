@@ -185,7 +185,7 @@ Deno.test("shell.nav emits zero-specificity :where(...) rules for topbar, tabbar
   const noneFiles = await emitFiles(navProgram("none"));
   const noneCss = noneFiles["shell/design.css"].text;
   assertEquals((noneFiles["shell/shell.yaml"].data as { nav?: string }).nav, "none");
-  assertStringIncludes(noneCss, "None posture (`shell.nav: \"none\"`): no shell navigation strip is mounted.");
+  assertStringIncludes(noneCss, "None posture (`shell.nav: \"none\"`): no shell navigation strip is mounted,");
   assertFalse(noneCss.includes(":where(body > nav) {"));
   assertFalse(FLOW_PHYSICAL.test(noneCss));
   await assertRejects(

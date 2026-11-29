@@ -1,0 +1,20 @@
+body = parse_json!(string!(.))
+assert!(is_object(body) && keys(object!(body)) == ["batch"] && is_array(body.batch) && length(array!(body.batch)) > 0, "body must be {batch: [event, ...]} with at least one event")
+batch = array!(body.batch)
+assert!(length(batch) <= 100, "a batch holds at most 100 events")
+for_each(batch) -> |n, raw| {
+  i = to_string(n)
+  assert!(is_object(raw), "batch[" + i + "] must be an object")
+  e = object!(raw)
+  for_each(keys(e)) -> |_, k| {
+    assert!(includes(["anonymous_id","at","message_id","name","properties","type","user_id"], k), "batch[" + i + "]." + k + " is not a field of an event")
+  }
+  assert!(is_string(e.message_id) && match(string!(e.message_id), r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'), "batch[" + i + "].message_id must be a UUID")
+  assert!(includes(["page","track"], e.type), "batch[" + i + "].type must be \"page\" or \"track\"")
+  assert!(is_string(e.name) && match(string!(e.name), r'^[^\x00]+$'), "batch[" + i + "].name must be a non-empty string without NUL")
+  assert!(is_string(e.anonymous_id) && match(string!(e.anonymous_id), r'^[^\x00]+$'), "batch[" + i + "].anonymous_id must be a non-empty string without NUL")
+  assert!(exists(e.user_id) && (is_null(e.user_id) || (is_string(e.user_id) && match(string!(e.user_id), r'^[^\x00]+$'))), "batch[" + i + "].user_id must be a non-empty string without NUL or null")
+  assert!(is_string(e.at) && match(string!(e.at), r'^([1-9]\d{3})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):([0-5]\d)(\.\d{1,9})?(Z|[+-](0\d|1[0-5]):([0-5]\d))$') && !is_null(parse_timestamp(string!(e.at), "%+") ?? null), "batch[" + i + "].at must be RFC 3339 with an offset")
+  assert!(is_object(e.properties), "batch[" + i + "].properties must be an object")
+}
+. = batch
