@@ -7731,7 +7731,20 @@ _pgrollDir: "services/database/pgroll"
 				        shell: pwsh
 				        env:
 				          SAYT_VERSION: v\(distribution.#SaytVersion)
+				          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 				        run: |
+				          $wsDrive = [IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE)
+				          $miseRoot = if ($env:RUNNER_TEMP -and ([IO.Path]::GetPathRoot($env:RUNNER_TEMP) -eq $wsDrive)) {
+				            Join-Path $env:RUNNER_TEMP "mise"
+				          } else {
+				            Join-Path $wsDrive "mise-ci"
+				          }
+				          $env:MISE_DATA_DIR = Join-Path $miseRoot "data"
+				          $env:MISE_CACHE_DIR = Join-Path $miseRoot "cache"
+				          $env:MISE_STATE_DIR = Join-Path $miseRoot "state"
+				          "MISE_DATA_DIR=$($env:MISE_DATA_DIR)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+				          "MISE_CACHE_DIR=$($env:MISE_CACHE_DIR)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+				          "MISE_STATE_DIR=$($env:MISE_STATE_DIR)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 				          $env:MISE_TRUSTED_CONFIG_PATHS = $env:GITHUB_WORKSPACE
 				          $env:MISE_WINDOWS_SHIM_MODE = "file"
 				          "MISE_TRUSTED_CONFIG_PATHS=$($env:GITHUB_WORKSPACE)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -7746,6 +7759,7 @@ _pgrollDir: "services/database/pgroll"
 				          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 				          $paths = @(
 				            (Join-Path $env:LOCALAPPDATA "sayt"),
+				            (Join-Path $env:MISE_DATA_DIR "shims"),
 				            ([IO.Path]::Combine($env:LOCALAPPDATA, "mise", "shims")),
 				            ([IO.Path]::Combine($env:USERPROFILE, ".local", "share", "mise", "shims"))
 				          ) + (Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA "sayt") -Filter "mise-*" -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
@@ -7756,7 +7770,10 @@ _pgrollDir: "services/database/pgroll"
 				      - name: Build Windows binary
 				        shell: pwsh
 				        run: |
-				          if (Test-Path scripts/prepare-native.ts) { deno run -A scripts/prepare-native.ts }
+				          if (Test-Path scripts/prepare-native.ts) {
+				            mise exec -- deno run -A scripts/prepare-native.ts
+				            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+				          }
 				          $omnishell = if ($env:OMNISHELL_DIR -and (Test-Path $env:OMNISHELL_DIR)) { $env:OMNISHELL_DIR } elseif (Test-Path ../../plugins/omnishell/desktop) { (Resolve-Path ../../plugins/omnishell).Path } else { (mise where github:bonisoft3/omnishell).Trim() }
 				          $buildDir = (Resolve-Path desktop).Path
 				          $tmpStage = $null
@@ -7845,7 +7862,9 @@ _pgrollDir: "services/database/pgroll"
 				          mkdir -p dist/release
 				          if [ -f scripts/prepare-native.ts ]; then deno run -A scripts/prepare-native.ts; fi
 				          sayt build@android
-				          (cd dist/android && ANDROID_VERSION_NAME="${VER}" ./gradlew :app:assembleDebug --no-daemon --stacktrace)
+				          mkdir -p "${HOME}/.gradle"
+				          grep -qxF 'android.useAndroidX=true' "${HOME}/.gradle/gradle.properties" 2>/dev/null || echo 'android.useAndroidX=true' >> "${HOME}/.gradle/gradle.properties"
+				          (cd dist/android && ANDROID_VERSION_NAME="${VER}" ./gradlew :app:assembleDebug --no-daemon --stacktrace -Pandroid.useAndroidX=true)
 				          cp dist/android/app/build/outputs/apk/debug/app-debug.apk "dist/release/\(E.code.meta.name)-${VER}-android-dev.apk"\(pagesDir)
 				      - uses: actions/upload-artifact@v7
 				        with:
