@@ -183,49 +183,49 @@ url = "https://github.com/bonisoft3/omnishell/releases/download/v0.38.2/omnishel
 url_api = "https://api.github.com/repos/bonisoft3/omnishell/releases/assets/806857867"
 
 [[tools."github:bonisoft3/pronto"]]
-version = "1.19.2"
+version = "1.19.4"
 backend = "github:bonisoft3/pronto"
-specifiers = ["1.19.2"]
+specifiers = ["1.19.4"]
 
 [tools."github:bonisoft3/pronto"."platforms.linux-arm64"]
-checksum = "sha256:a4128e93f84086e7c2dbfdd839fbd7312b085cf012d8c09d15e03c4d46129df6"
-url = "https://github.com/bonisoft3/pronto/releases/download/v1.19.2/pronto-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/806623693"
+checksum = "sha256:22dea9c10173c79f3432612f9d22d389b402cfe14804f5b0e35118a149c7b1d4"
+url = "https://github.com/bonisoft3/pronto/releases/download/v1.19.4/pronto-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/806916977"
 
 [tools."github:bonisoft3/pronto"."platforms.linux-arm64-musl"]
-checksum = "sha256:a4128e93f84086e7c2dbfdd839fbd7312b085cf012d8c09d15e03c4d46129df6"
-url = "https://github.com/bonisoft3/pronto/releases/download/v1.19.2/pronto-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/806623693"
+checksum = "sha256:22dea9c10173c79f3432612f9d22d389b402cfe14804f5b0e35118a149c7b1d4"
+url = "https://github.com/bonisoft3/pronto/releases/download/v1.19.4/pronto-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/806916977"
 
 [tools."github:bonisoft3/pronto"."platforms.linux-x64"]
-checksum = "sha256:a4128e93f84086e7c2dbfdd839fbd7312b085cf012d8c09d15e03c4d46129df6"
-url = "https://github.com/bonisoft3/pronto/releases/download/v1.19.2/pronto-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/806623684"
+checksum = "sha256:22dea9c10173c79f3432612f9d22d389b402cfe14804f5b0e35118a149c7b1d4"
+url = "https://github.com/bonisoft3/pronto/releases/download/v1.19.4/pronto-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/806916981"
 
 [tools."github:bonisoft3/pronto"."platforms.linux-x64-musl"]
-checksum = "sha256:a4128e93f84086e7c2dbfdd839fbd7312b085cf012d8c09d15e03c4d46129df6"
-url = "https://github.com/bonisoft3/pronto/releases/download/v1.19.2/pronto-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/806623684"
+checksum = "sha256:22dea9c10173c79f3432612f9d22d389b402cfe14804f5b0e35118a149c7b1d4"
+url = "https://github.com/bonisoft3/pronto/releases/download/v1.19.4/pronto-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/806916981"
 
 [tools."github:bonisoft3/pronto"."platforms.macos-arm64"]
-checksum = "sha256:a4128e93f84086e7c2dbfdd839fbd7312b085cf012d8c09d15e03c4d46129df6"
-url = "https://github.com/bonisoft3/pronto/releases/download/v1.19.2/pronto-macos-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/806623691"
+checksum = "sha256:22dea9c10173c79f3432612f9d22d389b402cfe14804f5b0e35118a149c7b1d4"
+url = "https://github.com/bonisoft3/pronto/releases/download/v1.19.4/pronto-macos-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/806916982"
 
 [tools."github:bonisoft3/pronto"."platforms.macos-x64"]
-checksum = "sha256:a4128e93f84086e7c2dbfdd839fbd7312b085cf012d8c09d15e03c4d46129df6"
-url = "https://github.com/bonisoft3/pronto/releases/download/v1.19.2/pronto-macos-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/806623678"
+checksum = "sha256:22dea9c10173c79f3432612f9d22d389b402cfe14804f5b0e35118a149c7b1d4"
+url = "https://github.com/bonisoft3/pronto/releases/download/v1.19.4/pronto-macos-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/806916983"
 
 [tools."github:bonisoft3/pronto"."platforms.windows-arm64"]
-checksum = "sha256:a4128e93f84086e7c2dbfdd839fbd7312b085cf012d8c09d15e03c4d46129df6"
-url = "https://github.com/bonisoft3/pronto/releases/download/v1.19.2/pronto-windows-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/806623689"
+checksum = "sha256:22dea9c10173c79f3432612f9d22d389b402cfe14804f5b0e35118a149c7b1d4"
+url = "https://github.com/bonisoft3/pronto/releases/download/v1.19.4/pronto-windows-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/806916978"
 
 [tools."github:bonisoft3/pronto"."platforms.windows-x64"]
-checksum = "sha256:a4128e93f84086e7c2dbfdd839fbd7312b085cf012d8c09d15e03c4d46129df6"
-url = "https://github.com/bonisoft3/pronto/releases/download/v1.19.2/pronto-windows-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/806623680"
+checksum = "sha256:22dea9c10173c79f3432612f9d22d389b402cfe14804f5b0e35118a149c7b1d4"
+url = "https://github.com/bonisoft3/pronto/releases/download/v1.19.4/pronto-windows-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/806916976"
 
 [[tools."github:bonisoft3/sayt"]]
 version = "0.49.2"
