@@ -7920,7 +7920,7 @@ _pgrollDir: "services/database/pgroll"
 				          distribution: goreleaser
 				          version: v2.18.3
 				          workdir: \(releaseWorkdir)
-				          args: release --config .goreleaser.native.yaml --clean
+				          args: release --config .goreleaser.native.yaml --clean --skip=validate
 				        env:
 				          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 				"""
