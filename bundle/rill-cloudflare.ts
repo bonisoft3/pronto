@@ -1,49 +1,61 @@
-// `sayt rill@cloudflare`: Rill over the events an edge release lands in Basin,
-// for an operator. Rill reads DuckLake and no Iceberg REST catalog, so the
-// DuckDB CLI the app pins copies Basin's `lake.events` into a DuckLake on this
-// machine, its catalog a DuckDB file and its data Parquet under
+// `sayt rill@cloudflare`: Rill over the events an edge release lands in R2,
+// for an operator. Basin's sink writes Parquet files under the events bucket's
+// `events/` prefix, by day (edge-events.ts), so the DuckDB CLI the app pins
+// reads them over R2's S3 API with httpfs and copies them into a DuckLake on
+// this machine, its catalog a DuckDB file and its data Parquet under
 // .pronto/development (git-ignored), and the app's rill image (mecha's rill
 // target) runs over that copy as compose's runs over the writer's lake:
 // attached READ_ONLY, published on loopback alone.
 //
-// Nothing here writes to Cloudflare: the token reads the catalog and the
-// events bucket alone, the Iceberg catalog is attached READ_ONLY, and every
-// write lands in the local copy, which a run replaces only once its copy is
-// whole. Rows are copied, not metadata:
-// iceberg_to_ducklake refuses a DuckLake 1.0 catalog and would leave the files
-// on R2, where Rill holds no key.
+// Nothing here writes to Cloudflare: the operator's R2 access key reads the
+// events bucket alone, the copy only reads from it, and every write lands in
+// the local copy, which a run replaces only once its copy is whole. Rows are
+// copied, not files: Rill holds no key to R2.
 import * as path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parse } from '@std/yaml'
-import { streamSchema } from './edge-events.ts'
+import { eventsPlan, type StreamField, streamSchema } from './edge-events.ts'
 
-/** Where Basin's catalog for a Worker's events lives (edge-events.ts names the bucket). */
-export function basinCatalog(account: string, bucket: string): { endpoint: string; warehouse: string } {
-  return { endpoint: `https://catalog.cloudflarestorage.com/${account}/${bucket}`, warehouse: `${account}_${bucket}` }
+/** R2's S3 API for an account, whose id is 32 hex digits. */
+export function r2Endpoint(account: string): string {
+  if (!/^[0-9a-f]{32}$/i.test(account)) throw new Error(`the account id ${JSON.stringify(account)} is not 32 hex digits: CLOUDFLARE_ACCOUNT_ID names the account alone`)
+  return `https://${account}.r2.cloudflarestorage.com`
 }
 
 const literal = (text: string) => `'${text.replaceAll("'", "''")}'`
 
 /** Extensions are installed beside the copy, at the CLI's version and signed,
  * then loaded by name with autoloading off. */
-const EXTENSIONS = ['httpfs', 'avro', 'iceberg', 'ducklake']
+const EXTENSIONS = ['httpfs', 'ducklake']
 
-/** The copy as one DuckDB script: Basin's table read through Iceberg REST,
- * written into a fresh local DuckLake whose `events` is the writer's
- * (EVENTS_COLUMNS), every row flushed to Parquet, the catalog checkpointed by
- * the DETACH so Rill opens a file without a WAL. */
-export function copySql(o: { endpoint: string; warehouse: string; token: string; extensions: string; catalog: string; data: string; columns: string }): string {
+/** The lake's type of each stream type, as streamSchema read it from the lake's columns. */
+const LAKE_TYPES: Record<StreamField['type'], string> = { string: 'VARCHAR', timestamp: 'TIMESTAMPTZ', json: 'JSON' }
+
+/** Where the sink's files are and the key that reads them. */
+export type EventsSource = { endpoint: string; bucket: string; prefix: string; keyId: string; secret: string }
+
+/** The copy as one DuckDB script: the sink's Parquet read over S3, written
+ * into a fresh local DuckLake whose `events` is the writer's (EVENTS_COLUMNS),
+ * each column cast to the lake's type, every row flushed to Parquet, the
+ * catalog checkpointed by the DETACH so Rill opens a file without a WAL. A
+ * timestamp the sink wrote without a zone is UTC, as the session's zone is. */
+export function copySql(o: EventsSource & { extensions: string; catalog: string; data: string; columns: string }): string {
+  const endpoint = new URL(o.endpoint)
+  if (endpoint.protocol !== 'https:' && endpoint.protocol !== 'http:') throw new Error(`the endpoint ${o.endpoint} is no http(s) URL`)
+  // The secret takes a host alone: anything else on the URL would be dropped, not used.
+  if (endpoint.pathname !== '/' || endpoint.search || endpoint.hash || endpoint.username || endpoint.password) throw new Error(`the endpoint ${o.endpoint} holds more than a scheme, host and port`)
+  const fields = streamSchema(o.columns).fields
   return [
     `SET extension_directory = ${literal(o.extensions)};`,
     'SET autoinstall_known_extensions = false;',
     'SET autoload_known_extensions = false;',
     ...EXTENSIONS.map((e) => `INSTALL ${e};`),
     ...EXTENSIONS.map((e) => `LOAD ${e};`),
-    `CREATE TEMPORARY SECRET basin (TYPE ICEBERG, TOKEN ${literal(o.token)});`,
-    `ATTACH ${literal(o.warehouse)} AS basin (TYPE ICEBERG, ENDPOINT ${literal(o.endpoint)}, SECRET basin, READ_ONLY);`,
+    "SET TimeZone = 'UTC';",
+    `CREATE TEMPORARY SECRET basin (TYPE S3, KEY_ID ${literal(o.keyId)}, SECRET ${literal(o.secret)}, REGION 'auto', ENDPOINT ${literal(endpoint.host)}, URL_STYLE 'path', USE_SSL ${endpoint.protocol === 'https:'}, SCOPE ${literal(`s3://${o.bucket}/`)});`,
     `ATTACH ${literal(`ducklake:${o.catalog}`)} AS lake (DATA_PATH ${literal(`${o.data}/`)}, DATA_INLINING_ROW_LIMIT 0);`,
     `CREATE TABLE lake.events (${o.columns});`,
-    `INSERT INTO lake.events SELECT ${streamSchema(o.columns).fields.map((f) => `"${f.name}"`).join(', ')} FROM basin.lake.events;`,
+    `INSERT INTO lake.events SELECT ${fields.map((f) => `CAST("${f.name}" AS ${LAKE_TYPES[f.type]})`).join(', ')} FROM read_parquet(${literal(`s3://${o.bucket}/${o.prefix}/**/*.parquet`)}, hive_partitioning = false, union_by_name = true);`,
     "SELECT 'events ' || count(*) FROM lake.events;",
     'DETACH lake;',
     '',
@@ -78,7 +90,7 @@ async function run(cmd: string, args: string[], { stdin, secret }: { stdin?: str
   const [feeding, res] = await Promise.all([fed, child.output()])
   const text = (bytes: Uint8Array) => {
     const t = new TextDecoder().decode(bytes)
-    return secret ? t.replaceAll(secret, '<BASIN_READ_TOKEN>').replaceAll(secret.replaceAll("'", "''"), '<BASIN_READ_TOKEN>') : t
+    return secret ? t.replaceAll(secret, '<BASIN_READ_SECRET_ACCESS_KEY>').replaceAll(secret.replaceAll("'", "''"), '<BASIN_READ_SECRET_ACCESS_KEY>') : t
   }
   if (!res.success) throw new Error(`${cmd} ${args[0]} exited ${res.code}: ${text(res.stderr).trim() || text(res.stdout).trim()}`)
   if (feeding) throw feeding.e
@@ -107,12 +119,12 @@ export async function holdRuns(dir: string): Promise<Deno.FsFile> {
   throw new Error(`another sayt rill@cloudflare is running over ${dir}: stop it first, since this run would remove the copy its Rill reads`)
 }
 
-/** Copies Basin's events into a new run under `<dir>/runs/` and, once it is
+/** Copies the sink's events into a new run under `<dir>/runs/` and, once it is
  * whole, points `<dir>/current` at it and removes the older runs; a failed
  * copy leaves `current` and its run as they were. DuckLake records its data
  * path in the catalog and refuses another, so a run never moves: Rill mounts
  * it at its own path. Returns the run's directory and row count. */
-export async function copyEvents(dir: string, o: { endpoint: string; warehouse: string; token: string; columns: string }): Promise<{ lake: string; events: number }> {
+export async function copyEvents(dir: string, o: EventsSource & { columns: string }): Promise<{ lake: string; events: number }> {
   const runs = path.join(dir, 'runs')
   await Deno.mkdir(runs, { recursive: true })
   // Every event is in a run, so only the operator passes `dir`. Rill runs as
@@ -125,7 +137,7 @@ export async function copyEvents(dir: string, o: { endpoint: string; warehouse: 
   try {
     await Deno.mkdir(path.join(lake, 'data'))
     const sql = copySql({ ...o, extensions: path.join(dir, 'extensions'), catalog: path.join(lake, 'catalog.ducklake'), data: path.join(lake, 'data') })
-    const out = await run('duckdb', ['-bail', '-list', '-noheader'], { stdin: sql, secret: o.token })
+    const out = await run('duckdb', ['-bail', '-list', '-noheader'], { stdin: sql, secret: o.secret })
     const counted = out.match(/^events (\d+)$/m)
     if (!counted) throw new Error(`duckdb reported no count of the copy: ${out}`)
     events = Number(counted[1])
@@ -175,7 +187,7 @@ export function rillCommands(r: RillService, lake: string, port: number): { buil
   }
 }
 
-const usage = 'usage: rill-cloudflare.ts <app> --mecha <dir> --name <worker> [--catalog <uri> --warehouse <name>] [--port <port>]'
+const usage = 'usage: rill-cloudflare.ts <app> --mecha <dir> --name <worker> [--endpoint <url>] [--port <port>]'
 
 if (import.meta.main) {
   const args = Deno.args.slice()
@@ -190,18 +202,17 @@ if (import.meta.main) {
   while (args.length) {
     const arg = args.shift()!
     const [flag, joined] = arg.includes('=') ? [arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)] : [arg, undefined]
-    if (!['--mecha', '--name', '--catalog', '--warehouse', '--port'].includes(flag)) fail(`unknown argument ${arg}\n${usage}`)
+    if (!['--mecha', '--name', '--endpoint', '--port'].includes(flag)) fail(`unknown argument ${arg}\n${usage}`)
     flags[flag.slice(2)] = joined ?? args.shift() ?? fail(`${flag} takes a value\n${usage}`)
   }
   if (!flags.mecha) fail(usage)
   if (!flags.name) fail(`${usage}\nthe Worker's name is the release's --name`)
-  if (('catalog' in flags) !== ('warehouse' in flags)) fail('--catalog and --warehouse name one catalog: give both or neither')
-  const token = Deno.env.get('BASIN_READ_TOKEN') ||
-    fail(`BASIN_READ_TOKEN is unset: a Cloudflare API token with Workers R2 Data Catalog Read (account-wide; the permission takes no bucket) and Workers R2 Storage Bucket Item Read on ${flags.name}-events`)
-  const bucket = `${flags.name}-events`
-  const { endpoint, warehouse } = flags.catalog
-    ? { endpoint: flags.catalog, warehouse: flags.warehouse }
-    : basinCatalog(Deno.env.get('CLOUDFLARE_ACCOUNT_ID') || fail(`CLOUDFLARE_ACCOUNT_ID is unset: the account that holds ${bucket}`), bucket)
+  const { EVENTS_COLUMNS } = await import(String(pathToFileURL(path.join(path.resolve(flags.mecha), 'services/lake/event.ts'))))
+  const { bucket, path: prefix } = eventsPlan(flags.name, EVENTS_COLUMNS)
+  const key = `an R2 API token's S3 credentials with Object Read only, on ${bucket} alone`
+  const keyId = Deno.env.get('BASIN_READ_ACCESS_KEY_ID') || fail(`BASIN_READ_ACCESS_KEY_ID is unset: the Access Key ID of ${key}`)
+  const secret = Deno.env.get('BASIN_READ_SECRET_ACCESS_KEY') || fail(`BASIN_READ_SECRET_ACCESS_KEY is unset: the Secret Access Key of ${key}`)
+  const endpoint = flags.endpoint ?? r2Endpoint(Deno.env.get('CLOUDFLARE_ACCOUNT_ID') || fail(`CLOUDFLARE_ACCOUNT_ID is unset: the account that holds ${bucket}`))
   const port = Number(flags.port ?? '9009')
   if (!Number.isInteger(port) || port <= 0 || port > 65535) fail(`--port ${flags.port} is no TCP port`)
 
@@ -209,14 +220,13 @@ if (import.meta.main) {
   const absent = (msg: string) => (e: unknown) => e instanceof Deno.errors.NotFound ? fail(msg) : Promise.reject(e)
   await Deno.stat(path.join(ignored, '.gitignore')).catch(absent(`${ignored}/.gitignore is missing: run generate, which keeps the local copy out of git`))
   const r = rillService(app, await Deno.readTextFile(path.join(app, '.bayt/compose.rill.yaml')).catch(absent(`${app} has no .bayt/compose.rill.yaml: the app declares no meta.events, or generate has not run`)))
-  const { EVENTS_COLUMNS } = await import(String(pathToFileURL(path.join(path.resolve(flags.mecha), 'services/lake/event.ts'))))
   const dir = path.join(ignored, 'rill-cloudflare')
   try { refuseQuoted(dir) } catch (e) { fail((e as Error).message) }
   // Held until this process exits, past the Rill it runs.
   await holdRuns(dir).catch((e: Error) => fail(e.message))
   await refuseSurvivor(rillContainer(r)).catch((e: Error) => fail(e.message))
-  const { lake, events } = await copyEvents(dir, { endpoint, warehouse, token, columns: EVENTS_COLUMNS })
-  console.error(`copied ${events} events from ${warehouse} into ${lake}`)
+  const { lake, events } = await copyEvents(dir, { endpoint, bucket, prefix, keyId, secret, columns: EVENTS_COLUMNS })
+  console.error(`copied ${events} events from ${bucket}/${prefix} into ${lake}`)
   const docker = rillCommands(r, lake, port)
   await run('docker', docker.build)
   console.error(`Rill on http://127.0.0.1:${port}`)

@@ -16,7 +16,7 @@ import { hatchEnvironment, refuseMissingHatchSecrets } from './edge-hatches.ts'
 // the build's ICE servers. Where the release
 // carries a Cron Trigger, one poke ends the publish, so the object's clock
 // starts now rather than at its first visitor. A release with events first
-// provisions their Basin stream, sink and pipeline (edge-events.ts), and its
+// provisions their Basin stream, R2 sink and pipeline (edge-events.ts), and its
 // Worker's binding names the stream's id; --dry-run passes every refusal,
 // lists what the publish would create, and writes and deploys nothing.
 //
@@ -121,8 +121,14 @@ const authConfig = ssr && settings.durable_objects?.bindings.some((binding: { na
   ? path.join(out, 'database.jsonc') : config
 
 /** With `told`, stderr is kept and joins the error, for a caller that reads
- * why a command failed (edge-events.ts's "not found"); else it streams. */
-async function run(cmd: string, args: string[], { cwd = out, env, told = false }: { cwd?: string; env?: Record<string, string>; told?: boolean } = {}): Promise<string> {
+ * why a command failed (edge-events.ts's "not found"); else it streams.
+ * `attended` streams stdout too, for a command that asks the operator to act. */
+async function run(cmd: string, args: string[], { cwd = out, env, told = false, attended = false }: { cwd?: string; env?: Record<string, string>; told?: boolean; attended?: boolean } = {}): Promise<string> {
+  if (attended) {
+    const r = await new Deno.Command(cmd, { args, cwd, env, stdin: 'null', stdout: 'inherit', stderr: 'inherit' }).output()
+    if (!r.success) throw new Error(`${cmd} ${args.join(' ')} exited ${r.code}`)
+    return ''
+  }
   const r = await new Deno.Command(cmd, { args, cwd, env, stdin: 'null', stdout: 'piped', stderr: told ? 'piped' : 'inherit' }).output()
   const text = new TextDecoder().decode(r.stdout)
   const said = told ? new TextDecoder().decode(r.stderr) : ''
@@ -276,7 +282,7 @@ if (airlock) {
     else console.log(await runWrangler(['queues', 'create', airlock.queue]))
   }
 }
-await releaseEvents(out, config, (args) => run(wrangler, args, { env, told: true }), { dryRun, catalogToken: Deno.env.get('BASIN_CATALOG_TOKEN'), log: line => console.log(`publish-edge: ${line}`) })
+await releaseEvents(out, config, (args, { attended } = { attended: false }) => run(wrangler, args, { env, told: true, attended }), { dryRun, log: line => console.log(`publish-edge: ${line}`) })
 if (dryRun) Deno.exit(0)
 const secretsDir = await Deno.makeTempDir({ prefix: 'publish-edge-' })
 const secretsFile = path.join(secretsDir, 'secrets.json')

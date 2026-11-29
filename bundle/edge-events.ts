@@ -1,8 +1,8 @@
 // `/e` on the edge (meta.events): the app Worker answers it as the container
 // door and Vector do, with shape.json's bound and mecha's validate(), and sends what it
-// accepts to a Basin stream bound as EVENTS. A pipeline copies the stream into
-// an R2 Data Catalog sink, the Iceberg table `lake.events` in the bucket
-// `<worker>-events`, whose columns are the lake writer's (EVENTS_COLUMNS).
+// accepts to a Basin stream bound as EVENTS, whose fields are the lake writer's
+// columns (EVENTS_COLUMNS). A pipeline copies the stream into an R2 sink:
+// Parquet files under `events/`, laid out by day, in the bucket `<worker>-events`.
 // Delivery is at-least-once; readers dedupe by message_id (events_dedup).
 // publish-edge.ts provisions all of it with provisionEvents. `/e` is open and
 // its ids are claims, so a Workers Rate Limiting binding bounds each client
@@ -99,8 +99,9 @@ export function streamSchema(columns: string): { fields: StreamField[] } {
 
 export type EventsPlan = {
   bucket: string
-  namespace: string
-  table: string
+  /** The sink's prefix in the bucket, under which it partitions by day. */
+  path: string
+  partitioning: string
   stream: string
   sink: string
   pipeline: string
@@ -124,7 +125,7 @@ export function eventsPlan(worker: string, columns: string): EventsPlan {
   const base = worker.replaceAll('-', '_')
   // Unquoted in the pipeline's SQL, so a name a digit leads is no identifier.
   if (!/^[a-z]/.test(base)) throw new Error(`the worker name ${worker} starts with no letter, which the events pipeline's SQL names cannot: rename the worker`)
-  return { bucket, namespace: 'lake', table: 'events', stream: `${base}_events`, sink: `${base}_events_iceberg`, pipeline: `${base}_events_to_lake`, limits: namespaceOf(worker), schema: streamSchema(columns) }
+  return { bucket, path: 'events', partitioning: 'year=%Y/month=%m/day=%d', stream: `${base}_events`, sink: `${base}_events_parquet`, pipeline: `${base}_events_to_lake`, limits: namespaceOf(worker), schema: streamSchema(columns) }
 }
 
 export type EventsBindings = {
@@ -155,7 +156,7 @@ export async function releaseEvents(
   out: string,
   config: string,
   wrangler: Wrangler,
-  { dryRun, catalogToken, log }: { dryRun: boolean; catalogToken: string | undefined; log: (line: string) => void },
+  { dryRun, log }: { dryRun: boolean; log: (line: string) => void },
 ): Promise<void> {
   let plan: EventsPlan
   try {
@@ -166,7 +167,7 @@ export async function releaseEvents(
   }
   const schemaFile = `${out}/src/events-schema.json`
   if (!dryRun) await Deno.writeTextFile(schemaFile, JSON.stringify(plan.schema))
-  const { streamId } = await provisionEvents(plan, wrangler, { dryRun, catalogToken, schemaFile, log })
+  const { streamId } = await provisionEvents(plan, wrangler, { dryRun, schemaFile, log })
   if (dryRun || !streamId) return
   const written = JSON.parse(await Deno.readTextFile(config)) as { pipelines?: { binding: string; stream: string }[] }
   const binding = written.pipelines?.find((p) => p.binding === 'EVENTS')
@@ -176,8 +177,9 @@ export async function releaseEvents(
 }
 
 /** wrangler with the publish's account; throws on a non-zero exit, the error
- * holding what wrangler printed to stdout and stderr. */
-export type Wrangler = (args: string[]) => Promise<string>
+ * holding what wrangler printed to stdout and stderr. `attended` runs it with
+ * the operator's terminal, for a command that asks them to act. */
+export type Wrangler = (args: string[], options?: { attended: boolean }) => Promise<string>
 
 /** Every item of a paged `--json` listing; `pipelines list` wraps its own in
  * `{pipelines}` beside legacy ones. */
@@ -192,30 +194,24 @@ async function listAll(wrangler: Wrangler, command: string[]): Promise<{ id: str
   }
 }
 
+/** The sink as `wrangler pipelines sinks create` makes it, for the plan. */
+export function sinkArgs(plan: EventsPlan): string[] {
+  return ['pipelines', 'sinks', 'create', plan.sink, '--type', 'r2', '--bucket', plan.bucket, '--format', 'parquet', '--path', plan.path, '--partitioning', plan.partitioning]
+}
+
 /** Creates what of the plan is missing, after reading everything first: a
- * dry run logs each command and runs none. The sink's catalog token
- * (BASIN_CATALOG_TOKEN, a Cloudflare API token with R2 Data Catalog and R2
- * storage write) is needed only to create the sink. Answers the stream's id,
- * null when a dry run would create it. */
+ * dry run logs each command and runs none. Answers the stream's id, null
+ * when a dry run would create it. */
 export async function provisionEvents(
   plan: EventsPlan,
   wrangler: Wrangler,
-  { dryRun, catalogToken, schemaFile, log }: { dryRun: boolean; catalogToken: string | undefined; schemaFile: string; log: (line: string) => void },
+  { dryRun, schemaFile, log }: { dryRun: boolean; schemaFile: string; log: (line: string) => void },
 ): Promise<{ streamId: string | null }> {
-  // These two print labelled values, which wrangler colours whenever
+  // `r2 bucket list` prints labelled values, which wrangler colours whenever
   // FORCE_COLOR asks, piped or not. No node:util here: the Worker imports
   // this module.
   const labelled = async (args: string[]) => (await wrangler(args)).replaceAll(/\x1b\[[0-9;]*m/g, '')
-  const buckets = [...(await labelled(['r2', 'bucket', 'list'])).matchAll(/^name:\s+(\S+)\s*$/gm)].map((m) => m[1])
-  const bucket = buckets.includes(plan.bucket)
-  let catalog = false
-  if (bucket) {
-    const status = await labelled(['r2', 'bucket', 'catalog', 'get', plan.bucket])
-    const held = /^Status:\s+(\S+)\s*$/m.exec(status)?.[1]
-    // An inactive catalog is a disabled one, which enable turns back on.
-    if (held !== undefined) catalog = held === 'active'
-    else if (!status.includes('is not enabled')) throw new Error(`the catalog of ${plan.bucket} is neither enabled nor disabled: ${status}`)
-  }
+  const bucket = [...(await labelled(['r2', 'bucket', 'list'])).matchAll(/^name:\s+(\S+)\s*$/gm)].some((m) => m[1] === plan.bucket)
   const stream = (await listAll(wrangler, ['pipelines', 'streams', 'list'])).find((s) => s.name === plan.stream)
   if (stream) {
     // A stream's schema is fixed at its creation: one that differs would
@@ -231,38 +227,50 @@ export async function provisionEvents(
     }
   }
   // `sinks list --json` prints the list through util.inspect, not as JSON
-  // (wrangler 4.149.0's sinks/list.ts); `sinks get` prints JSON, and names a
-  // sink it cannot find.
+  // (wrangler 4.149.0's sinks/list.ts); `sinks get` prints the API's sink as
+  // JSON, and names a sink it cannot find.
   const sink = await wrangler(['pipelines', 'sinks', 'get', plan.sink, '--json']).then(
-    () => true,
+    (held) => JSON.parse(held) as { id: string; type: string; format?: { type?: string }; config?: { bucket?: string; path?: string } },
     (error: Error) => {
-      if (error.message.replaceAll(/\x1b\[[0-9;]*m/g, '').includes(`Sink "${plan.sink}" not found.`)) return false
+      if (error.message.replaceAll(/\x1b\[[0-9;]*m/g, '').includes(`Sink "${plan.sink}" not found.`)) return null
       throw error
     },
   )
-  const pipeline = (await listAll(wrangler, ['pipelines', 'list'])).some((p) => p.name === plan.pipeline)
-  if (!sink && !dryRun && !catalogToken) throw new Error(`the sink ${plan.sink} is to be created, which needs BASIN_CATALOG_TOKEN: a Cloudflare API token with R2 Data Catalog and R2 storage write`)
+  // Anything else under the sink's name writes elsewhere or otherwise, an
+  // Iceberg table, JSON files or another prefix, where no reader of these
+  // events looks.
+  const prefix = (at: string | undefined) => (at ?? '').replace(/^\/+|\/+$/g, '')
+  if (sink && (sink.type !== 'r2' || sink.format?.type !== 'parquet' || sink.config?.bucket !== plan.bucket || prefix(sink.config?.path) !== plan.path)) {
+    throw new Error(`the sink ${plan.sink} (${sink.id}) is of type ${sink.type}, format ${sink.format?.type}, into ${sink.config?.bucket}/${sink.config?.path ?? ''}, not R2 Parquet into ${plan.bucket}/${plan.path}: delete its pipeline ${plan.pipeline} (wrangler pipelines delete ${plan.pipeline}) and it (wrangler pipelines sinks delete ${sink.id}) and publish again`)
+  }
+  const sql = `INSERT INTO ${plan.sink} SELECT * FROM ${plan.stream}`
+  const pipeline = (await listAll(wrangler, ['pipelines', 'list'])).find((p) => p.name === plan.pipeline)
+  if (pipeline) {
+    // A pipeline's SQL is fixed at its creation: one into another sink, as a
+    // release that wrote Iceberg left it, from another stream, or keeping
+    // less than every row and column, loses what the Worker sends.
+    const held = JSON.parse(await wrangler(['pipelines', 'get', pipeline.id, '--json'])) as { sql?: string }
+    const ran = /^\s*INSERT\s+INTO\s+("?)(\w+)\1\s+SELECT\s+\*\s+FROM\s+("?)(\w+)\3\s*;?\s*$/i.exec(held.sql ?? '')
+    if (ran?.[2] !== plan.sink || ran?.[4] !== plan.stream) {
+      throw new Error(`the pipeline ${plan.pipeline} (${pipeline.id}) runs ${JSON.stringify(held.sql)}, not ${JSON.stringify(sql)}: delete it (wrangler pipelines delete ${pipeline.id}) and the sink it names, and publish again`)
+    }
+  }
 
-  // wrangler takes the catalog token as an argument alone, never from the
-  // environment or --env-file, so it is in this process's arguments while the
-  // sink is created, and replaced in every line this logs or throws.
-  const sinkArgs = (token: string) => ['pipelines', 'sinks', 'create', plan.sink, '--type', 'r2-data-catalog', '--bucket', plan.bucket, '--namespace', plan.namespace, '--table', plan.table, '--catalog-token', token]
-  const steps: { args: string[]; shown?: string[] }[] = [
+  // With no access key given, wrangler mints the sink's R2 credentials
+  // through Cloudflare's consent page, which the operator approves in a browser.
+  const steps: { args: string[]; attended?: boolean }[] = [
     ...bucket ? [] : [{ args: ['r2', 'bucket', 'create', plan.bucket] }],
-    ...catalog ? [] : [{ args: ['r2', 'bucket', 'catalog', 'enable', plan.bucket] }],
     ...stream ? [] : [{ args: ['pipelines', 'streams', 'create', plan.stream, '--schema-file', schemaFile, '--http-enabled=false'] }],
-    ...sink ? [] : [{ args: sinkArgs(catalogToken ?? ''), shown: sinkArgs('$BASIN_CATALOG_TOKEN') }],
-    ...pipeline ? [] : [{ args: ['pipelines', 'create', plan.pipeline, '--sql', `INSERT INTO ${plan.sink} SELECT * FROM ${plan.stream}`] }],
+    ...sink ? [] : [{ args: sinkArgs(plan), attended: true }],
+    ...pipeline ? [] : [{ args: ['pipelines', 'create', plan.pipeline, '--sql', sql] }],
   ]
-  for (const { args, shown = args } of steps) {
+  for (const { args, attended = false } of steps) {
     if (dryRun) {
-      log(`would run: wrangler ${shown.join(' ')}`)
+      log(`would run: wrangler ${args.join(' ')}`)
       continue
     }
-    log(`wrangler ${shown.join(' ')}`)
-    await wrangler(args).catch((error: Error) => {
-      throw catalogToken ? new Error(error.message.replaceAll(catalogToken, '$BASIN_CATALOG_TOKEN')) : error
-    })
+    log(`wrangler ${args.join(' ')}`)
+    await wrangler(args, { attended })
   }
   if (stream) return { streamId: stream.id }
   if (dryRun) return { streamId: null }

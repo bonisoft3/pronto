@@ -1345,7 +1345,7 @@ What `meta.events` and `meta.funnels` give each target; the contract is in
 |---|---|---|
 | `pages` | refused: no server to land them | none |
 | `deno` | refused: the server serves the page alone | none |
-| `cloudflare` | the app Worker (the entry Worker on an SSR release) answers `/e` and sends to a Basin stream; a pipeline writes the Iceberg table `lake.events` in `<worker>-events` | `sayt rill@cloudflare` on the operator's machine, over a copy of the table |
+| `cloudflare` | the app Worker (the entry Worker on an SSR release) answers `/e` and sends to a Basin stream; a pipeline writes Parquet files under `events/` in `<worker>-events`, by day | `sayt rill@cloudflare` on the operator's machine, over a copy of the files |
 | `docker` | the appliance runs Vector and the lake writer as processes | none |
 | `k8s` | Vector and the lake writer in the app's namespace, the files on the PVC `<app>-lake` | none yet |
 | `gcp` | refused until a Vector sidecar is built | none |

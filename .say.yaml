@@ -207,9 +207,9 @@ say:
           - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net --allow-run=docker,cue signals.integration.test.ts blob-claims.integration.test.ts telemetry.integration.test.ts"
           # Events through the door, Vector and mecha's lake writer into lake.events, and Rill reading it.
           - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net --allow-run=docker,cue events.integration.test.ts"
-          # An operator's Rill over Basin: a local Iceberg REST catalog behind a
-          # recording proxy, copied into a local DuckLake that Rill serves.
-          - do: "mise exec -- deno test --config bundle/deno.json --allow-read --allow-write --allow-env --allow-net --allow-sys=uid,gid --allow-run=docker,cue,deno,duckdb bundle/rill-cloudflare.integration.test.ts"
+          # An operator's Rill over Basin: the sink's Parquet in a local S3
+          # behind a recording proxy, copied into a local DuckLake that Rill serves.
+          - do: "mise exec -- deno test --config bundle/deno.json --allow-read --allow-write --allow-env --allow-net --allow-run=docker,cue,deno,duckdb bundle/rill-cloudflare.integration.test.ts"
           # A declared token role from Hydra's client credentials through the
           # door and PostgREST; Hydra is identity/hydra's tool, as signin's.
           - do: "mise -C identity/hydra x -- sh -c 'export HYDRA_BIN=$(command -v hydra); cd ../.. && deno test --no-config --allow-read --allow-write --allow-env --allow-net --allow-run=docker,cue,hydra token-roles.integration.test.ts'"

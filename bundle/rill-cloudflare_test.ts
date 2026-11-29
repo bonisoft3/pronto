@@ -1,31 +1,40 @@
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assertEquals, assertRejects, assertStringIncludes, assertThrows } from 'jsr:@std/assert@1.0.11'
-import { basinCatalog, copyEvents, copySql, holdRuns, refuseQuoted, rillCommands, rillService } from './rill-cloudflare.ts'
+import { copySql, holdRuns, r2Endpoint, refuseQuoted, rillCommands, rillService } from './rill-cloudflare.ts'
 
-Deno.test('Basin\'s catalog for a Worker\'s events bucket is R2 Data Catalog\'s URI and warehouse', () => {
-  assertEquals(basinCatalog('acct', 'snap-cards-events'), {
-    endpoint: 'https://catalog.cloudflarestorage.com/acct/snap-cards-events',
-    warehouse: 'acct_snap-cards-events',
-  })
+Deno.test('the sink\'s bucket is read over R2\'s S3 API for the account', () => {
+  const account = '0123456789abcdef0123456789abcdef'
+  assertEquals(r2Endpoint(account), `https://${account}.r2.cloudflarestorage.com`)
+  // An id with a bucket or path after it once named another host, silently.
+  for (const bad of [`${account}/snap-events`, 'acct', `${account}.evil.example`]) assertThrows(() => r2Endpoint(bad), Error, 'is not 32 hex digits')
 })
 
-// The copy names Basin's catalog in one statement, a SELECT,
-// and attaches it READ_ONLY, so DuckDB itself refuses a write before any
-// request leaves the machine.
-Deno.test('the copy reads Basin read-only and writes the local lake alone', () => {
+// The copy names the bucket in one statement, a SELECT over read_parquet, and
+// nothing in it writes to S3: the operator's key reads alone, and R2 refuses
+// it a write besides.
+Deno.test('the copy reads the sink\'s Parquet and writes the local lake alone', () => {
   // The columns are the lake's own, so a column added there is copied too.
-  const sql = copySql({ endpoint: 'https://c', warehouse: 'w', token: "it's", extensions: '/d/extensions', catalog: '/l/catalog.ducklake', data: '/l/data', columns: 'message_id VARCHAR NOT NULL,\n  "at" TIMESTAMPTZ NOT NULL,\n  trace_id VARCHAR' })
-  const basin = sql.split('\n').filter((l) => / basin\b|basin\./.test(l))
-  assertEquals(basin, [
-    "CREATE TEMPORARY SECRET basin (TYPE ICEBERG, TOKEN 'it''s');",
-    "ATTACH 'w' AS basin (TYPE ICEBERG, ENDPOINT 'https://c', SECRET basin, READ_ONLY);",
-    'INSERT INTO lake.events SELECT "message_id", "at", "trace_id" FROM basin.lake.events;',
+  const sql = copySql({ endpoint: 'https://acct.r2.cloudflarestorage.com', bucket: 'snap-events', prefix: 'events', keyId: 'id', secret: "it's", extensions: '/d/extensions', catalog: '/l/catalog.ducklake', data: '/l/data', columns: 'message_id VARCHAR NOT NULL,\n  "at" TIMESTAMPTZ NOT NULL,\n  properties JSON NOT NULL,\n  trace_id VARCHAR' })
+  const s3 = sql.split('\n').filter((l) => /s3:|basin/.test(l))
+  assertEquals(s3, [
+    "CREATE TEMPORARY SECRET basin (TYPE S3, KEY_ID 'id', SECRET 'it''s', REGION 'auto', ENDPOINT 'acct.r2.cloudflarestorage.com', URL_STYLE 'path', USE_SSL true, SCOPE 's3://snap-events/');",
+    'INSERT INTO lake.events SELECT CAST("message_id" AS VARCHAR), CAST("at" AS TIMESTAMPTZ), CAST("properties" AS JSON), CAST("trace_id" AS VARCHAR) FROM read_parquet(\'s3://snap-events/events/**/*.parquet\', hive_partitioning = false, union_by_name = true);',
   ])
+  assertEquals(sql.includes('COPY'), false)
+  // A timestamp written without a zone is UTC whatever the operator's zone.
+  assertEquals(sql.includes("SET TimeZone = 'UTC';"), true)
   assertEquals(sql.includes("ATTACH 'ducklake:/l/catalog.ducklake' AS lake (DATA_PATH '/l/data/', DATA_INLINING_ROW_LIMIT 0);"), true)
   assertEquals(sql.trimEnd().endsWith('DETACH lake;'), true)
   // The copy's extensions are its own, never the operator's ~/.duckdb.
   assertEquals(sql.startsWith("SET extension_directory = '/d/extensions';\n"), true)
+  // A local S3 is plain HTTP.
+  assertStringIncludes(copySql({ endpoint: 'http://127.0.0.1:9000', bucket: 'b', prefix: 'events', keyId: 'k', secret: 's', extensions: '/e', catalog: '/c', data: '/d', columns: 'c VARCHAR' }), "ENDPOINT '127.0.0.1:9000', URL_STYLE 'path', USE_SSL false")
+  // The secret holds a host alone, so the rest of a URL would be dropped unseen.
+  for (const endpoint of ['https://h/prefix', 'https://h/?x=1', 'https://h/#a', 'https://u:p@h']) {
+    assertThrows(() => copySql({ endpoint, bucket: 'b', prefix: 'events', keyId: 'k', secret: 's', extensions: '/e', catalog: '/c', data: '/d', columns: 'c VARCHAR' }), Error, 'more than a scheme, host and port')
+  }
+  assertThrows(() => copySql({ endpoint: 'ftp://h', bucket: 'b', prefix: 'events', keyId: 'k', secret: 's', extensions: '/e', catalog: '/c', data: '/d', columns: 'c VARCHAR' }), Error, 'no http(s) URL')
 })
 
 const compose = JSON.stringify({
@@ -74,7 +83,7 @@ Deno.test({
       await Deno.chmod(`${bin}/duckdb`, 0o755)
       const copy = `
         const { copyEvents } = await import(${JSON.stringify(new URL('./rill-cloudflare.ts', import.meta.url).href)})
-        const e = await copyEvents(${JSON.stringify(dir)}, { endpoint: 'e', warehouse: 'w', token: 'read-token', columns: 'c VARCHAR' }).then(() => null, (e) => e)
+        const e = await copyEvents(${JSON.stringify(dir)}, { endpoint: 'http://e', bucket: 'b', prefix: 'events', keyId: 'k', secret: 'read-secret', columns: 'c VARCHAR' }).then(() => null, (e) => e)
         console.log(JSON.stringify(e === null ? null : e instanceof AggregateError
           ? { errors: [String(e.errors[0]), e.errors[1] instanceof Deno.errors.PermissionDenied] }
           : { error: String(e) }))
@@ -128,7 +137,7 @@ Deno.test({
       await Deno.chmod(`${bin}/duckdb`, 0o755)
       const copy = `
         const { copyEvents } = await import(${JSON.stringify(new URL('./rill-cloudflare.ts', import.meta.url).href)})
-        console.log(JSON.stringify(await copyEvents(${JSON.stringify(`${dir}/rill-cloudflare`)}, { endpoint: 'e', warehouse: 'w', token: 'read-token', columns: 'c VARCHAR' })))
+        console.log(JSON.stringify(await copyEvents(${JSON.stringify(`${dir}/rill-cloudflare`)}, { endpoint: 'http://e', bucket: 'b', prefix: 'events', keyId: 'k', secret: 'read-secret', columns: 'c VARCHAR' })))
       `
       const out = await new Deno.Command(Deno.execPath(), {
         args: ['eval', '--config', fileURLToPath(new URL('./deno.json', import.meta.url)), copy],

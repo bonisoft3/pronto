@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { EVENTS_COLUMNS } from '../../../libraries/mecha/services/lake/event.ts'
 import { validate } from '../../../libraries/mecha/services/lake/event.ts'
 import shape from '../events/shape.json' with { type: 'json' }
-import { answerEvents, eventsPlan, eventsRelease, provisionEvents, releaseEvents, REQUESTS_PER_MINUTE, streamSchema } from './edge-events.ts'
+import { answerEvents, eventsPlan, eventsRelease, provisionEvents, releaseEvents, REQUESTS_PER_MINUTE, sinkArgs, streamSchema } from './edge-events.ts'
 import { clusterEntry, entrySpecifier } from './edge-entry.ts'
 
 const event = (n: number) => ({
@@ -121,8 +121,8 @@ Deno.test('the binding and /e exist only for an app that declares meta.events', 
   assert.deepEqual(none, { imports: '', route: '', wrangler: {} })
   const plan = eventsPlan('snap-cards', EVENTS_COLUMNS)
   assert.deepEqual(
-    { bucket: plan.bucket, namespace: plan.namespace, table: plan.table, stream: plan.stream, sink: plan.sink, pipeline: plan.pipeline },
-    { bucket: 'snap-cards-events', namespace: 'lake', table: 'events', stream: 'snap_cards_events', sink: 'snap_cards_events_iceberg', pipeline: 'snap_cards_events_to_lake' },
+    { bucket: plan.bucket, path: plan.path, partitioning: plan.partitioning, stream: plan.stream, sink: plan.sink, pipeline: plan.pipeline },
+    { bucket: 'snap-cards-events', path: 'events', partitioning: 'year=%Y/month=%m/day=%d', stream: 'snap_cards_events', sink: 'snap_cards_events_parquet', pipeline: 'snap_cards_events_to_lake' },
   )
   const some = eventsRelease(plan, './edge-events.ts', './event.ts')
   assert.deepEqual(some.wrangler, {
@@ -179,28 +179,33 @@ Deno.test('a clustered Worker refuses an invalid event at /e and sends a valid o
   } finally { await Deno.remove(out, { recursive: true }) }
 })
 
-/** wrangler as Cloudflare would answer it, holding `held` and recording each call. */
-// `catalog` is the status `catalog get` prints, true for active; `colour`
-// answers as wrangler 4.149.0's formatLabelledValues does under FORCE_COLOR,
-// its label white and its value gray.
-function fakeWrangler(held: { buckets?: string[]; catalog?: boolean | string; streams?: { id: string; name: string; schema?: unknown }[]; sinks?: string[]; pipelines?: string[]; colour?: boolean }) {
+/** wrangler as Cloudflare would answer it, holding `held` and recording each
+ * call. A held sink is the API's R2 Parquet sink into the plan's prefix unless
+ * given whole; a held pipeline inserts into the plan's sink unless its SQL is
+ * given. `colour` answers as wrangler 4.149.0's formatLabelledValues does under
+ * FORCE_COLOR, its label white and its value gray. */
+type HeldSink = { name: string; type?: string; format?: Record<string, unknown>; config?: Record<string, unknown> }
+function fakeWrangler(held: { buckets?: string[]; streams?: { id: string; name: string; schema?: unknown }[]; sinks?: (string | HeldSink)[]; pipelines?: (string | { name: string; sql: string })[]; colour?: boolean }) {
   const calls: string[][] = []
-  const state = { buckets: [...held.buckets ?? []], catalog: held.catalog === true ? 'active' : held.catalog || null, streams: [...held.streams ?? []], sinks: [...held.sinks ?? []], pipelines: [...held.pipelines ?? []] }
+  const attended: string[][] = []
+  const state = {
+    buckets: [...held.buckets ?? []],
+    streams: [...held.streams ?? []],
+    sinks: (held.sinks ?? []).map((s) => typeof s === 'string' ? { name: s } : s),
+    pipelines: (held.pipelines ?? []).map((p) => typeof p === 'string' ? { name: p, sql: `INSERT INTO snap_cards_events_parquet SELECT * FROM snap_cards_events` } : p),
+  }
   const labelled = (view: Record<string, string>) => Object.entries(view)
     .map(([label, value]) => held.colour ? `\x1b[37m${label}:\x1b[39m  \x1b[90m${value}\x1b[39m` : `${label}:  ${value}`).join('\n')
   const page = <T>(all: T[], args: string[]) => {
     const n = Number(args[args.indexOf('--page') + 1])
     return JSON.stringify(n === 1 ? all : [])
   }
-  const wrangler = (args: string[]): Promise<string> => {
+  const wrangler = (args: string[], options?: { attended: boolean }): Promise<string> => {
     calls.push(args)
+    if (options?.attended) attended.push(args)
     const cmd = args.filter((a) => !a.startsWith('-')).slice(0, 3).join(' ')
     if (cmd.startsWith('r2 bucket list')) return Promise.resolve(state.buckets.map((b) => labelled({ name: b, creation_date: '2026-11-01T00:00:00.000Z' })).join('\n\n'))
     if (cmd.startsWith('r2 bucket create')) { state.buckets.push(args[3]); return Promise.resolve('') }
-    if (cmd.startsWith('r2 bucket catalog') && args[3] === 'get') {
-      return Promise.resolve(state.catalog ? labelled({ 'Catalog URI': 'https://catalog.cloudflarestorage.com/acct/b', Warehouse: 'acct_b', Status: state.catalog }) : `Basin Catalog is not enabled for bucket '${args[4]}'.`)
-    }
-    if (cmd.startsWith('r2 bucket catalog') && args[3] === 'enable') { state.catalog = 'active'; return Promise.resolve('') }
     if (cmd === 'pipelines streams list') return Promise.resolve(page(state.streams, args))
     if (cmd.startsWith('pipelines streams get')) {
       const found = state.streams.find((s) => s.id === args[3])
@@ -209,58 +214,80 @@ function fakeWrangler(held: { buckets?: string[]; catalog?: boolean | string; st
     if (cmd.startsWith('pipelines streams create')) { state.streams.push({ id: 'stream-id-1', name: args[3] }); return Promise.resolve('') }
     // wrangler 4.149.0's sinks/list.ts logs the list through util.inspect even
     // under --json, which no JSON.parse reads.
-    if (cmd === 'pipelines sinks list') return Promise.resolve(Deno.inspect(state.sinks.map((name, i) => ({ id: `sink-${i}`, name }))))
+    if (cmd === 'pipelines sinks list') return Promise.resolve(Deno.inspect(state.sinks.map((s, i) => ({ id: `sink-${i}`, name: s.name }))))
     if (cmd.startsWith('pipelines sinks get')) {
-      const i = state.sinks.indexOf(args[3])
-      return i < 0
-        ? Promise.reject(new Error(`wrangler ${args.join(' ')} exited 1:\n\x1b[31m✘ \x1b[41;31m[\x1b[41;97mERROR\x1b[41;31m]\x1b[0m \x1b[1mSink "${args[3]}" not found.\x1b[0m\n`))
-        : Promise.resolve(JSON.stringify({ id: `sink-${i}`, name: args[3] }))
+      const i = state.sinks.findIndex((s) => s.name === args[3])
+      if (i < 0) return Promise.reject(new Error(`wrangler ${args.join(' ')} exited 1:\n\x1b[31m✘ \x1b[41;31m[\x1b[41;97mERROR\x1b[41;31m]\x1b[0m \x1b[1mSink "${args[3]}" not found.\x1b[0m\n`))
+      const s = state.sinks[i]
+      return Promise.resolve(JSON.stringify({
+        id: `sink-${i}`, name: s.name, type: s.type ?? 'r2',
+        format: s.format ?? { type: 'parquet', compression: 'zstd' },
+        config: s.config ?? { bucket: 'snap-cards-events', path: 'events', partitioning: { time_pattern: 'year=%Y/month=%m/day=%d' } },
+      }))
     }
-    if (cmd.startsWith('pipelines sinks create')) { state.sinks.push(args[3]); return Promise.resolve('') }
-    if (cmd.startsWith('pipelines list')) return Promise.resolve(page(state.pipelines.map((name, i) => ({ id: `p-${i}`, name })), args))
-    if (cmd.startsWith('pipelines create')) { state.pipelines.push(args[2]); return Promise.resolve('') }
+    if (cmd.startsWith('pipelines sinks create')) { state.sinks.push({ name: args[3] }); return Promise.resolve('') }
+    if (cmd.startsWith('pipelines list')) return Promise.resolve(page(state.pipelines.map((p, i) => ({ id: `p-${i}`, name: p.name })), args))
+    if (cmd.startsWith('pipelines get')) {
+      const p = state.pipelines[Number(args[2].replace('p-', ''))]
+      return p ? Promise.resolve(JSON.stringify({ id: args[2], name: p.name, sql: p.sql, status: 'running' })) : Promise.reject(new Error(`Pipeline "${args[2]}" not found.`))
+    }
+    if (cmd.startsWith('pipelines create')) { state.pipelines.push({ name: args[2], sql: args[args.indexOf('--sql') + 1] }); return Promise.resolve('') }
     return Promise.reject(new Error(`unexpected wrangler ${args.join(' ')}`))
   }
-  return { calls, wrangler }
+  return { calls, attended, wrangler }
 }
 
 const plan = eventsPlan('snap-cards', EVENTS_COLUMNS)
-const creates = (calls: string[][]) => calls.filter((c) => c.includes('create') || c.includes('enable')).map((c) => c.slice(0, 4).join(' '))
+const creates = (calls: string[][]) => calls.filter((c) => c.includes('create')).map((c) => c.slice(0, 4).join(' '))
+const whole = { buckets: ['snap-cards-events'], streams: [{ id: 'held-stream', name: 'snap_cards_events' }], sinks: ['snap_cards_events_parquet'], pipelines: ['snap_cards_events_to_lake'] }
 
-Deno.test('a dry run lists the bucket, catalog, stream, sink and pipeline it would create, and creates none', async () => {
+// The flags are wrangler 4.149.0's (`wrangler pipelines sinks create --help`)
+// and Cloudflare's R2 sink reference
+// (https://developers.cloudflare.com/pipelines/sinks/available-sinks/r2/):
+// `--path` is the base prefix, `--partitioning` a strftime pattern beneath it
+// (Hive-style `year=%Y/month=%m/day=%d`), files named `<uuid>.parquet`. With no
+// --access-key-id and --secret-access-key, wrangler creates the sink's R2
+// credentials itself; an r2-data-catalog sink instead requires --catalog-token,
+// a secret every release would carry.
+Deno.test('the sink is R2 Parquet under events/, by day, and takes no credential', () => {
+  assert.deepEqual(sinkArgs(plan), [
+    'pipelines', 'sinks', 'create', 'snap_cards_events_parquet', '--type', 'r2', '--bucket', 'snap-cards-events',
+    '--format', 'parquet', '--path', 'events', '--partitioning', 'year=%Y/month=%m/day=%d',
+  ])
+  for (const flag of ['--catalog-token', '--access-key-id', '--secret-access-key', '--namespace', '--table']) assert.ok(!sinkArgs(plan).includes(flag), flag)
+})
+
+Deno.test('a dry run lists the bucket, stream, sink and pipeline it would create, and creates none', async () => {
   const { calls, wrangler } = fakeWrangler({})
   const lines: string[] = []
-  const { streamId } = await provisionEvents(plan, wrangler, { dryRun: true, catalogToken: undefined, schemaFile: '/tmp/schema.json', log: (l) => lines.push(l) })
+  const { streamId } = await provisionEvents(plan, wrangler, { dryRun: true, schemaFile: '/tmp/schema.json', log: (l) => lines.push(l) })
   assert.equal(streamId, null)
   assert.deepEqual(creates(calls), [])
   assert.deepEqual(lines, [
     'would run: wrangler r2 bucket create snap-cards-events',
-    'would run: wrangler r2 bucket catalog enable snap-cards-events',
     'would run: wrangler pipelines streams create snap_cards_events --schema-file /tmp/schema.json --http-enabled=false',
-    'would run: wrangler pipelines sinks create snap_cards_events_iceberg --type r2-data-catalog --bucket snap-cards-events --namespace lake --table events --catalog-token $BASIN_CATALOG_TOKEN',
-    'would run: wrangler pipelines create snap_cards_events_to_lake --sql INSERT INTO snap_cards_events_iceberg SELECT * FROM snap_cards_events',
+    'would run: wrangler pipelines sinks create snap_cards_events_parquet --type r2 --bucket snap-cards-events --format parquet --path events --partitioning year=%Y/month=%m/day=%d',
+    'would run: wrangler pipelines create snap_cards_events_to_lake --sql INSERT INTO snap_cards_events_parquet SELECT * FROM snap_cards_events',
   ])
 })
 
 Deno.test('provisioning creates what is missing, in order, and answers the stream id the binding names', async () => {
-  const { calls, wrangler } = fakeWrangler({})
-  const { streamId } = await provisionEvents(plan, wrangler, { dryRun: false, catalogToken: 'tok', schemaFile: '/tmp/schema.json', log: () => {} })
+  const { calls, attended, wrangler } = fakeWrangler({})
+  const { streamId } = await provisionEvents(plan, wrangler, { dryRun: false, schemaFile: '/tmp/schema.json', log: () => {} })
   assert.equal(streamId, 'stream-id-1')
   assert.deepEqual(creates(calls), [
     'r2 bucket create snap-cards-events',
-    'r2 bucket catalog enable',
     'pipelines streams create snap_cards_events',
-    'pipelines sinks create snap_cards_events_iceberg',
+    'pipelines sinks create snap_cards_events_parquet',
     'pipelines create snap_cards_events_to_lake --sql',
   ])
+  // The sink's credentials are minted on a consent page the operator opens.
+  assert.deepEqual(attended, [sinkArgs(plan)])
 })
 
-Deno.test('provisioning what exists creates nothing and needs no catalog token', async () => {
-  const { calls, wrangler } = fakeWrangler({
-    buckets: ['other', 'snap-cards-events'], catalog: true,
-    streams: [{ id: 'held-stream', name: 'snap_cards_events' }], sinks: ['snap_cards_events_iceberg'], pipelines: ['snap_cards_events_to_lake'],
-  })
-  const { streamId } = await provisionEvents(plan, wrangler, { dryRun: false, catalogToken: undefined, schemaFile: '/tmp/schema.json', log: () => {} })
+Deno.test('provisioning what exists creates nothing', async () => {
+  const { calls, wrangler } = fakeWrangler({ ...whole, buckets: ['other', 'snap-cards-events'] })
+  const { streamId } = await provisionEvents(plan, wrangler, { dryRun: false, schemaFile: '/tmp/schema.json', log: () => {} })
   assert.equal(streamId, 'held-stream')
   assert.deepEqual(creates(calls), [])
 })
@@ -268,61 +295,74 @@ Deno.test('provisioning what exists creates nothing and needs no catalog token',
 // Under FORCE_COLOR the plain-text listing matched no bucket, and the release
 // tried to create the bucket it already held.
 Deno.test('provisioning reads wrangler coloured as it is under FORCE_COLOR', async () => {
-  const { calls, wrangler } = fakeWrangler({
-    buckets: ['snap-cards-events'], catalog: true, colour: true,
-    streams: [{ id: 'held-stream', name: 'snap_cards_events' }], sinks: ['snap_cards_events_iceberg'], pipelines: ['snap_cards_events_to_lake'],
-  })
-  const { streamId } = await provisionEvents(plan, wrangler, { dryRun: false, catalogToken: undefined, schemaFile: '/tmp/schema.json', log: () => {} })
+  const { calls, wrangler } = fakeWrangler({ ...whole, colour: true })
+  const { streamId } = await provisionEvents(plan, wrangler, { dryRun: false, schemaFile: '/tmp/schema.json', log: () => {} })
   assert.equal(streamId, 'held-stream')
   assert.deepEqual(creates(calls), [])
-})
-
-// Any status once read as enabled, so a disabled catalog stayed off and its
-// pipeline wrote nowhere.
-Deno.test('an inactive catalog is enabled again', async () => {
-  const { calls, wrangler } = fakeWrangler({
-    buckets: ['snap-cards-events'], catalog: 'inactive',
-    streams: [{ id: 'held-stream', name: 'snap_cards_events' }], sinks: ['snap_cards_events_iceberg'], pipelines: ['snap_cards_events_to_lake'],
-  })
-  await provisionEvents(plan, wrangler, { dryRun: false, catalogToken: undefined, schemaFile: '/tmp/schema.json', log: () => {} })
-  assert.deepEqual(creates(calls), ['r2 bucket catalog enable'])
 })
 
 // With a sink held, `sinks list --json` printed util.inspect's notation and
 // JSON.parse threw, so every publish after the first failed.
 Deno.test('a held sink is found by name, and a lookup failing otherwise fails provisioning', async () => {
-  const held = { buckets: ['snap-cards-events'], catalog: true, streams: [{ id: 'held-stream', name: 'snap_cards_events' }], sinks: ['other_sink', 'snap_cards_events_iceberg'], pipelines: ['snap_cards_events_to_lake'] }
+  const held = { ...whole, sinks: ['other_sink', 'snap_cards_events_parquet'] }
   const { calls, wrangler } = fakeWrangler(held)
-  await provisionEvents(plan, wrangler, { dryRun: false, catalogToken: undefined, schemaFile: '/tmp/schema.json', log: () => {} })
+  await provisionEvents(plan, wrangler, { dryRun: false, schemaFile: '/tmp/schema.json', log: () => {} })
   assert.deepEqual(creates(calls), [])
   const { wrangler: down } = fakeWrangler(held)
   const failing = (args: string[]) => args.slice(0, 3).join(' ') === 'pipelines sinks get' ? Promise.reject(new Error('wrangler pipelines sinks get exited 1:\nAuthentication error [code: 10000]')) : down(args)
-  await assert.rejects(() => provisionEvents(plan, failing, { dryRun: true, catalogToken: undefined, schemaFile: '/x', log: () => {} }), /Authentication error/)
+  await assert.rejects(() => provisionEvents(plan, failing, { dryRun: true, schemaFile: '/x', log: () => {} }), /Authentication error/)
 })
 
-Deno.test('a sink to create without a catalog token fails before anything is created', async () => {
-  const { calls, wrangler } = fakeWrangler({})
+// A release before this one made an Iceberg sink and a pipeline into it. Both
+// hold events and a catalog, so provisioning names them and deletes neither.
+Deno.test('an Iceberg sink under the name, or a pipeline into another sink, fails provisioning, naming the remedy', async () => {
+  const iceberg = { name: 'snap_cards_events_parquet', type: 'r2_data_catalog', config: { bucket: 'snap-cards-events', namespace: 'lake', table_name: 'events' } }
+  const { calls, wrangler } = fakeWrangler({ ...whole, sinks: [iceberg] })
   await assert.rejects(
-    () => provisionEvents(plan, wrangler, { dryRun: false, catalogToken: undefined, schemaFile: '/tmp/schema.json', log: () => {} }),
-    /BASIN_CATALOG_TOKEN/,
+    () => provisionEvents(plan, wrangler, { dryRun: false, schemaFile: '/x', log: () => {} }),
+    /sink snap_cards_events_parquet \(sink-0\) is of type r2_data_catalog, format parquet,.*not R2 Parquet into snap-cards-events\/events: delete its pipeline snap_cards_events_to_lake .* and it \(wrangler pipelines sinks delete sink-0\)/,
   )
-  assert.deepEqual(creates(calls), [])
+  const elsewhere = { name: 'snap_cards_events_parquet', config: { bucket: 'snap-cards-events', path: 'other' } }
+  await assert.rejects(() => provisionEvents(plan, fakeWrangler({ ...whole, sinks: [elsewhere] }).wrangler, { dryRun: true, schemaFile: '/x', log: () => {} }), /not R2 Parquet/)
+  // JSON files under the prefix, which the reader's *.parquet glob never finds.
+  const json = { name: 'snap_cards_events_parquet', format: { type: 'json' } }
+  const third = fakeWrangler({ ...whole, sinks: [json] })
+  await assert.rejects(() => provisionEvents(plan, third.wrangler, { dryRun: false, schemaFile: '/x', log: () => {} }), /is of type r2, format json, into snap-cards-events\/events, not R2 Parquet/)
+  calls.push(...third.calls)
+  const legacy = { ...whole, sinks: ['snap_cards_events_iceberg'], pipelines: [{ name: 'snap_cards_events_to_lake', sql: 'INSERT INTO snap_cards_events_iceberg SELECT * FROM snap_cards_events' }] }
+  const second = fakeWrangler(legacy)
+  await assert.rejects(
+    () => provisionEvents(plan, second.wrangler, { dryRun: false, schemaFile: '/x', log: () => {} }),
+    /pipeline snap_cards_events_to_lake \(p-0\) runs .*snap_cards_events_iceberg.*delete it \(wrangler pipelines delete p-0\) and the sink it names/,
+  )
+  for (const c of [...calls, ...second.calls]) assert.ok(!c.includes('create') && !c.includes('delete'), c.join(' '))
 })
 
-Deno.test('an API error fails provisioning loudly, and a failed sink create never echoes the token', async () => {
+// The Worker sends to the plan's stream, and the reader expects every row
+// and column: a held pipeline from another stream, or one that filters or
+// projects, lost events while the publish passed.
+Deno.test('a held pipeline must copy the plan\'s whole stream into its sink, however it is spelled', async () => {
+  const run = (sql: string) => provisionEvents(plan, fakeWrangler({ ...whole, pipelines: [{ name: 'snap_cards_events_to_lake', sql }] }).wrangler, { dryRun: true, schemaFile: '/x', log: () => {} })
+  for (const sql of [
+    'INSERT INTO snap_cards_events_parquet SELECT * FROM snap_cards_events',
+    '  insert into "snap_cards_events_parquet"\n  select *\tfrom "snap_cards_events" ;\n',
+  ]) assert.deepEqual(await run(sql), { streamId: 'held-stream' }, sql)
+  for (const sql of [
+    'INSERT INTO snap_cards_events_parquet SELECT * FROM other_events',
+    "INSERT INTO snap_cards_events_parquet SELECT * FROM snap_cards_events WHERE type = 'track'",
+    'INSERT INTO snap_cards_events_parquet SELECT message_id, name FROM snap_cards_events',
+    'INSERT INTO "snap_cards_events_parquet SELECT * FROM snap_cards_events',
+  ]) await assert.rejects(() => run(sql), /pipeline snap_cards_events_to_lake \(p-0\) runs .*delete it/, sql)
+})
+
+Deno.test('an API error fails provisioning loudly', async () => {
   await assert.rejects(
-    () => provisionEvents(plan, () => Promise.reject(new Error('wrangler r2 bucket list exited 1: Authentication error [code: 10000]')), { dryRun: true, catalogToken: undefined, schemaFile: '/x', log: () => {} }),
+    () => provisionEvents(plan, () => Promise.reject(new Error('wrangler r2 bucket list exited 1: Authentication error [code: 10000]')), { dryRun: true, schemaFile: '/x', log: () => {} }),
     /Authentication error/,
   )
-  const { wrangler } = fakeWrangler({ buckets: ['snap-cards-events'], catalog: true, streams: [{ id: 's', name: 'snap_cards_events' }] })
-  const failing = (args: string[]) => args[1] === 'sinks' && args[2] === 'create' ? Promise.reject(new Error(`wrangler ${args.join(' ')} exited 1`)) : wrangler(args)
-  const error = await provisionEvents(plan, failing, { dryRun: false, catalogToken: 's3cr3t-token', schemaFile: '/x', log: () => {} }).catch((e: Error) => e)
-  assert.ok(error instanceof Error)
-  assert.doesNotMatch(error.message, /s3cr3t-token/)
-  assert.match(error.message, /sinks create/)
-  // A catalog answer neither enabled nor refused is no answer to act on.
-  const odd = (args: string[]) => args[3] === 'get' ? Promise.resolve('something else') : wrangler(args)
-  await assert.rejects(() => provisionEvents(plan, odd, { dryRun: true, catalogToken: undefined, schemaFile: '/x', log: () => {} }), /catalog/)
+  const { wrangler } = fakeWrangler({ buckets: ['snap-cards-events'], streams: [{ id: 's', name: 'snap_cards_events' }] })
+  const failing = (args: string[], options?: { attended: boolean }) => args[1] === 'sinks' && args[2] === 'create' ? Promise.reject(new Error(`wrangler ${args.join(' ')} exited 1`)) : wrangler(args, options)
+  await assert.rejects(() => provisionEvents(plan, failing, { dryRun: false, schemaFile: '/x', log: () => {} }), /sinks create/)
 })
 
 // Basin drops every row that misses its stream's schema without a word, and a
@@ -330,9 +370,9 @@ Deno.test('an API error fails provisioning loudly, and a failed sink create neve
 // publish, not swallow its events.
 Deno.test('an existing stream whose schema is not the lake\'s fails provisioning, naming the remedy', async () => {
   const drifted = { fields: streamSchema(EVENTS_COLUMNS).fields.filter((f) => f.name !== 'received_at') }
-  const { calls, wrangler } = fakeWrangler({ buckets: ['snap-cards-events'], catalog: true, streams: [{ id: 'old', name: 'snap_cards_events', schema: drifted }] })
+  const { calls, wrangler } = fakeWrangler({ buckets: ['snap-cards-events'], streams: [{ id: 'old', name: 'snap_cards_events', schema: drifted }] })
   await assert.rejects(
-    () => provisionEvents(plan, wrangler, { dryRun: true, catalogToken: undefined, schemaFile: '/x', log: () => {} }),
+    () => provisionEvents(plan, wrangler, { dryRun: true, schemaFile: '/x', log: () => {} }),
     /snap_cards_events \(old\).*cannot change.*name a new stream, or delete snap_cards_events \(wrangler pipelines streams delete old\)/,
   )
   assert.deepEqual(creates(calls), [])
@@ -346,11 +386,11 @@ Deno.test('a dry run of the release writes neither the schema file nor wrangler.
     const config = `${out}/wrangler.jsonc`
     const built = JSON.stringify({ name: 'snap-cards', ...eventsRelease(plan, './edge-events.ts', './event.ts').wrangler }, null, 2) + '\n'
     await Deno.writeTextFile(config, built)
-    const held = { buckets: ['snap-cards-events'], catalog: true, streams: [{ id: 'held-stream', name: 'snap_cards_events' }], sinks: ['snap_cards_events_iceberg'], pipelines: ['snap_cards_events_to_lake'] }
-    await releaseEvents(out, config, fakeWrangler(held).wrangler, { dryRun: true, catalogToken: undefined, log: () => {} })
+    const held = whole
+    await releaseEvents(out, config, fakeWrangler(held).wrangler, { dryRun: true, log: () => {} })
     assert.equal(await Deno.readTextFile(config), built)
     await assert.rejects(() => Deno.stat(`${out}/src/events-schema.json`), Deno.errors.NotFound)
-    await releaseEvents(out, config, fakeWrangler(held).wrangler, { dryRun: false, catalogToken: undefined, log: () => {} })
+    await releaseEvents(out, config, fakeWrangler(held).wrangler, { dryRun: false, log: () => {} })
     assert.deepEqual(JSON.parse(await Deno.readTextFile(config)).pipelines, [{ binding: 'EVENTS', stream: 'held-stream' }])
     assert.deepEqual(JSON.parse(await Deno.readTextFile(`${out}/src/events-schema.json`)), plan.schema)
   } finally {
@@ -362,7 +402,7 @@ Deno.test('a release without events provisions nothing', async () => {
   const out = await Deno.makeTempDir()
   try {
     const { calls, wrangler } = fakeWrangler({})
-    await releaseEvents(out, `${out}/wrangler.jsonc`, wrangler, { dryRun: false, catalogToken: undefined, log: () => {} })
+    await releaseEvents(out, `${out}/wrangler.jsonc`, wrangler, { dryRun: false, log: () => {} })
     assert.deepEqual(calls, [])
   } finally {
     await Deno.remove(out, { recursive: true })
@@ -391,9 +431,9 @@ const apiFields = () => streamSchema(EVENTS_COLUMNS).fields
 // omitted `required: false` read as drift and every publish of a held stream failed.
 Deno.test('a held stream in the API\'s own shape, reordered and with null units, is no drift; a true difference still is', async () => {
   const run = (fields: Record<string, unknown>[]) => {
-    const { wrangler } = fakeWrangler({ buckets: ['snap-cards-events'], catalog: true, streams: [{ id: 'held', name: 'snap_cards_events' }], sinks: ['snap_cards_events_iceberg'], pipelines: ['snap_cards_events_to_lake'] })
+    const { wrangler } = fakeWrangler({ ...whole, streams: [{ id: 'held', name: 'snap_cards_events' }] })
     const answer = (args: string[]) => args[2] === 'get' && args[1] === 'streams' ? Promise.resolve(JSON.stringify(heldStream(fields))) : wrangler(args)
-    return provisionEvents(plan, answer, { dryRun: true, catalogToken: undefined, schemaFile: '/x', log: () => {} })
+    return provisionEvents(plan, answer, { dryRun: true, schemaFile: '/x', log: () => {} })
   }
   assert.deepEqual(await run(apiFields()), { streamId: 'held' })
   const nullable = apiFields().map((f) => f.name === 'user_id' ? { ...f, required: false } : f)
@@ -407,7 +447,7 @@ Deno.test('a held stream in the API\'s own shape, reordered and with null units,
 
 // The seal key's refusal ran after Basin was provisioned and after the dry
 // run's exit, so a dry run passed a publish that would refuse, and a real one
-// created the bucket, catalog, stream, sink and pipeline before refusing.
+// created the bucket, stream, sink and pipeline before refusing.
 Deno.test('publish-edge refuses a seal key before it provisions anything or ends a dry run', async () => {
   const script = await Deno.readTextFile(new URL('./publish-edge.ts', import.meta.url))
   const at = (needle: string) => {

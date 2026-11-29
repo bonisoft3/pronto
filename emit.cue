@@ -4200,7 +4200,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			}
 
 			// Rill over Basin's events, for an operator: compose's Rill reads
-			// the writer's lake, the edge's lands in Iceberg on R2.
+			// the writer's lake, the edge's lands in Parquet on R2.
 			if _targetSet["cloudflare"] != _|_ if D.code.meta.events != _|_ {
 				sayYaml: {..., say: {
 					...

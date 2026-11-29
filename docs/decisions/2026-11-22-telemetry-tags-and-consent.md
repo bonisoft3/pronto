@@ -70,19 +70,20 @@ near 20 MB, and an appliance that drops it is one a reader cannot debug. On the 
 operations stay with the cloud's monitoring, which needs no hand on it, and pronto carries
 only Vector, because `/e` needs it.
 
-**Cloudflare writes Iceberg.** Basin, Cloudflare's data platform since October 2026, is
+**Cloudflare writes Parquet.** Basin, Cloudflare's data platform since October 2026, is
 each piece above in managed form: a Stream takes the batches over HTTP or a Worker
-binding, a Pipeline transforms them in SQL, and a sink writes Iceberg tables to Basin
-Catalog on R2, which compacts them itself. No DuckDB runs in the write path. That matters
-twice: a Worker has 128 MB, a poor place to write a lake, and mecha's `duckdb-workerd`,
-DuckDB compiled to wasm by emscripten for edge computations, does not yet reproduce its
-pinned hashes on CI, which keeps `test@cloudflare` out of CI. Iceberg and DuckLake differ
-in their catalogs, not their files, which are Parquet in both. One DuckDB session (1.4 or
-later) attaches Basin's catalog over Iceberg REST, which Rill cannot, so an operator's
-`sayt rill@cloudflare` copies `lake.events` into a DuckLake on their machine and runs the
-same Rill over it ([[#Rill and funnels]]). Rejected: a Worker writing Parquet to R2 and
-registering it with `ducklake_add_data_files`, which rebuilds Basin's buffering and
-compaction by hand.
+binding, a Pipeline transforms them in SQL, and an R2 sink writes Parquet files under the
+events bucket's `events/` prefix, laid out by day. No DuckDB runs in the write path. That
+matters twice: a Worker has 128 MB, a poor place to write a lake, and mecha's
+`duckdb-workerd`, DuckDB compiled to wasm by emscripten for edge computations, does not yet
+reproduce its pinned hashes on CI, which keeps `test@cloudflare` out of CI. The sink holds
+no secret a release must carry: wrangler mints its R2 credentials when it is created, on a
+consent page the releasing operator approves. The files are plain Parquet, which Rill
+cannot reach on R2, so an operator's `sayt rill@cloudflare` reads them over R2's S3 API
+into a DuckLake on their machine and runs the same Rill over it ([[#Rill and funnels]]);
+the lake's snapshots and schema evolution are DuckLake's there, where the analysis runs.
+Rejected: a Worker writing Parquet to R2 and registering it with `ducklake_add_data_files`,
+which rebuilds Basin's buffering by hand; and Basin's Iceberg sink (below).
 
 **Nothing is rendered undeclared.** A service is opt-in the way the airlock is: present
 when the program declares what needs it, on every target and in `launch`, which has no
@@ -562,8 +563,8 @@ a person, whom a guest never minted must not be taken for. The contract is in
 Nothing in the table leaves the cluster but one copy: `sayt rill@cloudflare` copies a
 Cloudflare app's whole `lake.events` to the operator's machine, under
 `.pronto/development/rill-cloudflare/runs`, where it stays until the next run replaces it.
-Only an operator holding the Basin read token can make it, and whoever holds that machine
-holds every event, so the copy is kept as the token is.
+Only an operator holding the events bucket's read key can make it, and whoever holds that machine
+holds every event, so the copy is kept as the key is.
 
 Vector's `http_server` source takes the batch, validates and batches it, and its `http`
 sink hands it to the lake writer, which inserts into one `events(message_id, type, name,
@@ -575,7 +576,7 @@ timeout lands a second copy, and every generated model reads `events` deduplicat
 `message_id` rather than the writer deduplicating, which would need a lookup on the hot
 path. Events are loss-tolerant, unlike consent: a send that fails is not shown to the
 reader, and the writer's absence never blocks the app's own requests. On Cloudflare the
-Worker validates each event before sending it to Basin, and the table is Iceberg. Basin
+Worker validates each event before sending it to Basin, which lands it in Parquet. Basin
 cannot alter a stream's schema and drops a record that disagrees with it without a word, so
 a release that finds a held stream's schema different from the lake's columns fails instead
 of shipping a door whose events vanish.
@@ -593,17 +594,16 @@ loopback and never through the door, and not yet on the docker appliance or k8s,
 above; it reads the catalog as `lake_reader`, a role that can only `SELECT`, so a
 compromised Rill cannot write the lake it reports on.
 
-A Cloudflare app's operators run `sayt rill@cloudflare`: it copies Basin's `lake.events`
-into a DuckLake on their machine, which the same Rill reads, and writes nothing to
-Cloudflare. Its contract and the token's two scopes are in
-[[../component-contracts#events-metaevents|component contracts]]; the scopes are the
-least Cloudflare offers, since R2's Admin Read is account-wide over every bucket. Each run
-replaces the copy once its own is whole. Rejected:
-`iceberg_to_ducklake`, which copies the metadata alone, because DuckDB 1.5.6's refuses a
-DuckLake 1.0 catalog ("only support version 0.4") and because it would leave the files on
-R2, where Rill, offline with baked extensions, holds no key; a DuckLake whose `DATA_PATH` is
-on R2, which writes to the production bucket; and an incremental copy, whose snapshot
-bookkeeping a full copy does not need at an operator's scale.
+A Cloudflare app's operators run `sayt rill@cloudflare`: it reads the sink's Parquet over
+R2's S3 API into a DuckLake on their machine, which the same Rill reads, and writes nothing
+to Cloudflare. Its contract and the key's scope are in
+[[../component-contracts#events-metaevents|component contracts]]: an R2 API token's S3
+credentials with Object Read on the events bucket alone, the least Cloudflare offers. Each
+run replaces the copy once its own is whole. Rejected: registering the files in a DuckLake
+with `ducklake_add_data_files`, which would leave them on R2, where Rill, offline with baked
+extensions, holds no key; a DuckLake whose `DATA_PATH` is on R2, which writes to the
+production bucket; and an incremental copy, whose snapshot bookkeeping a full copy does not
+need at an operator's scale.
 
 ### The country, regional consent and availability
 
@@ -660,6 +660,13 @@ handle what is reasonable, and build no machinery for unusual consent sequences.
   the abuse.
 - **Consent re-checked against in-flight requests**: one lookup right before the send is
   the reasonable bound.
+- **Basin's Iceberg sink (R2 Data Catalog)**: creating it takes `--catalog-token`, a
+  Cloudflare API token with Data Catalog and storage write that every release creating the
+  sink would carry, while the R2 sink's credentials are minted by wrangler and held by
+  Cloudflare. The catalog's snapshots and schema evolution are DuckLake's already, where
+  the analysis runs. Given up: R2 SQL over the table, the catalog's compaction of small
+  files, and Iceberg engines outside pronto (Spark, Snowflake, PyIceberg) reading it
+  without a copy.
 
 ## Open
 

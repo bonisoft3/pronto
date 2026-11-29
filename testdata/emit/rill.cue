@@ -101,7 +101,7 @@ rillNoDoorRoute: strings.Contains(_eventfulDoor, "rill") & false
 rillEventless: [for p, _ in _eventlessFiles if p =~ "^rill/" {p}] & []
 rillNoTarget:  (_eventlessTargets.rill == _|_) & true
 
-// On cloudflare the events land in Basin's Iceberg, which no compose lake
+// On cloudflare the events land in Parquet on R2, which no compose lake
 // holds: `sayt rill@cloudflare` copies them into a local DuckLake and runs the
 // same Rill over it (bundle/rill-cloudflare.ts), under the release's Worker
 // name. An app releasing nowhere on cloudflare has no such verb.
