@@ -32,6 +32,16 @@ const anonOnly = () => cut(cut(paymentProgram(), "    mecha: rows:"), "    effec
 const declaring = (roles: string) => paymentProgram().replace("    effects: charge:", `    tokenRoles: ${roles}\n    effects: charge:`);
 const checked = (p: string) => p.replace("  state: {\n", `  state: {\n    provisioning: "checked"\n`);
 
+// A table grant reaches base tables alone: ON ALL TABLES takes views too, so a replay would reopen an app's views until a later migration narrowed them.
+const grantTables = (privs: string, to: string) => `DO $grant$
+DECLARE r regclass;
+BEGIN
+  FOR r IN SELECT c.oid::regclass FROM pg_class c WHERE c.relnamespace = to_regnamespace('public') AND c.relkind IN ('r', 'p') AND pg_has_role(current_user, c.relowner, 'USAGE') LOOP
+    EXECUTE format($f$GRANT ${privs} ON TABLE %s TO ${to}$f$, r);
+  END LOOP;
+END $grant$;
+`;
+
 const dml = ["SELECT", "INSERT", "UPDATE", "DELETE"];
 const attrs = { superuser: false, createrole: false, createdb: false };
 const sql = (files: Record<string, { text: string }>, n: string) => files[`services/database/migrations/${n}.sql`].text;
@@ -73,10 +83,9 @@ Deno.test("auth adds app_user, and anon may connect but is granted no table by 0
   assertEquals(a.publishedGrants, [{ to: ["anon"], privileges: dml }]);
   const files = await emitFiles(program);
   assertEquals(sql(files, "002_grants"), `GRANT USAGE ON SCHEMA public TO anon, app_user, service;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_user, service;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_user, service;
+${grantTables("SELECT, INSERT, UPDATE, DELETE", "app_user, service")}ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_user, service;
 `);
-  assertStringIncludes(sql(files, "008_publication"), "-- tier: any\nGRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon;\n");
+  assertStringIncludes(sql(files, "008_publication"), `-- tier: any\n${grantTables("SELECT, INSERT, UPDATE, DELETE", "anon")}`);
 });
 
 Deno.test("a declared token role is guarded, held to the client's bounds and reachable by authenticator", async () => {
@@ -115,8 +124,7 @@ ALTER ROLE service BYPASSRLS;
 
 ALTER ROLE electric BYPASSRLS REPLICATION LOGIN;
 GRANT USAGE ON SCHEMA public TO electric;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO electric;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO electric;
+${grantTables("SELECT", "electric")}ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO electric;
 
 -- Finite machine bounds: statement, lock, and idle timeouts.
 ALTER ROLE anon SET statement_timeout = '_';
@@ -127,8 +135,7 @@ ALTER ROLE service SET lock_timeout = '_';
 ALTER ROLE service SET idle_in_transaction_session_timeout = '_';
 `);
   assertEquals(sql(files, "002_grants"), `GRANT USAGE ON SCHEMA public TO anon, service;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon, service;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, service;
+${grantTables("SELECT, INSERT, UPDATE, DELETE", "anon, service")}ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, service;
 `);
 });
 
@@ -151,8 +158,7 @@ GRANT anon TO authenticator;
 
 ALTER ROLE electric BYPASSRLS REPLICATION LOGIN;
 GRANT USAGE ON SCHEMA public TO electric;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO electric;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO electric;
+${grantTables("SELECT", "electric")}ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO electric;
 
 -- Finite machine bounds: statement, lock, and idle timeouts.
 ALTER ROLE anon SET statement_timeout = '_';
@@ -160,8 +166,7 @@ ALTER ROLE anon SET lock_timeout = '_';
 ALTER ROLE anon SET idle_in_transaction_session_timeout = '_';
 `);
   assertEquals(sql(files, "002_grants"), `GRANT USAGE ON SCHEMA public TO anon;
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon;
+${grantTables("SELECT, INSERT, UPDATE, DELETE", "anon")}ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon;
 `);
 });
 
@@ -198,11 +203,9 @@ Deno.test("checked 001 checks the database and creates no role, and 002 holds th
   assertNotMatch(check, /^\s*(CREATE|ALTER) ROLE|^\s*GRANT /m);
   assertStringIncludes(check, `'CREATE ROLE electric WITH LOGIN INHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB BYPASSRLS REPLICATION;'`);
   assertStringIncludes(check, `'GRANT anon TO authenticator;'`);
-  assertEquals(rest, `GRANT SELECT ON ALL TABLES IN SCHEMA public TO electric;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO electric;
+  assertEquals(rest, `${grantTables("SELECT", "electric")}ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO electric;
 `);
-  assertEquals(sql(files, "002_grants"), `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon, service;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, service;
+  assertEquals(sql(files, "002_grants"), `${grantTables("SELECT, INSERT, UPDATE, DELETE", "anon, service")}ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, service;
 `);
 });
 
@@ -268,4 +271,9 @@ Deno.test("checked provisioning needs a server tier", async () => {
   assertStringIncludes(refused.stderr, "provisioning: checked needs the app's database, and the app has no server tier");
   // A served app is refused for other reasons (_gated), never for this one.
   assertNotMatch((await whole(checked(anonOnly()))).stderr, /provisioning: checked/);
+});
+
+Deno.test("no grant of 002 or 008 names ON ALL TABLES, which would reach views", async () => {
+  const files = await emitFiles(paymentProgram());
+  for (const n of ["002_grants", "008_publication"]) assertNotMatch(sql(files, n), /ON ALL TABLES/);
 });
