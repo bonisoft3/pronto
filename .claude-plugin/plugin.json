@@ -1,6 +1,6 @@
 {
   "name": "pronto",
-  "version": "1.19.4",
+  "version": "1.19.6",
   "description": "The outer loop in four units: a bugfix you commit, a change (turn) you merge, a sprint you release and an epic you advertise, each routing every obligation to the gate or review that can settle it.",
   "agents": [
     "./agents/pipeline-designer.md",
