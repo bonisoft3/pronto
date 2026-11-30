@@ -64,8 +64,8 @@ Deno.test({ name: "mecha commands step in the edge object, and its alarm wakes a
   // a SQL door for the oracle's statements and a hand on the alarm.
   await Deno.mkdir(`${tmp}/worker`);
   await Deno.writeTextFile(`${tmp}/worker/machines.js`, await renderMachines("proof", `${tmp}/app`, `${root}plugins/omnishell`, {
-    proof_turn: { reducer: spec as unknown as Record<string, unknown> & { name: string; fuel: number }, rules: "machines/turn.js" },
-    proof_spin: { reducer: { ...spec, name: "proof_spin" } as unknown as Record<string, unknown> & { name: string; fuel: number }, rules: "machines/spin.js" },
+    proof_turn: { reducer: spec as unknown as Record<string, unknown> & { name: string; version: number; fuel: number }, rules: "machines/turn.js" },
+    proof_spin: { reducer: { ...spec, name: "proof_spin" } as unknown as Record<string, unknown> & { name: string; version: number; fuel: number }, rules: "machines/spin.js" },
   }));
   const edge = `${mecha}/packages/mecha-edge/src`;
   const dist = `${mecha}/packages/pglite-workerd/dist`;

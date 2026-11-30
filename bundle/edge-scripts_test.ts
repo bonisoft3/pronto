@@ -203,7 +203,7 @@ app: state: functions: normalize: {rules: "functions/normalize.js", fuel: 1000, 
 `
   const fullState = await cue(['export', '-', '-e', EDGE_STATE_CUE, '--out', 'json'], populated)
   assert.equal(fullState.success, true, fullState.stderr)
-  const parsedState = JSON.parse(fullState.stdout) as { reducers: Record<string, { reducer: { name: string; fuel: number } }>; functions: Record<string, unknown> }
+  const parsedState = JSON.parse(fullState.stdout) as { reducers: Record<string, { reducer: { name: string; version: number; fuel: number } }>; functions: Record<string, unknown> }
   assert.deepEqual(Object.keys(parsedState.reducers), ['presence'])
   assert.equal(parsedState.reducers.presence.reducer.name, 'presence')
   assert.equal(typeof parsedState.reducers.presence.reducer.fuel, 'number')

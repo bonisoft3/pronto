@@ -60,6 +60,13 @@ export interface Terminal {
   ses: string;
 }
 
+/** What a machine's schema is commented with when its migration builds it,
+ * and what every tier's engine install is held to before it replaces the
+ * machine's code: a changed protocol is a migration's to carry. */
+export function mechaProtocol(spec: { name: string; version: number }): string {
+  return `Hybrid ${spec.name} protocol ${spec.version}; no public canonical-state access`;
+}
+
 export async function compileMechaReducer(
   spec: MechaReducerMachine,
   source: string,
@@ -162,7 +169,7 @@ return JSON.parse(run(JSON.stringify(input)));
   // The surface's parts, as the surface check reads them: a trigger on a
   // table the machine has no part in would fail the migration.
   const parts = options.serverOnly ? [] : partsOf(spec);
-  const protocol = literal(`Hybrid ${spec.name} protocol ${spec.version}; no public canonical-state access`);
+  const protocol = literal(mechaProtocol(spec));
   const isolation = options.serverOnly ? "serializable" : "read committed";
   // The engine statement alone is what a retained baseline's upgrade is held to.
   const engine = `CREATE OR REPLACE FUNCTION ${schema}.engine(input jsonb) RETURNS jsonb LANGUAGE plv8 AS ${tag}${body}${tag};`;

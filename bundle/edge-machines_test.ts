@@ -34,6 +34,7 @@ async function edgeMachine(spec: MechaReducerMachine, rules: string) {
         [spec.name]: {
           reducer: spec as unknown as Record<string, unknown> & {
             name: string;
+            version: number;
             fuel: number;
           },
           rules: "rules.js",

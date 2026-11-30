@@ -21,7 +21,7 @@ Deno.test({ name: 'storage maintenance authenticates and gates boot and computat
   await db.close()
   await Deno.copyFile(new URL('../compute/rules.js', import.meta.url), `${temporary}/rules.js`)
   await Deno.writeTextFile(`${temporary}/machine.js`, await renderMachines('compression-test', temporary, OMNISHELL, {
-    compute_batch: { reducer: batchMachine.machine as unknown as { name: string; fuel: number } & Record<string, unknown>, rules: 'rules.js' },
+    compute_batch: { reducer: batchMachine.machine as unknown as { name: string; version: number; fuel: number } & Record<string, unknown>, rules: 'rules.js' },
   }))
   await Deno.writeTextFile(`${temporary}/worker.ts`, `import { DurableObject } from 'cloudflare:workers'
 import { edgeObject, DataDirectoryLoading } from '${mecha}packages/mecha-edge/src/object.ts'

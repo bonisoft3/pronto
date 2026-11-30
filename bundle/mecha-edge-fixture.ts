@@ -35,7 +35,7 @@ export async function fixture(maxAttempts = 25, clock = 'disabled', transportFai
   await db.close()
   await Deno.copyFile(new URL('../compute/rules.js', import.meta.url), `${temporary}/rules.js`)
   await Deno.writeTextFile(`${temporary}/machine.js`, await renderMachines('compute-test', temporary, OMNISHELL, {
-    compute_batch: { reducer: batchMachine.machine as unknown as { name: string; fuel: number } & Record<string, unknown>, rules: 'rules.js' },
+    compute_batch: { reducer: batchMachine.machine as unknown as { name: string; version: number; fuel: number } & Record<string, unknown>, rules: 'rules.js' },
   }))
   await Deno.writeTextFile(`${temporary}/worker.ts`, `import { edgeObject } from '${mecha}packages/mecha-edge/src/object.ts'
 import { edgeWorker } from '${mecha}packages/mecha-edge/src/worker.ts'
