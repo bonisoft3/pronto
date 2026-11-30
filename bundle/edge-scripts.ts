@@ -124,4 +124,3 @@ const optionalCue = (expr: string, fallback: string) =>
 export const EDGE_CAPABILITIES_CUE = `{assets: ${optionalCue('code.capabilities.seedAssets', 'null')}, seedBlobs: ${optionalCue('code.capabilities.seedBlobs', 'null')}, blobs: ${optionalCue('code.capabilities.blobs', 'false')}, images: ${optionalCue('code.capabilities.edgeImages', 'null')}, signIn: ${optionalCue('cluster.capabilities.signIn', '{}')}, events: code.meta.events != _|_}`
 
 export const EDGE_STATE_CUE = `{reducers: code.state.mecha.reducers, functions: ${optionalCue('code.state.functions', '{}')}, crons: [for n, s in code.state.schedules if !s.suspend {n}]}`
-

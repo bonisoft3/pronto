@@ -52,6 +52,7 @@ export function functionScript(spec: DatabaseFunction, source: string, terminal:
 export function compileFunction(spec: DatabaseFunction, source: string, terminal: Terminal): string {
   const script = functionScript(spec, source, terminal);
   const body = `
+"use strict";
 if (!globalThis.__prontoHybridSES) {
   ${terminal.ses}
   lockdown({errorTaming: 'unsafe'});

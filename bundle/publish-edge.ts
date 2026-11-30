@@ -1,3 +1,4 @@
+import { archiveRelease, verifyPublicManifest, prepareRollback, recordDeployment, requireDeploymentArchive } from './edge-release.ts'
 import { hatchEnvironment, refuseMissingHatchSecrets } from './edge-hatches.ts'
 // Makes an edge release live: deploys <out> (edge.ts's) with the wrangler
 // mecha's pglite-workerd pins, its secrets in the same version, and loads the
@@ -93,7 +94,7 @@ function fail(msg: string): never {
 }
 
 const args = Deno.args.slice()
-const out = path.resolve(args.shift() ?? fail('usage: publish-edge.ts <out> --mecha <dir> [--reset] [--temporary] [--keep-jwt-secret] [--dry-run]'))
+const out = path.resolve(args.shift() ?? fail('usage: publish-edge.ts <out> --mecha <dir> [--reset] [--temporary] [--keep-jwt-secret] [--previous-archive <path>] [--dry-run]'))
 if (args.shift() !== '--mecha') fail('--mecha names the mecha root')
 const mecha = path.resolve(args.shift() ?? fail('--mecha takes a value'))
 const flag = (name: string) => {
@@ -101,6 +102,8 @@ const flag = (name: string) => {
   if (i >= 0) args.splice(i, 1)
   return i >= 0
 }
+const previousArchiveAt = args.indexOf('--previous-archive')
+const previousArchive = previousArchiveAt < 0 ? undefined : path.resolve(args.splice(previousArchiveAt, 2)[1] ?? fail('--previous-archive needs a path'))
 const reset = flag('--reset')
 const keepJwtSecret = flag('--keep-jwt-secret')
 const dryRun = flag('--dry-run')
@@ -112,12 +115,13 @@ validateJwtMode(keepJwtSecret, reset, temporary.length > 0)
 const refused = await releaseRefusals(out)
 if (refused.length) fail(refused.join('\n'))
 const workerd = path.join(mecha, 'packages/pglite-workerd')
-const config = path.join(out, 'wrangler.jsonc')
+let config = path.join(out, 'wrangler.jsonc')
+await verifyPublicManifest(out)
 const settings = JSON.parse(await Deno.readTextFile(config)) as { name: string; durable_objects?: { bindings: { name: string; script_name?: string }[] }; routes?: { pattern: string }[] }
 let ssr = false
 try { ssr = (await Deno.stat(path.join(out, 'renderer.jsonc'))).isFile }
 catch (error) { if (!(error instanceof Deno.errors.NotFound)) throw error }
-const authConfig = ssr && settings.durable_objects?.bindings.some((binding: { name: string; script_name?: string }) => binding.name === 'CLUSTER' && binding.script_name)
+let authConfig = ssr && settings.durable_objects?.bindings.some((binding: { name: string; script_name?: string }) => binding.name === 'CLUSTER' && binding.script_name)
   ? path.join(out, 'database.jsonc') : config
 
 /** With `told`, stderr is kept and joins the error, for a caller that reads
@@ -143,8 +147,30 @@ await run(mise, ['install', 'node', 'npm:wrangler'], { cwd: workerd })
 const { wranglerTools } = await import(String(pathToFileURL(path.join(workerd, 'wrangler-tools.ts'))))
 const { wrangler, env } = await wranglerTools()
 const runWrangler = (args: string[]) => run(wrangler, args, { env })
+async function prepareArchive(): Promise<string> {
+  const archives = `${out}-releases`
+  await Deno.mkdir(archives, { recursive: true })
+  const archive = path.join(archives, crypto.randomUUID())
+  await archiveRelease(out, archive, async (configPath, directory) => {
+    await runWrangler(['deploy', '--dry-run', '--config', configPath, '--outdir', directory])
+  })
+  if (previousArchive) {
+    await requireDeploymentArchive(previousArchive, settings.name, await previousVersion(config))
+    const pair = `${archive}-pair`
+    await Deno.mkdir(pair)
+    await prepareRollback(previousArchive, archive, path.join(pair, 'rollback'))
+    await prepareRollback(archive, previousArchive, path.join(pair, 'forward'))
+    config = path.join(pair, 'forward', 'wrangler.jsonc')
+    console.log(`publish-edge: rollback entry prepared at ${path.join(pair, 'rollback', 'wrangler.jsonc')}`)
+  } else config = path.join(archive, 'wrangler.jsonc')
+  await Deno.writeTextFile(path.join(out, 'archive-location.txt'), path.relative(out, path.dirname(config)) + '\n')
+  console.log(`publish-edge: verified entry archive ${path.dirname(config)}`)
+  authConfig = path.basename(authConfig) === 'database.jsonc' ? path.join(archive, 'database.jsonc') : config
+  return archive
+}
 const random = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('')
 if (!settings.durable_objects) {
+  await prepareArchive()
   if (reset) fail('--reset requires a cluster')
   if (dryRun) {
     console.log('publish-edge: a release without a cluster provisions nothing')
@@ -152,6 +178,7 @@ if (!settings.durable_objects) {
   }
   const deployed = await runWrangler(['deploy', '--config', config, ...temporary])
   console.log(deployed)
+  if (!temporary.length) await recordDeployment(path.dirname(config), settings.name, (await previousVersion(config)) ?? fail('deployed entry has no active version'))
   const origin = settings.routes?.length ? `https://${settings.routes[0].pattern}` : /https:\/\/\S+\.workers\.dev/.exec(deployed)?.[0] ?? fail('wrangler deploy named no workers.dev URL')
   await Deno.writeTextFile(path.join(out, 'origin.txt'), origin)
   const ghEnv = Deno.env.get('GITHUB_ENV')
@@ -283,6 +310,7 @@ if (airlock) {
   }
 }
 await releaseEvents(out, config, (args, { attended } = { attended: false }) => run(wrangler, args, { env, told: true, attended }), { dryRun, log: line => console.log(`publish-edge: ${line}`) })
+const archive = await prepareArchive()
 if (dryRun) Deno.exit(0)
 const secretsDir = await Deno.makeTempDir({ prefix: 'publish-edge-' })
 const secretsFile = path.join(secretsDir, 'secrets.json')
@@ -297,7 +325,7 @@ try {
     console.log(await deploy(path.join(out, companion), '--durable-objects-code-update-mode', 'immediate'))
   }
   if (ssr) {
-    console.log(await deploy(path.join(out, 'renderer.jsonc'), '--durable-objects-code-update-mode', 'immediate'))
+    console.log(await deploy(path.join(archive, 'renderer.jsonc'), '--durable-objects-code-update-mode', 'immediate'))
     if (authConfig !== config) {
       console.log(await deploy(authConfig, '--secrets-file', secretsFile, '--durable-objects-code-update-mode', 'immediate'))
     }
@@ -308,6 +336,7 @@ try {
   await Deno.remove(secretsDir, { recursive: true })
 }
 console.log(deployedText)
+await recordDeployment(path.dirname(config), settings.name, (await previousVersion(config)) ?? fail('deployed entry has no active version'))
 const deployedSettings = JSON.parse(await Deno.readTextFile(config)) as { routes?: { pattern: string }[]; triggers?: { crons: string[] } }
 const origin = deployedSettings.routes?.length ? `https://${deployedSettings.routes[0].pattern}` : /https:\/\/\S+\.workers\.dev/.exec(deployedText)?.[0] ?? fail('wrangler deploy named no workers.dev URL')
 await Deno.writeTextFile(path.join(out, 'origin.txt'), origin)
@@ -401,7 +430,14 @@ if ('skipped' in loaded) {
     await rollbackRefusedMigration(
       `the data directory refused this release's migrations: ${migrated.status} ${answer}`,
       deployed,
-      (configPath, previous) => runWrangler(['rollback', previous, '--config', configPath, '--yes', '--message', "the data directory refused this release's migrations"]),
+      async (configPath, previous) => {
+        if (!previousArchive || configPath !== config) return runWrangler(['rollback', previous, '--config', configPath, '--yes', '--message', "the data directory refused this release's migrations"])
+        const rollback = path.resolve(path.dirname(config), '../rollback')
+        const restored = await runWrangler(['deploy', '--config', path.join(rollback, 'wrangler.jsonc'), '--durable-objects-code-update-mode', 'immediate'])
+        await recordDeployment(rollback, settings.name, (await previousVersion(config)) ?? fail('restored entry has no active version'))
+        await Deno.writeTextFile(path.join(out, 'archive-location.txt'), path.relative(out, rollback) + '\n')
+        return restored
+      },
       message => console.error(`publish-edge: ${message}`),
     )
   }

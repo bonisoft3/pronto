@@ -2,7 +2,6 @@
 /// <reference lib="dom.iterable" />
 import { extensionless } from './edge-templates.ts'
 import * as path from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { parseHTML } from 'npm:linkedom@0.18.4'
 
 /** What this reads of omnishell's release addressing (server/release-addresses.ts). */
@@ -23,19 +22,39 @@ export interface IceServer {
   username?: string
   credential?: string
 }
-export interface Addresses {
-  local: (value: string, base: string) => string | null
-  addressRelease: (out: string, options?: { htmlSuffix?: string; iceServers?: IceServer[]; frames?: string[]; nativeBridge?: string | Uint8Array; ed25519PrivateKey?: CryptoKey | Uint8Array }) => Promise<Release & { signature?: string }>
-  parseIceServers: (text: string) => IceServer[]
-  retainReleases: (out: string, previous: string) => Promise<Set<string>>
-  separateAssetDirectories: (out: string, previous: string) => void
+/** File protocol with the pinned Omnishell installation resolved by Mise. */
+export async function prepareAssets(omnishell: string, request: {
+  operation: 'check' | 'finalize'
+  tree: string
+  binding: { htmlSuffix?: string; iceServers?: IceServer[]; frames?: string[]; nativeBridge?: string; ed25519Pkcs8?: string }
+  previous?: string
+}): Promise<Release | null> {
+  const exchange = await Deno.makeTempDir({ prefix: 'pronto-prepare-' })
+  try {
+    const input = path.join(exchange, 'request.json')
+    const output = path.join(exchange, 'result.json')
+    await Deno.writeTextFile(input, JSON.stringify({ version: 1, ...request }))
+    const child = await new Deno.Command(Deno.execPath(), {
+      args: ['run', '--frozen', '--lock', path.join(omnishell, 'server/deno.lock'), '--config', path.join(omnishell, 'server/deno.json'),
+        '--allow-read', '--allow-write', path.join(omnishell, 'server/prepare.ts'), '--request', input, '--result', output],
+      stdout: 'inherit', stderr: 'piped',
+    }).output()
+    if (!child.success) throw new Error(`Omnishell preparation exited ${child.code}: ${new TextDecoder().decode(child.stderr)}`)
+    const result = JSON.parse(await Deno.readTextFile(output))
+    const kind = request.operation === 'check' ? 'validated' : 'prepared'
+    if (result.version !== 1 || result.kind !== kind) throw new Error('unsupported Omnishell preparation result')
+    if (request.operation === 'check') return null
+    if (!result.release?.imports || !result.release?.screens || !Array.isArray(result.release?.cfg?.routes)) {
+      throw new Error('invalid Omnishell prepared release')
+    }
+    return result.release
+  } finally { await Deno.remove(exchange, { recursive: true }) }
 }
 
-/** omnishell's release addressing, loaded from where the app's mise puts the
- * interpreter (edge.ts's --omnishell): an installed pronto has no sibling tree
- * to import it from. */
-export function releaseAddresses(omnishell: string): Promise<Addresses> {
-  return import(pathToFileURL(path.join(omnishell, 'server/release-addresses.ts')).href)
+function local(value: string, base: string) {
+  const origin = 'https://release.invalid'
+  const url = new URL(value, origin + base)
+  return url.origin === origin && url.protocol === 'https:' ? url.pathname : null
 }
 
 export interface EdgeHints {
@@ -67,15 +86,13 @@ const REALM_POLICY = "sandbox allow-scripts allow-popups allow-popups-to-escape-
  * rules from `_headers`, and serve `/` from `index.html`; the Worker reads the
  * hints to send each route's preloads as early hints. The terminal config
  * carries the target's ICE servers. */
-export async function addressEdgeAssets(addresses: Addresses, out: string, { previous, iceServers, domain, nativeBridge, ed25519PrivateKey }: { previous?: string; iceServers: IceServer[]; domain?: string; nativeBridge?: string | Uint8Array; ed25519PrivateKey?: CryptoKey | Uint8Array }): Promise<EdgeHints> {
-  const { addressRelease, local, retainReleases } = addresses
-  // A pre-rendered root (a cluster-less release's home) is served as written; otherwise `/` is the shell.
+export async function addressEdgeAssets(omnishell: string, out: string, { previous, iceServers, domain, nativeBridge, ed25519Pkcs8 }: { previous?: string; iceServers: IceServer[]; domain?: string; nativeBridge?: string; ed25519Pkcs8?: string }): Promise<EdgeHints> {
   const root = await Deno.readTextFile(path.join(out, 'index.html')).catch(() => null)
   const rootDocument = root !== null && root !== await Deno.readTextFile(path.join(out, 'shell/index.html'))
-  const release = await addressRelease(out, { htmlSuffix: '.txt', iceServers, frames: await edgeFrames(out, domain), ...(nativeBridge !== undefined ? { nativeBridge } : {}), ...(ed25519PrivateKey !== undefined ? { ed25519PrivateKey } : {}) })
+  const release = await prepareAssets(omnishell, { operation: 'finalize', tree: path.resolve(out), binding: { htmlSuffix: '.txt', iceServers, frames: await edgeFrames(out, domain), ...(nativeBridge ? { nativeBridge } : {}), ...(ed25519Pkcs8 ? { ed25519Pkcs8 } : {}) }, ...(previous ? { previous: path.resolve(previous) } : {}) })
+  if (!release) throw new Error('Omnishell returned no prepared release')
   const { imports, screens, cfg } = release
   if (!rootDocument) await Deno.copyFile(path.join(out, 'shell/index.html'), path.join(out, 'index.html'))
-  if (previous) await retainReleases(out, previous)
   // Each document's policy as a header too, as the container door sends it:
   // the Worker answers every other navigation with `/shell`.
   const policyOf = async (file: string) => {

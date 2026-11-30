@@ -371,6 +371,13 @@ Social sign-in providers are currently refused (`_authTargetRefusal`): the edge
 cluster runs guest sessions, passkey ceremonies and shape tokens in its Durable Object,
 leaving social provider integration to container and cloud tiers (`gcp`, `k8s`, `docker`).
 
+Asset placement consumes `cluster.meta.served.inputs`, shared with container
+and native preparation. The edge adapter converts its templates and hatch
+attributes, then invokes Omnishell's versioned preparation CLI with the target's
+ICE servers, `.txt` suffix and acquisition inventory enabled. The inventory is
+metadata; runtime wave acquisition remains unchanged. See
+[omnishell/docs/release-preparation-cli](https://github.com/bonisoft3/omnishell/blob/v0.40.0/docs/release-preparation-cli.md).
+
 The deployment is the release's argument, so one generated tree releases to
 any of them: `sayt release@cloudflare --domain=<host> --ssr-origin=<origin>`
 names it, and `meta.domain` and `meta.ssrOrigin` are the defaults
@@ -396,7 +403,7 @@ without a domain is refused.
 
 The public tree is addressed as every target's is ([a release is its
 entry](#a-release-is-its-entry)); Cloudflare's assets take its immutable rules
-from `_headers`, answer `/` from a copy of the entry, and are given addressed
+from the Worker on successful responses, answer `/` from a copy of the entry, and are given addressed
 templates as `.txt`, since they answer `.html` by rules of their own.
 
 The build computes the native modules' transitive static import closure and
@@ -416,12 +423,14 @@ including any unbound template directive: substituting the origin there would
 invalidate the content address. Fetch the logical URL for an origin-bound
 representation.
 
-For a subsequent deployment, preserve the previous `public/` outside the new
-output tree and pass `edge.ts --assets-from <previous-public-dir>`. The build
-verifies and retains its immutable files, including earlier retained releases,
-so an open tab can still enter a screen it has not downloaded. It does not copy
-the old entry, canonical files, or cache rules. A fresh build without that
-input contains only the current release's URLs.
+For a subsequent build, `edge.ts --assets-from <previous-public-dir>` retains
+verified immutable files, including earlier retained releases. The build writes
+a complete public manifest; publishing verifies it and archives closed Worker
+bundles outside the build output. `--previous-archive` checks the prior archive's
+deployment receipt against the active Worker and prepares forward/rollback
+packages with both asset sets. Rollback deploys the prepared previous entry,
+rather than reactivating an old Assets binding. The complete contract and canary
+procedure are in [[cloudflare-entry-rollout]].
 
 For native M-SSR, declare `code.meta.ssrOrigin: "https://<public-host>"` so the
 generated release recipe passes `edge.ts --ssr-origin https://<public-host>`.
@@ -575,7 +584,8 @@ What fixes its shape, as built:
   admission](schema-change-admission.md#what-a-live-directory-carries)),
   never by the entity file a directory already ran. A directory built before
   the ledger existed is refused too. A definitive refusal is reported before the
-  publisher attempts to restore each Worker's previous version. Durable Object
+  publisher attempts to restore each Worker's previous version, using the
+  prepared retained-assets entry when `--previous-archive` was supplied. Durable Object
   schema migrations can prevent rollback; every failure remains visible and
   the publisher still attempts the other Workers. A lost response or HTTP
   500/502/503/504 can follow a committed migration and object restart: the
@@ -708,6 +718,19 @@ What fixes its shape:
   the release refuses until a mecha release publishes that image. With the auth
   plane, the Deno binary and cached `/deno-dir` are copied into the image and
   run alongside the other services.
+- **Declared SSR runs in the appliance.** The renderer uses its pinned Deno
+  binary and dependency cache, the `served-release` entry document, and the
+  same prepared asset tree Caddy serves. One native `deno serve --parallel`
+  instance sizes its worker pool from the available CPUs; release configuration
+  neither sets nor exposes `DENO_JOBS`. Each worker admits four active documents
+  (`RENDER_CONCURRENCY`) within its 64-job active/waiting bound (`RENDER_QUEUE`).
+  Stores and document caches are per worker. Its internal reads go through Caddy
+  at the configured `PORT`; the public `ORIGIN` remains separate. Streaming
+  and buffered SWR use the ordinary renderer protocol; documents reading
+  `server`-durability data remain `no-store`, including buffered responses.
+  Apps without an SSR
+  target package no renderer. Preparation is shared with other targets through
+  [the preparation CLI](https://github.com/bonisoft3/omnishell/blob/v0.40.0/docs/release-preparation-cli.md).
 - **A server out of restarts ends the appliance.** Each process that restarts
   on failure keeps the base file's cap and, in the appliance's overlay, ends
   process-compose once it gives up, so the container exits non-zero for
@@ -779,7 +802,9 @@ What fixes its shape:
   probes see Postgres only once the final `postgres` daemon binds network
   interfaces.
 - **Electric sync.** The appliance runs the patched Electric release against
-  PostgreSQL and Caddy forwards authorized `/electric/*` requests to it. Electric
+  PostgreSQL. Caddy forwards authorized `/electric/*` GET requests over HTTP/2
+  (`h2c` on loopback), so large subset predicates do not hit the HTTP/1 request-line
+  limit. The shape authorization gate still validates every parameter. Electric
   stores its shape state under `PGDATA/electric`, on the database volume.
 - **Persistence and updates.** The image declares no built-in volumes; every
   data directory defaults to the container's writable layer unless the operator
@@ -1390,3 +1415,11 @@ What `meta.events` and `meta.funnels` give each target; the contract is in
   Electric's shape protocol itself, and nothing in omnishell changes.
 - **A service worker in the page** — registration from a `blob:` URL is
   forbidden, and one document has nothing to precache.
+
+## Asset preparation boundary
+
+Container, native preparation and Cloudflare invoke the pinned Omnishell installation through the versioned
+[preparation file protocol](https://github.com/bonisoft3/omnishell/blob/v0.40.0/docs/release-preparation-cli.md).
+Pronto owns target packaging; Omnishell owns addressing, CSP hashes and retained
+asset verification. The installed runtime is resolved by the same Mise wiring
+as the checks, without importing its preparation functions into Pronto.

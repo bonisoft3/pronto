@@ -93,8 +93,8 @@ _omnishellContext: "${MONOREPO_COMPOSE_MODE:-docker-image://\(omnishellTerminal.
 // The door serves the terminal from its release, and from nothing else.
 installedCaddyStatics: [for c in _installedProject.targets.caddy.dockerfile.copy for f in c.srcs
 	if [if c.parents != _|_ if c.parents {c.dst + f}, c.dst][0] =~ "^/omnishell/" {c.from.ref}] & [":served"]
-installedServedRuntime: [for c in _installedProject.targets.served.dockerfile.copy if c.from != null if c.from.name != _|_ if c.from.name == "plugins_omnishell-runtime-image" {[c.srcs, c.dst]}] & [[["/"], "/omnishell"]]
-installedServedContext: _installedProject.targets.served.compose.build.additional_contexts["plugins_omnishell-runtime-image"] & _omnishellContext
+installedServedRuntime: [for c in _installedProject.targets["served-source"].dockerfile.copy if c.from != null if c.from.name != _|_ if c.from.name == "plugins_omnishell-runtime-image" {[c.srcs, c.dst]}] & [[["/"], "/omnishell"]]
+installedServedContext: _installedProject.targets["served-source"].compose.build.additional_contexts["plugins_omnishell-runtime-image"] & _omnishellContext
 installedVisual:       list.Contains(_installedProject.targets.integrate.dockerfile.preamble, "COPY --from=plugins_omnishell-runtime-image / /omnishell") & true
 installedVisualContext: _installedProject.targets.integrate.compose.build.additional_contexts & {"plugins_omnishell-runtime-image": _omnishellContext}
 _installedChecked: (pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _installedCluster, terminal: _installedTerm} & {out: checks: probe: {cmds: ["true"], note: "probe"}}).out.project

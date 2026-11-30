@@ -1,7 +1,23 @@
 import { fileURLToPath } from "node:url";
 import { assert, assertEquals } from "jsr:@std/assert@1.0.11";
 import { compileMechaReducer } from "./mecha-reducer.ts";
-import { ROOT, fixture, run, terminal } from "./mecha-fixtures.ts";
+import { ROOT, fixture, initial, request, run, terminal } from "./mecha-fixtures.ts";
+
+Deno.test("the SQL engine bootstraps SES inside a function and reuses it across transitions", async () => {
+  const { compiled } = await fixture();
+  const body = compiled.sql.match(/RETURNS jsonb LANGUAGE plv8 AS \$mecha\$([\s\S]*?)\$mecha\$;/)?.[1];
+  assert(body);
+  // A bundle's top-level strict directive is lost when embedded inside the SES guard.
+  const result = await run("deno", ["eval", "--no-config", `
+    const engine = new Function("input", await new Response(Deno.stdin.readable).text());
+    const input = {state: ${JSON.stringify(initial())}, event: ${JSON.stringify(request(0).event)}, context: {actor: "a", tier: "omnishell", now: 1000}, viewers: ["a", "b"]};
+    const first = engine(input);
+    const second = engine({...input, state: first.state, event: ${JSON.stringify(request(1, "play", { card: 3 }).event)}, context: {...input.context, actor: "b"}});
+    console.log(JSON.stringify([first.kind, second.kind, second.state.plays.length]));
+  `], body);
+  assert(result.ok, result.err);
+  assertEquals(JSON.parse(result.out), ["accepted", "accepted", 2]);
+});
 
 Deno.test("SQL entropy omits UUID version and variant nibbles and fills byte boundaries", async () => {
   const { spec, rules } = await fixture();

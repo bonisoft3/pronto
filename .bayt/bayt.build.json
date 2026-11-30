@@ -181,7 +181,11 @@
               "[m]ise.lock",
               "[.]tool-versions"
             ],
-            "exclude": []
+            "exclude": [
+              "test/acquisition-model.test.ts",
+              "test/canonical-order.test.ts",
+              "test/engine-confidence/release-rollback.ts"
+            ]
           }
         },
         {
@@ -282,7 +286,11 @@
           "[m]ise.lock",
           "[.]tool-versions"
         ],
-        "exclude": []
+        "exclude": [
+          "test/acquisition-model.test.ts",
+          "test/canonical-order.test.ts",
+          "test/engine-confidence/release-rollback.ts"
+        ]
       }
     },
     {
@@ -347,7 +355,11 @@
           "[m]ise.lock",
           "[.]tool-versions"
         ],
-        "exclude": []
+        "exclude": [
+          "test/acquisition-model.test.ts",
+          "test/canonical-order.test.ts",
+          "test/engine-confidence/release-rollback.ts"
+        ]
       }
     }
   ],

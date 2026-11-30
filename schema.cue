@@ -1688,6 +1688,7 @@ import (
 	//        terminal's renderer, held until a read that drew it changes
 	//   spa: client-side single page app shell
 	ssr: "spa" | "ssg" | "ssr"
+	streamMutationPrefix?: bool
 	if S.prerender {ssr: "ssg"}
 
 	// A slugged route's authored pattern is what the default locale's

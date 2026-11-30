@@ -17,7 +17,12 @@ const actor = ({ engine = "race", sound = "voice", presenter = "painter" } = {})
       pause: ["Escape"]
     }`;
 
-const google = ` --ice-servers '[{"urls":"stun:stun.l.google.com:19302"}]'`;
+const google = [{ urls: "stun:stun.l.google.com:19302" }];
+const preparation = (target: {dockerfile: {epilogue: string[]}}) => {
+  const match = target.dockerfile.epilogue[0].match(/printf '%s' '(.+)' > \/prepare-request.json/);
+  if (!match) throw new Error("target carries no preparation request");
+  return JSON.parse(match[1]);
+};
 
 const program = ({ child = actor(), markup = `<main data-live="run"><div data-kinetic="race" data-on-milestone="run"></div></main>`, targets = "[]", statics = "[]", durability = "tab" } = {}) => `
 package test
@@ -164,11 +169,16 @@ Deno.test("each release target writes its own ICE servers, and a dev or CI stack
   assertEquals(named.sort(), [
     ".say.yaml.data.say.release.rulemap.cloudflare.cmds.0.do",
     "bayt.json.data.files.checks.yaml.say.release.rulemap.cloudflare.cmds.0.do",
-    "bayt.json.data.targets.served-release.dockerfile.epilogue.0",
   ], "only release@cloudflare's build and the container targets' tree name ICE servers");
   assertStringIncludes(data(".say.yaml").say.release.rulemap.cloudflare.cmds[0].do, ` --ice-servers '[{"urls":"stun:stun.cloudflare.com:3478"}]'`);
   const targets = data("bayt.json").targets;
-  assertEquals(targets["served-release"].dockerfile.epilogue[0].endsWith(google), true);
+  assertEquals(preparation(targets["served"]).binding, {frames: []});
+  assertEquals(preparation(targets["served-release"]).binding.iceServers, google);
+  for (const name of ["served", "served-release"]) {
+    assertEquals(targets[name].deps, [":served-source:outs"]);
+    assertEquals(targets[name].dockerfile.copy.map((c: {from: {ref: string}}) => c.from.ref), [":served-source", ":served-source"]);
+  }
+  assertEquals(targets["served-source"].dockerfile.epilogue[0].includes("prepare.ts"), false);
   assertEquals(targets["release-docker"].dockerfile.preamble.some((l: string) => l.includes("does not yet deploy airlock")), false, "a program without effects releases its appliance")
   const copied = targets["release-docker"].dockerfile.copy.filter((c: { from: { ref?: string } | null }) => c.from?.ref === ":served-release");
   assertEquals(copied.map((c: { srcs: string[]; dst: string }) => [c.srcs, c.dst]), [
@@ -185,7 +195,7 @@ Deno.test("gcp and k8s each emit the container targets' tree, with Google's list
     const files = await emitFiles(program({ targets: `["${target}"]`, statics: "_terminal.surface.statics", durability: "server" }));
     // deno-lint-ignore no-explicit-any
     const targets = (files["bayt.json"] as unknown as { data: any }).data.targets;
-    assertEquals(targets["served-release"]?.dockerfile.epilogue[0].endsWith(google), true, target);
+    assertEquals(preparation(targets["served-release"]).binding.iceServers, google, target);
     assertEquals(targets["served"].dockerfile.epilogue[0].includes("--ice-servers"), false, `${target}: the dev stack's tree names none`);
   }
 });

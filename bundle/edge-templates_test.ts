@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { writeEdgeAssets } from './edge-assets.ts'
-import { addressEdgeAssets, releaseAddresses } from './edge-addresses.ts'
+import { addressEdgeAssets } from './edge-addresses.ts'
 import { extensionless, originAssets, prepareEdgeTemplate, subdomainRealmsOf } from './edge-templates.ts'
 
 const declaration = '{{- $o := placeholder "http.vars.origin" -}}'
@@ -26,8 +26,8 @@ Deno.test('edge documents bind request origins after addressing without changing
       await Deno.writeTextFile(path.join(app, name), text)
     }
     await writeEdgeAssets(app, terminal, out, Object.keys(files).map(file => ({ file, target: '/srv/' + file.replace('documents/', '') })))
-    const addresses = await releaseAddresses(fileURLToPath(new URL('../../omnishell', import.meta.url)))
-    await addressEdgeAssets(addresses, out, { iceServers: [] })
+    const omnishell = fileURLToPath(new URL('../../omnishell', import.meta.url))
+    await addressEdgeAssets(omnishell, out, { iceServers: [] })
     const built = await Deno.readTextFile(path.join(out, 'regras/index.html'))
     const asset = originAssets({ fetch: () => Promise.resolve(new Response(built, { headers: { 'content-type': 'text/html', etag: '"source"', 'cache-control': 'public, max-age=0, must-revalidate', 'content-length': String(built.length) } })) })
     for (const host of ['https://truco.example', 'http://localhost:8787']) {

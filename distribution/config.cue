@@ -134,7 +134,7 @@ import (
 	// The edge release's Worker, whose name every Worker, queue and bucket it
 	// deploys derives from: the app's name, or `--name` at the verb.
 	workerName: *"" | string
-	edgeClock: *"ticker" | "disabled"
+	edgeClock:  *"ticker" | "disabled"
 	// The interpreter's root and mecha's, which the bundler reads from.
 	_omnishell: "(run-mise where \(#Runtimes.omnishell) | str trim)"
 	_mecha:     "(run-mise where \(#Runtimes.mecha) | str trim)"
@@ -192,7 +192,7 @@ import (
 	edgeDerive: "if ($env.SAY_RELEASE_ARGS_FROM? | is-empty) { \(P.derive) }"
 	// `--reset` replaces the object's data with this release's; `--temporary`
 	// deploys to a throwaway account when none is logged in.
-	publishEdge: (_run & {args: "run-mise exec -- deno run -A --config ($pronto | path join bundle deno.json) ($pronto | path join bundle publish-edge.ts) dist/cloudflare --mecha \(P._mecha) ...(if ($env.SAY_RELEASE_ARGS_RESET? | is-empty) { [] } else { ['--reset'] }) ...(if ($env.SAY_RELEASE_ARGS_TEMPORARY? | is-empty) { [] } else { ['--temporary'] })"}).out
+	publishEdge: (_run & {args: "run-mise exec -- deno run -A --config ($pronto | path join bundle deno.json) ($pronto | path join bundle publish-edge.ts) dist/cloudflare --mecha \(P._mecha) ...(if ($env.SAY_RELEASE_ARGS_RESET? | is-empty) { [] } else { ['--reset'] }) ...(if ($env.SAY_RELEASE_ARGS_TEMPORARY? | is-empty) { [] } else { ['--temporary'] }) ...(if ($env.SAY_RELEASE_ARGS_PREVIOUS_ARCHIVE? | is-empty) { [] } else { ['--previous-archive' $env.SAY_RELEASE_ARGS_PREVIOUS_ARCHIVE] }) ...(if ($env.SAY_RELEASE_ARGS_KEEP_JWT_SECRET? | is-empty) { [] } else { ['--keep-jwt-secret'] })"}).out
 	// An operator's Rill over the events an edge release lands in Basin
 	// (bundle/rill-cloudflare.ts): a local copy, served on loopback.
 	rillEdge: (_run & {args: "run-mise exec -- deno run -A --config ($pronto | path join bundle deno.json) ($pronto | path join bundle rill-cloudflare.ts) . --mecha \(P._mecha) \((#DeploymentFlag & {verb: "RILL", name: "NAME", flag: "--name", default: P.workerName}).out) ...(if ($env.SAY_RILL_ARGS_PORT? | is-empty) { [] } else { ['--port' $env.SAY_RILL_ARGS_PORT] })"}).out

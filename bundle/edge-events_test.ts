@@ -459,6 +459,16 @@ Deno.test('publish-edge refuses a seal key before it provisions anything or ends
   for (const later of ["runWrangler(['queues', 'create'", 'await releaseEvents(', 'if (dryRun) Deno.exit(0)']) assert.ok(sealed < at(later), later)
 })
 
+// releaseEvents rewrites EVENTS' stream id in wrangler.jsonc, so sealing the
+// release archive beforehand breaks recordDeployment's release-manifest check.
+Deno.test('publish-edge binds events before sealing the cluster release archive', async () => {
+  const script = await Deno.readTextFile(new URL('./publish-edge.ts', import.meta.url))
+  const bound = script.indexOf('await releaseEvents(')
+  const archived = script.indexOf('const archive = await prepareArchive()')
+  assert.ok(bound > 0 && archived > bound)
+  assert.ok(archived < script.indexOf('if (dryRun) Deno.exit(0)', bound))
+})
+
 // eventsPlan refuses a name after edge.ts had moved the last release's public
 // files aside and removed its output, so a refused name destroyed that build.
 Deno.test('edge.ts plans the events before it clears the last release', async () => {

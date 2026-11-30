@@ -664,20 +664,22 @@ Deno.test('Pages precomputation forces snapshots, wires compute-events on transf
     networks: { default: { name: 'derived' } },
     services: {
       'plausible-risingwave': { environment: { RUST_LOG: 'info' } },
+      'plausible-rill': { environment: {} },
       'plausible-transform': {
         develop: { watch: [{ path: '../docker/pipeline.yaml', target: '/pipelines/pipeline.yaml' }] },
         environment: { CRUD_URL: 'http://crud:3000', REDIS_URL: 'redis://redis:6379', CDC_GROUPS: '[]' },
       },
       'plausible-compute': {
-        build: { additional_contexts: { 'plausible-risingwave': 'service:plausible-risingwave', 'compute-image': 'docker-image://compute' } },
+        build: { additional_contexts: { 'plausible-risingwave': 'service:plausible-risingwave', 'plausible-rill': 'service:plausible-rill', 'compute-image': 'docker-image://compute' } },
         environment: { COMPUTATIONS: '[{"name":"analytics","risingwave":"/app/analytics.json"}]', DUCKSTREAM_ENGINE: 'risingwave', RISINGWAVE_URL: 'http://risingwave:4566' },
-        depends_on: { 'plausible-risingwave': { condition: 'service_healthy' }, 'plausible-database': { condition: 'service_healthy' } },
+        depends_on: { 'plausible-risingwave': { condition: 'service_healthy' }, 'plausible-rill': { condition: 'service_healthy' }, 'plausible-database': { condition: 'service_healthy' } },
       },
       'plausible-database': { environment: { POSTGRES_DB: 'plausible' } },
     },
   }
   const result = snapshotCompose(model)
   assert.equal(result.services['plausible-risingwave'], undefined)
+  assert.equal(result.services['plausible-rill'], undefined)
   assert.deepEqual(result.services['plausible-compute'].environment, {
     COMPUTATIONS: model.services['plausible-compute'].environment.COMPUTATIONS,
     DUCKSTREAM_ENGINE: 'duckdb-snapshot',

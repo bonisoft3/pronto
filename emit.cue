@@ -3591,6 +3591,8 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				ssr: [if S.development if s.prerender {"spa"}, s.ssr][0]
 			}
 
+			if s.streamMutationPrefix != _|_ {streamMutationPrefix: s.streamMutationPrefix}
+
 			// `label` is the default-language spelling and the whole of what an
 			// app with no catalogues carries; `key` names the word in each
 			// catalogue, which the strip reads as a screen reads one.
@@ -4696,25 +4698,19 @@ _pgrollDir: "services/database/pgroll"
 			}
 		}
 
-		// The door's tree as a release (omnishell.#Address): omnishell's tree
-		// from its runtime image, which the monorepo's switch builds from the
-		// checkout, every static placed at its URL's path, then addressed in
-		// place. The door and the renderer copy what it wrote.
+		// Placement is shared; each consumer binds and addresses its own copy.
 		if D._terminal {
-			let _served = {
-				// The release target's ICE servers, for a tree a release ships.
-				_iceServers: *null | [...]
+			let own = [for s in meta.statics if !strings.HasPrefix(s.target, "/omnishell/") {s}]
+			let runtime = [for s in D.statics if strings.HasPrefix(s.target, "/omnishell/") {s}]
+			surface: targets: "served-source": {
 				cmd: "builtin": null
 				activate: ""
-				let own = [for s in meta.statics if !strings.HasPrefix(s.target, "/omnishell/") {s}]
-				let runtime = [for s in D.statics if strings.HasPrefix(s.target, "/omnishell/") {s}]
 				srcs: globs: [for s in own {s.file}]
 				dockerfile: {
 					from: name: omnishell.#Address.image
-					// Where bayt copies the srcs, each at its path in the app.
-					workdir:   "/app"
-					finalCopy: [omnishell.#Address.tree, omnishell.#Address.scripts]
-					copy:      [{from: {name: omnishell.#RuntimeImage}, srcs: ["/"], dst: omnishell.#Address.home}]
+					workdir: "/app"
+					finalCopy: [omnishell.#Address.tree, omnishell.#Address.home]
+					copy: [{from: {name: omnishell.#RuntimeImage}, srcs: ["/"], dst: omnishell.#Address.home}]
 					let place = [for s in list.Concat([runtime, own]) {
 						let source = [
 							if strings.HasPrefix(s.target, "/omnishell/") {"\(omnishell.#Address.home)/\(strings.TrimPrefix(s.target, "/omnishell/"))"},
@@ -4726,18 +4722,35 @@ _pgrollDir: "services/database/pgroll"
 						][0]
 						"install -D -m 644 '\(source)' '\(omnishell.#Address.tree)\(url)'"
 					}]
-					let ice = [if _iceServers != null {" --ice-servers '\(json.Marshal(_iceServers))'"}, ""][0]
-					let doorFrames = (#doorFrames & {vendored: D.code.capabilities.vendored, app: D.code.meta.name}).out
-					let frames = [if len(doorFrames) > 0 {" --frames '\(json.Marshal(doorFrames))'"}, ""][0]
-
-					// The tree a container door serves carries each door hatch's
-					// public attributes, rewritten before it is addressed; one no
-					// document carries stops the build.
+					let separator = [if len(strings.Join(place, "; ")) > 60000 {"; \\\n  "}, "; "][0]
+					epilogue: ["RUN set -e; \(strings.Join(place, separator))"]
+				}
+				compose: manual: true
+			}
+			let _served = {
+				_iceServers: *null | [...]
+				cmd: "builtin": null
+				activate: ""
+				deps: [":served-source:outs"]
+				dockerfile: {
+					from: name: omnishell.#Address.image
+					workdir: "/app"
+					finalCopy: [omnishell.#Address.tree, omnishell.#Address.scripts]
+					copy: [for dir in [omnishell.#Address.tree, omnishell.#Address.home] {{from: {ref: ":served-source"}, srcs: ["\(dir)/"], dst: "\(dir)/"}}]
+					let request = omnishell.#PreparationRequest & {
+						operation: "finalize"
+						tree: omnishell.#Address.tree
+						scripts: omnishell.#Address.scripts
+						binding: {
+							frames: (#doorFrames & {vendored: D.code.capabilities.vendored, app: D.code.meta.name}).out
+							if _iceServers != null {iceServers: _iceServers}
+						}
+					}
+					let quoted = strings.Replace(json.Marshal(request), "'", "'\\''", -1)
 					let doors = [for hn, h in D.code.capabilities.hatches if h.door != _|_ for k, v in h.door.publicAttributes {
 						"find '\(omnishell.#Address.tree)' -name '*.html' -exec sed -i -E 's/([[:space:]])\(k)=\"[^\"]*\"/\\1\(k)=\"\(v)\"/g' {} +; grep -rqE '[[:space:]]\(k)=\"\(v)\"' '\(omnishell.#Address.tree)' --include='*.html' || { echo 'no document carries \(k) for door hatch \(hn)' >&2; exit 1; }; "
 					}]
-					let separator = [if len(strings.Join(place, "; ")) > 60000 {"; \\\n  "}, "; "][0]
-					epilogue: ["RUN set -e; \(strings.Join(place, separator)); \(strings.Join(doors, ""))\(omnishell.#Address.cache) && \(omnishell.#Address.run)\(ice)\(frames)"]
+					epilogue: ["RUN set -e; \(strings.Join(doors, ""))printf '%s' '\(quoted)' > \(omnishell.#Address.request); \(omnishell.#Address.cache) && \(omnishell.#Address.run)"]
 				}
 				compose: {}
 			}
@@ -4772,7 +4785,12 @@ _pgrollDir: "services/database/pgroll"
 					launch: compose: depends_on: "seed-blobs": {condition: "service_completed_successfully"}
 				}
 			}
-			meta: served: {ref: ":served", tree: omnishell.#Address.tree, scripts: omnishell.#Address.scripts}
+			meta: served: {
+				frames: (#doorFrames & {vendored: D.code.capabilities.vendored, app: D.code.meta.name}).out
+				ref: ":served", tree: omnishell.#Address.tree, scripts: omnishell.#Address.scripts
+				inputs: list.Concat([runtime, own])
+				attributes: [for hn, h in D.code.capabilities.hatches if h.door != _|_ for k, v in h.door.publicAttributes {{name: k, value: v, hatch: hn}}]
+			}
 			// The tree a container target's door serves: the door's, with the
 			// target's ICE servers. release@docker's image copies it
 			// (builders/bayt.cue); gcp and k8s bake the door over it
@@ -5928,7 +5946,6 @@ _pgrollDir: "services/database/pgroll"
 		/* A screen arriving on the navigation stack; the one it replaces is
 		   hidden at once — overlapping two live screens would need a stacking
 		   layout the terminal does not own. */
-		.shell-screen { transition: opacity var(--motion-fast) var(--motion-ease); }
 		.shell-screen[data-entering] { opacity: 0; }
 
 		/* The login ceremony — the one full surface the terminal renders,

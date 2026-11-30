@@ -133,6 +133,7 @@ export async function compileMechaReducer(
   // Schema, protocol marker and SES guard survive function replacement in live databases.
   const schema = `hybrid_${spec.name}`;
   const body = `
+"use strict";
 if (!globalThis.__prontoHybridSES) {
   ${terminal.ses}
   lockdown({errorTaming: 'unsafe'});

@@ -236,27 +236,32 @@ import (
 		  let omni_dir = ($served_dir | path join "omnishell")
 		  let scripts_out = ($caddy_dir | path join "release-scripts")
 		  mkdir $tree_dir $caddy_dir $srv_dir
-		  let ep = (open .bayt/bayt.served.json | get dockerfile.epilogue.0)
-		  $ep | parse -r 'install -D -m 644 \\x27(?<src>[^\\x27]+)\\x27 \\x27(?<dst>[^\\x27]+)\\x27' | each {|p|
-		    let s = (if ($p.src | str starts-with "\(omnishell.#Address.home)/") { ($omnishell | path join ($p.src | str replace "\(omnishell.#Address.home)/" "")) } else { ($p.src | str replace "/app/" "") })
-		    let d = ($tree_dir | path join ($p.dst | str replace "\(omnishell.#Address.tree)/" ""))
-		    mkdir ($d | path dirname)
-		    cp -f $s $d
+		  let serving = (open .bayt/serving.json)
+		  if $serving.version != 1 { error make {msg: "unsupported serving input version"} }
+		  $serving.inputs | each {|p|
+		    let runtime = ($p.target | str starts-with "/omnishell/")
+		    let source = (if $runtime { ($omnishell | path join ($p.target | str replace "/omnishell/" "")) } else { $p.file })
+		    let target = ($p.target | str replace -r '^/srv/' '' | str trim --left --char '/')
+		    let dest = ($tree_dir | path join $target)
+		    mkdir ($dest | path dirname)
+		    cp -f $source $dest
 		  } | ignore
-		  for d in ($ep | parse -r 'grep -rqE \\x27\\[\\[:space:\\]\\](?<k>[^=]+)=\\x22(?<v>[^\\x22]*)\\x22\\x27 \\x27[^\\x27]+\\x27 --include=\\x27\\*\\.html\\x27 \\|\\| \\{ echo \\x27(?<msg>[^\\x27]+)\\x27') {
+		  for d in $serving.attributes {
 		    mut matched = false
 		    for f in (glob ($tree_dir | path join "**/*.html" | str replace -a (char -u 5c) "/")) {
 		      let raw = (open --raw $f)
-		      let pat = ('(\\s' + $d.k + '=)\\x22[^\\x22]*\\x22')
-		      let rep = ('$1' + (char dquote) + $d.v + (char dquote))
+		      let pat = ('(\\s' + $d.name + '=)\\x22[^\\x22]*\\x22')
+		      let rep = ('$1' + (char dquote) + $d.value + (char dquote))
 		      let next = ($raw | str replace -a -r $pat $rep)
 		      if $next != $raw { $next | save --raw -f $f }
-		      if ($next =~ ('[\\s]' + $d.k + '=' + (char dquote) + $d.v + (char dquote))) { $matched = true }
+		      if ($next =~ ('[\\s]' + $d.name + '=' + (char dquote) + $d.value + (char dquote))) { $matched = true }
 		    }
-		    if not $matched { error make { msg: $d.msg } }
+		    if not $matched { error make { msg: $"no document carries ($d.name) for door hatch ($d.hatch)" } }
 		  }
-		  let frames = ($ep | parse -r '--frames \\x27(?<f>[^\\x27]+)\\x27' | get f)
-		  ^mise x -- deno run --config ($omnishell | path join "server/deno.json") $"--allow-read=($tree_dir)" $"--allow-write=($tree_dir),($scripts_out)" ($omnishell | path join "server/address.ts") $tree_dir $scripts_out ...($frames | each {|f| ["--frames" $f] } | flatten)
+		  let request = ($served_dir | path join "prepare-request.json")
+		  let result = ($served_dir | path join "prepare-result.json")
+		  {version: 1, operation: 'finalize', tree: $tree_dir, scripts: $scripts_out, binding: {frames: $serving.frames}} | to json | save -f $request
+		  ^mise x -- deno run --frozen --lock ($omnishell | path join "server/deno.lock") --config ($omnishell | path join "server/deno.json") --allow-read --allow-write ($omnishell | path join "server/prepare.ts") --request $request --result $result
 		  glob ($tree_dir | path join "*" | str replace -a (char -u 5c) "/") | each {|item| cp -rf $item $srv_dir } | ignore
 		  if (($tree_dir | path join "omnishell") | path exists) { cp -rf ($tree_dir | path join "omnishell") $omni_dir }
 		  for rdir in [$srv_dir $omni_dir] {
@@ -645,6 +650,9 @@ import (
 	}
 
 	project: core.#project & sayt.gate & {
+		if B.cluster.meta.served != _|_ {
+			files: "serving.json": {version: 1, inputs: B.cluster.meta.served.inputs, attributes: B.cluster.meta.served.attributes, frames: B.cluster.meta.served.frames}
+		}
 		files: "presentation.json": {
 			dockerfile: """
 				FROM \(B.cluster.surface.targets.caddy.dockerfile.from.name) AS caddy
@@ -1132,6 +1140,7 @@ import (
 				// The appliance runs the airlock as the compose stack does: the
 				// same images' contents as processes beside the database, one
 				// address (127.0.0.1) under each service's compose name.
+				let _renders = B.cluster.surface.targets.render != _|_
 				let _effects = len(B.cluster.state.effects) > 0
 				let _ai = _effects && (len([for e in B.cluster.state.effects if e.ai != _|_ {e}]) > 0 || B.cluster.capabilities.ai != _|_)
 				let _bridges = [for b in B.cluster.state.bridges if list.Contains(b.targets, "docker") {b}]
@@ -1226,7 +1235,19 @@ import (
 							redis: command: (_command & {literal: true, args: ["sh", "-c", "mkdir -p /var/lib/redis && exec redis-server --port \"$REDIS_PORT\" --save '' --appendonly yes --appendfsync always --aof-load-corrupt-tail-max-size 65536 --maxmemory \"${REDIS_MAXMEMORY:-256mb}\" --maxmemory-policy noeviction --dir /var/lib/redis"]}).out
 						}
 						electric: {
+							readiness_probe: _ready & {exec: command: "httpcheck http://127.0.0.1:3002/v1/health"}
 							command: (_command & {args: ["sh", "-c", "set -eu; lost=$$(psql \"\(_db)\" -XAt -v ON_ERROR_STOP=1 -c \"SELECT 1 FROM pg_replication_slots WHERE slot_name = 'electric_slot_default' AND wal_status = 'lost';\"); if [ \"$$lost\" = \"1\" ]; then echo 'electric: slot electric_slot_default was lost; dropping it and clearing shape storage to rebuild' >&2; psql \"\(_db)\" -X -v ON_ERROR_STOP=1 -c \"SELECT pg_drop_replication_slot('electric_slot_default');\"; rm -rf \"${PGDATA:-/var/lib/pgsql/data}/electric\"; fi; exec env \"DATABASE_URL=postgresql://electric:${ELECTRIC_PASSWORD:-dev-electric-password}@127.0.0.1:5432/${POSTGRES_DB:-\(B.meta.app)}?sslmode=disable\" \"ELECTRIC_SECRET=${ELECTRIC_SECRET:-dev-electric-secret}\" ELECTRIC_MANUAL_TABLE_PUBLISHING=true ELECTRIC_PORT=3002 \"ELECTRIC_STORAGE_DIR=${PGDATA:-/var/lib/pgsql/data}/electric\" LD_LIBRARY_PATH=/electric-libs ELIXIR_ERL_OPTIONS=+fnu /electric-app/bin/entrypoint start"]}).out
+						}
+						// Large subset predicates exceed Bandit's HTTP/1 request line bound.
+						caddy: environment: ["PRONTO_UPSTREAM_ELECTRIC=h2c://127.0.0.1:3002", if _renders {"PRONTO_UPSTREAM_RENDER=127.0.0.1:8090"}]
+						if _renders {
+							render: {
+								command: (_command & {literal: true, args: ["sh", "-c", "exec /usr/local/bin/render-deno \(omnishell.#Render.serveArgs)"]}).out
+								working_dir: omnishell.#Render.workdir
+								shutdown: {signal: 15, timeout_seconds: 3}
+								environment: ["DENO_DIR=/render-deno-dir", "ENTRY=/render/entry.html", "PORT=8090", "DOOR=http://127.0.0.1:${PORT:-8080}"]
+								readiness_probe: _ready & {exec: command: "httpcheck http://127.0.0.1:8090/health"}
+							}
 						}
 						if _effects {
 							"airlock-upgrade": {
@@ -1384,6 +1405,7 @@ import (
 						// Image-only: these images keep their files outside the
 						// monorepo tree, which a workdir dependency copies.
 						if B.cluster.meta.served != _|_ {[":served-release:outs"]},
+						if _renders {[":render:outs"]},
 						if B.cluster.capabilities.auth {[":auth:outs"]},
 						if _effects {[":airlock:outs", ":airlock-mesh:outs", ":airlock-upgrade:outs"]},
 						if _capture {[":mesh-events:outs", ":conduit:outs"]},
@@ -1449,6 +1471,7 @@ import (
 							if _pgroll != _|_ {[
 								{from: {ref: ":\(_pgroll.target)"}, srcs: [_pgroll.dir], dst: _pgroll.dir},
 								{from: {ref: ":\(_pgroll.target)"}, srcs: ["/migrate.sh"], dst: "/migrate.sh"},
+								{from: {ref: ":\(_pgroll.target)"}, srcs: ["/pgroll-history.sql"], dst: "/pgroll-history.sql"},
 								{from: {ref: ":\(_pgroll.target)"}, srcs: ["/usr/local/bin/pgroll"], dst: "/usr/local/bin/pgroll"},
 							]},
 							// The airlock's own Deno and cache, apart from auth's, the
@@ -1473,9 +1496,7 @@ import (
 								{from: {ref: ":mesh-events"}, srcs: ["/dapr/components/"], dst: "/mesh-events/dapr/components/"},
 								{from: {ref: ":conduit"}, srcs: ["/app/conduit"], dst: "/usr/local/bin/conduit"},
 								{from: {ref: ":conduit"}, srcs: ["/app/connectors/"], dst: "/usr/local/bin/"},
-								// The pipelines alone: the app's own docker/Caddyfile, which the
-								// door prefers where it is, would bring back the renderer the
-								// appliance's edited one drops.
+								// The door uses the packaged config at /etc/caddy/Caddyfile.
 								{srcs: ["docker/*.yaml"], dst: "docker/"},
 							]},
 							if _streams {[
@@ -1507,12 +1528,18 @@ import (
 									{from: {ref: ":risingwave"}, srcs: ["/lib/*-linux-gnu/libpython3.12.so.1*", "/lib/*-linux-gnu/libexpat.so.1*"], dst: "/risingwave/lib/"},
 									{from: {ref: ":risingwave"}, srcs: ["/usr/lib/jvm/java-21-openjdk-*/bin"], dst: "/risingwave/jre/bin"},
 									{from: {ref: ":risingwave"}, srcs: ["/usr/lib/jvm/java-21-openjdk-*/conf"], dst: "/risingwave/jre/conf"},
-									{from: {ref: ":risingwave"}, srcs: ["/usr/lib/jvm/java-21-openjdk-*/lib"], dst: "/risingwave/jre/lib"},
+									{from: {ref: ":risingwave"}, srcs: ["/usr/lib/jvm/java-21-openjdk-*/lib"], exclude: ["**/src.zip"], dst: "/risingwave/jre/lib"},
 									{from: {ref: ":risingwave"}, srcs: ["/etc/java-21-openjdk"], dst: "/etc/java-21-openjdk"},
 									{from: {ref: ":risingwave"}, srcs: ["/etc/ssl/certs/java"], dst: "/etc/ssl/certs/java"},
 								]},
 								[for f in _computed {srcs: [f], dst: f}],
 							])},
+							if _renders {[
+								{from: {ref: ":render"}, srcs: ["/usr/bin/deno"], dst: "/usr/local/bin/render-deno"},
+								{from: {ref: ":render"}, srcs: ["/deno-dir"], dst: "/render-deno-dir"},
+								{from: {ref: ":render"}, srcs: ["/render/plugins"], dst: "/render/plugins"},
+								{from: {ref: ":served-release"}, srcs: ["/served/shell/index.html"], dst: "/render/entry.html"},
+							]},
 							// The lake writer, with its own Deno, cache and installed
 							// extensions, and Vector with the config its image holds.
 							if _events {[
@@ -1557,7 +1584,7 @@ import (
 							if _risingwave {[
 								"ENV DUCKSTREAM_ENGINE=risingwave",
 								"ENV RISINGWAVE_URL=http://risingwave:4566",
-								#"RUN printf '%s\n' '#!/bin/sh' 'set -eu' 'dir="${COMPUTE_STATE_DIR:-/var/lib/duckstream}/risingwave"' 'mkdir -p "$dir/state_store"' 'printf "%s\n" "[meta]" "full_gc_interval_sec = 60" "vacuum_interval_sec = 15" "gc_history_retention_time_sec = 0" "clean_all_foreground_jobs_on_recovery = true" "" "[meta.developer]" "actor_cnt_per_worker_parallelism_soft_limit = 1000" "actor_cnt_per_worker_parallelism_hard_limit = 4000" "" "[streaming]" "in_flight_barrier_nums = 256" "" "[streaming.developer]" "enable_snapshot_backfill = false" "" "[storage]" "shared_buffer_min_batch_flush_size_mb = 32" > "$dir/risingwave.toml"' 'compute_mem="${RISINGWAVE_MEMORY_BYTES:-1342177280}"' 'parallelism="${RISINGWAVE_PARALLELISM:-2}"' 'exec /risingwave/bin/risingwave standalone --config-path "$dir/risingwave.toml" \' '  --meta-opts="--listen-addr 127.0.0.1:5690 --advertise-addr 127.0.0.1:5690 --backend sqlite --sql-endpoint $dir/metadata.db --state-store hummock+fs://$dir/state_store --data-directory hummock_001" \' '  --compute-opts="--listen-addr 127.0.0.1:5688 --meta-address http://127.0.0.1:5690 --total-memory-bytes $compute_mem --role both --parallelism $parallelism" \' '  --frontend-opts="--listen-addr 0.0.0.0:4566 --meta-addr http://127.0.0.1:5690 --frontend-total-memory-bytes 268435456" \' '  --compactor-opts="--listen-addr 127.0.0.1:6660 --meta-address http://127.0.0.1:5690 --compactor-total-memory-bytes 1073741824 --compactor-meta-cache-memory-bytes 67108864"' > /usr/local/bin/appliance-risingwave.sh && chmod 755 /usr/local/bin/appliance-risingwave.sh"#,
+								#"RUN printf '%s\n' '#!/bin/sh' 'set -eu' 'dir="${COMPUTE_STATE_DIR:-/var/lib/duckstream}/risingwave"' 'mkdir -p "$dir/state_store"' 'printf "%s\n" "[meta]" "full_gc_interval_sec = 60" "vacuum_interval_sec = 15" "gc_history_retention_time_sec = 0" "clean_all_foreground_jobs_on_recovery = false" "" "[meta.developer]" "actor_cnt_per_worker_parallelism_soft_limit = 1000" "actor_cnt_per_worker_parallelism_hard_limit = 4000" "" "[streaming]" "in_flight_barrier_nums = 256" "" "[streaming.developer]" "enable_snapshot_backfill = false" "" "[storage]" "shared_buffer_min_batch_flush_size_mb = 32" > "$dir/risingwave.toml"' 'compute_mem="${RISINGWAVE_MEMORY_BYTES:-1342177280}"' 'parallelism="${RISINGWAVE_PARALLELISM:-2}"' 'exec /risingwave/bin/risingwave standalone --config-path "$dir/risingwave.toml" \' '  --meta-opts="--listen-addr 127.0.0.1:5690 --advertise-addr 127.0.0.1:5690 --backend sqlite --sql-endpoint $dir/metadata.db --state-store hummock+fs://$dir/state_store --data-directory hummock_001" \' '  --compute-opts="--listen-addr 127.0.0.1:5688 --meta-address http://127.0.0.1:5690 --total-memory-bytes $compute_mem --role both --parallelism $parallelism" \' '  --frontend-opts="--listen-addr 0.0.0.0:4566 --meta-addr http://127.0.0.1:5690 --frontend-total-memory-bytes 268435456" \' '  --compactor-opts="--listen-addr 127.0.0.1:6660 --meta-address http://127.0.0.1:5690 --compactor-total-memory-bytes 1073741824 --compactor-meta-cache-memory-bytes 67108864"' > /usr/local/bin/appliance-risingwave.sh && chmod 755 /usr/local/bin/appliance-risingwave.sh"#,
 							]},
 							if _capture {[
 								"ENV MECHA_MESH_DIR=/mesh-events",
@@ -1575,14 +1602,13 @@ import (
 								"ENV CRUD_HTTP_PORT=3000",
 								"ENV CRUD_ADMIN_PORT=3001",
 								"ENV ELECTRIC_HTTP_PORT=3002",
-								"ENV PRONTO_UPSTREAM_ELECTRIC=127.0.0.1:3002",
+								"ENV PRONTO_UPSTREAM_ELECTRIC=h2c://127.0.0.1:3002",
 								"ENV AUTH_HTTP_PORT=9999",
 								"ENV CADDY_HTTP_PORT=8080",
 								"ENV PORT=8080",
 								"ENV ORIGIN=http://localhost:8080",
 								"ENV CADDY_TLS_HOST_PORT=8080",
-								// The door's own config, edited below: an app's docker/Caddyfile,
-								// which caddy prefers where a tree brings it, keeps the renderer.
+								// Pin the door to its packaged config.
 								"ENV CADDY_CONFIG_FILE=/etc/caddy/Caddyfile",
 								"ENV CADDY_DATA_HOME=/var/lib/caddy",
 							],
@@ -1607,9 +1633,6 @@ import (
 							// The local stack's word that it is the local stack, which the
 							// base's airlock carries for launch@host, goes from the image.
 							if _effects {#"RUN grep -v AIRLOCK_SEAL_DEV /.bayt/process-compose.yaml > /tmp/process-compose.yaml && mv /tmp/process-compose.yaml /.bayt/process-compose.yaml"#},
-							// The appliance runs no renderer: its handler goes, braces counted,
-							// since a handler holds nested blocks a line match would cut short.
-							#"RUN awk 'skip { d += gsub(/\{/, "{") - gsub(/\}/, "}"); if (d <= 0) skip = 0; next } /handle @rendered \{/ { skip = 1; d = 1; next } { print }' /etc/caddy/Caddyfile > /tmp/Caddyfile && mv /tmp/Caddyfile /etc/caddy/Caddyfile"#,
 							for e in B.cluster.state.effects if e.bridge != _|_ for b in _bridges if e.bridge == b.name {
 								let act = [if b.action != _|_ {"/actions/\(b.action)"}, ""][0]
 								let old = "http://\(b.container):\(b.port)\(act)"
@@ -1644,6 +1667,7 @@ import (
 							["/usr/local/bin/process-compose", "up", "-f", "/.bayt/process-compose.yaml"],
 							["-f", "/.bayt/process-compose.appliance.yaml"],
 							["-t=false", "--no-server", "caddy", "electric"],
+							[if _renders {"render"}],
 							[if B.cluster.capabilities.auth {"auth"}],
 							[if _effects {"airlock"}],
 							[if _capture {"conduit"}],

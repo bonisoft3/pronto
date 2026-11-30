@@ -27,7 +27,7 @@ import { encodeBase64 } from '@std/encoding/base64'
 import * as path from 'node:path'
 import { computationPackages, computationDefinitions, computationMachine, browserComputations } from './compute.ts'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { assetPaths, clusterLock, clusterPayload, clusterPins, pins } from './cluster-payload.ts'
+import { assetPaths, clusterPayload, clusterPins, pins } from './cluster-payload.ts'
 import { ASSET_FILES } from './database-assets.ts'
 
 function fail(msg: string): never {
@@ -41,7 +41,7 @@ const app = path.resolve(args.shift() ?? fail('usage: bundle.ts <appDir> --omnis
 const flags: Record<string, string> = {}
 while (args.length) {
   const flag = args.shift()!
-  if (flag === '--no-cluster') {
+  if (flag === '--no-cluster' || flag === '--update-lock') {
     flags[flag] = 'true'
   } else {
     flags[flag] = args.shift() ?? fail(`${flag} takes a value`)
@@ -52,7 +52,7 @@ const mecha = path.resolve(flags['--mecha'] ?? fail('--mecha names the mecha roo
 const base = (flags['--base'] ?? '').replace(/\/$/, '')
 if (base && !base.startsWith('/')) fail(`--base is a path from the site root, such as /truco, not ${base}`)
 const out = path.resolve(flags['--out'] ?? path.join(app, 'dist/browser'))
-for (const flag of Object.keys(flags)) if (!['--omnishell', '--mecha', '--base', '--derived', '--out', '--no-cluster', '--clock'].includes(flag)) fail(`unknown flag ${flag}`)
+for (const flag of Object.keys(flags)) if (!['--omnishell', '--mecha', '--base', '--derived', '--out', '--no-cluster', '--clock', '--update-lock'].includes(flag)) fail(`unknown flag ${flag}`)
 // A frozen archive's page runs no clock over the schedules it keeps.
 const clock = flags['--clock'] ?? 'ticker'
 if (clock !== 'ticker' && clock !== 'disabled') fail('--clock must be ticker or disabled')
@@ -215,6 +215,7 @@ const rebase = (file: string, imports: Record<string, string>) =>
     v.startsWith('.') ? String(pathToFileURL(path.resolve(path.dirname(file), v))) : v,
   ]))
 const pinsFile = clusterPins(mecha)
+const pageLock = path.join(mecha, 'packages/mecha-browser/page.lock')
 const map: { imports: Record<string, string> } = {
   imports: {
     ...rebase(pinsFile, pins(pinsFile)),
@@ -228,7 +229,6 @@ const map: { imports: Record<string, string> } = {
   },
 }
 const work = await Deno.makeTempDir({ prefix: 'bundle-' })
-const mapFile = path.join(work, 'imports.json')
 const jsFile = path.join(work, 'page.js')
 const sesFile = path.join(work, 'ses.js')
 let js: string
@@ -249,12 +249,14 @@ try {
     `export const hostDomModules = {${hatches.map((src, i) => `${JSON.stringify(src)}: h${i}`).join(', ')}}`,
   ].join('\n') + '\n')
   map.imports['pronto-bundle-hatches'] = String(pathToFileURL(hatchesFile))
-  await Deno.writeTextFile(mapFile, JSON.stringify(map))
+  const { clientEngineConfig } = await import(pathToFileURL(path.join(mecha, 'packages/client/runtime.ts')).href)
+  const config = await clientEngineConfig(work, map)
   const bundled = new Deno.Command(Deno.execPath(), {
     args: [
-      'bundle', '--no-config', '--node-modules-dir=none', '--platform', 'browser', '--format', 'esm', '--packages', 'bundle',
-      '--import-map', mapFile, '--lock', clusterLock(mecha), '--frozen', '--output', jsFile, path.join(here, 'page.ts'),
+      'bundle', '--config', config, '--platform', 'browser', '--format', 'esm', '--packages', 'bundle',
+      '--lock', pageLock, ...(flags['--update-lock'] ? [] : ['--frozen']), '--output', jsFile, path.join(here, 'page.ts'),
     ],
+    env: { DENO_NO_PACKAGE_JSON: '' },
     stdout: 'inherit',
     stderr: 'inherit',
   }).outputSync()

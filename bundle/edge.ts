@@ -1,3 +1,4 @@
+import { writePublicManifest } from './edge-release.ts'
 // Builds a pronto app's edge release into <out> (dist/cloudflare): a Worker in
 // front of mecha's edge cluster, one Durable Object running PGlite
 // (libraries/mecha/packages/mecha-edge), with the page as its static assets and
@@ -28,7 +29,7 @@ import { clusterRaster, writeEdgeRaster } from './edge-raster.ts'
 import * as path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { writeEdgeAssets, type StaticAsset } from './edge-assets.ts'
-import { addressEdgeAssets, edgeRoutingRules, realmSubdomains, releaseAddresses } from './edge-addresses.ts'
+import { addressEdgeAssets, edgeRoutingRules, realmSubdomains, prepareAssets } from './edge-addresses.ts'
 import { builtRelease, holdIceServers } from './edge-ice.ts'
 import { signInVars } from './edge-signin.ts'
 import { readAppBrand } from '../identity/brand.ts'
@@ -93,10 +94,9 @@ if ('--ssr-origin' in flags) {
   if (origin?.origin !== flags['--ssr-origin'] || origin.protocol !== 'https:') fail('--ssr-origin must be an HTTPS origin without a trailing slash')
 }
 const previousAssets = flags['--assets-from'] ? path.resolve(flags['--assets-from']) : undefined
-const addresses = await releaseAddresses(omnishell)
 // The target's, from distribution's #IceServers: the release rule names them.
-const iceServers = addresses.parseIceServers(flags['--ice-servers'] ?? fail('--ice-servers names the target\'s ICE servers'))
-if (previousAssets) addresses.separateAssetDirectories(out, previousAssets)
+const iceServers = JSON.parse(flags['--ice-servers'] ?? fail('--ice-servers names the target\'s ICE servers'))
+await prepareAssets(omnishell, { operation: 'check', tree: out, binding: { htmlSuffix: '.txt', iceServers }, ...(previousAssets ? { previous: previousAssets } : {}) })
 
 async function run(cmd: string, args: string[], cwd?: string, env?: Record<string, string>) {
   const r = await new Deno.Command(cmd, { args, cwd, env, stdout: 'inherit', stderr: 'inherit' }).output()
@@ -199,12 +199,12 @@ await Deno.writeTextFile(path.join(out, 'edge-secrets.json'), JSON.stringify([..
 // Use the same public files as the container door; the cluster stays remote.
 const publicDir = path.join(out, 'public')
 const statics = await new Deno.Command('cue', {
-  args: ['export', '.', '-e', '{statics: terminal.surface.statics, clusterStatics: cluster.meta.statics}', '--out', 'json'],
+  args: ['export', '.', '-e', 'cluster.meta.served.inputs', '--out', 'json'],
   cwd: app, stdout: 'piped', stderr: 'inherit',
 }).output()
 if (!statics.success) fail('cue export of public assets failed')
-const { statics: terminalStatics, clusterStatics } = JSON.parse(new TextDecoder().decode(statics.stdout)) as { statics: StaticAsset[]; clusterStatics: StaticAsset[] }
-await writeEdgeAssets(app, omnishell, publicDir, [...terminalStatics, ...clusterStatics])
+const inputs = JSON.parse(new TextDecoder().decode(statics.stdout)) as StaticAsset[]
+await writeEdgeAssets(app, omnishell, publicDir, inputs)
 await applyHatchAttributes(publicDir, hatches)
 let nativeBridgeBytes: Uint8Array | undefined
 if (shell.native) {
@@ -239,11 +239,8 @@ if (shell.native) {
   }
 }
 const ed25519Pkcs8B64 = Deno.env.get('NATIVE_MANIFEST_ED25519_PKCS8')?.trim() ?? ''
-const ed25519PrivateKey = ed25519Pkcs8B64
-  ? Uint8Array.from(atob(ed25519Pkcs8B64.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0))
-  : undefined
-const hints = await addressEdgeAssets(addresses, publicDir, { previous: retainedFrom, iceServers, domain: domain || undefined, nativeBridge: nativeBridgeBytes, ed25519PrivateKey })
-if (tempRetained) await Deno.remove(tempRetained, { recursive: true }).catch(() => {})
+const hints = await addressEdgeAssets(omnishell, publicDir, { previous: retainedFrom, iceServers, domain: domain || undefined, nativeBridge: nativeBridgeBytes ? [...new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(nativeBridgeBytes)))].map(n => n.toString(16).padStart(2, "0")).join("") : undefined, ed25519Pkcs8: ed25519Pkcs8B64 || undefined })
+if (tempRetained) await Deno.remove(tempRetained, { recursive: true })
 await holdIceServers(builtRelease(publicDir), iceServers, publicDir)
 await Deno.writeTextFile(path.join(out, 'src/hints.json'), JSON.stringify(hints))
 
@@ -338,6 +335,7 @@ if (!clustered) {
     ...blobBindings,
     ...(customDomains ? { routes: customDomains } : { workers_dev: true }),
   }, null, 2) + '\n')
+  await writePublicManifest(out)
   console.error(`edge: ${out}`)
   Deno.exit(0)
 }
@@ -481,4 +479,5 @@ if (withEffects) {
   const airlock = await writeEdgeDispatcher(out, mecha, app, shell.ai, conversions)
   console.error(`edge: dispatcher ${airlock.queue}`)
 }
+await writePublicManifest(out)
 console.error(`edge: ${out}`)

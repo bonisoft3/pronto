@@ -51,7 +51,7 @@ Deno.test('buildNativeApp emits an Android Gradle project and an iOS SwiftPM bun
     assert.ok(androidManifest.includes('android:host="realworld.bonisoft3.com"'))
     assert.ok(androidManifest.includes('android:pathPrefix="/return"'))
 
-    // Verify pre-seeded SQLite statements execute cleanly and populate pronto-entries-v1 and pronto-addressed-v1.
+    // Verify pre-seeded SQLite statements execute cleanly and populate pronto-entries-v2 and pronto-addressed-v1.
     const cacheSql = await Deno.readTextFile(path.join(androidOut, 'app/src/main/assets/seed-cache.sql'))
     const derivedSql = await Deno.readTextFile(path.join(androidOut, 'app/src/main/assets/derived.sql'))
     const sqlite = new DatabaseSync(':memory:')
@@ -59,7 +59,7 @@ Deno.test('buildNativeApp emits an Android Gradle project and an iOS SwiftPM bun
     sqlite.exec(derivedSql)
 
     const entryRow = sqlite
-      .prepare("SELECT body FROM omnishell_http_cache WHERE cache_name = 'pronto-entries-v1' AND pathname = '/'")
+      .prepare("SELECT body FROM omnishell_http_cache WHERE cache_name = 'pronto-entries-v2' AND pathname = '/'")
       .get() as { body: string } | undefined
     assert.ok(entryRow?.body.includes('<meta name="pronto-kept">'))
     assert.ok(entryRow?.body.includes(`data-signature="${androidRes.signatureBase64}"`))

@@ -199,13 +199,13 @@ type Compose = { services: Record<string, Service>; [key: string]: unknown }
 
 export function snapshotCompose(model: Compose): Compose {
   const snapshot = structuredClone(model)
-  const risingwave = Object.keys(snapshot.services).filter((name) => name.endsWith('-risingwave'))
-  for (const name of risingwave) delete snapshot.services[name]
+  const dropped = Object.keys(snapshot.services).filter((name) => name.endsWith('-risingwave') || name.endsWith('-rill'))
+  for (const name of dropped) delete snapshot.services[name]
   const hasComputations = Object.entries(snapshot.services).some(([name, service]) => name.endsWith('-compute') && Boolean(service.environment?.COMPUTATIONS))
   for (const [name, service] of Object.entries(snapshot.services)) {
-    for (const dependency of risingwave) if (service.depends_on) delete service.depends_on[dependency]
+    for (const dependency of dropped) if (service.depends_on) delete service.depends_on[dependency]
     for (const [context, source] of Object.entries(service.build?.additional_contexts ?? {})) {
-      if (risingwave.some((name) => source === `service:${name}`)) delete service.build!.additional_contexts![context]
+      if (dropped.some((name) => source === `service:${name}`)) delete service.build!.additional_contexts![context]
     }
     if (name.endsWith('-compute') && service.environment?.COMPUTATIONS) {
       service.environment.DUCKSTREAM_ENGINE = 'duckdb-snapshot'

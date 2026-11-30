@@ -11,7 +11,7 @@ _snapshotStream: {
 	src:        "computations/metrics.js"
 	risingwave: "computations/metrics.risingwave.json"
 	sources: {
-		traffic: {entities: ["Profile"], read: "snapshot"}
+		traffic:  {entities: ["Profile"], read: "snapshot"}
 		repeated: {entities: ["Profile"], read: "snapshot"}
 	}
 	sinks: {
@@ -23,20 +23,20 @@ _streamed: _code & {
 		entities: Metric: {
 			table:      "metric"
 			durability: "offline"
-			fields: [{name: "id", type: "string", pk: true}, {name: "count", type: "int64"}]
+			fields:     [{name: "id", type: "string", pk: true}, {name: "count", type: "int64"}]
 		}
 		duckstreams: metrics: _snapshotStream
 	}
 }
-_streamCluster: (pronto.#DefaultCluster & {code: _streamed, statics: []}).out
-_streamConfig:         json.Unmarshal(_streamCluster.surface.targets.compute.compose.environment.COMPUTATIONS)
-streamHasOneRuntime:   len(_streamConfig) & 1
-streamUsesNativeStage: _streamConfig[0].file & "/app/computations/emit-metrics.js"
+_streamCluster:               (pronto.#DefaultCluster & {code: _streamed, statics: []}).out
+_streamConfig:                json.Unmarshal(_streamCluster.surface.targets.compute.compose.environment.COMPUTATIONS)
+streamHasOneRuntime:          len(_streamConfig) & 1
+streamUsesNativeStage:        _streamConfig[0].file & "/app/computations/emit-metrics.js"
 streamCapturesDistinctTables: _streamConfig[0].declaredReads & ["profile"]
-streamPublishesNamedEntity: _streamConfig[0].to & ["metric"]
-streamCarriesReplace: _streamConfig[0].sinkWrites.metric & "replace"
-streamTypesOwnedRows: _streamConfig[0].sinkTypes.metric & [{name: "id", type: "string", required: true}, {name: "count", type: "int64", required: true}]
-streamUsesExistingWriter: _streamed.state.entities.Metric.writers & [{by: "metrics", kind: "computation", ops: ["upsert"]}]
+streamPublishesNamedEntity:   _streamConfig[0].to & ["metric"]
+streamCarriesReplace:         _streamConfig[0].sinkWrites.metric & "replace"
+streamTypesOwnedRows:         _streamConfig[0].sinkTypes.metric & [{name: "id", type: "string", required: true}, {name: "count", type: "int64", required: true}]
+streamUsesExistingWriter:     _streamed.state.entities.Metric.writers & [{by: "metrics", kind: "computation", ops: ["upsert"]}]
 streamRejectsChanges: ((pronto.#DuckStreamPipeline & {
 	for k, v in _snapshotStream if k != "sources" {(k): v}
 	sources: traffic: {entities: ["Profile"], read: "changes"}
@@ -53,7 +53,8 @@ streamRejectsSplitTransaction: ((_streamed & {state: duckstreams: metrics: sinks
 
 streamCarriesRisingwave:    _streamConfig[0].risingwave & "/app/computations/emit-metrics.risingwave.json"
 streamDefaultsToRisingwave: _streamCluster.surface.targets.compute.compose.environment.DUCKSTREAM_ENGINE & "${DUCKSTREAM_ENGINE:-risingwave}"
-streamMountsNoVolumes:      (_streamCluster.surface.targets.compute.compose.volumes == _|_) & true
+streamMountsState:          _streamCluster.surface.targets.compute.compose.volumes & ["/state"]
+streamUsesMountedState:     _streamCluster.surface.targets.compute.compose.environment.COMPUTE_STATE_DIR & "/state"
 _snapshotCluster:           _streamCluster & {state: duckstreamEngine: "duckdb-snapshot"}
 streamSelectsSnapshot:      _snapshotCluster.surface.targets.compute.compose.environment.DUCKSTREAM_ENGINE & "${DUCKSTREAM_ENGINE:-duckdb-snapshot}"
 
@@ -64,6 +65,6 @@ _upserted: _code & {
 		sinks: counts: {entity: "Metric", write: "upsert", version: "latest", transaction: "metrics"}
 	}
 }
-_upsertCluster: (pronto.#DefaultCluster & {code: _upserted, statics: []}).out
-_upsertConfig: json.Unmarshal(_upsertCluster.surface.targets.compute.compose.environment.COMPUTATIONS)
+_upsertCluster:      (pronto.#DefaultCluster & {code: _upserted, statics: []}).out
+_upsertConfig:       json.Unmarshal(_upsertCluster.surface.targets.compute.compose.environment.COMPUTATIONS)
 streamCarriesUpsert: _upsertConfig[0].sinkWrites.metric & "upsert"

@@ -3,12 +3,12 @@ import assert from 'node:assert/strict'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseHTML } from 'npm:linkedom@0.18.4'
-import { addressEdgeAssets, edgeRoutingRules, releaseAddresses } from './edge-addresses.ts'
+import { addressEdgeAssets, edgeRoutingRules, prepareAssets } from './edge-addresses.ts'
 import { builtRelease, deployedRelease, holdIceServers, releasedIceServers } from './edge-ice.ts'
 import { edgeHints } from './edge-hints.ts'
 import { acceptedLanguages, routeAt } from '../../omnishell/interpreter/fragment.js'
 
-const addresses = await releaseAddresses(fileURLToPath(new URL('../../omnishell', import.meta.url)))
+const omnishell = fileURLToPath(new URL('../../omnishell', import.meta.url))
 
 const stun = [{ urls: 'stun:stun.example:3478' }]
 
@@ -29,7 +29,7 @@ async function fixture(changed = false, previous?: string, presenter?: { policy:
     'shell/a.js': 'import "./boot.js"; export const value = ' + (changed ? '2;' : '1;'),
     'shell/unused.js': 'export const unused = true;',
     'shell/shell.json': JSON.stringify(cfg),
-    'shell/screens/team.html': '<h1>Team</h1><template data-item><a data-route="other">Other</a></template>',
+    'shell/screens/team.html': '<h1>Team</h1><div data-live="team"><template data-item><a data-route="other">Other</a><div data-live="player" data-filter="team_id=eq.{id}"></div></template></div>',
     'shell/screens/team.css': '@import url("shared/base.css");',
     'shell/shared/base.css': '/* url(missing.svg) */ body { background: url("./ball.svg#ball"); mask: url("./a space.svg"); background-image: url("blob:https://release.invalid/456"); cursor: url("urn:isbn:0451450523"); }',
     'shell/shared/ball.svg': '<svg/>',
@@ -48,7 +48,7 @@ async function fixture(changed = false, previous?: string, presenter?: { policy:
     await Deno.writeTextFile(path.join(out, name), body)
   }
   try {
-    const hints = await addressEdgeAssets(addresses, out, { previous, iceServers: stun, domain })
+    const hints = await addressEdgeAssets(omnishell, out, { previous, iceServers: stun, domain })
     const { document } = parseHTML(await Deno.readTextFile(path.join(out, 'index.html')))
     const map = document.getElementById('pronto-assets')!.textContent!
     const imports = JSON.parse(map).imports as Record<string, string>
@@ -191,7 +191,7 @@ Deno.test('a deployment retains verified prior URLs for open tabs without replac
     assert.equal(await Deno.readTextFile(path.join(after.out, before.imports['/shell/a.js'])), before.files['shell/a.js'])
     assert.equal(await Deno.readTextFile(path.join(after.out, 'shell/a.js')), after.files['shell/a.js'])
     for (const dir of [after.out, path.dirname(after.out), path.join(after.out, 'public')]) {
-      assert.throws(() => addresses.separateAssetDirectories(after.out, dir), /separate directory trees/)
+      await assert.rejects(() => prepareAssets(omnishell, { operation: 'check', tree: after.out, previous: dir, binding: {} }), /separate directory trees/)
     }
     await Deno.writeTextFile(path.join(before.out, before.imports['/shell/a.js']), 'corrupt')
     await assert.rejects(() => fixture(true, before.out), /identity mismatch/)
@@ -287,4 +287,21 @@ Deno.test('the clustered entry omits shell preload Link headers on /shell/units/
   assert.equal(guard.test('/auth/oidc/google/button'), true)
   assert.equal(guard.test('/camera'), false)
   assert.equal(guard.test('/gallery'), false)
+})
+
+Deno.test('Cloudflare and container finalization preserve asset layout and template suffix differences', async () => {
+  const edge = await fixture()
+  const container = await Deno.makeTempDir({ prefix: 'container-addresses-' })
+  try {
+    for (const [name, body] of Object.entries(edge.files)) {
+      await Deno.mkdir(path.dirname(path.join(container, name)), { recursive: true })
+      await Deno.writeTextFile(path.join(container, name), body)
+    }
+    const prepared = await prepareAssets(omnishell, { operation: 'finalize', tree: container, binding: { iceServers: stun } })
+    assert.ok(edge.imports['/shell/screens/team.html'].endsWith('.html.txt'))
+    assert.ok(prepared!.imports['/shell/screens/team.html'].endsWith('.html'))
+  } finally {
+    await Deno.remove(edge.out, { recursive: true })
+    await Deno.remove(container, { recursive: true })
+  }
 })

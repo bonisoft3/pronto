@@ -61,7 +61,7 @@ const bridged = (bridge: string) =>
   `_cluster: surface: targets: transport: {activate: "", dockerfile: {from: name: "alpine:3.22"}, compose: {}}\n`;
 
 // The appliance's own processes, as process-compose reads the overlay.
-function overlayOf(rd: Target): { processes: Record<string, { command: string; availability?: { restart?: string }; environment?: string[] }> } {
+function overlayOf(rd: Target): { processes: Record<string, { command: string; availability?: { restart?: string }; environment?: string[]; shutdown?: {signal: number; timeout_seconds: number}; readiness_probe?: {failure_threshold: number; exec?: {command: string}} }> } {
   const heredoc = rd.dockerfile.preamble.find((l) => l.includes("/.bayt/process-compose.appliance.yaml"))!;
   return parse(heredoc.split("\n").slice(1, -1).join("\n")) as never;
 }
@@ -78,6 +78,9 @@ Deno.test("the appliance runs the patched Electric with storage on the database 
   assert(rd.dockerfile.copy.some((c) => c.from?.ref === ":electric" && c.srcs[0] === "/app/" && c.dst === "/electric-app/"));
   const electric = overlayOf(rd).processes.electric;
   assertStringIncludes(electric.command, "/electric-app/bin/entrypoint");
+  // Cold Electric boot on the production appliance exceeds the host probe's 60 attempts.
+  assertEquals(electric.readiness_probe?.failure_threshold, 120);
+  assertEquals(electric.readiness_probe?.exec?.command, "httpcheck http://127.0.0.1:3002/v1/health");
   assertStringIncludes(electric.command, "ELECTRIC_STORAGE_DIR=${PGDATA:-/var/lib/pgsql/data}/electric");
   assertStringIncludes(electric.command, "DATABASE_URL=postgresql://electric:");
   assertStringIncludes(electric.command, "ELECTRIC_SECRET=${ELECTRIC_SECRET:-dev-electric-secret}");
@@ -88,7 +91,8 @@ Deno.test("the appliance runs the patched Electric with storage on the database 
   assertStringIncludes(electric.command, "pg_drop_replication_slot");
   assert(rd.dockerfile.copy.some((c) => c.from?.ref === ":electric" && c.srcs[0] === "/lib/*-linux-gnu/libtinfo.so.6*" && c.dst === "/electric-libs/"));
   assert(rd.dockerfile.cmd.includes("electric"));
-  assertStringIncludes(rd.dockerfile.preamble.join("\n"), "ENV PRONTO_UPSTREAM_ELECTRIC=127.0.0.1:3002");
+  assertStringIncludes(rd.dockerfile.preamble.join("\n"), "ENV PRONTO_UPSTREAM_ELECTRIC=h2c://127.0.0.1:3002");
+  assert(overlayOf(rd).processes.caddy.environment?.includes("PRONTO_UPSTREAM_ELECTRIC=h2c://127.0.0.1:3002"));
   assert(!rd.dockerfile.epilogue.join("\n").includes("electric-handle stub"));
 });
 
@@ -306,6 +310,7 @@ Deno.test("release-docker runs a program's computations on RisingWave", async ()
   // COMPUTATIONS) when merging a process across `-f` files.
   assertEquals(overlay.compute, undefined);
   assertStringIncludes(overlay.risingwave.command, "/usr/local/bin/appliance-risingwave.sh");
+  assert(rd.dockerfile.preamble.some((line) => line.includes("clean_all_foreground_jobs_on_recovery = false")), "appliance recovery must preserve recoverable foreground backfills");
   assert(!overlay.risingwave.command.includes("$"), "process-compose command must not rely on variable expansion");
   assert(
     rd.dockerfile.preamble.some((l) => l.includes("/usr/local/bin/appliance-risingwave.sh") && l.includes("/risingwave/bin/risingwave standalone")),
@@ -404,7 +409,7 @@ Deno.test("release-docker applies a program's forward migrations before what rea
   const rd = await releaseDocker(code);
   assert(rd.deps.includes(":migrate:outs"), `the migrate image is no dependency: ${rd.deps}`);
   const copied = rd.dockerfile.copy.map((c) => `${c.from?.ref ?? ""}${c.srcs.join(",")}>${c.dst}`);
-  for (const c of [":migrate/pgroll>/pgroll", ":migrate/migrate.sh>/migrate.sh", ":migrate/usr/local/bin/pgroll>/usr/local/bin/pgroll"]) {
+  for (const c of [":migrate/pgroll>/pgroll", ":migrate/migrate.sh>/migrate.sh", ":migrate/pgroll-history.sql>/pgroll-history.sql", ":migrate/usr/local/bin/pgroll>/usr/local/bin/pgroll"]) {
     assert(copied.includes(c), `${c} not copied: ${copied.join(" ")}`);
   }
 });
@@ -414,50 +419,30 @@ Deno.test("a program without forward migrations copies no migrate image", async 
   assert(!rd.deps.some((d) => d.startsWith(":migrate")), `${rd.deps}`);
 });
 
-// The appliance drops the renderer's handler. Cut at the
-// first line that closed any block, both left golaberto's Caddyfile unbalanced:
-// "unrecognized directive: :8080".
-Deno.test("the appliance's Caddyfile edits keep its blocks balanced, and the image validates it", async () => {
-  const rd = await releaseDocker(paymentProgram().replace("targets: []", 'targets: ["docker"]'));
-  const edits = rd.dockerfile.epilogue.filter((l) => l.includes("/etc/caddy/Caddyfile") && l.startsWith("RUN awk"));
-  assertEquals(edits.length, 1, edits.join("\n"));
-  assertStringIncludes(rd.dockerfile.epilogue.join("\n"), "RUN ELECTRIC_SECRET=validation-only caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile");
-  const dir = await Deno.makeTempDir();
-  const nested = [
-    "(app) {",
-    "  route {",
-    "    handle /electric/* {",
-    "      reverse_proxy {$UP:electric:3000} {",
-    "        header_up X-A b",
-    "      }",
-    "    }",
-    "    handle @rendered {",
-    "      reverse_proxy {$R:render:8090} {",
-    "        import bounded-render",
-    "      }",
-    "    }",
-    "    handle {",
-    "      file_server",
-    "    }",
-    "  }",
-    "}",
-    ":{$PORT:8080} {",
-    "  import app",
-    "}",
-    "",
-  ].join("\n");
-  await Deno.writeTextFile(`${dir}/Caddyfile`, nested);
-  for (const e of edits) {
-    const sh = e.slice(4).replaceAll("/etc/caddy/Caddyfile", `${dir}/Caddyfile`).replaceAll("/tmp/Caddyfile", `${dir}/Caddyfile.tmp`).replaceAll("/etc/caddy/", `${dir}/`);
-    const r = await new Deno.Command("sh", { args: ["-c", sh] }).output();
-    assert(r.success, new TextDecoder().decode(r.stderr));
-  }
-  const out = await Deno.readTextFile(`${dir}/Caddyfile`);
-  const depth = [...out].reduce((d, c) => d + (c === "{" ? 1 : c === "}" ? -1 : 0), 0);
-  assertEquals(depth, 0, out);
-  assert(!out.includes("handle @rendered"), out);
-  assertStringIncludes(out, "reverse_proxy {$UP:electric:3000}");
-  assertStringIncludes(out, "    handle {\n      file_server\n    }\n  }\n}\n:{$PORT:8080} {\n  import app\n}");
+Deno.test("appliances preserve SSR routes and package the renderer only when declared", async () => {
+  const code = paymentProgram().replace("targets: []", 'targets: ["docker"]');
+  const plain = await releaseDocker(code);
+  assert(!plain.deps.includes(":render:outs"));
+  assert(!plain.dockerfile.cmd.includes("render"));
+  const rd = await releaseDocker(code + '\n_cluster: surface: targets: render: {activate: "", dockerfile: {from: name: "fixture"}, compose: {}}\n');
+  assert(rd.deps.includes(":render:outs"));
+  assert(rd.dockerfile.cmd.includes("render"));
+  assert(rd.dockerfile.copy.some((c) => c.from?.ref === ":served-release" && c.dst === "/render/entry.html"));
+  assert(!rd.dockerfile.epilogue.some((l) => l.includes("RUN awk")));
+  assertStringIncludes(rd.dockerfile.epilogue.join("\n"), "caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile");
+  const processes = overlayOf(rd).processes;
+  assert(processes.caddy.environment?.includes("PRONTO_UPSTREAM_RENDER=127.0.0.1:8090"));
+  const render = processes.render;
+  assertStringIncludes(render.command, "render-deno");
+  assertStringIncludes(render.command, "--cached-only");
+  assertStringIncludes(render.command, "--parallel");
+  assertEquals(render.shutdown, {signal: 15, timeout_seconds: 3});
+  assertStringIncludes(render.command, "parallel.ts");
+  assert(!render.environment?.some((value) => value.startsWith("DENO_JOBS=")));
+  assert(!processes["render-1"]);
+  assert(!rd.dockerfile.cmd.includes("render-1"));
+  assert(render.environment?.includes("DOOR=http://127.0.0.1:${PORT:-8080}"));
+  assert(render.environment?.includes("PORT=8090"));
 });
 
 // A restarted appliance starts a temporary server to apply pending steps. Started

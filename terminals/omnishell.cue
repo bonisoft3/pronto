@@ -56,6 +56,7 @@ published: runtime: "bonitao/omnishell:0.40.0@sha256:9843df4acb0c7538f2ef6f20f6f
 #Render:  impl.#Render
 #Raster:  impl.#Raster
 #Address: impl.#Address
+#PreparationRequest: impl.#PreparationRequest
 
 #BkidCheck: impl.#BkidCheck
 

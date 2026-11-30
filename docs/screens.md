@@ -170,6 +170,11 @@ What is not built is found at hydrate instead ([pending](../PENDING.md#screens))
 
 ## How a route's first document is rendered
 
+A screen may opt into `streamMutationPrefix: true` to stream a stable server-data
+prefix ahead of declared local mutation folds. Omnishell checks the supported
+boundary at render time; an unsupported dependency keeps full buffering. The
+admission rules and limitations live in [omnishell/docs/renderer-lifecycle](https://github.com/bonisoft3/omnishell/blob/v0.40.0/docs/renderer-lifecycle.md).
+
 pronto owns the policy: which routes are rendered where, and what the door and
 a crawler are told. omnishell owns the mechanism: rendering a document anywhere
 a DOM exists, and the shell taking it over where it stands once it boots
@@ -182,13 +187,15 @@ The policy is a screen's `access` (`"public" | "private"`) and `ssr` (`"spa" | "
 | `ssr` | `access` | top-level read scope | rendering | caching | crawler | in this tree |
 |---|---|---|---|---|---|---|
 | `ssg`, `prerender: true` | `public` | none the server holds, each region naming the row it shows first | one document per locale at generate: the screen before its first read | file through a template, a hash of the file as its ETag | indexed; title, canonical, hreflang and OpenGraph | built |
-| `ssr` | `public` | at least one `public` (mixed or purely public) | on first request, public regions drawn from guest reads and restricted regions left empty until the client store boots | `public, no-cache`, ETag | indexed; title, canonical, hreflang and OpenGraph from rows | built |
+| `ssr` | `public` | at least one `public` (mixed or purely public) | on first request, public regions drawn from guest reads and restricted regions left empty until the client store boots | provisional stream: `no-store`; admitted completion: `public, no-cache`, ETag | indexed; title, canonical, hreflang and OpenGraph from rows | built |
 | `ssr` | `private`, or all top-level reads `private`/`folder` | `private`, `folder` | per session under row-level security | `private, no-store` | `noindex` | refused at emit ([pending](../PENDING.md#screens)) |
 | `spa` | `public` or `private` | any | the entry shell; the store takes over | shell only | indexed if `access == "public"` and static; excluded from `sitemap.xml` if `access == "private"` | built |
 
-A public row is cacheable for everyone and a private one for nobody, so
-cacheability follows the visibility axis and is derived from `access.scope`,
-never declared a second time ([access](access.md)). A read nested in a region
+Public visibility is required for shared caching and is derived from
+`access.scope`, never declared a second time ([[access]]). The renderer also
+checks coherence and durability: a public request-only `server` read does not
+authorize retaining the document. The implemented admission contract is
+[omnishell/docs/renderer-lifecycle](https://github.com/bonisoft3/omnishell/blob/v0.40.0/docs/renderer-lifecycle.md). A read nested in a region
 (`nested` in the derived reads) is under whatever row encloses it, and a `tab`
 or `device` entity has no scope, since the browser holds it. A screen with both
 public and restricted top-level regions (`access: "public"`) renders its public
@@ -241,28 +248,22 @@ renderer ([the server terminal](https://github.com/bonisoft3/omnishell/blob/v0.4
 which the emitter adds to the cluster (`terminal.cue`'s `#Render`) beside a
 Caddy route sending the route's addresses there, none of which is a file the
 door serves: a route whose first segment is a :param widens to every path of
-that depth. Its image is built from every file it reads beside its entry
-(`shell/`, `messages/`), and an edit to the entry restarts it as an edit to
-any of the others restarts the door it restarts with. The renderer reads as a fresh
-guest through the door, so its documents hold nothing a stranger could not
-read; that is why `#emit` refuses `ssr` on a `private` screen, on a screen whose
-top-level server reads are all non-public, and in an app behind a sign-in. A `tab` or `device` read is the
-browser's, so the renderer holds of it only what every reader starts from, the
+that depth. The public renderer reads through the guest boundary; `#emit`
+refuses `ssr` on a private screen, restricted-only top-level reads, or an app requiring sign-in.
+[omnishell/docs/renderer-lifecycle](https://github.com/bonisoft3/omnishell/blob/v0.40.0/docs/renderer-lifecycle.md) owns its process, streaming, admission
+and failure behavior. A `tab` or `device` read is the browser's, so the renderer holds of it only what every reader starts from, the
 entity's seed (`shell.json`'s `seed`, written from the program's): golaberto's
 catalogue is drawn under its search's seeded row. A tab's rows last one page
 load, so a document always meets the seed and keeps every row it was served; a
 device that kept another row has the regions under it read again as the shell
-takes the document over. It renders a document on first request
-and holds it until the store wakes a read that drew it, so a document is never
-older than its rows' last change reaching the door. While it is down those
-addresses answer 502, and past its queue of renders 503: there is no fallback to
-the entry shell. Started and still syncing, it is listening, and a request waits
-for the rows it reads.
+takes the document over. Only admitted completed documents are retained.
+Streaming delivery and cached SWR display are separate from the renderer's live subscription ownership.
 
 **The door and the crawler files.** Caddy answers a prerendered address with
 its document, a route rendered on request from the renderer, `{path}` or
 `{path}/index.html` when the image carries one, else the entry document for a
-path that matches a route, else 404, all `Cache-Control: no-cache`. On the
+path that matches a route, else 404. Static entry/template responses use `Cache-Control: no-cache`;
+SSR response headers follow the renderer’s admission contract. On the
 Cloudflare Edge worker (`edge-ssr.ts`), only routes with `ssr: "ssr"` invoke the
 `RENDERER` and `CLUSTER` Durable Objects; `spa` and `ssg` routes serve directly
 from `ASSETS` with `Link` preload hints. A render the object refuses (its

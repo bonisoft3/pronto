@@ -80,6 +80,7 @@ Deno.test("the renderer reads through the door, as a guest would", async () => {
   if (!r.ok) throw new Error(r.out);
   const { render: { compose } } = JSON.parse(r.out);
   const out = JSON.stringify(compose);
+  if ("DENO_JOBS" in compose.environment) throw new Error("native worker sizing must remain Deno’s default");
   if (compose.environment?.DOOR !== "http://caddy:8080") throw new Error(`DOOR is ${compose.environment?.DOOR}`);
   if (/electric:3000|SERVICE_JWT|ELECTRIC_SECRET/.test(out)) throw new Error(`the renderer is handed a way past the gate:\n${out}`);
 });

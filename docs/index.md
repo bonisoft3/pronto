@@ -54,7 +54,9 @@ How pronto works inside, what it decided and what it superseded.
 * [[pronto-hmr|Pronto HMR]] — direct presentation sync, capability availability, deferred validation, and the launch guarantee.
 * [Screens](screens.md) - concept: How pronto compiles a screen — what it derives from the markup, what it checks the markup against, and how each route's first document is rendered and cached.
 * [Identity](identity.md) - concept: How a reader becomes someone — the visitor, guest and person the terminal shows, passkeys and the faces of a device's accounts, social sign-in and emailed codes through the `plugins/broker` pronto app on Ory Hydra + Kratos at `id.bonisoft3.com` (pairwise DCR, release-time/Electric branding, same-origin logo proxy), the OpenID Connect claims a session carries, and, planned, the ways under ⋯ More, recovery and step-up.
+* [[decisions/2026-11-26-identity-on-first-write|Identity on the first owned write]] — proposed: subjectless public reads, transactional guest provisioning, and infrastructure-owned directory membership.
 * [Release targets](release-targets.md) - concept: Where a program is released: each target in meta.targets becomes a sayt release@<target> rule carrying the whole app on one tier of mecha's ladder; pages, cloudflare, and docker are built, and the clouds and k8s are designed.
+* [[cloudflare-entry-rollout|Cloudflare entry rollout]] - guide: verified archives, retained-asset rollback packages, local rehearsal and the Snapcards canary procedure.
 * [Monorepo mode](monorepo.md) - reference: How an app runs against the platform's trees in the monorepo and the releases it pins in its mirror — `mise.local.toml`, `mise where`, the platform links its tests import through, the image switch, the escape rule, and sync's mirror gate.
 
 ## Decisions

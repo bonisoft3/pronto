@@ -1,5 +1,5 @@
 // Builds a pronto app's native Android (Gradle) or iOS (SwiftPM/Xcode) bundle
-// with pre-seeded offline SWR caches (pronto-entries-v1, pronto-addressed-v1),
+// with pre-seeded offline SWR caches (pronto-entries-v2, pronto-addressed-v1),
 // Ed25519-signed #pronto-assets manifest, and pre-populated SQLite shape rows
 // (derived.sql) so cold offline installs render curated state with zero network.
 //
@@ -9,7 +9,7 @@ import * as path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { applyHatchAttributes, readEdgeHatches } from './edge-hatches.ts'
 import { type StaticAsset, writeEdgeAssets } from './edge-assets.ts'
-import { addressEdgeAssets, realmSubdomains, releaseAddresses } from './edge-addresses.ts'
+import { addressEdgeAssets, realmSubdomains, prepareAssets } from './edge-addresses.ts'
 import { builtRelease, holdIceServers } from './edge-ice.ts'
 
 export type NativePlatform = 'android' | 'ios'
@@ -390,15 +390,26 @@ function renderDerivedSql(entities: Record<string, ExportedEntitySeed>, extraSql
   return { sql: lines.join('\n') + '\n', seededShapes }
 }
 
+async function readSwCacheNames(omnishellDir: string): Promise<{ entryCache: string; addressedCache: string }> {
+  const swText = await Deno.readTextFile(path.join(omnishellDir, 'offline-first-sw.js'))
+  const entryCache = swText.match(/const ENTRY_CACHE = "([^"]+)";/)?.[1]
+  const addressedCache = swText.match(/const ADDRESSED_CACHE = "([^"]+)";/)?.[1]
+  if (!entryCache || !addressedCache) {
+    throw new Error('offline-first-sw.js is missing ENTRY_CACHE or ADDRESSED_CACHE')
+  }
+  return { entryCache, addressedCache }
+}
+
 function renderSeedCacheSql(
   origin: string,
   entryPaths: string[],
   stampedEntryHtml: string,
   addressedAssets: Record<string, { body: string; contentType: string }>,
+  { entryCache, addressedCache }: { entryCache: string; addressedCache: string },
 ): string {
   const cleanOrigin = origin.replace(/\/+$/, '')
   const lines: string[] = [
-    '-- Pre-seeded offline-first-sw CacheStorage tables (pronto-entries-v1 & pronto-addressed-v1).',
+    `-- Pre-seeded offline-first-sw CacheStorage tables (${entryCache} & ${addressedCache}).`,
     'CREATE TABLE IF NOT EXISTS omnishell_cache_names (cache_name TEXT PRIMARY KEY);',
     'CREATE TABLE IF NOT EXISTS omnishell_http_cache (',
     '  cache_name TEXT NOT NULL,',
@@ -411,15 +422,15 @@ function renderSeedCacheSql(
     '  PRIMARY KEY (cache_name, url)',
     ');',
     'CREATE INDEX IF NOT EXISTS idx_omnishell_http_cache_path ON omnishell_http_cache (cache_name, pathname);',
-    "INSERT OR IGNORE INTO omnishell_cache_names (cache_name) VALUES ('pronto-entries-v1');",
-    "INSERT OR IGNORE INTO omnishell_cache_names (cache_name) VALUES ('pronto-addressed-v1');",
+    `INSERT OR IGNORE INTO omnishell_cache_names (cache_name) VALUES (${sqlQuote(entryCache)});`,
+    `INSERT OR IGNORE INTO omnishell_cache_names (cache_name) VALUES (${sqlQuote(addressedCache)});`,
   ]
   const entryHeaders = JSON.stringify({ 'content-type': 'text/html; charset=utf-8' })
   for (const rawPath of entryPaths) {
     const pathname = rawPath.startsWith('/') ? rawPath : `/${rawPath}`
     const fullUrl = `${cleanOrigin}${pathname}`
     lines.push(
-      `INSERT OR REPLACE INTO omnishell_http_cache (cache_name, url, pathname, status, status_text, headers_json, body) VALUES ('pronto-entries-v1', ${sqlQuote(fullUrl)}, ${sqlQuote(pathname)}, 200, 'OK', ${sqlQuote(entryHeaders)}, ${sqlQuote(stampedEntryHtml)});`,
+      `INSERT OR REPLACE INTO omnishell_http_cache (cache_name, url, pathname, status, status_text, headers_json, body) VALUES (${sqlQuote(entryCache)}, ${sqlQuote(fullUrl)}, ${sqlQuote(pathname)}, 200, 'OK', ${sqlQuote(entryHeaders)}, ${sqlQuote(stampedEntryHtml)});`,
     )
   }
   for (const [rawAssetPath, asset] of Object.entries(addressedAssets)) {
@@ -430,7 +441,7 @@ function renderSeedCacheSql(
       'cache-control': 'public, max-age=31536000, immutable',
     })
     lines.push(
-      `INSERT OR REPLACE INTO omnishell_http_cache (cache_name, url, pathname, status, status_text, headers_json, body) VALUES ('pronto-addressed-v1', ${sqlQuote(fullUrl)}, ${sqlQuote(pathname)}, 200, 'OK', ${sqlQuote(headers)}, ${sqlQuote(asset.body)});`,
+      `INSERT OR REPLACE INTO omnishell_http_cache (cache_name, url, pathname, status, status_text, headers_json, body) VALUES (${sqlQuote(addressedCache)}, ${sqlQuote(fullUrl)}, ${sqlQuote(pathname)}, 200, 'OK', ${sqlQuote(headers)}, ${sqlQuote(asset.body)});`,
     )
   }
   return lines.join('\n') + '\n'
@@ -1385,8 +1396,8 @@ export async function buildNativeApp(options: BuildNativeOptions): Promise<Build
   const scheme = appName.toLowerCase().replace(/[^a-z0-9+.-]/g, '')
   const origin = domain ? `https://${domain}` : `https://${appName}.local`
 
-  const addresses = await releaseAddresses(omnishell)
-  const iceServers = addresses.parseIceServers(options.iceServersJson ?? DEFAULT_ICE_SERVERS_JSON)
+  const iceServers = JSON.parse(options.iceServersJson ?? DEFAULT_ICE_SERVERS_JSON)
+  await prepareAssets(omnishell, { operation: 'check', tree: out, binding: { iceServers } })
   const hatches = await readEdgeHatches(app)
 
   const staticsOut = await new Deno.Command('cue', {
@@ -1428,11 +1439,11 @@ export async function buildNativeApp(options: BuildNativeOptions): Promise<Build
 
   const nativeBridgeBytes = await collectNativeBridgeBytes(omnishell)
   const { privateKey, publicKey, publicKeyBase64 } = await resolveSigningKeys(options.ed25519PrivateKeyPkcs8)
-  await addressEdgeAssets(addresses, webDir, {
+  await addressEdgeAssets(omnishell, webDir, {
     iceServers,
     domain: domain || undefined,
-    nativeBridge: nativeBridgeBytes,
-    ed25519PrivateKey: privateKey,
+    nativeBridge: [...new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(nativeBridgeBytes)))].map(n => n.toString(16).padStart(2, "0")).join(""),
+    ed25519Pkcs8: bytesToBase64(new Uint8Array(await crypto.subtle.exportKey("pkcs8", privateKey))),
   })
   await holdIceServers(builtRelease(webDir), iceServers, webDir)
 
@@ -1495,7 +1506,8 @@ export async function buildNativeApp(options: BuildNativeOptions): Promise<Build
   const extraDerived = options.derivedFile ? await Deno.readTextFile(path.resolve(options.derivedFile)) : undefined
   const entitySeeds = await exportEntitySeeds(app)
   const { sql: derivedSql, seededShapes } = renderDerivedSql(entitySeeds, extraDerived)
-  const seedCacheSql = renderSeedCacheSql(origin, entryPaths, stampedEntryHtml, addressedAssets)
+  const cacheNames = await readSwCacheNames(omnishell)
+  const seedCacheSql = renderSeedCacheSql(origin, entryPaths, stampedEntryHtml, addressedAssets, cacheNames)
 
   const seedBundle: NativeSeedBundle = {
     app: appName,
