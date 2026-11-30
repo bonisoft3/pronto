@@ -34,7 +34,7 @@ deps: {
 		default: true
 	}
 	"github.com/bonisoft3/omnishell@v0": {
-		v:       "v0.39.0"
+		v:       "v0.40.0"
 		default: true
 	}
 	"github.com/bonisoft3/sayt@v0": {
