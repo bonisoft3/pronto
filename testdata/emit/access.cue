@@ -44,7 +44,7 @@ accessReleaseJobs: {
 _readOnlyAccessCluster: (pronto.#DefaultCluster & {code: _code & {state: entities: Profile: access: {scope: "public"}}, statics: []}).out
 readOnlyAccessNoRunner: (_readOnlyAccessCluster.surface.targets.migrate == _|_) & true
 
-_accessMigratingCode: _code & {
+_accessMigratingCode: _code & _appUser & {
 	capabilities: auth: {}
 	state: migrations: "01_fixture": operations: [{sql: {up: "SELECT 1;", onComplete: true}}]
 }

@@ -687,8 +687,9 @@ credential such as `CLOUDFLARE_API_TOKEN` is the release's own, not the app's.
 
 `sayt release@docker` packages the container tier into a single-container
 appliance image running under process-compose: PostgreSQL 18, PostgREST (`crud`),
-Caddy as reverse proxy and static asset server, when `capabilities.auth` is
-configured, Deno running the app's `auth` service, and, when the program declares
+Caddy as reverse proxy and static asset server, Deno running the app's `auth`
+service (the auth plane, on wherever the data plane is, since a reader of
+server rows holds the guest session it mints), and, when the program declares
 them, the program's forward migrations, the airlock with its daprd, the change
 feed, RisingWave with `compute`, and the ticker with its clock.
 
@@ -704,8 +705,8 @@ What fixes its shape:
   (mecha's `#AppliancePostgres`), from the recipe and pins its database image
   uses (pljs, QuickJS's PL/JavaScript, as `plv8`; and pg_ivm), and every app's
   appliance takes only their libraries and extension files. Outside the monorepo
-  the release refuses until a mecha release publishes that image. When `capabilities.auth` is
-  enabled, the Deno binary and cached `/deno-dir` are copied into the image and
+  the release refuses until a mecha release publishes that image. With the auth
+  plane, the Deno binary and cached `/deno-dir` are copied into the image and
   run alongside the other services.
 - **A server out of restarts ends the appliance.** Each process that restarts
   on failure keeps the base file's cap and, in the appliance's overlay, ends

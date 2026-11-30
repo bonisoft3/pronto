@@ -15,6 +15,7 @@ local:
   board: tab
   light: tab
   clock: tab
+  difficulty: tab
 seed:
   counter:
     - id: counter
@@ -79,6 +80,9 @@ seed:
       'n': 0
       run: paused
       face: 1
+  difficulty:
+    - id: difficulty
+      level: easy
 server: false
 routes:
   - path: /
@@ -140,6 +144,20 @@ routes:
         - shell/handlers/tick.js
       html: shell/screens/timer.html
       css: shell/screens/timer.css
+      shared: []
+    ssr: spa
+    states:
+      - populated
+  - path: /difficulty
+    screen: difficulty
+    nav:
+      key: nav_difficulty
+      label: Difficulty
+    files:
+      adapters: []
+      handlers: []
+      html: shell/screens/difficulty.html
+      css: shell/screens/difficulty.css
       shared: []
     ssr: spa
     states:
@@ -243,6 +261,22 @@ schema:
           intMax: 6
         name: face
         type: int32
+        required: true
+  difficulty:
+    durability: tab
+    fields:
+      - enum:
+          - difficulty
+        name: id
+        pk: true
+        type: string
+        required: true
+      - enum:
+          - easy
+          - medium
+          - hard
+        name: level
+        type: string
         required: true
 types:
   types:

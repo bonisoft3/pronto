@@ -11,7 +11,7 @@ _writersIdOnly: [{name: "id", type: "uuid", pk: true}]
 
 _writersChart: {table: "game", field: "phase", writes: [{table: "goal", op: "update"}]}
 
-_writersApp: pronto.#App & {
+_writersApp: pronto.#App & _appUser & {
 	state: {
 		entities: {
 			Game: {table: "game", durability: "live", fields: [{name: "id", type: "uuid", pk: true}, {name: "phase", type: "text"}]}

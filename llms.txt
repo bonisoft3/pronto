@@ -93,7 +93,7 @@ code: pronto.#App & {
         blobs: false
         hatches: {}
         vendored: {}
-        auth?: { required: bool, service: string, promote?: bool, self?: { route: string, name: string } }
+        auth?: { required: bool, service: string, promote?: bool, self?: { route: string, name: string } } // sign-in for people; the auth service itself runs for any server entity
         resources?: { "<name>": { kind: "img", source: "https:" } } // external image hosts the CSP admits
         blobSeed?: { manifest: string, origin: string }
     }
@@ -116,7 +116,7 @@ code: pronto.#App & {
     }
 }
 
-*Auth seams:* a guest gets no strip (no name, no sign-out) unless `auth.promote: true` or a provider exists; `auth.self` names the route and the column the strip links the reader's own name to. `state.rawMigrations` is the declared seam for checked-in SQL the compiler cannot derive (additive policies, SECURITY DEFINER triggers, demo data); each file is a reviewed migration, not an escape hatch.
+*Auth seams:* any server entity (durability other than `tab`/`device`) runs the cluster's auth service, with or without `capabilities.auth`, because every reader of server rows holds a guest session. Such a program declares an `app_user` entity (`table: "app_user"`, `access: {scope: "internal"}`, fields `id` uuid pk and `handle` string unique), and `cue vet` refuses it without one. `capabilities.auth` adds sign-in for people (passkeys, providers, `required`). A guest gets no strip (no name, no sign-out) unless `auth.promote: true` or a provider exists; `auth.self` names the route and the column the strip links the reader's own name to. `state.rawMigrations` is the declared seam for checked-in SQL the compiler cannot derive (additive policies, SECURITY DEFINER triggers, demo data); each file is a reviewed migration, not an escape hatch.
 
 cluster:  (pronto.#DefaultCluster & {"code": code, statics: terminal.surface.statics}).out
 terminal: (pronto.#DefaultTerminal & {"code": code}).out
@@ -186,6 +186,8 @@ state: entities: {
 | **Prefix check** | `this.matches('^https://')` | SQL regex check and CUE pattern constraint. `startsWith()` derives no SQL; spell prefixes as a regex |
 | **Row invariant** | `invariant: { cel: "this.a != this.b" }` | Cross-column SQL `CHECK (a <> b)` (`this` = row) |
 | **Null-pair invariant** | `invariant: { cel: "has(this.a) == has(this.b)" }` | `CHECK ((a IS NOT NULL) = (b IS NOT NULL))` |
+
+Each `cel:` is held to the `admits` and `refuses` beside it: `generate` fails when a rule contradicts them, when no refused value breaks one side of a `&&` alone, or when a comparison has no admitted value on its edge and no refused one just past it. `generate` writes them for a new field or entity (`cel: "this >= 0", admits: [0], refuses: [-1]`); after that they are yours. Change them together with the rule, and never delete them to make a gate pass. Where none are derived (a `||`, `matches()`, a `double` or `timestamp` bound, an invariant over several columns), write them yourself: a row at each edge the brief names and one just past it, e.g. `invariant: {cel: "...", admits: [{mode: "break", left: 300}], refuses: [{mode: "break", left: 301}]}`.
 
 ### C. Access Scopes & RLS Boundaries (`#Access`)
 
@@ -282,6 +284,7 @@ Before the first compiler run on a new app, prepare these **7 prerequisite group
 | `data-empty="<text>"` | Empty Copy | Fallback text (or `""` for blank) when a list or nested slot returns 0 rows. | Use `data-empty=""` on pre-seeded singleton slots or lists without `data-empty-row`. |
 | `data-select="*,alias:table!fk_col(cols)"` | Embed | A PostgREST resource embed named by its foreign-key column; `!inner` filters the parent by the child. | `{alias.col}` binds in `data-text`; a table with two keys to one parent names each embed by its column. `{msg[col]}` resolves only on the bound row's own column, never through an embed — nest a one-row region on the parent to translate its column. A filter through an embed path (`alias.col=eq.x`) is untranslatable to the live store, so that region reads through PostgREST and does not update live. |
 | `data-project='{"n":"count"}'` | Projection | A region whose one row is a tally over the filter. | `<b data-live="fan" data-filter="idol_id=eq.{id}" data-project='{"n":"count"}' data-empty="0"><template data-item><i data-text="{n}"></i></template></b>` |
+| `data-project='{"easy":{"eq":["mines","10"]}}'` | Derived state | A choice among buttons: one stored field, one `eq` clause per button, compared as text (an int column matches `"10"`). | `<div data-live="game" data-filter="id=eq.game" data-project='{"easy":{"eq":["mines","10"]},"hard":{"eq":["mines","20"]}}'><template data-item><div role="group"><button type="button" id="easy" data-on-click="level" aria-pressed="{easy}">Easy</button><button type="button" id="hard" data-on-click="level" aria-pressed="{hard}">Hard</button></div></template></div>`. Store the one field, never a flag per button kept in step by an invariant. A binding never evaluates, so `aria-pressed="{mines == 10}"` fails `check markup`. A slot refuses a projection: keep `<template data-item>` over the one row. Where the options are rows, compare against the enclosing row, `{"eq":["id","{level}"]}`. Copy `apps/idioms` `/difficulty`. |
 | `data-empty-row='{...}'` | Fallback Prototype | Valid JSON object string (e.g. `'{"id":"the"}'`) rendered on a **slot** when 0 rows match. | Must be valid JSON (`JSON.parse`); non-JSON values throw at runtime in `hydrateRegion`. |
 | `data-handler="<name>"` | Fold Binding | Names the handler module `shell/handlers/<name>.js` for the region. | Paired with `data-on-click` or `data-on-mutation`. |
 | `data-on-mutation="<handler>"` | Reactive Fold | Wakes `shell/handlers/<handler>.js` with `{ type: "mutation" }`. | Fires on first paint and every change to the region's *own* `data-live` table. |
@@ -573,8 +576,9 @@ mise x -- ./saytw integrate@host     # integrate on host processes when .mise.ho
 
 # A launched stack keeps running until stopped; launching again replaces it.
 docker compose down -v --timeout 0 --remove-orphans          # stop `launch`
-h=$(printf '%s' "$PWD" | sha256sum | cut -c1-13)              # stop `launch@host`:
-MISE_ENV=host mise x -- process-compose -U -u "${TMPDIR-/tmp}/bayt-launch-$h.sock" down
+# `launch@host` prints the URL it serves and its stack's commands; run the printed
+# `launch@host: stop:` line to stop it (`logs:` reads one process). A failed launch@host
+# has already stopped its stack: read the `--- <process>` tails it printed.
 
 # Direct compiler and static checks, when diagnosing a particular gate:
 mise x -- deno run -A --config "$pronto_root/deno.json" "$pronto_root/write.ts" .

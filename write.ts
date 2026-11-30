@@ -576,7 +576,7 @@ async function generate(): Promise<void> {
   const before = await derivedText();
   let read = await timed("derive", () => derive(appDir));
   // An entity's writers come from the screens, so ids are minted once a derivation exists.
-  const minted = await mint(appDir, Object.values(read.entities));
+  const minted = await mint(appDir, Object.values(read.entities), read.cases);
   const settled = await derivedText();
   const first = await timed("export", exportEmission);
   let currentEmission = first.emission;

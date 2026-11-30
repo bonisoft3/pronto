@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { APP_USER } from "./effects-fixtures.ts";
 import { oneHome, parseHeld, type SeedData, seedKey, seedSql, vetHeld } from "./seed.ts";
 
 const team: SeedData["entities"][number] = {
@@ -96,7 +97,10 @@ import "bonisoft.org/plugins/pronto"
 code: pronto.#App & {
   meta: {name: "held-machine", description: "test", ir: sha256: "", targets: [], clocks: [], decisions: {}, tests: {}}
   state: {
-    entities: Payment: {table: "payment", durability: "server", fields: [{name: "id", type: "uuid", pk: true}, {name: "status", type: "string"}]}
+    entities: {
+      Payment: {table: "payment", durability: "server", fields: [{name: "id", type: "uuid", pk: true}, {name: "status", type: "string"}]}
+      ${APP_USER}
+    }
     seed: src: "seed.json"
     mecha: rows: lifecycle: {entity: "payment", field: "status", initial: "pending", states: {${states}}}
   }

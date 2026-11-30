@@ -71,7 +71,7 @@ export async function assertGuestWrites(request: (path: string, init?: RequestIn
 
 export async function releaseJobs(): Promise<Record<string, { initdb: { command: string[] }; migrate: { image: string } }>> {
   const out = await new Deno.Command("cue", {
-    args: ["export", "optional.cue", "access.cue", "-e", "accessReleaseJobs"],
+    args: ["export", "optional.cue", "access.cue", "app-user.cue", "-e", "accessReleaseJobs"],
     cwd: new URL("./testdata/emit", import.meta.url), stdout: "piped", stderr: "piped",
   }).output();
   assert(out.success, new TextDecoder().decode(out.stderr));

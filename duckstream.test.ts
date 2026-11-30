@@ -1,5 +1,6 @@
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
 import { walkAst, checkDuckStreams, type DuckStream } from "./check-sql.ts";
+import { APP_USER } from "./effects-fixtures.ts";
 
 Deno.test("walkAst extracts distinct, windowing, and cross join operators from the AST", () => {
   const ast = {
@@ -147,6 +148,7 @@ app: pronto.#App & {
   }
   state: {
     entities: {
+      ${APP_USER}
       Expense: {
         table: "expense"
         durability: "offline"

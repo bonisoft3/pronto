@@ -149,6 +149,16 @@
         },
         {
           "action": "rebuild",
+          "path": "../shell/screens/difficulty.html",
+          "target": "/srv/shell/screens/difficulty.html"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/screens/difficulty.css",
+          "target": "/srv/shell/screens/difficulty.css"
+        },
+        {
+          "action": "rebuild",
           "path": "../shell/handlers/count.js",
           "target": "/srv/shell/handlers/count.js"
         },
@@ -231,6 +241,11 @@
           "action": "rebuild",
           "path": "../ir/neighbourhood-counter.svg",
           "target": "/srv/docs/ir/neighbourhood-counter.svg"
+        },
+        {
+          "action": "rebuild",
+          "path": "../ir/neighbourhood-difficulty.svg",
+          "target": "/srv/docs/ir/neighbourhood-difficulty.svg"
         },
         {
           "action": "rebuild",

@@ -3,7 +3,7 @@
 // shell.yaml's `kinetic`. Each refusal is asserted by its sentence, so a
 // fixture failing elsewhere does not pass as the refusal under test.
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
-import { cue, emitFiles } from "./effects-fixtures.ts";
+import { APP_USER, cue, emitFiles } from "./effects-fixtures.ts";
 
 const actor = ({ engine = "race", sound = "voice", presenter = "painter" } = {}) => `{
       via: "kinetic"
@@ -43,6 +43,7 @@ app: pronto.#App & {
         {name: "seed", type: "int32"},
       ]
     }
+    entities: {${durability == "tab" ? "" : APP_USER}}
     cortex: root: {
       config: {id: "root", initial: "arena", states: arena: {meta: screen: "arena", invoke: [{src: "race"}]}}
       setup: actors: race: ${child}

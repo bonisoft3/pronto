@@ -3,7 +3,7 @@
 // and the cluster's auth service, which runs the sign-in and is refused a start
 // without the provider's client (mecha's capabilities.signIn).
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
-import { cue, paymentProgram } from "./effects-fixtures.ts";
+import { APP_USER, cue, paymentProgram } from "./effects-fixtures.ts";
 
 const withAuth = (auth: string) =>
   paymentProgram().replace("capabilities: {hatches: {},", `capabilities: {auth: ${auth}, hatches: {},`);
@@ -33,6 +33,22 @@ Deno.test("an app naming no provider leaves the terminal and the auth service as
   const env = await exported(code, "_cluster.surface.targets.auth.compose.environment");
   assertEquals(env.value.OIDC_PROVIDERS, "${OIDC_PROVIDERS:-}");
   assertEquals(Object.keys(env.value).some((k) => k.startsWith("OIDC_GOOGLE")), false);
+});
+
+// Regression: a guestbook declared the auth plane and no app_user. The auth
+// service exited 1 at its first migration (relation "public.app_user" does not
+// exist), every /auth call answered 502, and nothing named the cause.
+Deno.test("an auth plane with no app_user, or one lacking a column the auth service writes, is refused", async () => {
+  // A server entity alone runs the auth service for its guests (emit.cue _authOn).
+  const served = paymentProgram().replace(APP_USER, "");
+  for (const bare of [served, served.replace("capabilities: {hatches: {},", `capabilities: {auth: {required: false, service: "/auth"}, hatches: {},`)]) {
+    const missing = await exported(bare, "out");
+    assertEquals(missing.success, false);
+    assertStringIncludes(missing.stderr, "signs people and guests in as rows of app_user, which no entity declares");
+  }
+  const handleless = await exported(withAuth(`{required: false, service: "/auth"}`).replace(`{name: "handle", type: "string", unique: true}`, `{name: "nick", type: "string"}`), "out");
+  assertEquals(handleless.success, false);
+  assertStringIncludes(handleless.stderr, "app_user has no handle field, which the auth service writes");
 });
 
 Deno.test("a provider the terminal does not offer, a repeated one, and an empty list are refused", async () => {

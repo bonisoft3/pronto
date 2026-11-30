@@ -25,7 +25,7 @@ _readFields: [
 	pipelines?: {...}
 	rowMachines?: {...}
 	route: *"/jogo/:id" | string
-	app: pronto.#App & {
+	app: pronto.#App & _appUser & {
 		state: {
 			entities: {
 				Goal: [if goal != _|_ {goal}, {table: "goal", durability: "live"}][0] & {fields: _readFields}

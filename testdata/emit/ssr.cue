@@ -11,7 +11,7 @@ import pronto "github.com/bonisoft3/pronto"
 	child: *false | bool
 	route: *"/jogo/:id" | string
 	// Signed out but known: the renderer mints its guest from the auth plane.
-	_app: (#readCase & {"reads": reads, "route": route}).app & {surface: screens: jogo: {ssr: "ssr", files: {handlers: [], adapters: []}}} & {capabilities: auth: {required: false, service: "/auth"}}
+	_app: (#readCase & {"reads": reads, "route": route}).app & {surface: screens: jogo: {ssr: "ssr", files: {handlers: [], adapters: []}}} & {capabilities: auth: {required: false, service: "/auth"}} & _appUser
 	if child {
 		_app: surface: screens: editor: {title: "Editor", route: S.route + "/edit", ssr: "spa", access: "private", reads: [], writes: [], charts: [], forms: [], states: [], files: {handlers: [], adapters: []}}
 	}
@@ -78,7 +78,7 @@ import pronto "github.com/bonisoft3/pronto"
 		"reads": reads
 		route:   "/jogos"
 		goal:    {table: "goal", durability: "live", access: {scope: "public"}}
-	}).app & {
+	}).app & _appUser & {
 		capabilities: auth: {required: false, service: "/auth"}
 		surface: screens: jogo: {files: {handlers: [], adapters: []}, [if extra != _|_ {extra}, {}][0]}
 	}

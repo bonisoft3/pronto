@@ -113,11 +113,11 @@ computedOutputCaptured:       strings.Contains(_freshCDC, "chance") & true
 requestProjectionCaptured:    strings.Contains(_freshCDC, "request_projection") & true
 serverPipelineOutputCaptured: strings.Contains(_freshCDC, "server_pipeline") & true
 cdcSourceTables: json.Marshal(list.SortStrings(strings.Split(
-	_freshFiles["docker/conduit-pipeline.yaml"].data.pipelines[0].connectors[0].settings.tables, ","))) & json.Marshal(["chance", "goal", "profile", "request_projection", "retained", "server_pipeline"])
+	_freshFiles["docker/conduit-pipeline.yaml"].data.pipelines[0].connectors[0].settings.tables, ","))) & json.Marshal(["app_user", "chance", "goal", "profile", "request_projection", "retained", "server_pipeline"])
 computeWaitsForSourceSlot: _freshCluster.surface.targets.compute.compose.environment.CDC_SLOT &
 	_freshFiles["docker/conduit-pipeline.yaml"].data.pipelines[0].connectors[0].settings["logrepl.slotName"]
 
-_snapshotInputCode: pronto.#App & {
+_snapshotInputCode: pronto.#App & _appUser & {
 	meta: {name: "snapshot", targets: ["pages"]}
 	state: {
 		entities: {

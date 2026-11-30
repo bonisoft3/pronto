@@ -1,5 +1,11 @@
 // The program the external-effect tests compile, and the cue calls they share.
 
+// The identity table a program with an auth plane (capabilities.auth or a
+// server entity) declares, since the auth service writes its rows
+// (#App._authUserRefusal).
+export const APP_USER =
+  `AppUser: {table: "app_user", durability: "live", access: {scope: "internal"}, fields: [{name: "id", type: "uuid", pk: true}, {name: "handle", type: "string", unique: true}]}`;
+
 // A program around one Payment machine whose `charging` state invokes `charge`;
 // `effect`, `entity` and `vendored` are spliced into the effect, the entities
 // and the vendored units, `machine` replaces the machine's states.
@@ -31,6 +37,7 @@ app: pronto.#App & {
           {name: "failure", type: "string"},
         ]
       }
+      ${APP_USER}
       ${entity}
     }
     mecha: rows: PaymentMachine: {

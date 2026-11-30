@@ -25,7 +25,7 @@ Deno.test("a declared token role is a role a token names, which holds nothing bu
     RAISE EXCEPTION`);
   // PostgREST switches only to a role granted its login, and applies the
   // bounds of one granted it.
-  assertEquals(roles.match(/^GRANT (.*) TO authenticator;$/m)?.[1], `anon, service, "residual_bot"`);
+  assertEquals(roles.match(/^GRANT (.*) TO authenticator;$/m)?.[1], `anon, app_user, service, "residual_bot"`);
   assertStringIncludes(roles, `ALTER ROLE "residual_bot" SET statement_timeout`);
   // It bypasses nothing: no attribute but NOLOGIN, no grant of any kind.
   assertEquals(/ALTER ROLE "residual_bot" (?!SET )/.test(roles), false);
@@ -48,7 +48,7 @@ Deno.test("a declared token role is a role a token names, which holds nothing bu
   assertStringIncludes(reconciled.stdout, "DELETE FROM mecha.token_role WHERE role_name <> ALL (ARRAY['residual_bot', '']::text[]);");
   // A release reads the roles, the program's own among them, from the cluster's facts.
   const facts = files[".pronto/cluster.json"].data;
-  assertEquals(facts.tokenRoles, ["anon", "service", "residual_bot"]);
+  assertEquals(facts.tokenRoles, ["anon", "app_user", "service", "residual_bot"]);
   assertEquals(facts.declaredRoles, ["residual_bot"]);
   // A name that is a keyword is a role all the same.
   const keyword = (await emitFiles(served(`{select: {note: "x"}}`)))["services/database/migrations/001_roles.sql"].text;

@@ -641,6 +641,10 @@ Deno.test("writer packages Activepieces assets and sweeps only stale generated c
 code: meta: clocks: ["docker"]
 code: capabilities: auth: {required: false, service: "/auth"}
 code: state: {
+  entities: AppUser: {
+    id: "0xbf6a9d2c81b4e570", table: "app_user", durability: "live", access: {scope: "internal"}
+    fields: [{name: "id", ordinal: 1, type: "uuid", pk: true}, {name: "handle", ordinal: 2, type: "string", unique: true}]
+  }
   entities: Payment: {
     id: "0xc75ee275aaa2d972", table: "payment", durability: "server"
     fields: [{name: "id", ordinal: 1, type: "uuid", pk: true}, {name: "status", ordinal: 2, type: "string"}]

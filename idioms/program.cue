@@ -1,4 +1,4 @@
-// Four screens, each the smallest working instance of the idioms a pure pronto
+// Five screens, each the smallest working instance of the idioms a pure pronto
 // app is made of. Every entity is `tab`, `device` or below: the whole app runs
 // in one browser tab, and the same rows, clicks, seed and clock replay the same
 // screens. See AGENTS.md at pronto's root for the rules these instantiate.
@@ -84,6 +84,18 @@ code: pronto.#App & {
 			]
 			seed: [{id: "clock", n: 0, run: "paused", face: 1}]
 		}
+		// A choice is one field. Which button is pressed the screen derives
+		// from it, so no flag per button is stored or kept in step.
+		Difficulty: {
+			id: "0xef7f3e652b0da231"
+			table:      "difficulty"
+			durability: "tab"
+			fields: [
+				{ordinal: 1, name: "id", type: "string", pk: true, cel: "this == 'difficulty'"},
+				{ordinal: 2, name: "level", type: "string", cel: "this in ['easy', 'medium', 'hard']"},
+			]
+			seed: [{id: "difficulty", level: "easy"}]
+		}
 	}
 
 	capabilities: {
@@ -98,6 +110,7 @@ code: pronto.#App & {
 			todo: {title: "Todo", route: "/todo", label: "nav_todo", states: ["empty", "populated"], paths: {add: {states: ["empty", "populated"], accepts: ["accept-todo"]}}}
 			grid: {title: "Lights out", route: "/grid", label: "nav_grid", states: ["populated"], paths: {press: {states: ["populated", "populated"], accepts: ["accept-grid"]}}}
 			timer: {title: "Timer", route: "/timer", label: "nav_timer", states: ["populated"], paths: {run: {states: ["populated", "populated"], accepts: ["accept-timer"]}}}
+			difficulty: {title: "Difficulty", route: "/difficulty", label: "nav_difficulty", states: ["populated"], paths: {pick: {states: ["populated", "populated"], accepts: ["accept-difficulty"]}}}
 		}
 		// Handlers and flows are derived from the markup that names them; declaring one
 		// here is a promise ir.html must keep with an element of its own.

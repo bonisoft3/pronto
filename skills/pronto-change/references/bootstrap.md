@@ -111,19 +111,31 @@ holds its ports and its database.
 
 - Compose: `docker compose down -v --timeout 0 --remove-orphans` in the app's
   directory.
-- Host tier: the stack is a detached process-compose named for the app's
-  directory, by the first 13 hex digits of the SHA-256 of its path as the shell
-  spells it. From the app's directory, spelled as when it launched:
+- Host tier: a ready `launch@host` prints the URL the door serves and the
+  commands that reach its detached process-compose. Copy them; do not look for
+  Caddy with `ss`:
 
-  ```sh
-  h=$(printf '%s' "$PWD" | sha256sum | cut -c1-13)
-  MISE_ENV=host mise x -- process-compose -U -u "${TMPDIR-/tmp}/bayt-launch-$h.sock" down
+  ```text
+  launch@host: serving https://localhost:<port>/
+  launch@host: processes: MISE_ENV=host mise x -- process-compose -U -u <socket> process list
+  launch@host: logs: MISE_ENV=host mise x -- process-compose -U -u <socket> process logs <process> -n 100
+  launch@host: stop: MISE_ENV=host mise x -- process-compose -U -u <socket> down
   ```
 
-  On Windows it listens on a port instead of a socket: the `port` in the JSON
-  file `bayt-launch-<h>.work` in the temporary directory, stopped with
-  `process-compose -p <port> down`.
+  The socket is `bayt-launch-<h>.sock` in the temporary directory (`TMPDIR`,
+  else `/tmp`), where `<h>` is the first 13 hex digits of the SHA-256 of the
+  app's path as the shell spells it:
+  `printf '%s' "$PWD" | sha256sum | cut -c1-13`. On Windows the stack listens
+  on a port instead, and the printed commands carry `-p <port>`.
 
-  That stops every process of the stack. The next `launch@host` removes the
+  The socket exists only while the stack runs. A `launch@host` that fails stops
+  the whole stack before it exits, so no command can reach it: read the logs it
+  printed instead, each process's own tail under `--- <process>`; the process
+  that exited first is the cause, and the ones that kept restarting after it are
+  its symptoms. `failed to connect to unix: … no such file or directory` means no
+  stack is running there. process-compose's `Path not found for process compose
+  config home` lines are debug noise.
+
+  `down` stops every process of the stack. The next `launch@host` removes the
   work directory it leaves under the temporary directory. Do not hunt for and
   kill the processes one by one.

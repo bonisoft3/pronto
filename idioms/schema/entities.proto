@@ -23,6 +23,11 @@ message Counter {
   optional int32 n = 2 [json_name = "n"];
 }
 
+message Difficulty {
+  optional string id = 1 [json_name = "id"];
+  optional string level = 2 [json_name = "level"];
+}
+
 message Light {
   optional string id = 1 [json_name = "id"];
   optional string on = 2 [json_name = "on"];

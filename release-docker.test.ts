@@ -182,7 +182,9 @@ Deno.test("a program without effects releases the appliance it did before", asyn
   const code = paymentProgram({ machine: "pending: type: \"final\"" }).replace("targets: []", 'targets: ["docker"]').replace(/effects: charge: \{[\s\S]*?\n    \}\n/, "");
   const rd = await releaseDocker(code);
   assert(overlayOf(rd).processes.electric);
-  assertEquals(rd.dockerfile.cmd, ["/usr/local/bin/process-compose", "up", "-f", "/.bayt/process-compose.yaml", "-f", "/.bayt/process-compose.appliance.yaml", "-t=false", "--no-server", "caddy", "electric"]);
+  // A served app's auth plane runs without capabilities.auth: its reader
+  // syncs with the guest the auth service mints.
+  assertEquals(rd.dockerfile.cmd, ["/usr/local/bin/process-compose", "up", "-f", "/.bayt/process-compose.yaml", "-f", "/.bayt/process-compose.appliance.yaml", "-t=false", "--no-server", "caddy", "electric", "auth"]);
   // The names each go in, or the entrypoint dies naming the one it could not
   // add: one swallowed write once left the airlock dialing nothing.
   const epilogue = rd.dockerfile.epilogue.join("\n");

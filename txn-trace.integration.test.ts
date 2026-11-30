@@ -28,6 +28,7 @@ app: pronto.#App & {
       Note: {table: "note", durability: "server", access: {scope: "private", owner: "player_id"}, fields: _owned}
       Card: {table: "card", durability: "server", access: {scope: "private", owner: "player_id"}, fields: _owned}
       Tick: {table: "tick", durability: "server", fields: list.Concat([pronto.#tickFields, [{name: "status", type: "text"}]])}
+      AppUser: {table: "app_user", durability: "live", access: {scope: "internal"}, fields: [{name: "id", type: "uuid", pk: true}, {name: "handle", type: "string", unique: true}]}
     }
     schedules: nightly: {cron: "0 3 * * *", emits: {entity: "Tick", values: status: "requested"}}
   }

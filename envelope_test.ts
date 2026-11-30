@@ -2,7 +2,7 @@ import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { decodeBase64, encodeBase64 } from "jsr:@std/encoding@1.0.7/base64";
-import { emitFiles, paymentProgram } from "./effects-fixtures.ts";
+import { APP_USER, emitFiles, paymentProgram } from "./effects-fixtures.ts";
 
 async function exportCue(appCue: string): Promise<{ files: Record<string, { text?: string; data?: unknown }>; statics: { file: string; target: string; watch: boolean }[] }> {
   const cueCode = `
@@ -1121,6 +1121,7 @@ Deno.test("meta.llms: true auto-synthesizes llms.txt and llms-full.txt from scre
     }
     state: {
       entities: {
+        ${APP_USER}
         article: {
           name: "article"
           table: "article"
@@ -1428,6 +1429,7 @@ Deno.test("sitemap: true on auth-required app is refused at compile time", async
       decisions: {}
       tests: {}
     }
+    state: entities: ${APP_USER}
     capabilities: {
       auth: { required: true, service: "/auth" }
       hatches: {}
@@ -1516,6 +1518,7 @@ Deno.test("auto-synthesis meta.llms: true is refused on auth-required apps", asy
       decisions: {}
       tests: {}
     }
+    state: entities: ${APP_USER}
     capabilities: {
       auth: { required: true, service: "/auth" }
       hatches: {}
@@ -1580,6 +1583,7 @@ Deno.test("PWA manifest shortcuts auto-derivation is suppressed on auth-required
       decisions: {}
       tests: {}
     }
+    state: entities: ${APP_USER}
     capabilities: {
       auth: { required: true, service: "/auth" }
       hatches: {}
@@ -1753,6 +1757,7 @@ Deno.test("meta.llms: true excludes entities with private or internal access sco
     }
     state: {
       entities: {
+        ${APP_USER}
         publicPost: {
           name: "publicPost"
           table: "public_post"

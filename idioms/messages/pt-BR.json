@@ -14,5 +14,10 @@
   "lit": "Acesas",
   "paused": "Iniciar",
   "running": "Pausar",
-  "roll": "Rolar"
+  "roll": "Rolar",
+  "nav_difficulty": "Nível",
+  "difficulty": "Dificuldade",
+  "easy": "Fácil",
+  "medium": "Médio",
+  "hard": "Difícil"
 }

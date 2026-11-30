@@ -149,8 +149,10 @@ report the container gate as not run, with its error. The host run is a named
 substitute, never reported as the gate the change merges on.
 
 Then use what the change built as a person would: launch it (`sayt launch`, or
-`sayt launch@host` on the host tier) and play the game, file the form, walk the
-flow the brief describes. A gate can pass an app nobody
+`sayt launch@host` on the host tier, which prints the URL it serves and the
+commands that reach its processes, as
+[bootstrap](references/bootstrap.md#stopping-a-launched-stack) says) and play
+the game, file the form, walk the flow the brief describes. A gate can pass an app nobody
 can use; a person looking at it cannot. Capture screenshots of what you saw and
 look at them: two states that look alike, such as an opened square drawn like a
 closed one, are a bug. Look at every viewport the app declares, phone first: a

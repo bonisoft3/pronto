@@ -9,14 +9,15 @@
     {"path":"shell/screens/grid.css","token":"--cols"}
   ],
   "artifact": [
-    {"path":"program.cue","sha256":"fce66a85c5041a756bc11f6c5e1d0934220e956f324db333aeed62e959ee19c4","derived":false},
+    {"path":"program.cue","sha256":"80cb424c2abe64c3c47f6208e315555ad8b48d37a009a35e14f208282a17f0d2","derived":false},
     {"path":"DESIGN.md","sha256":"c9bc72b3f10be238fe138f161387c0b3f33fcd93870a05d2e9fa4a17a6a26dce","derived":false},
-    {"path":"ir.html","sha256":"7211bdb58c4c0279eff87ed2e8bf97f7aa2423dfa5b5ba1b221f517ff3213923","derived":false},
-    {"path":"acceptance.md","sha256":"37c3de8f47e18855d72001b9f14668952600b341a84277d41fc5fce0278c9bae","derived":false},
-    {"path":".pronto/cel.json","sha256":"8e3f3ea654983cbd7d3ec0db953d0d17db3a71de0b32cd7ed7eda582c8198d85","derived":true},
-    {"path":"program_cel.cue","sha256":"0564e862d3446d73b2bc29a2f301b427dfb8d786d7352ec20589d600c60b8c4e","derived":true},
-    {"path":"program_derived.cue","sha256":"416bd6ea41552345597673b55d2d9ed733cd703a2e5f3ff1e79945b41b7fe4ec","derived":true},
+    {"path":"ir.html","sha256":"2a952e22c01805439461f28b6bd82956eb437426a0d49b6ccf3428ce05ef96eb","derived":false},
+    {"path":"acceptance.md","sha256":"bfae8afb56631706f1f381f56983c91c8758edf8e1b2f34224cf5571f4c7f5ae","derived":false},
+    {"path":".pronto/cel.json","sha256":"6f329a0da8a906e06169bf594a6386934a55a788b2f00875c05be0eb365163c9","derived":true},
+    {"path":"program_cel.cue","sha256":"dd00ea871361ac5e5cb2a72193a6fd2b89e0ed61cd45d677210e4cdee4bc0c78","derived":true},
+    {"path":"program_derived.cue","sha256":"35d5b23cd70d29277ccc807bf9772a0a495ea2d47500f6791f60f66b90298679","derived":true},
     {"path":"shell/screens/counter.css","sha256":"8d03b57574d7db7120048a394c764c0d62134ee2b08f11715769c97e65683441","derived":false},
+    {"path":"shell/screens/difficulty.css","sha256":"da10532fb20cf01709c2a8adf91f41dddd2cf7ed65eaf711b5b6209ccb12f651","derived":false},
     {"path":"shell/screens/grid.css","sha256":"0a0a8faea9e085a84b0e62484b3fc5d456057d622610178d11bd1c2f727ea260","derived":false},
     {"path":"shell/screens/timer.css","sha256":"cc2b8115dbcb569c8a3bbb50ef23a1a52d7bfd4794d862c69362b416ee160a85","derived":false},
     {"path":"shell/screens/todo.css","sha256":"50064d600905b02d451fd45d301cdc5d004165bc6a0d3bd7ef120ddc60a201fa","derived":false},
@@ -26,10 +27,12 @@
     {"cel":"this == 'board'"},
     {"cel":"this == 'clock'"},
     {"cel":"this == 'counter'"},
+    {"cel":"this == 'difficulty'"},
     {"cel":"this >= -99 && this <= 99"},
     {"cel":"this >= 0"},
     {"cel":"this >= 0 && this <= 25"},
     {"cel":"this >= 1 && this <= 6"},
+    {"cel":"this in ['easy', 'medium', 'hard']"},
     {"cel":"this in ['no', 'yes']"},
     {"cel":"this in ['paused', 'running']"},
     {"cel":"this.matches('^r[0-4]c[0-4]$')"},
@@ -48,7 +51,9 @@
     {"entity":"Clock","col":"id","cel":"this == 'clock'"},
     {"entity":"Clock","col":"n","cel":"this >= 0"},
     {"entity":"Clock","col":"run","cel":"this in ['paused', 'running']"},
-    {"entity":"Clock","col":"face","cel":"this >= 1 && this <= 6"}
+    {"entity":"Clock","col":"face","cel":"this >= 1 && this <= 6"},
+    {"entity":"Difficulty","col":"id","cel":"this == 'difficulty'"},
+    {"entity":"Difficulty","col":"level","cel":"this in ['easy', 'medium', 'hard']"}
   ],
   "chart": [
     {"screen":"timer","table":"clock","field":"run","initial":"paused","machine":"{\"field\":\"run\",\"initial\":\"paused\",\"states\":{\"paused\":{\"on\":{\"click@toggle\":[{\"target\":\"running\"}]}},\"running\":{\"after\":{\"1000\":{\"assign\":{\"n\":\"tick\"},\"target\":\"running\"}},\"on\":{\"click@toggle\":[{\"target\":\"paused\"}]}}}}"}
@@ -62,40 +67,49 @@
     {"rung":"acceptance","kind":"accept","id":"accept-todo","where":null},
     {"rung":"acceptance","kind":"accept","id":"accept-grid","where":null},
     {"rung":"acceptance","kind":"accept","id":"accept-timer","where":null},
+    {"rung":"acceptance","kind":"accept","id":"accept-difficulty","where":null},
     {"rung":"program","kind":"accept-citation","id":"accept-count","where":"screens.counter.paths.count"},
     {"rung":"program","kind":"accept-citation","id":"accept-todo","where":"screens.todo.paths.add"},
     {"rung":"program","kind":"accept-citation","id":"accept-grid","where":"screens.grid.paths.press"},
     {"rung":"program","kind":"accept-citation","id":"accept-timer","where":"screens.timer.paths.run"},
+    {"rung":"program","kind":"accept-citation","id":"accept-difficulty","where":"screens.difficulty.paths.pick"},
     {"rung":"program","kind":"path","id":"counter.count","where":null},
     {"rung":"program","kind":"path","id":"todo.add","where":null},
     {"rung":"program","kind":"path","id":"grid.press","where":null},
     {"rung":"program","kind":"path","id":"timer.run","where":null},
+    {"rung":"program","kind":"path","id":"difficulty.pick","where":null},
     {"rung":"ir","kind":"path","id":"counter.count","where":null},
     {"rung":"ir","kind":"path","id":"todo.add","where":null},
     {"rung":"ir","kind":"path","id":"grid.press","where":null},
     {"rung":"ir","kind":"path","id":"timer.run","where":null},
+    {"rung":"ir","kind":"path","id":"difficulty.pick","where":null},
     {"rung":"ir","kind":"entity","id":"Todo","where":null,"owed":null},
     {"rung":"ir","kind":"screen","id":"counter","where":null,"owed":null},
     {"rung":"ir","kind":"screen","id":"todo","where":null,"owed":null},
     {"rung":"ir","kind":"screen","id":"grid","where":null,"owed":null},
     {"rung":"ir","kind":"screen","id":"timer","where":null,"owed":null},
+    {"rung":"ir","kind":"screen","id":"difficulty","where":null,"owed":null},
     {"rung":"ir","kind":"state","id":"counter-populated","where":null,"owed":null},
     {"rung":"ir","kind":"state","id":"todo-empty","where":null,"owed":null},
     {"rung":"ir","kind":"state","id":"todo-populated","where":null,"owed":null},
     {"rung":"ir","kind":"state","id":"grid-populated","where":null,"owed":null},
     {"rung":"ir","kind":"state","id":"timer-populated","where":null,"owed":null},
+    {"rung":"ir","kind":"state","id":"difficulty-populated","where":null,"owed":null},
     {"rung":"ir","kind":"decision","id":"decision-escape-hatches","where":null,"owed":null},
     {"rung":"program","kind":"entity","id":"Counter","where":"entities.Counter","owed":false},
     {"rung":"program","kind":"entity","id":"Todo","where":"entities.Todo","owed":true},
     {"rung":"program","kind":"entity","id":"Light","where":"entities.Light","owed":false},
     {"rung":"program","kind":"entity","id":"Board","where":"entities.Board","owed":false},
     {"rung":"program","kind":"entity","id":"Clock","where":"entities.Clock","owed":false},
+    {"rung":"program","kind":"entity","id":"Difficulty","where":"entities.Difficulty","owed":false},
     {"rung":"program","kind":"screen","id":"counter","where":"screens.counter","owed":true},
+    {"rung":"program","kind":"screen","id":"difficulty","where":"screens.difficulty","owed":true},
     {"rung":"program","kind":"screen","id":"grid","where":"screens.grid","owed":true},
     {"rung":"program","kind":"screen","id":"timer","where":"screens.timer","owed":true},
     {"rung":"program","kind":"screen","id":"todo","where":"screens.todo","owed":true},
     {"rung":"program","kind":"decision","id":"decision-escape-hatches","where":"decisions.decision-escape-hatches","owed":true},
     {"rung":"program","kind":"state","id":"counter-populated","where":"screens.counter.states.populated","owed":true},
+    {"rung":"program","kind":"state","id":"difficulty-populated","where":"screens.difficulty.states.populated","owed":true},
     {"rung":"program","kind":"state","id":"grid-populated","where":"screens.grid.states.populated","owed":true},
     {"rung":"program","kind":"state","id":"timer-populated","where":"screens.timer.states.populated","owed":true},
     {"rung":"program","kind":"state","id":"todo-empty","where":"screens.todo.states.empty","owed":true},
@@ -361,7 +375,8 @@
     {"name":"Todo","table":"todo","durability":"device"},
     {"name":"Light","table":"light","durability":"tab"},
     {"name":"Board","table":"board","durability":"tab"},
-    {"name":"Clock","table":"clock","durability":"tab"}
+    {"name":"Clock","table":"clock","durability":"tab"},
+    {"name":"Difficulty","table":"difficulty","durability":"tab"}
   ],
   "enum_value": [
     {"entity":"Counter","field":"id","value":"counter"},
@@ -372,7 +387,11 @@
     {"entity":"Board","field":"id","value":"board"},
     {"entity":"Clock","field":"id","value":"clock"},
     {"entity":"Clock","field":"run","value":"paused"},
-    {"entity":"Clock","field":"run","value":"running"}
+    {"entity":"Clock","field":"run","value":"running"},
+    {"entity":"Difficulty","field":"id","value":"difficulty"},
+    {"entity":"Difficulty","field":"level","value":"easy"},
+    {"entity":"Difficulty","field":"level","value":"medium"},
+    {"entity":"Difficulty","field":"level","value":"hard"}
   ],
   "exception_reason": [
     {"reason":"derived"},
@@ -393,7 +412,9 @@
     {"entity":"Clock","name":"id","type":"string","cel":"this == 'clock'"},
     {"entity":"Clock","name":"n","type":"int32","cel":"this >= 0"},
     {"entity":"Clock","name":"run","type":"string","cel":"this in ['paused', 'running']"},
-    {"entity":"Clock","name":"face","type":"int32","cel":"this >= 1 && this <= 6"}
+    {"entity":"Clock","name":"face","type":"int32","cel":"this >= 1 && this <= 6"},
+    {"entity":"Difficulty","name":"id","type":"string","cel":"this == 'difficulty'"},
+    {"entity":"Difficulty","name":"level","type":"string","cel":"this in ['easy', 'medium', 'hard']"}
   ],
   "handler": [
     {"path":"shell/handlers/count.js","completion":"arrow","role":"handler"},
@@ -422,19 +443,23 @@
     {"id":"grid-populated","kind":"state","inside":"grid","inside_kind":"screen"},
     {"id":"","kind":"paths","inside":"grid","inside_kind":"screen"},
     {"id":"timer-populated","kind":"state","inside":"timer","inside_kind":"screen"},
-    {"id":"","kind":"paths","inside":"timer","inside_kind":"screen"}
+    {"id":"","kind":"paths","inside":"timer","inside_kind":"screen"},
+    {"id":"difficulty-populated","kind":"state","inside":"difficulty","inside_kind":"screen"},
+    {"id":"","kind":"paths","inside":"difficulty","inside_kind":"screen"}
   ],
   "ir_path_accept": [
     {"screen":"counter","name":"count","accept":"accept-count"},
     {"screen":"todo","name":"add","accept":"accept-todo"},
     {"screen":"grid","name":"press","accept":"accept-grid"},
-    {"screen":"timer","name":"run","accept":"accept-timer"}
+    {"screen":"timer","name":"run","accept":"accept-timer"},
+    {"screen":"difficulty","name":"pick","accept":"accept-difficulty"}
   ],
   "ir_route": [
     {"id":"counter","route":"/"},
     {"id":"todo","route":"/todo"},
     {"id":"grid","route":"/grid"},
-    {"id":"timer","route":"/timer"}
+    {"id":"timer","route":"/timer"},
+    {"id":"difficulty","route":"/difficulty"}
   ],
   "literal_exception": [
 
@@ -456,6 +481,11 @@
     {"locale":"en","key":"paused","arm":"","value":"Start"},
     {"locale":"en","key":"running","arm":"","value":"Pause"},
     {"locale":"en","key":"roll","arm":"","value":"Roll"},
+    {"locale":"en","key":"nav_difficulty","arm":"","value":"Level"},
+    {"locale":"en","key":"difficulty","arm":"","value":"Difficulty"},
+    {"locale":"en","key":"easy","arm":"","value":"Easy"},
+    {"locale":"en","key":"medium","arm":"","value":"Medium"},
+    {"locale":"en","key":"hard","arm":"","value":"Hard"},
     {"locale":"pt-BR","key":"nav_counter","arm":"","value":"Contador"},
     {"locale":"pt-BR","key":"nav_todo","arm":"","value":"Tarefas"},
     {"locale":"pt-BR","key":"nav_grid","arm":"","value":"Apague as luzes"},
@@ -471,7 +501,12 @@
     {"locale":"pt-BR","key":"lit","arm":"","value":"Acesas"},
     {"locale":"pt-BR","key":"paused","arm":"","value":"Iniciar"},
     {"locale":"pt-BR","key":"running","arm":"","value":"Pausar"},
-    {"locale":"pt-BR","key":"roll","arm":"","value":"Rolar"}
+    {"locale":"pt-BR","key":"roll","arm":"","value":"Rolar"},
+    {"locale":"pt-BR","key":"nav_difficulty","arm":"","value":"Nível"},
+    {"locale":"pt-BR","key":"difficulty","arm":"","value":"Dificuldade"},
+    {"locale":"pt-BR","key":"easy","arm":"","value":"Fácil"},
+    {"locale":"pt-BR","key":"medium","arm":"","value":"Médio"},
+    {"locale":"pt-BR","key":"hard","arm":"","value":"Difícil"}
   ],
   "owned_token": [
     {"token":"--size-000"},
@@ -670,6 +705,7 @@
   ],
   "program_route": [
     {"id":"counter","route":"/","where":"screens.counter"},
+    {"id":"difficulty","route":"/difficulty","where":"screens.difficulty"},
     {"id":"grid","route":"/grid","where":"screens.grid"},
     {"id":"timer","route":"/timer","where":"screens.timer"},
     {"id":"todo","route":"/todo","where":"screens.todo"}
@@ -679,6 +715,7 @@
   ],
   "reads": [
     {"screen":"counter","entity":"Counter"},
+    {"screen":"difficulty","entity":"Difficulty"},
     {"screen":"grid","entity":"Board"},
     {"screen":"grid","entity":"Light"},
     {"screen":"timer","entity":"Clock"},
@@ -1080,6 +1117,7 @@
   ],
   "screen": [
     {"name":"counter"},
+    {"name":"difficulty"},
     {"name":"grid"},
     {"name":"timer"},
     {"name":"todo"}
@@ -1107,6 +1145,8 @@
     {"file":"shell/screens/grid.css","target":"/srv/shell/screens/grid.css"},
     {"file":"shell/screens/timer.html","target":"/srv/shell/screens/timer.html"},
     {"file":"shell/screens/timer.css","target":"/srv/shell/screens/timer.css"},
+    {"file":"shell/screens/difficulty.html","target":"/srv/shell/screens/difficulty.html"},
+    {"file":"shell/screens/difficulty.css","target":"/srv/shell/screens/difficulty.css"},
     {"file":"shell/handlers/count.js","target":"/srv/shell/handlers/count.js"},
     {"file":"shell/handlers/press.js","target":"/srv/shell/handlers/press.js"},
     {"file":"shell/handlers/remove.js","target":"/srv/shell/handlers/remove.js"},
@@ -1124,6 +1164,7 @@
     {"file":"DESIGN.md","target":"/srv/docs/DESIGN.md"},
     {"file":"ir/neighbourhood-app.svg","target":"/srv/docs/ir/neighbourhood-app.svg"},
     {"file":"ir/neighbourhood-counter.svg","target":"/srv/docs/ir/neighbourhood-counter.svg"},
+    {"file":"ir/neighbourhood-difficulty.svg","target":"/srv/docs/ir/neighbourhood-difficulty.svg"},
     {"file":"ir/neighbourhood-grid.svg","target":"/srv/docs/ir/neighbourhood-grid.svg"},
     {"file":"ir/neighbourhood-timer.svg","target":"/srv/docs/ir/neighbourhood-timer.svg"},
     {"file":"ir/neighbourhood-todo.svg","target":"/srv/docs/ir/neighbourhood-todo.svg"},
@@ -1131,12 +1172,16 @@
     {"file":"sitemap.xml","target":"/srv/sitemap.xml"}
   ],
   "shell_chrome": [
-    {"nav":"topbar","branded":false,"strip_routes":4,"has_auth":false}
+    {"nav":"topbar","branded":false,"strip_routes":5,"has_auth":false}
   ],
   "template_msg_ref": [
     {"screen":"counter","path":"shell/screens/counter.html","key":"nav_counter"},
     {"screen":"counter","path":"shell/screens/counter.html","key":"less"},
     {"screen":"counter","path":"shell/screens/counter.html","key":"more"},
+    {"screen":"difficulty","path":"shell/screens/difficulty.html","key":"difficulty"},
+    {"screen":"difficulty","path":"shell/screens/difficulty.html","key":"easy"},
+    {"screen":"difficulty","path":"shell/screens/difficulty.html","key":"medium"},
+    {"screen":"difficulty","path":"shell/screens/difficulty.html","key":"hard"},
     {"screen":"grid","path":"shell/screens/grid.html","key":"moves"},
     {"screen":"grid","path":"shell/screens/grid.html","key":"lit"},
     {"screen":"timer","path":"shell/screens/timer.html","key":"roll"},

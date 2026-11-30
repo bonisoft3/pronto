@@ -511,6 +511,16 @@ import (
 	// value. Its SQL CHECK body and its CUE constraint are derived from the
 	// parsed expression (program_cel.cue), never written beside it.
 	cel?: string
+	// Values the cel admits and refuses, which generate holds it to: the rule's
+	// oracle, since cases derived from the rule itself follow every edit of it.
+	// Mint writes a new field's boundary cases here once; afterwards they are
+	// the author's (cel-cases.ts, docs/types-and-identity.md#examples).
+	admits?: [...]
+	refuses?: [...]
+	if cel == _|_ {
+		admits?:  _|_
+		refuses?: _|_
+	}
 	// A value the reader types once for an external effect, a PIN, kept as
 	// Kubernetes keeps a sealed secret: the screen seals it to the airlock's
 	// public key, so only ciphertext travels and is stored, and the airlock
@@ -690,7 +700,8 @@ import (
 	// Row-level constraint, `this` bound to the row. Its CHECK body is derived
 	// like a field's, but only its CHECK: a predicate over several columns is
 	// not a constraint on any one field's value, so no CUE rendering exists.
-	invariant?: {cel: string, check?: string}
+	// `admits` and `refuses` are rows, as a field's are values (#Field).
+	invariant?: {cel: string, check?: string, admits?: [...{...}], refuses?: [...{...}]}
 	// What the parsed `cel` of each field says, in the languages its readers
 	// speak, all written by one derivation (program_cel.cue, derive-cel.ts)
 	// so no reader parses a cel itself: `checks` are the SQL CHECK bodies by
@@ -2409,7 +2420,8 @@ import (
 		}
 		// Passed through to shell.yaml verbatim: the terminal owns the login
 		// chrome, keyed on `required`, and calls the auth service at `service`.
-		// Presence also switches the cluster's auth plane on (#emit), and puts
+		// Presence also switches the cluster's auth plane on (#emit), as any
+		// server entity does without it (#accessModel._authOn), and puts
 		// one Sign in in the nav for anyone not signed in as a person, opening
 		// in place onto the ways in (omnishell's GUIDE.md#signing-in).
 		// `self` names the signed-in person's own page for the strip the
@@ -3237,6 +3249,25 @@ import (
 		}],
 	])
 	_authTargetRefusal: [if len(_authTargetViolations) == 0 {true}, _authTargetViolations[0]][0] & true
+
+	// The auth service keys every passkey, link and session on a row of
+	// public.app_user (mecha's services/auth/schema.ts) and writes its id and
+	// handle; the program declares that table. Without it the service exits at
+	// its first migration and every /auth call answers 502. The service runs
+	// for capabilities.auth and for any server or accessed entity, whose
+	// readers hold a guest session (emit.cue _authOn).
+	_authPlane: [if (A.capabilities & null) == _|_ if A.capabilities.auth != _|_ {true}, false][0] ||
+		len([for _, e in A.state.entities if e.server || e.access != _|_ {e}]) > 0
+	_appUsers: [if _authPlane for _, e in A.state.entities if e.table == "app_user" {e}]
+	_authUserViolations: list.Concat([
+		[if _authPlane if len(_appUsers) == 0 {
+			"the auth plane (capabilities.auth, or any server entity) signs people and guests in as rows of app_user, which no entity declares: add one with table \"app_user\", access {scope: \"internal\"} and fields id (uuid, pk) and handle (string, unique)"
+		}],
+		[for u in _appUsers for n in ["id", "handle"] if !list.Contains([for f in u.fields {f.name}], n) {
+			"app_user has no \(n) field, which the auth service writes"
+		}],
+	])
+	_authUserRefusal: [if len(_authUserViolations) == 0 {true}, _authUserViolations[0]][0] & true
 
 	_unitViolations: list.Concat([
 		[for un, u in A.capabilities.vendored for r in u.ports.reads if A.state.entities[r] == _|_ {

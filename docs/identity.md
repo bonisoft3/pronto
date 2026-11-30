@@ -22,7 +22,12 @@ One account per browser. Three postures, one control at the nav's end:
 - **A guest** is minted on the first visit of an app that keeps tables, and
   shown once it writes — a favourite, a card — or at once when Sign in is
   tapped on a device nobody signed in on: it asks nothing. Signing out of a
-  guest forgets it and its work.
+  guest forgets it and its work. The cluster of an app that keeps server
+  rows runs the auth service that mints it whether or not the program
+  declares `capabilities.auth`: the block configures the terminal's sign-in,
+  not whether the service runs. The service keeps every account, a guest's
+  too, in the program's own `app_user` table, so a served program declares
+  that entity.
 - **Passkey** opens onto the accounts this device signed in to, as faces (the
   most recent first, as many as the panel holds), and one field. A face asks
   for its own passkey alone, so no browser list opens. The field holds the
@@ -53,6 +58,24 @@ One account per browser. Three postures, one control at the nav's end:
 | **Passkey** | mecha's auth service, the passkey bound to the app's own domain | every mode on a secure origin |
 | **Identity providers** (Google; Apple where an app names it) | the identity broker, or the app's own client, through mecha's auth service as an OpenID Connect provider | edge, container and cloud tiers; refused on `pages` |
 | **Bluesky** | mecha's auth service, by AT Protocol's OAuth, the app's origin its client | edge, container and cloud tiers, on a public origin; refused on `pages` |
+
+**The account is a row of `app_user`**, which the program declares whenever it
+declares `capabilities.auth`: every guest, passkey and link the auth service
+keeps references it, and the service writes its `id` and `handle`. A program
+with the auth plane and no such entity is refused at `cue vet`
+(`#App._authUserRefusal`); the smallest one is
+
+```cue
+AppUser: {
+	table:      "app_user"
+	durability: "live"
+	access: {scope: "internal"}
+	fields: [
+		{name: "id", type: "uuid", pk: true},
+		{name: "handle", type: "string", unique: true},
+	]
+}
+```
 
 **Passkeys** are discoverable credentials, one per account, named by the
 person's name. The browser is asked to lead with this device

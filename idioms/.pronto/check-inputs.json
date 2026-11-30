@@ -682,6 +682,66 @@
       },
       "uniques": [],
       "validations": {}
+    },
+    "Difficulty": {
+      "name": "Difficulty",
+      "ir": "Difficulty",
+      "table": "difficulty",
+      "id": "0xef7f3e652b0da231",
+      "fields": [
+        {
+          "name": "id",
+          "ordinal": 1,
+          "retired": false,
+          "type": "string",
+          "pk": true,
+          "required": true,
+          "cel": "this == 'difficulty'"
+        },
+        {
+          "name": "level",
+          "ordinal": 2,
+          "retired": false,
+          "type": "string",
+          "pk": false,
+          "required": true,
+          "cel": "this in ['easy', 'medium', 'hard']"
+        }
+      ],
+      "seed": [
+        {
+          "id": "difficulty",
+          "level": "easy"
+        }
+      ],
+      "durability": "tab",
+      "level": "ephemeral",
+      "server": false,
+      "writers": [
+        {
+          "by": "difficulty",
+          "kind": "screen",
+          "ops": [
+            "update"
+          ]
+        }
+      ],
+      "cel": {
+        "checks": {},
+        "enums": {
+          "id": [
+            "difficulty"
+          ],
+          "level": [
+            "easy",
+            "medium",
+            "hard"
+          ]
+        },
+        "bounds": {}
+      },
+      "uniques": [],
+      "validations": {}
     }
   },
   "reducers": {},

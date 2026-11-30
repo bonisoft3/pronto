@@ -661,7 +661,10 @@ per-kind template lint is judged against, and the bounds a battery proposes
 values within. An
 entity's `invariant:` binds `this` to the row instead of the value, so it
 derives a CHECK body and nothing for CUE: a predicate over several columns
-constrains no one field's value.
+constrains no one field's value. Either carries `admits` and `refuses`, values
+(rows, for an invariant) generate evaluates against that file and fails on;
+mint writes a new rule's boundary cases there once
+([examples](docs/types-and-identity.md#examples)).
 
 ### Field types
 

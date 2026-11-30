@@ -23,7 +23,7 @@ _converting: pronto.#App & _convertingApp & {meta: ads: buy: {
 	meta: pixel: "987654321"
 	conversions: print_paid: _printPaid & {meta: event: "Purchase"}
 }}
-_convertingApp: {
+_convertingApp: _appUser & {
 	meta: {
 		name:        "converting"
 		description: "a conversion to both destinations"
@@ -187,7 +187,7 @@ googleOnlyHandler:  (_googleOnlyFiles["effects/conversion-meta.js"] == _|_) & tr
 // The outbox is off the change feed: nothing reads it from the bus, and its
 // rows hold buyers' emails. On it, every pipeline's carrier mapping met each
 // row, and one it refused was logged whole at ERROR, email and person with it.
-conversionOffFeed: strings.Contains(_convertingFiles["services/database/migrations/008_publication.sql"].text, "CREATE PUBLICATION converting_cdc FOR TABLE print_order;") & true
+conversionOffFeed: strings.Contains(_convertingFiles["services/database/migrations/008_publication.sql"].text, "CREATE PUBLICATION converting_cdc FOR TABLE print_order,app_user;") & true
 
 // Its instant is the portable timestamp, the type every holder reads alike.
 conversionAt: strings.Contains(_convertingFiles["services/database/migrations/005_create_tables.sql"].text, "\n  \"at\" portable_timestamp NOT NULL,\n") & true

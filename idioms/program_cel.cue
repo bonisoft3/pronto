@@ -90,4 +90,16 @@ code: state: entities: {
 			}
 		}
 	}
+	Difficulty: {
+		seed: [...{
+			id?: "difficulty"
+			level?: ("easy" | "medium" | "hard")
+		}]
+		cel: {
+			enums: {
+				id: ["difficulty"]
+				level: ["easy","medium","hard"]
+			}
+		}
+	}
 }

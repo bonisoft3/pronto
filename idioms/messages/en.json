@@ -14,5 +14,10 @@
   "lit": "Lit",
   "paused": "Start",
   "running": "Pause",
-  "roll": "Roll"
+  "roll": "Roll",
+  "nav_difficulty": "Level",
+  "difficulty": "Difficulty",
+  "easy": "Easy",
+  "medium": "Medium",
+  "hard": "Hard"
 }

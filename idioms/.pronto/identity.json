@@ -98,5 +98,20 @@
         "retired": false
       }
     }
+  },
+  "0xef7f3e652b0da231": {
+    "name": "difficulty",
+    "fields": {
+      "1": {
+        "name": "id",
+        "type": "string",
+        "retired": false
+      },
+      "2": {
+        "name": "level",
+        "type": "string",
+        "retired": false
+      }
+    }
   }
 }

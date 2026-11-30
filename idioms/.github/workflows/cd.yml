@@ -9,7 +9,8 @@
 #
 # Pages bundles use the repository's path prefix and a 404 document
 # for deep links. Cloudflare publishes its Worker and verifies the
-# deployed origin.
+# deployed origin. Native builds and GitHub releases run on major
+# version tags (`v*.0.0`) or workflow_dispatch with `native=true`.
 
 name: cd
 

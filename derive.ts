@@ -29,6 +29,7 @@ import type { ParsedExpr } from "./cel-emit.ts";
 import { enumValues } from "./cel-emit.ts";
 import { parseCel } from "./cel.ts";
 import { celFixtures } from "./cel-fixtures.ts";
+import { programCases } from "./cel-cases.ts";
 import { DENIED, jessieFacts, jessieSelfTest, splitCompletion } from "./jessie.ts";
 import { linkEngine, LinkError } from "./engine-link.ts";
 import {
@@ -183,8 +184,8 @@ type Entity = {
   table: string;
   id?: string;
   durability: string;
-  fields: { name: string; type: string; ordinal?: number; retired?: boolean; cel?: string }[];
-  invariant?: { cel: string };
+  fields: { name: string; type: string; ordinal?: number; retired?: boolean; cel?: string; admits?: unknown[]; refuses?: unknown[] }[];
+  invariant?: { cel: string; admits?: unknown[]; refuses?: unknown[] };
 };
 
 import { dirname, join, relative, sep } from "node:path";
@@ -498,7 +499,11 @@ export async function readDerivation(appDir: string, pkg: string, lifting: boole
 }
 
 /** Retains the settled application facts so an IR redraw need only refresh metadata. */
-export async function derive(appDir: string): Promise<{ entities: Record<string, Entity & VEntity>; refreshIr: () => Promise<void> }> {
+export async function derive(appDir: string): Promise<{
+  entities: Record<string, Entity & VEntity>;
+  refreshIr: () => Promise<void>;
+  cases: (entity: string, field: string | null) => string | undefined;
+}> {
   const program = await ifMissing(Deno.readTextFile(`${appDir}/program.cue`), null);
   if (program === null) {
     fail(`${appDir}/program.cue: no such file — author program.cue unifying \`code: pronto.#App & { ... }\``);
@@ -717,6 +722,10 @@ export async function derive(appDir: string): Promise<{ entities: Record<string,
   } catch (e) {
     fail((e as Error).message);
   }
+  // Every rule held to the examples stated beside it, on the IR the
+  // renderings were made from (cel-cases.ts).
+  const cases = programCases(entities, irs);
+  if (cases.findings.length > 0) fail(cases.findings.join("\n"));
   const enumsOf = (ename: string) => (col: string): string[] | null => {
     const site = sites.find((s) => s.entity === ename && s.col === col);
     return site === undefined ? null : enumValues(irs.get(site.cel)!);
@@ -1307,7 +1316,7 @@ export async function derive(appDir: string): Promise<{ entities: Record<string,
     irFacts = irFactRows();
     await writeFacts();
   };
-  return { entities, refreshIr };
+  return { entities, refreshIr, cases: cases.mintable };
 }
 
 /** The entities a screen needs a collection for, its `reads` fact: each

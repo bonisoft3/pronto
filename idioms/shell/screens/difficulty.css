@@ -1,0 +1,4 @@
+[data-screen="difficulty"] { padding: var(--sp-lg); }
+.levels [role="group"] { display: flex; gap: var(--sp-sm); justify-content: center; }
+.levels button { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; block-size: var(--control-h); min-inline-size: var(--control-h); padding: var(--size-1) var(--sp-md); border: var(--border-size-1) solid var(--border); border-radius: var(--r-sm); background: var(--surface); color: var(--primary); font-family: inherit; font-size: inherit; cursor: pointer; }
+.levels button[aria-pressed="true"] { background: var(--primary); color: var(--surface); }

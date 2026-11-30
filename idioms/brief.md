@@ -1,12 +1,12 @@
 # Idioms
 
-Four small screens, each the least a pure pronto app needs to show one thing
+Five small screens, each the least a pure pronto app needs to show one thing
 working. They exist to be copied from.
 
 ## Data
 
 A counter, a todo list that survives a reload, a five-by-five board of lights,
-and a timer with a die.
+a timer with a die, and a difficulty picked from three buttons.
 
 ## Screens
 
@@ -15,6 +15,8 @@ and a timer with a die.
 - **Lights out** — pressing a light flips it and its four neighbours; the board
   counts the moves and the lights still lit.
 - **Timer** — start and pause a clock that counts seconds; roll a die.
+- **Difficulty** — three buttons pick Easy, Medium or Hard; the chosen one
+  shows pressed.
 
 ## Behavior
 

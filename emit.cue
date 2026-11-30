@@ -2346,9 +2346,12 @@ _sqlType: {
 	code!:              _
 	_appMigrations:     #appMigrations & {"code": M.code}
 	_timedMachineNames: [if M.code.state.mecha.rows != _|_ for mn, m in M.code.state.mecha.rows if m._timed {mn}]
-	// The auth plane switches on as one: declaring #App.auth or any entity
-	// access implies the roles and service-token plumbing.
-	_authOn: M.code.capabilities.auth != _|_ || len(M._appMigrations.accessed) > 0
+	// The auth plane switches on as one: declaring #App.auth, any entity
+	// access or any server entity implies the auth service, the roles and
+	// the service-token plumbing. A server entity syncs through a gate the
+	// auth service answers, with the guest session the terminal mints from it
+	// (omnishell's mintGuest), so the data plane never stands without it.
+	_authOn: M._serverOn || len(M._appMigrations.accessed) > 0
 	// The `service` role alone also stands where a schedule or an effect is
 	// declared: the ticker writes its ticks as it.
 	_serviceOn: len(M._timedMachineNames) > 0 || M._authOn || len(M.code.state.schedules) > 0 || [if M.code.state.effects != _|_ {len(M.code.state.effects) > 0}, false][0]
@@ -4067,14 +4070,14 @@ _traceHeader: include_patterns: ["^traceparent$"]
 					ssrOrigin: D.code.meta.ssrOrigin
 				}
 
-				// Portable inputs and results share a snapshot; private rows never ship in a release.
+				// Portable inputs and results share a snapshot; private and internal rows never ship in a release.
 				if len(D.code.state.pipelines)+len(D.code.state.drains)+len(D.code.state.computations) > 0 {
 					derived: {
 						tables: list.SortStrings([for table, _ in {
 							for _, e in D.code.state.entities if e.durability == "live" {(e.table): true}
 							for _, c in D.code.state.computations for entity in c.to {(D.code.state.entities[entity].table): true}
 							for _, c in D.code.state.computations if c.declaredReads != _|_ for table in c.declaredReads {(table): true}
-						} if len([for _, e in D.code.state.entities if e.table == table if e.access != _|_ if e.access.scope == "private" {true}]) == 0 {table}])
+						} if len([for _, e in D.code.state.entities if e.table == table if e.access != _|_ if e.access.scope == "private" || e.access.scope == "internal" {true}]) == 0 {table}])
 						streams: list.SortStrings([for n, _ in D._streams {"\(D.code.meta.name)-\(n)"}])
 					}
 				}
@@ -4432,14 +4435,14 @@ _pgrollDir: "services/database/pgroll"
 				tickerCallMs:    resilience.resilience.timeouts.tickerCall * 1000
 			}
 		}
-		// The cluster's auth service and JWT envs follow the program's auth
-		// block; the blob plane follows the program's flag; the data plane
-		// follows #serverOn, so an app with no server-side state is served by
-		// caddy alone. Set here, where the instance is built, because the
-		// same instance reaches the build seat and the emitter; #emit restates
-		// them as constraints.
+		// The cluster's auth service and JWT envs follow the auth plane
+		// (#accessModel._authOn); the blob plane follows the program's flag;
+		// the data plane follows #serverOn, so an app with no server-side
+		// state is served by caddy alone. Set here, where the instance is
+		// built, because the same instance reaches the build seat and the
+		// emitter; #emit restates them as constraints.
 		capabilities: {
-			auth: D.code.capabilities.auth != _|_
+			auth: _model._authOn
 			if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.providers != _|_ {
 				signIn: (#signIn & {auth: D.code.capabilities.auth}).out
 			}
@@ -5975,9 +5978,8 @@ _pgrollDir: "services/database/pgroll"
 	_accessed: _appMigrations.accessed
 	_raw:      _appMigrations.raw
 	_steps:    _appMigrations._steps
-	// The auth plane switches on as one: declaring #App.auth or any entity
-	// access implies the roles and service-token plumbing — policies without
-	// tokens (or vice versa) is not a supported state. The auth_uid() the
+	// The auth plane switches on as one (#accessModel._authOn) — policies
+	// without tokens (or vice versa) is not a supported state. The auth_uid() the
 	// policies call is the database image's (mecha's tenancy floor).
 	_authOn: E._model._authOn
 	// The `service` role alone also stands where a schedule or an effect is
@@ -6003,7 +6005,7 @@ _pgrollDir: "services/database/pgroll"
 	// The cluster handed in must be the program's: #DefaultCluster derives
 	// these from the code, and a cluster that disagrees conflicts here.
 	cluster: state: (#MachineTimerState & {code: E.code}).out
-	cluster: capabilities: auth: E.code.capabilities.auth != _|_
+	cluster: capabilities: auth: E._authOn
 	if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.providers != _|_ {
 		cluster: capabilities: signIn: (#signIn & {auth: E.code.capabilities.auth}).out
 	}
@@ -6303,9 +6305,6 @@ _pgrollDir: "services/database/pgroll"
 			], 1)
 		}
 	}
-	// A server entity syncs through a gate the auth service answers, so a
-	// cluster with one and no auth plane would 502 every shape.
-	_gated: bool & (E._serverOn == false || E._authOn) & true
 	cluster: capabilities: server: E._serverOn
 
 	// The handlers Pronto composes rather than copies: a Cortex state's child,

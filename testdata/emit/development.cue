@@ -18,7 +18,7 @@ _developmentConfig: (pronto.#shellConfig & {code: _developmentApp, development: 
 _releaseConfig: (pronto.#shellConfig & {code: _developmentApp, migrations: [], floors: {}, hatch: {}, presenter: {policy: "", scripted: [], scripts: {}}, server: true, native: []}).out
 
 // An unused capability must already be available when HTML first binds it.
-developmentTables: json.Marshal(_developmentConfig.tables) & json.Marshal(["goal", "note", "player"])
+developmentTables: json.Marshal(_developmentConfig.tables) & json.Marshal(["app_user", "goal", "note", "player"])
 developmentLocal: _developmentConfig.local.draft & "tab"
 developmentHandlers: json.Marshal([for r in _developmentConfig.routes if r.screen == "jogo" {r}][0].files.handlers) & json.Marshal(["shell/handlers/inspect.js"])
 developmentAccess: _developmentConfig.access.note & {scope: "private", owner: "player_id"}

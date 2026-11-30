@@ -168,7 +168,7 @@ readUnseenAncestor: _visibilityDependencies.owner & "Owner"
 readUnseenGrant: _visibilityDependencies.grant & "Grant"
 
 // The session strip reads its name even when no screen reads that entity.
-_authOnly: (#readCase & {reads: []}).app & {
+_authOnly: (#readCase & {reads: []}).app & _appUser & {
 	capabilities: auth: {required: true, service: "/auth", self: {route: "jogo", name: {table: "goal", column: "name"}}}
 }
 readAuthOnlyCollection: _authOnly.#collections.goal & "Goal"

@@ -386,7 +386,13 @@ deno run --allow-read --allow-write --allow-run plugins/pronto/identity.ts mint 
 ```
 
 stamps every entity and field that has none and grows `.pronto/identity.json`;
-`identity.ts check` runs at lint and refuses a program that lost one. To drop a
+`identity.ts check` runs at lint and refuses a program that lost one. With the
+ordinal, generate writes a new field's boundary cases after its `cel`, and
+with the id a new entity's after its `invariant` (`admits: [0], refuses:
+[-1]`; `identity.ts mint` run alone writes none); they are yours from then
+on, and generate fails when the rule and they disagree. Where none derive,
+state them
+([examples](docs/types-and-identity.md#examples)). To drop a
 field, set `retired: true` and leave it in place; to change a field's type or
 name, retire it and add a new one
 ([what pronto admits](docs/schema-change-admission.md#what-pronto-admits)).

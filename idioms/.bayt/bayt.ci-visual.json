@@ -580,7 +580,9 @@
           "shell/screens/grid.html",
           "shell/screens/grid.css",
           "shell/screens/timer.html",
-          "shell/screens/timer.css"
+          "shell/screens/timer.css",
+          "shell/screens/difficulty.html",
+          "shell/screens/difficulty.css"
         ],
         "exclude": []
       }
@@ -640,6 +642,8 @@
           "shell/screens/grid.css",
           "shell/screens/timer.html",
           "shell/screens/timer.css",
+          "shell/screens/difficulty.html",
+          "shell/screens/difficulty.css",
           "shell/handlers/count.js",
           "shell/handlers/press.js",
           "shell/handlers/remove.js",
@@ -657,6 +661,7 @@
           "DESIGN.md",
           "ir/neighbourhood-app.svg",
           "ir/neighbourhood-counter.svg",
+          "ir/neighbourhood-difficulty.svg",
           "ir/neighbourhood-grid.svg",
           "ir/neighbourhood-timer.svg",
           "ir/neighbourhood-todo.svg",

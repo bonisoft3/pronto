@@ -69,7 +69,9 @@ Deno.test("a server entity's field behaviour is a trigger of its own step, first
   assertEquals(cluster.success, true, cluster.stderr);
   const { migrations, reconcile } = JSON.parse(cluster.stdout);
   assertEquals(migrations.includes("services/database/migrations/799_field_behavior.sql"), true);
-  assertEquals(reconcile.field_behavior, step.trimEnd());
+  // The release reapplies the step, then takes it off app_user, which states none.
+  assertEquals(reconcile.field_behavior.startsWith(step.trimEnd()), true);
+  assertStringIncludes(reconcile.field_behavior, `FOREACH t IN ARRAY ARRAY['app_user']::text[] LOOP`);
 
   // A program stating none emits no step and reconciles nothing for it.
   const plain = await cue(["export", "-", "-e", "{migrations: _cluster.state.migrations, reconcile: _cluster.state.reconcile}", "--out", "json"], paymentProgram());
@@ -91,11 +93,11 @@ Deno.test("a release drops the field behaviour of a table that states none", asy
   };
   const behavedAudit = await reconcileOf(paymentProgram({ entity: audit }).replace(FAILURE, `{name: "failure", type: "string", outputOnly: true},`));
   assertStringIncludes(behavedAudit.field_behavior, `CREATE TRIGGER "0_payment_field_behavior"`);
-  assertStringIncludes(behavedAudit.field_behavior, `FOREACH t IN ARRAY ARRAY['audit']::text[] LOOP`);
+  assertStringIncludes(behavedAudit.field_behavior, `FOREACH t IN ARRAY ARRAY['app_user', 'audit']::text[] LOOP`);
   assertEquals(behavedAudit.field_behavior.includes("ARRAY['payment'"), false);
   // Nothing behaved, but a token role makes the release reconcile anyway.
   const riding = await reconcileOf(paymentProgram({ entity: audit }).replace("    effects: charge:", `    tokenRoles: {}\n    effects: charge:`));
-  assertStringIncludes(riding.field_behavior, `FOREACH t IN ARRAY ARRAY['payment', 'audit']::text[] LOOP`);
+  assertStringIncludes(riding.field_behavior, `FOREACH t IN ARRAY ARRAY['payment', 'app_user', 'audit']::text[] LOOP`);
   assertEquals("field_behavior" in await reconcileOf(paymentProgram({ entity: audit })), false);
 });
 

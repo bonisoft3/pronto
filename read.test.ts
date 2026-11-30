@@ -6,7 +6,7 @@ const dir = new URL("./testdata/emit", import.meta.url);
 
 async function goal(goal: string, field = "Goal"): Promise<{ ok: boolean; out: string }> {
   const expr = `(#readCase & {reads: [_view], goal: ${goal}}).app.state.entities.${field}.read`;
-  const out = await new Deno.Command("cue", { args: ["export", "read-case.cue", "-e", expr], cwd: dir, stdout: "piped", stderr: "piped" }).output();
+  const out = await new Deno.Command("cue", { args: ["export", "read-case.cue", "app-user.cue", "-e", expr], cwd: dir, stdout: "piped", stderr: "piped" }).output();
   return { ok: out.success, out: new TextDecoder().decode(out.success ? out.stdout : out.stderr).trim() };
 }
 

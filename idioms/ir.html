@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="pronto-ir-version" content="0.1.0">
   <meta name="pronto-source" content="brief.md">
-  <meta name="pronto-brief-sha256" content="cee2d02965a109e31e54b1b42de428bce0049051827945693404ec0f322e289d">
+  <meta name="pronto-brief-sha256" content="f969a4bf980f17a578c79c99263a0a03a0d0a8821e9f14707ddf82f4740d85ae">
   <meta name="pronto-generated" content="2026-10-14T00:00:00Z">
   <meta name="pronto-compiler" content="claude-opus-5-5">
   <title>Idioms — IR</title>
@@ -12,7 +12,7 @@
 </head>
 <body>
   <h1>Idioms — IR</h1>
-  <p>Five <code>tab</code> entities and one <code>device</code> entity, read and written by four screens in one browser tab.
+  <p>Six <code>tab</code> entities and one <code>device</code> entity, read and written by five screens in one browser tab.
   A <code>tab</code> entity and the handlers only it reaches are machine-checked and owe this document nothing; the <code>device</code> one does.</p>
 
   <h2>Entities</h2>
@@ -52,7 +52,7 @@
   </section>
 
   <h2>Screens</h2>
-    <!-- pronto:app-neighbourhood --><details class="pronto-neighbourhood app-neighbourhood"><summary>App entity neighbourhood · 5 entities</summary><div class="neighbourhood-canvas" role="region" tabindex="0" aria-label="App entity diagram"><img src="ir/neighbourhood-app.svg" width="610" height="230" alt="App entity diagram"></div><p><b>entities:</b> <span>Board</span>, <span>Clock</span>, <span>Counter</span>, <span>Light</span>, <a href="#Todo">Todo</a></p></details><!-- /pronto:app-neighbourhood -->
+    <!-- pronto:app-neighbourhood --><details class="pronto-neighbourhood app-neighbourhood"><summary>App entity neighbourhood · 6 entities</summary><div class="neighbourhood-canvas" role="region" tabindex="0" aria-label="App entity diagram"><img src="ir/neighbourhood-app.svg" width="610" height="230" alt="App entity diagram"></div><p><b>entities:</b> <span>Board</span>, <span>Clock</span>, <span>Counter</span>, <span>Difficulty</span>, <span>Light</span>, <a href="#Todo">Todo</a></p></details><!-- /pronto:app-neighbourhood -->
 <section id="counter" data-kind="screen" data-route="/">
       <h3>Counter (/)</h3>
 <!-- pronto:neighbourhood --><figure class="pronto-neighbourhood" aria-label="Counter entity neighbourhood"><div class="neighbourhood-canvas" role="region" tabindex="0" aria-label="Counter entity diagram"><img src="ir/neighbourhood-counter.svg" width="189" height="106" alt="Counter entity diagram"></div><figcaption><b>entities:</b> <span>Counter</span></figcaption></figure><!-- /pronto:neighbourhood -->
@@ -96,6 +96,16 @@
         <figcaption>0 ▶ · 1 roll</figcaption>
       </figure>
       <script type="application/json" data-kind="paths" data-of="timer">{"run": {"states": ["populated", "populated"], "accepts": ["accept-timer"]}}</script>
+    </section>
+    <section id="difficulty" data-kind="screen" data-route="/difficulty">
+      <h3>Difficulty (/difficulty)</h3>
+<!-- pronto:neighbourhood --><figure class="pronto-neighbourhood" aria-label="Difficulty entity neighbourhood"><div class="neighbourhood-canvas" role="region" tabindex="0" aria-label="Difficulty entity diagram"><img src="ir/neighbourhood-difficulty.svg" width="189" height="106" alt="Difficulty entity diagram"></div><figcaption><b>entities:</b> <span>Difficulty</span></figcaption></figure><!-- /pronto:neighbourhood -->
+      <p>One field holds the chosen level; each button's <code>aria-pressed</code> is a column <code>data-project</code> derives from it, and a form inside the item writes that one field.</p>
+      <figure id="difficulty-populated" data-kind="state" data-of="difficulty" data-state="populated">
+        <svg viewBox="0 0 120 60" width="120" height="60" role="img" aria-label="[Easy] Medium Hard"><rect x="1" y="1" width="118" height="58" fill="none" stroke="currentColor"/><text x="60" y="34" text-anchor="middle" font-size="9">[Easy] Medium Hard</text></svg>
+        <figcaption>[Easy] Medium Hard</figcaption>
+      </figure>
+      <script type="application/json" data-kind="paths" data-of="difficulty">{"pick": {"states": ["populated", "populated"], "accepts": ["accept-difficulty"]}}</script>
     </section>
 
   <h2>Decisions</h2>

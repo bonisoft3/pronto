@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { collisions, identitiesOf, irDisagreements, lost, stampCue, stampIr } from "./identity.ts";
+import { collisions, identitiesOf, importStrings, irDisagreements, lost, stampCue, stampIr } from "./identity.ts";
 
 const row = {
   name: "Row",
@@ -133,4 +133,38 @@ Deno.test("a fresh app's ir takes the program's type id over a copied one", () =
   const copied = '<section id="Row" data-kind="entity" data-durability="tab" data-type-id="0x8000000000000001">\n<tr><td>id</td></tr>\n</section>';
   assert.deepEqual(irDisagreements(stampIr(copied, row), [row]).length, 1);
   assert.deepEqual(irDisagreements(stampIr(copied, row, true), [row]), []);
+});
+
+// A rule's cases are minted with its field, once: a field that already has
+// an ordinal is the author's, so editing its rule never re-derives them.
+Deno.test("a field's cases are written after its cel literal when its ordinal is", () => {
+  const source = [
+    "\t\tRow: {",
+    "\t\t\tfields: [",
+    '\t\t\t\t{ordinal: 1, name: "id", type: "string", cel: "this.size() > 0"},',
+    '\t\t\t\t{name: "n", type: "int32", cel: "this >= 0 && this <= 9"}, {name: "p", type: "string", cel: "this.matches(\'^[0-9]{2}$\')"},',
+    "\t\t\t]",
+    '\t\t\tinvariant: {cel: "this.n <= this.m"}',
+    "\t\t}",
+  ].join("\n");
+  const e = { name: "Row", table: "row", fields: [{ name: "id", type: "string", ordinal: 1 }, { name: "n", type: "int32" }, { name: "p", type: "string" }] };
+  const asked: (string | null)[] = [];
+  const cases = (f: string | null) => {
+    asked.push(f);
+    return f === "p" ? undefined : `admits: [${f}]`;
+  };
+  const out = stampCue(source, e, "0xc75ee275aaa2d971", cases).split("\n");
+  assert.deepEqual(asked, ["n", "p", null]);
+  assert.equal(out[3], '\t\t\t\t{ordinal: 1, name: "id", type: "string", cel: "this.size() > 0"},');
+  assert.equal(out[4], '\t\t\t\t{ordinal: 2, name: "n", type: "int32", cel: "this >= 0 && this <= 9", admits: [n]}, {ordinal: 3, name: "p", type: "string", cel: "this.matches(\'^[0-9]{2}$\')"},');
+  assert.equal(out[6], '\t\t\tinvariant: {cel: "this.n <= this.m", admits: [null]}');
+  // An entity minted before keeps its invariant as written.
+  assert.equal(stampCue(source, { ...e, id: "0xc75ee275aaa2d971" }, undefined, cases).split("\n")[5], '\t\t\tinvariant: {cel: "this.n <= this.m"}');
+});
+
+Deno.test("a long minted case imports strings once, and an aliased import is refused", () => {
+  assert.equal(importStrings('package p\n\nimport "list"\nx: 1\n'), 'package p\n\nimport "strings"\n\nimport "list"\nx: 1\n');
+  const block = 'package p\n\nimport (\n\t"strings"\n)\n';
+  assert.equal(importStrings(block), block);
+  assert.throws(() => importStrings('package p\nimport str "strings"\n'), /as str/);
 });

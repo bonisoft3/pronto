@@ -16,7 +16,7 @@ function exported(expr: string, text: boolean): Promise<{ ok: boolean; out: stri
   let pending = cache.get(key);
   if (!pending) {
     pending = new Deno.Command("cue", {
-      args: ["export", "read-case.cue", "ssr.cue", "installed-surface.cue", "-e", expr, ...(text ? ["--out", "text"] : [])],
+      args: ["export", "read-case.cue", "ssr.cue", "installed-surface.cue", "app-user.cue", "-e", expr, ...(text ? ["--out", "text"] : [])],
       cwd: dir,
       stdout: "piped",
       stderr: "piped",

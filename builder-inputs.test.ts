@@ -8,7 +8,7 @@ const dir = new URL("./testdata/emit", import.meta.url);
 
 async function built(expr: string): Promise<{ ok: boolean; out: string }> {
   const out = await new Deno.Command("cue", {
-    args: ["export", "builder.cue", "installed-surface.cue", "optional.cue", "-e", expr],
+    args: ["export", "app-user.cue", "builder.cue", "installed-surface.cue", "optional.cue", "-e", expr],
     cwd: dir,
     stdout: "piped",
     stderr: "piped",
@@ -63,5 +63,26 @@ Deno.test("automated host and replay commands explicitly disable the process-com
   if (!got.ok) throw new Error(got.out);
   for (const [name, command] of Object.entries(JSON.parse(got.out) as Record<string, string>)) {
     if (!/PC_DISABLE_TUI(?:: "true"|=true)/.test(command)) throw new Error(`${name} may start an interactive TUI`);
+  }
+});
+
+// Regression: launch@host printed no URL, so agents hunted for Caddy with `ss`;
+// and a stack whose launch was skipped shut down with its socket while the wait
+// polled for that socket for five minutes, then buried the process that died
+// under its siblings' restarts.
+Deno.test("launch@host names the door it serves and the commands that reach its stack, and stops waiting on one that shut down", async () => {
+  const got = await built("#installedWithTerminal.out.project.targets.launch.cmd.launch.do");
+  if (!got.ok) throw new Error(got.out);
+  const command: string = JSON.parse(got.out);
+  for (const part of [
+    `parse -r 'CADDY_TLS_HOST_PORT:-(?<p>[0-9]+)'`,
+    `$"https://localhost:($door_port)"`,
+    `print $"launch@host: serving ($o)/"`,
+    `print $"launch@host: logs: ($pc_cmd) process logs <process> -n 100"`,
+    `print $"launch@host: stop: ($pc_cmd) down"`,
+    `} else if $listened or (ps -l | where (($it.command? | default "") | str contains $sock) | is-empty) {`,
+    `$rows | where process? == $name`,
+  ]) {
+    if (!command.includes(part)) throw new Error(`launch@host lacks ${part}`);
   }
 });

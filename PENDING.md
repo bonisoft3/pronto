@@ -39,8 +39,14 @@ derives an `enforced_by` for each statement from a table of what each tier can
 keep, declared non-empty, so a statement no tier keeps does not unify; and
 every prohibition carries at least one row it refuses, handed to every keeper,
 because a keeper existing is not a keeper working (`matches()` is RE2 in CEL,
-POSIX in a `CHECK` and ECMAScript in the browser). Neither `enforced_by` nor
-refused rows exist in `schema.cue`.
+POSIX in a `CHECK` and ECMAScript in the browser). `enforced_by` does not exist
+in `schema.cue`. Refused rows do, as a rule's `refuses`
+([examples](docs/types-and-identity.md#examples)), and reach one keeper:
+generate judges them with the CEL evaluator, and nothing hands them to the
+cluster's `CHECK` or to a `matches()` in another dialect. Mint writes them only
+for a new field or entity, so a rule a model edits on an existing field, and
+one whose cases do not derive, is tested by nothing until its author states
+them.
 
 **Set statements stop at uniques.** The argued vocabulary is dbt's test
 grammar verbatim — `unique`, `relationships`, `unique_combination_of_columns`,

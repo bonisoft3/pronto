@@ -108,6 +108,12 @@ say:
         cmds:
           - do: "deno test --config deno.json --allow-read --allow-run=cue identity_test.ts"
           - do: "deno test --no-config --allow-read --allow-run=cue auth-providers.test.ts login-design.test.ts"
+      # A rule's examples against its IR and its CHECK, under mutation.py's operators.
+      cel-cases:
+        priority: -1
+        cmds:
+          - do: "deno test --config deno.json --allow-read cel-cases.test.ts"
+          - do: "deno test --config deno.json --allow-read --allow-write --allow-run --allow-env cel-cases-generate.test.ts"
       k8s:
         priority: -1
         cmds:

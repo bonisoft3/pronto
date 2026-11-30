@@ -1,5 +1,5 @@
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
-import { cue, emitFiles, paymentProgram } from "./effects-fixtures.ts";
+import { APP_USER, cue, emitFiles, paymentProgram } from "./effects-fixtures.ts";
 import { PGlite } from "npm:@electric-sql/pglite@0.5.17";
 
 Deno.test("SQL calls require a named SQL hatch and derive the machine's hatch references", async () => {
@@ -150,6 +150,7 @@ app: pronto.#App & {
   }
   state: {
     entities: {
+      ${APP_USER}
       Challenge: {
         table: "challenge"
         durability: "server"
@@ -284,6 +285,7 @@ app: pronto.#App & {
   }
   state: {
     entities: {
+      ${APP_USER}
       Expense: {
         table: "expense"
         durability: "server"
@@ -384,6 +386,7 @@ app: pronto.#App & {
   }
   state: {
     entities: {
+      ${APP_USER}
       Expense: {
         table: "expense"
         durability: "server"
@@ -636,13 +639,13 @@ Deno.test("an effect's cluster keeps the wake's names, and the service role the 
     await refusal(program.replace("mecha: rows: PaymentMachine:", `schedules: airlock: {cron: "0 3 * * *", emits: {entity: "Payment", values: status: "pending"}}\n    mecha: rows: PaymentMachine:`)),
     "schedule airlock is the airlock's own wake",
   );
-  // No auth plane, yet the service role, its bypass and its grants: the
-  // ticker's writes land as it.
+  // No auth declared, yet the service role, its bypass and its grants: the
+  // ticker's writes land as it, beside the app_user a served app's auth plane
+  // brings.
   const roles = (await emitFiles(program))["services/database/migrations/001_roles.sql"].text;
   assertStringIncludes(roles, "CREATE ROLE service NOLOGIN;");
   assertStringIncludes(roles, "ALTER ROLE service BYPASSRLS;");
-  assertEquals(roles.includes("app_user"), false);
-  assertStringIncludes((await emitFiles(program))["services/database/migrations/002_grants.sql"].text, "ON ALL TABLES IN SCHEMA public TO anon, service;");
+  assertStringIncludes((await emitFiles(program))["services/database/migrations/002_grants.sql"].text, "ON ALL TABLES IN SCHEMA public TO app_user, service;");
 });
 
 // The schema states electric's attributes and never its password: on
@@ -1032,6 +1035,7 @@ app: pronto.#App & {
   }
   state: {
     entities: {
+      ${APP_USER}
       Order: {
         table: "orders"
         durability: "offline"
@@ -1108,6 +1112,7 @@ app: pronto.#App & {
   }
   state: {
     entities: {
+      ${APP_USER}
       Item: {
         table: "item"
         durability: "server"

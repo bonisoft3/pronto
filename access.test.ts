@@ -19,7 +19,7 @@ Deno.test("public access rejects unsupported write operations", async () => {
 
 Deno.test("update-only access occupies a unique ordered migration slot in the cluster", async () => {
   const out = await new Deno.Command("cue", {
-    args: ["export", "optional.cue", "access.cue", "-e", "updateAccessMigrations"],
+    args: ["export", "optional.cue", "access.cue", "app-user.cue", "-e", "updateAccessMigrations"],
     cwd: new URL("./testdata/emit", import.meta.url), stdout: "piped", stderr: "piped",
   }).output();
   assert(out.success, new TextDecoder().decode(out.stderr));
@@ -32,7 +32,7 @@ Deno.test("update-only access occupies a unique ordered migration slot in the cl
 
 Deno.test("update-only permissions are reconciled by the migrate runner before native readers start", async () => {
   const out = await new Deno.Command("cue", {
-    args: ["export", "optional.cue", "access.cue", "-e", "updateAccessCluster.surface"],
+    args: ["export", "optional.cue", "access.cue", "app-user.cue", "-e", "updateAccessCluster.surface"],
     cwd: new URL("./testdata/emit", import.meta.url), stdout: "piped", stderr: "piped",
   }).output();
   assert(out.success, new TextDecoder().decode(out.stderr));
@@ -48,7 +48,7 @@ Deno.test("update-only permissions are reconciled by the migrate runner before n
 
 Deno.test("public read-only entities keep their authored policies and need no reconciliation runner", async () => {
   const out = await new Deno.Command("cue", {
-    args: ["export", "optional.cue", "access.cue", "-e", "readOnlyAccessNoRunner"],
+    args: ["export", "optional.cue", "access.cue", "app-user.cue", "-e", "readOnlyAccessNoRunner"],
     cwd: new URL("./testdata/emit", import.meta.url), stdout: "piped", stderr: "piped",
   }).output();
   assert(out.success, new TextDecoder().decode(out.stderr));
@@ -57,7 +57,7 @@ Deno.test("public read-only entities keep their authored policies and need no re
 
 Deno.test("an existing pgroll runner exports through the build without depending on empty reconciliation", async () => {
   const out = await new Deno.Command("cue", {
-    args: ["export", "optional.cue", "access.cue", "-e", "accessMigrationSchema"],
+    args: ["export", "optional.cue", "access.cue", "app-user.cue", "-e", "accessMigrationSchema"],
     cwd: new URL("./testdata/emit", import.meta.url), stdout: "piped", stderr: "piped",
   }).output();
   assert(out.success, new TextDecoder().decode(out.stderr));

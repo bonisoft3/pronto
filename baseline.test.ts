@@ -25,7 +25,7 @@ const baseline = [
 
 Deno.test("an entity outside the baseline leaves the baseline's bytes alone and arrives in its own migration", async () => {
   const before = await emitFiles(paymentProgram());
-  const program = paymentProgram({ entity: receipt }) + `\napp: state: baseline: {entities: ["Payment"], after: "20261106"}\n`;
+  const program = paymentProgram({ entity: receipt }) + `\napp: state: baseline: {entities: ["Payment", "AppUser"], after: "20261106"}\n`;
   const after = await emitFiles(program);
   for (const file of baseline) assertEquals(after[file]?.text, before[file]?.text, file);
   // Compose's migrate image copies each pgroll migration from its own file.
@@ -66,7 +66,7 @@ Deno.test("a baseline names only server entities the program declares", async ()
 Deno.test("a released later entity keeps its applied migration, and moves on only by a later one the app acknowledges", async () => {
   const program = (fields = "", extra = "") =>
     paymentProgram({ entity: receipt.replace(`{name: "note", type: "string"},`, `{name: "note", type: "string"},${fields}`) }) +
-    `\napp: state: baseline: {entities: ["Payment"], after: "20261106"}\n${extra}`;
+    `\napp: state: baseline: {entities: ["Payment", "AppUser"], after: "20261106"}\n${extra}`;
   const generated = async (code: string) => {
     const up = await cue(["export", "-", "-e", `_cluster.state.pgroll["20261106_receipt"].operations[0].sql.up`, "--out", "json"], code);
     assert(up.success, up.stderr);
@@ -101,12 +101,12 @@ Deno.test("a released later entity keeps its applied migration, and moves on onl
 // migrate step): Snapcards' Conversion arrived when production had run
 // 20261125_*, and 20261106_conversion could never be applied there.
 Deno.test("a later entity added after later migrations arrives under its own date", async () => {
-  const program = paymentProgram({ entity: receipt }) + `\napp: state: baseline: {entities: ["Payment"], after: "20261106", arrived: Receipt: "20261127"}\n`;
+  const program = paymentProgram({ entity: receipt }) + `\napp: state: baseline: {entities: ["Payment", "AppUser"], after: "20261106", arrived: Receipt: "20261127"}\n`;
   const pgroll = await cue(["export", "-", "-e", `[for n, _ in _cluster.state.pgroll {n}]`, "--out", "json"], program);
   assert(pgroll.success, pgroll.stderr);
   assertEquals(JSON.parse(pgroll.stdout), ["20261127_receipt"]);
   assert("services/database/pgroll/20261127_receipt.json" in await emitFiles(program));
   const notLater = await cue(["export", "-", "-e", "_cluster.state.pgroll", "--out", "json"],
-    paymentProgram({ entity: receipt }) + `\napp: state: baseline: {entities: ["Payment"], after: "20261106", arrived: Payment: "20261127"}\n`);
+    paymentProgram({ entity: receipt }) + `\napp: state: baseline: {entities: ["Payment", "AppUser"], after: "20261106", arrived: Payment: "20261127"}\n`);
   assertEquals(notLater.success, false, "an arrival for an entity the baseline holds");
 });

@@ -3,7 +3,7 @@ import {
   assertStringIncludes,
   assertThrows,
 } from "jsr:@std/assert@1.0.11";
-import { cue } from "./effects-fixtures.ts";
+import { APP_USER, cue } from "./effects-fixtures.ts";
 import { bindBoundary } from "../../libraries/mecha/services/compute/portable-contract.ts";
 
 function program(columns?: string[]) {
@@ -13,6 +13,7 @@ app: pronto.#App & {
   meta: {name: "projected", targets: []}
   state: {
     entities: {
+      ${APP_USER}
       Source: {table: "source", durability: "offline", fields: [{name: "id", type: "uuid", pk: true}]}
       Result: {table: "result", durability: "offline", fields: [
         {name: "id", type: "uuid", pk: true, default: "gen_random_uuid()"},

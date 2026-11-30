@@ -269,13 +269,22 @@ import (
 		  }
 		}
 		"""
+	// A detached process-compose whose launch is skipped shuts down and takes
+	// its socket with it, so a socket that vanished, or never came, ends the
+	// wait. A failure dumps each process's own tail, so one that exits at start
+	// is not buried under a sibling's restarts. A ready stack prints the door's
+	// origins and the commands that reach it.
 	_localLaunchDo: """
 		if (($env.SAYT_TASK_VERB? | default "") != "launch") or (($env.SAYT_PLATFORM? | default "") != "host") { exit 0 }
 		def dump-logs [work: string] {
-		  for f in ["proc.log" "pc.log"] {
-		    let p = ($work | path join $f)
-		    if ($p | path exists) {
-		      open --raw $p | lines | where (not ($it | str contains "http.log.access")) | last 120 | str join (char nl) | print -e $in
+		  let pc = ($work | path join "pc.log")
+		  if ($pc | path exists) { open --raw $pc | lines | last 60 | str join (char nl) | print -e $in }
+		  let p = ($work | path join "proc.log")
+		  if ($p | path exists) {
+		    let rows = (open --raw $p | lines | where (not ($it | str contains "http.log.access")) | each {|l| try { $l | from json } catch { {process: "", message: $l} } })
+		    for name in ($rows | get -o process | compact | uniq) {
+		      print -e $"--- ($name)"
+		      $rows | where process? == $name | get -o message | compact | last 40 | str join (char nl) | print -e $in
 		    }
 		  }
 		}
@@ -364,9 +373,18 @@ import (
 		  error make {msg: ($e.msg? | default ($e | to text))}
 		}
 		mut ready = false
+		mut listened = false
 		for _ in 1..600 {
 		  sleep 500ms
-		  if $os != "windows" and not ($sock | path exists) { continue }
+		  if $os != "windows" {
+		    if ($sock | path exists) {
+		      $listened = true
+		    } else if $listened or (ps -l | where (($it.command? | default "") | str contains $sock) | is-empty) {
+		      break
+		    } else {
+		      continue
+		    }
+		  }
 		  let res = (do { ^$pc_bin ...$pc_conn process get launch -o json } | complete)
 		  if $res.exit_code != 0 { continue }
 		  let proc = (try { $res.stdout | from json | get -o 0 } catch { null })
@@ -390,6 +408,19 @@ import (
 		  do { ^$pc_bin ...$pc_conn down } | complete
 		  cleanup-work $work
 		  rm -f $sock $state_file
+		} else {
+		  let door_defaults = (open --raw .bayt/process-compose.yaml | parse -r '\(B.cluster.meta.door.env):-(?<p>[0-9]+)' | get p | uniq)
+		  if ($door_defaults | length) != 1 { error make {msg: $"launch@host: .bayt/process-compose.yaml gives \(B.cluster.meta.door.env) ($door_defaults | length) defaults, not one"} }
+		  let door_set = ($env | get -o "\(B.cluster.meta.door.env)" | default "")
+		  let door_port = (if ($door_set | is-empty) { $door_defaults | first } else { $door_set })
+		  let origin_set = ($env.ORIGIN? | default "")
+		  let origin = (if ($origin_set | is-empty) { $"\(B.cluster.meta.door.scheme)://localhost:($door_port)" } else { $origin_set })
+		  let sub_origins = (if ($origin_set | is-empty) { $subs | where ($it | str ends-with ".localhost") | each {|s| $"\(B.cluster.meta.door.scheme)://($s):($door_port)" } } else { [] })
+		  for o in ([$origin] | append $sub_origins) { print $"launch@host: serving ($o)/" }
+		  let pc_cmd = $"MISE_ENV=host mise x -- process-compose ($pc_conn | str join ' ')"
+		  print $"launch@host: processes: ($pc_cmd) process list"
+		  print $"launch@host: logs: ($pc_cmd) process logs <process> -n 100"
+		  print $"launch@host: stop: ($pc_cmd) down"
 		}
 		"""
 	_localIntegrateDo: """

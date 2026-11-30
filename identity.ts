@@ -128,12 +128,41 @@ function mintId(): string {
   return "0x" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Where the `cel: "…"` literal of the struct opening at `from` ends, or -1
+ * where that struct states none on this line. */
+export function celEnd(line: string, from: number): number {
+  let depth = 0;
+  for (let i = from; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      for (i++; i < line.length && line[i] !== '"'; i++) if (line[i] === "\\") i++;
+    } else if (ch === "{" || ch === "[") depth++;
+    else if (ch === "}" || ch === "]") {
+      if (--depth === 0) return -1;
+    } else if (depth === 1 && /[{,\s]/.test(line[i - 1]) && line.startsWith("cel:", i)) {
+      const m = /^cel:\s*"(?:[^"\\]|\\.)*"/.exec(line.slice(i));
+      return m === null ? -1 : i + m[0].length;
+    }
+  }
+  return -1;
+}
+
 /** Stamps an entity's block in CUE source. It reads the shape every program
  * has — `Name: {` opening the entity, then `fields: [` holding `{name: "…", …}`
  * literals, one or several to a line — and refuses any other rather than
  * guessing, since a field it missed would mint a gap. Only the `fields` list is
- * read: a seed row may open with `name:` too. */
-export function stampCue(source: string, e: ProgramEntity, id: string | undefined): string {
+ * read: a seed row may open with `name:` too.
+ *
+ * `cases` names what to write after a rule's `cel: "…"` literal (cel-cases.ts),
+ * by field, or null for the invariant: beside a field it stamps an ordinal on,
+ * and beside the invariant of an entity it stamps an id on. A rule that is not
+ * a literal on its struct's line gets none. */
+export function stampCue(
+  source: string,
+  e: ProgramEntity,
+  id: string | undefined,
+  cases: (field: string | null) => string | undefined = () => undefined,
+): string {
   const lines = source.split("\n");
   const open = lines.findIndex((l) => new RegExp(`^\\s*${e.name}:\\s*\\{\\s*$`).test(l));
   if (open < 0) throw new Error(`no "${e.name}: {" line opens the entity`);
@@ -151,19 +180,51 @@ export function stampCue(source: string, e: ProgramEntity, id: string | undefine
   if (first < 0 || last < 0) throw new Error(`${e.name}: no \`fields: [\` list closing at its own indent`);
   let next = Math.max(0, ...e.fields.map((f) => f.ordinal ?? 0));
   const seen = new Set<string>();
+  // Edits by offset into the line as read, applied right to left.
+  const edit = (i: number, edits: { at: number; cut: number; text: string }[]) => {
+    for (const x of edits.sort((a, b) => b.at - a.at)) lines[i] = lines[i].slice(0, x.at) + x.text + lines[i].slice(x.at + x.cut);
+  };
   for (let i = first; i <= last; i++) {
-    lines[i] = lines[i].replace(/\{(\s*)(ordinal:\s*\d+,\s*)?name:\s*"([^"]+)"/g, (whole, ws: string, had: string | undefined, name: string) => {
-      if (!e.fields.some((f) => f.name === name)) return whole;
+    const edits: { at: number; cut: number; text: string }[] = [];
+    for (const m of lines[i].matchAll(/\{(\s*)(ordinal:\s*\d+,\s*)?name:\s*"([^"]+)"/g)) {
+      const [whole, ws, had, name] = m;
+      if (!e.fields.some((f) => f.name === name)) continue;
       seen.add(name);
-      return had === undefined ? `{${ws}ordinal: ${++next}, name: "${name}"` : whole;
-    });
+      if (had !== undefined) continue;
+      edits.push({ at: m.index, cut: whole.length, text: `{${ws}ordinal: ${++next}, name: "${name}"` });
+      const text = cases(name);
+      const end = text === undefined ? -1 : celEnd(lines[i], m.index);
+      if (end >= 0) edits.push({ at: end, cut: 0, text: `, ${text}` });
+    }
+    edit(i, edits);
   }
   if (seen.size !== e.fields.length) {
     const missed = e.fields.filter((f) => !seen.has(f.name)).map((f) => f.name);
     throw new Error(`${e.name}: ${missed.join(", ")} not declared as a {name: "…"} literal in its fields list: mint reads no other shape`);
   }
-  if (id !== undefined) lines.splice(open + 1, 0, `${childIndent}id: "${id}"`);
+  if (id !== undefined) {
+    const text = cases(null);
+    const at = lines.findIndex((l, i) => i > open && i < close && /^\s*invariant:\s*\{/.test(l));
+    const end = text === undefined || at < 0 ? -1 : celEnd(lines[at], lines[at].indexOf("{"));
+    if (end >= 0) edit(at, [{ at: end, cut: 0, text: `, ${text}` }]);
+    lines.splice(open + 1, 0, `${childIndent}id: "${id}"`);
+  }
   return lines.join("\n");
+}
+
+/** The source with `import "strings"`, which a minted long case needs, added
+ * after the package clause unless the file already imports it. Imported under
+ * another name, `strings.Repeat` would name nothing, so that is refused. */
+export function importStrings(source: string): string {
+  const imported = /^\s*(?:import\s+)?(?:(\w+)\s+)?"strings"\s*$/m.exec(source);
+  if (imported !== null) {
+    if (imported[1] !== undefined && imported[1] !== "strings") throw new Error(`imports "strings" as ${imported[1]}, and a minted case reads strings.Repeat`);
+    return source;
+  }
+  const pkg = /^package \w+[^\n]*\n/m.exec(source);
+  if (pkg === null) throw new Error("no package clause to import strings after");
+  const at = pkg.index + pkg[0].length;
+  return `${source.slice(0, at)}\nimport "strings"\n${source.slice(at)}`;
 }
 
 /** `fresh` is an app no snapshot has recorded: an id its ir.html already
@@ -197,8 +258,13 @@ async function cueFiles(appDir: string): Promise<string[]> {
  * and records them in the snapshot. write.ts calls it after the first
  * derivation, passing the entities that derivation read, so an author never
  * writes one; it writes nothing when everything is already minted. Returns
- * whether it wrote, which is when a derivation before it read other bytes. */
-export async function mint(appDir: string, read?: ProgramEntity[]): Promise<boolean> {
+ * whether it wrote, which is when a derivation before it read other bytes.
+ * `cases` is that derivation's (cel-cases.ts): the CLI has none to pass. */
+export async function mint(
+  appDir: string,
+  read?: ProgramEntity[],
+  cases: (entity: string, field: string | null) => string | undefined = () => undefined,
+): Promise<boolean> {
   // A derivation's read serves: an id or ordinal is stamped only in authored
   // source, which the derived files never touch.
   const before = read ?? await exportEntities(appDir);
@@ -212,7 +278,8 @@ export async function mint(appDir: string, read?: ProgramEntity[]): Promise<bool
     if (e.id !== undefined && e.fields.every((f) => f.ordinal !== undefined)) continue;
     const home = [...sources].find(([, text]) => new RegExp(`^\\s*${e.name}:\\s*\\{\\s*$`, "m").test(text));
     if (home === undefined) throw new Error(`${e.name} is declared in no .cue file of ${appDir}`);
-    sources.set(home[0], stampCue(home[1], e, e.id === undefined ? mintId() : undefined));
+    const stamped = stampCue(home[1], e, e.id === undefined ? mintId() : undefined, (field) => cases(e.name, field));
+    sources.set(home[0], stamped.includes("strings.Repeat(") ? importStrings(stamped) : stamped);
   }
   for (const [file, text] of sources) await Deno.writeTextFile(file, text);
 

@@ -1,0 +1,28 @@
+<!-- Concepts: derive. See README.md. -->
+<section class="screen" data-screen="difficulty">
+  <!-- One field says which level is chosen. Each button's pressed state is a
+       column the region derives from it (data-project) and merges before
+       binding, never stores: no flag per button, no invariant keeping flags
+       in step, no handler writing them. A projection is a fact about a set of
+       rows, so the region is a list (data-item) over its one row. -->
+  <div class="levels" data-live="difficulty" data-filter="id=eq.difficulty"
+       data-project='{"easy":{"eq":["level","easy"]},"medium":{"eq":["level","medium"]},"hard":{"eq":["level","hard"]}}'>
+    <template data-item>
+      <div role="group" aria-label="{msg.difficulty}">
+        <!-- A form inside the item updates the item: one column, one write. -->
+        <form data-entity="difficulty" data-action="update">
+          <input type="hidden" name="level" value="easy">
+          <button type="submit" aria-pressed="{easy}" data-text="{msg.easy}">Easy</button>
+        </form>
+        <form data-entity="difficulty" data-action="update">
+          <input type="hidden" name="level" value="medium">
+          <button type="submit" aria-pressed="{medium}" data-text="{msg.medium}">Medium</button>
+        </form>
+        <form data-entity="difficulty" data-action="update">
+          <input type="hidden" name="level" value="hard">
+          <button type="submit" aria-pressed="{hard}" data-text="{msg.hard}">Hard</button>
+        </form>
+      </div>
+    </template>
+  </div>
+</section>

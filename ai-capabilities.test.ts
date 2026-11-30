@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
-import { cue, emitFiles } from "./effects-fixtures.ts";
+import { APP_USER, cue, emitFiles } from "./effects-fixtures.ts";
 
 function aiProgram({
   ai = `{text: ["browser", "cheap", "heavy"], image: ["browser", "cheap", "heavy"]}`,
@@ -45,6 +45,7 @@ app: pronto.#App & {
           {name: "w0", type: "string"},
         ]
       }
+      ${APP_USER}
     }
     mecha: rows: DraftMachine: {
       name: "DraftMachine"
