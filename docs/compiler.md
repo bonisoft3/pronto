@@ -87,8 +87,7 @@ finding rather than a drift.
 in the program, so nothing executable lives at the rung a person reads.
 `derive.ts` records the hash of every file it read and wrote in
 `.pronto/facts.json`, and `check-facts` refuses to grade facts about a file
-that has since changed. `tests/pairs.yaml`, which the emitter writes from the
-program's tests, has no runner.
+that has since changed.
 
 After drawing generated IR cards and diagrams, the writer refreshes only IR
 claims, nesting, acceptance and diagram facts, artifact hashes, and the served

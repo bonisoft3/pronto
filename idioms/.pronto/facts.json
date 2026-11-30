@@ -14,14 +14,14 @@
     {"path":"ir.html","sha256":"2a952e22c01805439461f28b6bd82956eb437426a0d49b6ccf3428ce05ef96eb","derived":false},
     {"path":"acceptance.md","sha256":"bfae8afb56631706f1f381f56983c91c8758edf8e1b2f34224cf5571f4c7f5ae","derived":false},
     {"path":".pronto/cel.json","sha256":"6f329a0da8a906e06169bf594a6386934a55a788b2f00875c05be0eb365163c9","derived":true},
-    {"path":"program_cel.cue","sha256":"dd00ea871361ac5e5cb2a72193a6fd2b89e0ed61cd45d677210e4cdee4bc0c78","derived":true},
-    {"path":"program_derived.cue","sha256":"35d5b23cd70d29277ccc807bf9772a0a495ea2d47500f6791f60f66b90298679","derived":true},
+    {"path":"program_cel.cue","sha256":"9de53df1a4959a847a175f58541bc5a1a47b406a79d34a59697dbf3ea58f59c9","derived":true},
+    {"path":"program_derived.cue","sha256":"008f9333f737f79880c0449d3bb0bc5f0a9b9c24ac32c3987e54269a7da7f496","derived":true},
     {"path":"shell/screens/counter.css","sha256":"8d03b57574d7db7120048a394c764c0d62134ee2b08f11715769c97e65683441","derived":false},
     {"path":"shell/screens/difficulty.css","sha256":"da10532fb20cf01709c2a8adf91f41dddd2cf7ed65eaf711b5b6209ccb12f651","derived":false},
     {"path":"shell/screens/grid.css","sha256":"0a0a8faea9e085a84b0e62484b3fc5d456057d622610178d11bd1c2f727ea260","derived":false},
     {"path":"shell/screens/timer.css","sha256":"cc2b8115dbcb569c8a3bbb50ef23a1a52d7bfd4794d862c69362b416ee160a85","derived":false},
     {"path":"shell/screens/todo.css","sha256":"50064d600905b02d451fd45d301cdc5d004165bc6a0d3bd7ef120ddc60a201fa","derived":false},
-    {"path":"shell/design.css","sha256":"0d03384106cc57dd98be9b27bad8138623bb05c4749f667400c88be019b0ec4f","derived":true}
+    {"path":"shell/design.css","sha256":"9f0b228840325f5394eae0381d2edd0e3f62d5cd6f3b2093e23c2bba9887f800","derived":true}
   ],
   "cel_ir": [
     {"cel":"this == 'board'"},
@@ -130,6 +130,7 @@
     {"name":"Intl","reason":"only an adapter or a module granted Intl via manifest endowments is endowed with Intl","except_role":"adapter"},
     {"name":"Crypto","reason":"safe platform primitives require opt-in via manifest endowments","except_role":""},
     {"name":"Cheerio","reason":"safe platform primitives require opt-in via manifest endowments","except_role":""},
+    {"name":"Xml","reason":"safe platform primitives require opt-in via manifest endowments","except_role":""},
     {"name":"Pdf","reason":"safe platform primitives require opt-in via manifest endowments","except_role":""},
     {"name":"Xlsx","reason":"safe platform primitives require opt-in via manifest endowments","except_role":""},
     {"name":"TextEncoder","reason":"safe platform primitives require opt-in via manifest endowments","except_role":""},
