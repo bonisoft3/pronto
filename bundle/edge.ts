@@ -8,7 +8,7 @@
 //     [--conversions on|off]
 //
 // <out>/public   the terminal and app assets; data requests reach the Worker
-// <out>/pglite   pglite-workerd's package, baked from mecha's pinned sources
+// <out>/pglite   pglite-workerd's package, exported from its pinned image
 // <out>/src/machines.js   the app's machines, each the step its migration
 //                declares (mecha-reducer.ts), for the object's host import
 // <out>/src/functions.js  the app's database functions (database-functions.ts),
@@ -345,8 +345,8 @@ if (!clustered) {
 // local export adds to its destination, which is fresh here.
 const pglite = path.join(out, 'pglite')
 const workerd = path.join(mecha, 'packages/pglite-workerd')
-await run('docker', ['buildx', 'bake', `--allow=fs.read=${workerd}`, `--allow=fs.write=${out}`, '-f', 'compose.yaml', '--set', `package.output=type=local,dest=${pglite}`, 'package'], path.join(workerd, '.bayt'))
-await Deno.remove(path.join(pglite, '.bayt'), { recursive: true })
+await run('docker', ['buildx', 'bake', `--allow=fs.read=${workerd}`, `--allow=fs.write=${out}`, '-f', 'compose.yaml', '--set', `pull.output=type=local,dest=${pglite}`, 'pull'], path.join(workerd, '.bayt'))
+await Deno.remove(path.join(pglite, '.bayt'), { recursive: true }).catch((e) => { if (!(e instanceof Deno.errors.NotFound)) throw e })
 const reader = compute ? await writeEdgeReader(out, mecha, compute.definitions, name) : undefined
 if (compute) {
   compute.deployments.push('compute/reader/wrangler.jsonc')

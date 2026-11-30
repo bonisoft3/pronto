@@ -512,13 +512,13 @@ import (
 	}
 	// mecha's images, named by #DefaultCluster.
 	_mechaContexts: {
-		for s, pin in mecha.published {
+		for s, pin in mecha.published if mecha.#PackageImages[s] == _|_ {
 			"libraries_mecha-\(s)-image": (_switch & {service: "libraries_mecha-\(s)-image", "pin": pin}).out
 		}
 
 		// An image mecha has not published yet builds in the monorepo alone:
 		// elsewhere a build that needs it pulls a reference that names why.
-		for s in list.Concat([mecha.#Images, [if B.cluster.state.events != _|_ for e in mecha.#EventsImages {e}]]) if mecha.published[s] == _|_ {
+		for s in list.Concat([mecha.#Images, [if B.cluster.state.events != _|_ for e in mecha.#EventsImages {e}]]) if mecha.#PackageImages[s] == _|_ if mecha.published[s] == _|_ {
 			"libraries_mecha-\(s)-image": "${MONOREPO_COMPOSE_MODE:-docker-image://unpublished.invalid/mecha-publishes-no-\(s)-image-yet}${MONOREPO_COMPOSE_MODE:+:libraries_mecha-\(s)-image}"
 		}
 	}
@@ -558,7 +558,7 @@ import (
 	// What a stack builds its images from beyond the app: mecha's and
 	// omnishell's targets, with the compose files that declare them.
 	_imageViews: list.Concat([
-		[for s in mecha.#Images {"libraries_mecha-\(s)-image_bayt"}],
+		[for s in mecha.#Images if mecha.#PackageImages[s] == _|_ {"libraries_mecha-\(s)-image_bayt"}],
 		[for s in mecha.#Sourced {"libraries_mecha-\(s)-image_srcs"}],
 		[if B.cluster.state.events != _|_ for s in mecha.#EventsImages for v in ["bayt", "srcs"] {"libraries_mecha-\(s)-image_\(v)"}],
 		[for v in ["srcs", "bayt"] {"\(_omnishell)_\(v)"}],
