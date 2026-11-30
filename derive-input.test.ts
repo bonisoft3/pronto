@@ -21,7 +21,7 @@ if !_deriving {code: meta: tests: uncited: ir: string}
 out: {
   scale: [1, 2]
   files: {"shell/design.css": text: "authored design override", "shell/shell.css": text: "authored shell override", "shell/shell.json": data: endowments: "shell/handlers/local.js": ["Statechart"]}
-  terminal: surface: {entry: "home", markupReader: "reader.js", machineSchema: "machine.cue", sw: "sw.js", boot: "boot.js", assets: boot: "", interpreterRoot: "interpreter"}
+  terminal: surface: {screens: [{name: "home", shared: ["theme.css", "shell/shared/generated.css"]}], entry: "home", markupReader: "reader.js", machineSchema: "machine.cue", sw: "sw.js", boot: "boot.js", assets: boot: "", interpreterRoot: "interpreter"}
   cluster: meta: statics: [{file: "asset.svg", target: "/authored-asset.svg"}]
 }
 deployment: string
@@ -63,6 +63,7 @@ for (const [name, subdir, module] of [
       const grants = (input.endowments as Record<string, string[]>)["shell/handlers/local.js"];
       assert(JSON.stringify(grants) === '["Statechart"]', "automatic emitted grants were omitted from derivation");
       assert(jessieFacts("({ context }) => Statechart.initial(context)", "handler", grants).references.length === 0, "generated host was treated as a denied reference");
+      assert(JSON.stringify(input.shared) === '{"home":["theme.css","shell/shared/generated.css"]}', "emitted shared stylesheets lost");
       assert(input.designCss === "authored design override" && input.shellCss === "authored shell override", "emitted stylesheet overrides lost");
       assert(JSON.stringify(input.statics) === '[{"file":"asset.svg","target":"/authored-asset.svg"}]', "emitted static overrides lost");
       const program = input.program as {

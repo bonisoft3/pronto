@@ -482,7 +482,7 @@ export async function readDerivation(appDir: string, pkg: string, lifting: boole
         "hatches: [for _, h in app.code.capabilities.hatches if h.kind == \"host-dom\" for f in h.files {f}], " +
         "sw: app.out.terminal.surface.sw, boot: app.out.terminal.surface.boot, bootText: app.out.terminal.surface.assets.boot, " +
         "interpreterRoot: app.out.terminal.surface.interpreterRoot}, " +
-        "shared: {for k, s in app.code.surface.screens {(k): s.files.shared}}, " +
+        "shared: {for s in app.out.terminal.surface.screens {(s.name): s.shared}}, " +
         "pendingLiterals: app.code.meta.design.pendingLiterals, " +
         // Which tables the terminal reads lazily and why, as the program
         // decides it from the reads and writes the last derivation projected.
