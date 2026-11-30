@@ -9,7 +9,8 @@ status: live
 
 The design and its reasons are [[2026-11-24-ory-broker]]; this page is only
 where the work stands and what is next. PR #2536 (`feat/ory-broker`) carries
-all of it; nothing of it is merged.
+the implementation and was merged on 2026-11-25. The remaining identity
+work is sequenced in [[../identity#Completion sequence|Identity]].
 
 ## Running now
 
@@ -77,8 +78,8 @@ Local: `docker compose -f plugins/pronto/identity/ory/compose.yaml up -d
    "More ways to sign in".
 4. **Passwords and address changes** stay off until a flow proves the
    address first (the decision record says why).
-5. Merge #2536; snapcards.fun (production) is not re-released and keeps its
-   older build.
+5. #2536 is merged. Verify deployment state separately; this handover does
+   not establish which build production currently serves.
 
 ## Traps
 

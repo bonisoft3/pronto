@@ -1232,6 +1232,7 @@ import (
 }
 
 #ExternalEffect: {
+	_stepUp?: omnishell.#StepUp
 	// Also the sink's Dapr binding name, so a DNS label.
 	name: =~"^[a-z][a-z0-9-]*$"
 	ir:   *name | string
@@ -2364,7 +2365,12 @@ import (
 
 		// Each also a Dapr output binding of the airlock's, and a handler the
 		// program ships at effects/<name>.js (libraries/mecha/services/airlock).
-		effects?: [string]~(Name,_): #ExternalEffect & {name: Name}
+		effects?: [string]~(Name,_): #ExternalEffect & {
+			name: Name
+			if A.capabilities.auth != _|_ if A.capabilities.auth.stepUp != _|_ {
+				_stepUp: A.capabilities.auth.stepUp.external
+			}
+		}
 		// An Airlock-facing endpoint of a declared container hatch, or of an
 		// isolate hatch by `isolate`, whose container, port and appliance form
 		// pronto derives ([[docs/isolate-hatches]]).
@@ -2435,6 +2441,7 @@ import (
 			required: bool
 			service:  string
 			mode:     *"passkey" | string
+			stepUp?: external: omnishell.#StepUp
 			self?:    {route: string, name?: {table: string, column: string}}
 			// The providers a person may sign in through besides a passkey,
 			// each one the terminal offers (#emit): a way in at the gate and

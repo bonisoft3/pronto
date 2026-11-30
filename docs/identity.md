@@ -304,16 +304,55 @@ Kratos reports `amr` in its own words (`code`, `password`, `oidc`).
   that verified a contact point needs only the reader's consent, while the
   others need the contact collected first — a shorter funnel an app may weigh
   when it orders its ways.
-- **Left out.** Facebook, and Instagram, which offers no OpenID Connect: its
-  login is OAuth for professional accounts managing their own presence.
+- **Provider scope.** Facebook was initially excluded; the later broker
+  handover proposes it under More ways. That operator choice remains open.
+  Instagram is excluded: its login serves professional accounts managing
+  their own presence.
+
+## Completion sequence
+
+Accepted on 2026-11-30. Passkey step-up, guarded enrollment and declared
+effect policies provide the identity foundation for the generated Admin area
+in [[decisions/2026-11-30-admin-area]]. Recovery and additional methods follow
+separately; they do not block Admin. Implement and verify each identity slice
+before moving to the next; the sections below carry its contract.
+
+1. **Passkey step-up:** reauthenticate the same account with user verification,
+   enforce assurance and freshness on the server, and resume the interrupted
+   operation. Built for credential management, declared external effects and the browser
+   machine's `identity` operation.
+2. **Credential enrollment:** permit the first strong credential after verified
+   onboarding, but require an existing strong credential for subsequent changes.
+   First enrollment is explicit, serialized and distinct from replacement.
+3. **Recovery:** saved single-use codes, delayed recovery when no strong
+   credential remains, independent notifications and cancellation.
+4. **Broker methods:** manage the broker's methods beside app-local passkeys,
+   and prove a changed email before adopting it.
+5. **More ways:** passwords and phone channels, then transaction-bound proofs
+   and native step-up parity. Additional social providers are independent;
+   Facebook remains an unresolved operator choice, not a prerequisite.
+
+Email code sign-in and the broker's emailed recovery codes already exist.
+Saved backup codes and unified management of the broker's credentials do not.
+The initial Admin flow admits a verified email declared by the app, then
+asks the operator to enroll a passkey. The app determines which operations
+require step-up; the operator chooses a credential, not a weaker policy.
 
 ## Recovery and step-up
 
 *Built*: Ways to sign in — passkeys and providers, added and removed while
-signed in — and asking to set up recovery, below (mecha's
-[auth service](https://github.com/bonisoft3/mecha/blob/v0.37.0/services/auth/README.md#ways-in)).
-*Planned*: recovery codes, the waiting period, telling the other ways, the
-broker's ways and step-up.
+signed in — asking to set up recovery, and browser passkey step-up for
+credential management, declared external effects and machine identity requests.
+A fresh verified passkey is required for changes
+once one is enrolled; a recent provider session may enroll the first one.
+The same-account ceremony, single-use proof and enrollment race checks are
+mecha's [auth contract](https://github.com/bonisoft3/mecha/blob/v0.37.0/services/auth/README.md#ways-in).
+The terminal resumes the refused credential change after confirmation.
+
+*Planned*: broker reauthentication, transaction proofs and native parity;
+saved recovery codes, delayed recovery, credential-change notifications and
+unified broker-method management. The policy and defaults below describe
+that target, not enforcement already enabled on every external effect.
 
 ### Recovery
 
@@ -373,7 +412,7 @@ levels:
 | --- | --- | --- | --- | --- |
 | `session` | signed in at all | the session | — | — |
 | `recent` | a way that verifies the person, within `maxAge` | a passkey limited to the reader's own (`allowCredentials`) with user verification required; `amr` `mfa` and a fresh `auth_time` | BiometricPrompt, a Class 2 biometric or the device credential; a key usable for `maxAge` after it | LocalAuthentication, biometrics or passcode, reused at most 5 minutes |
-| `strong` | phishing-resistant, verified by a biometric | as `recent`, its `acr` `phr` | a Class 3 biometric only, no credential fallback — Android's Identity Check for sensitive surfaces away from trusted places | biometrics only |
+| `strong` | phishing-resistant, with user verification | as `recent`, its `acr` `phr` | a Class 3 biometric only, no credential fallback — Android's Identity Check for sensitive surfaces away from trusted places | biometrics only |
 | `transaction` | a proof over this action's contents, used once | Secure Payment Confirmation for a payment; else a passkey over a challenge that hashes the action | BiometricPrompt with a CryptoObject, a key valid per use | a biometric over a Keychain key, no reuse |
 
 - **User verification (UV)** is the authenticator saying it checked *who* —
@@ -393,29 +432,44 @@ levels:
   login page; Kratos re-authenticates (`refresh=true`, `aal`) and Hydra's
   login accept carries `acr` and `amr` into the ID token.
 
-**Defaults:** external effects `recent` within 10 minutes; a payment
+**Planned defaults:** external effects `recent` within 10 minutes; a payment
 `transaction` where Secure Payment Confirmation exists, `strong` elsewhere;
 adding or removing a way `strong`, with the waiting period where no strong
 way is left.
 
 ### How an app opts in
 
-Recovery and step-up are one mechanism — the terminal compares what is
-required with what is present and asks in the panel, as a step of its own:
-step-up blocks before an effect, recovery asks after its trigger and may be
-dismissed. An app reaches it at three depths:
+External-effect step-up is opt-in. Declare it under the app's capabilities:
 
-1. **Defaults, nothing written**: Set up recovery wherever a program has
-   external effects; step-up off.
-2. **A declaration** tunes them — `auth: recovery: {…}`,
-   `auth: stepUp: external: {level: "strong", maxAge: "5m"}` — under which
-   the terminal steps up before every external effect by itself.
-3. **A machine step** for an app's own moments — a checkout done, a deck
-   published. A chart's effects are a closed vocabulary the terminal owns
-   (`create`, `update`, `delete`, `upsert`, answered `sync_ack` or
-   `refused`); one word joins it, `identity`, answered the same way:
-   `{op: "identity", stepup: {level, maxAge?}}` → `identified` or `refused`,
-   and `{op: "identity", recovery: {}}` → `identified` or `declined`.
+```cue
+capabilities: auth: stepUp: external: {level: "strong", maxAge: "5m"}
+```
+
+`recent` requires `amr: mfa` and fresh `auth_time`; `strong` also requires
+`acr: phr`. `maxAge` defaults to `10m` and accepts positive whole seconds
+(`30s`) or minutes (`5m`). Guest and stale proofs are refused. The database
+allows at most 30 seconds of future clock skew between it and the auth service.
+`session` and `transaction` are not accepted by this declaration.
+
+Generated database triggers check the proof before claiming or queuing an
+external effect, including writes made directly through the API. A refusal
+rolls back the write. Trusted service work and the exact server-marked
+signalled transition proceed without an interactive user. In the browser, a typed
+refusal starts passkey verification and retries the write once with the
+same account's refreshed token. Cancellation leaves the write unapplied.
+
+A browser machine may request proof before its own next step:
+
+```cue
+{op: "identity", stepup: {level: "strong", maxAge: "5m"}}
+```
+
+The issuing chart receives `identified` or `refused`, with its optional
+`token` echoed. This coordinates the UI; the server's declared effect policy
+provides authorization. A fresh device proof satisfies the request without
+another ceremony. Recovery configuration and `{op: "identity", recovery: {}}`
+remain planned. Without an external policy, step-up is off for those effects;
+the existing recovery reminder still applies.
 
 **Open questions.** Kratos's documentation shows recovery by SMS, while
 community reports say its schema refuses it; the pinned version decides.

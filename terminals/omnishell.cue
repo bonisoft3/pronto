@@ -63,6 +63,7 @@ published: runtime: "bonitao/omnishell:0.40.0@sha256:9843df4acb0c7538f2ef6f20f6f
 // grammar is defined where the author-facing chart lives, and a form's
 // action, a write and mecha's relational effect each narrow it.
 #MutationOp: impl.#Machine.#MutationOp
+#StepUp: impl.#StepUp
 
 #Terminal: impl.#Terminal & {
 	surface: {

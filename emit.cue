@@ -1437,6 +1437,28 @@ _sqlType: {
 // enters admits that move.
 #ReadAttempts: 5
 
+#stepUpSql: {
+	trusted: *"false" | string
+	policy: omnishell.#StepUp
+	_seconds: strconv.Atoi(strings.TrimRight(policy.maxAge, "sm")) * [if strings.HasSuffix(policy.maxAge, "m") {60}, 1][0]
+	_claims: "nullif(current_setting('request.jwt.claims', true), '')::jsonb"
+	out: """
+		        IF NOT (\(trusted)) AND current_setting('role', true) IS DISTINCT FROM 'service'
+		           AND NOT (current_setting('role', true) = 'none' AND session_user = (SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'airlock')) THEN
+		          IF NOT coalesce(
+		            (\(_claims)->>'sub') <> '' AND (\(_claims)->>'acr') IS DISTINCT FROM '0'
+		            AND (\(_claims)->'amr') @> '["mfa"]'::jsonb
+		            \([if policy.level == "strong" {"AND (" + _claims + "->>'acr') = 'phr'"}, ""][0])
+		            AND CASE WHEN jsonb_typeof(\(_claims)->'auth_time') = 'number'
+		              THEN (\(_claims)->>'auth_time')::numeric BETWEEN floor(extract(epoch FROM statement_timestamp())) - \(_seconds) AND floor(extract(epoch FROM statement_timestamp())) + 30
+		              ELSE false END, false) THEN
+		            RAISE EXCEPTION 'insufficient_user_authentication' USING ERRCODE = 'PT401',
+		              DETAIL = '{"level":"\(policy.level)","maxAge":"\(policy.maxAge)"}';
+		          END IF;
+		        END IF;
+		"""
+}
+
 #invokeEnterSql: {
 	let I = self
 	effect: _
@@ -1454,7 +1476,12 @@ _sqlType: {
 		           AND "name" IN (SELECT "name" FROM "public"."schedule" WHERE "name" = 'airlock' FOR UPDATE SKIP LOCKED);
 		"""
 	_input:  (#jsonbObjectSql & {values: I.effect.input}).out
-	out:     [if I.effect.request != _|_ {_read}, _claim][0]
+	out:     [if I.effect._stepUp != _|_ {(#stepUpSql & {
+		policy: I.effect._stepUp
+		if I.signalled {
+			trusted: "coalesce(current_setting('airlock.signal', true) = jsonb_build_array(TG_TABLE_NAME, '\(I.field)', \(_rowKey), '\(I.state)')::text, false)"
+		}
+	}).out + "\n"}, ""][0] + [if I.effect.request != _|_ {_read}, _claim][0]
 	_n:      [if I.effect.request != _|_ {"NEW.\"\(I.effect.count)\""}, ""][0]
 	_inc:    [if I.effect.request != _|_ {"NEW.\"\(I.effect.incarnation)\""}, ""][0]
 	_rowKey: [if len(I.pk) == 1 {"NEW.\"\(I.pk[0])\"::text"}, "jsonb_build_array(" + strings.Join([for f in I.pk {"NEW.\"\(f)\"::text"}], ", ") + ")::text"][0]
@@ -1495,17 +1522,14 @@ _sqlType: {
 		let idSql = [if sg.id.path != _|_ {"path_id"}, "body #>> '{\(strings.Join(sg.id.body, ","))}'"][0]
 		let invoking = [for sn, st in m.states if st.invoke != _|_ {"'\(sn)'"}]
 
-		// A state that invokes a read refuses a request's anonymous role, which
-		// is the role this function is called under: the move names its table,
-		// its machine's state field, its row and the state it enters for the
-		// interpreter, as a JSON array
-		// no two moves spell alike, for the update alone.
-		let reads = {for sn, st in m.states if st.invoke != _|_ if state.effects[st.invoke.src].request != _|_ {(sn): true}}
+		// The signal authorizes this exact transition, including its external
+		// effect, without granting other rows or machines the same authority.
+		let targets = {for sn, st in m.states if st.invoke != _|_ {(sn): true}}
 		let moves = [for sn, st in m.states if st.on != _|_ if st.on[sg.event] != _|_ {
 			let update = "UPDATE \"\(ent.table)\" SET \"\(m.field)\" = '\(st.on[sg.event])', \"\(sg.count)\" = \"\(sg.count)\" + 1 WHERE \"\(pk)\" = row_key;"
 			"""
 				      IF state_now = '\(sn)' THEN
-				        \([if reads[st.on[sg.event]] != _|_ {"PERFORM set_config('airlock.signal', jsonb_build_array('\(ent.table)', '\(m.field)', row_key::text, '\(st.on[sg.event])')::text, true);\n        \(update)\n        PERFORM set_config('airlock.signal', '', true);"}, update][0])
+				        \([if targets[st.on[sg.event]] != _|_ {"PERFORM set_config('airlock.signal', jsonb_build_array('\(ent.table)', '\(m.field)', row_key::text, '\(st.on[sg.event])')::text, true);\n        \(update)\n        PERFORM set_config('airlock.signal', '', true);"}, update][0])
 				        RETURN 'moved';
 				      END IF;
 				"""
