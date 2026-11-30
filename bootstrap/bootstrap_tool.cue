@@ -1,5 +1,3 @@
-@extern(embed)
-
 package bootstrap
 
 import (
@@ -59,14 +57,5 @@ command: bootstrap: {
 				"""
 		}
 		config: #Generate & {_after: B._after, project: #Host}
-		// The default roster's lock, every platform's URL and checksum, so
-		// the first install fetches each artifact directly and asks GitHub's
-		// API nothing: the seed's .mise.toml already turns off the
-		// attestation checks that would. A roster changed later is relocked.
-		lock:     file.Create & {$after: B._after, filename: "mise.lock", contents: _lock}
-		hostLock: file.Create & {$after: B._after, filename: "mise.host.lock", contents: _hostLock}
 	}
 }
-
-_lock:     _ @embed(file="mise.lock", type=text)
-_hostLock: _ @embed(file="mise.host.lock", type=text)

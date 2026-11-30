@@ -66,8 +66,8 @@ replace it; copy from the checkout's idioms and bootstrap from the release.
    ```
 
    Every step stays locked. The checksums pin the downloaded bytes, not an
-   independent upstream attestation. Retain `mise.lock` with the project. Do
-   not disable locked mode to make generation pass.
+   independent upstream attestation. Retain `mise.lock` and `mise.host.lock`
+   with the project. Do not disable locked mode to make generation pass.
 
 Two fast paths come with the bootstrapped app; neither is a default or a
 gate. `.mise.host.toml` and `mise.host.lock` are the host tier:
@@ -77,20 +77,26 @@ is what pull-request CI runs. `mise x -- ./saytw launch --watch` is Pronto HMR
 on the compose stack: saved screen HTML and CSS reach the running app without
 a rebuild, and nothing checks them until the next `lint` and `integrate`.
 
-To take another terminal, cluster, or builder, replace the corresponding
-line in `pronto/config.cue` — or split the seats into files, which
-unifies the same way — then run
-`./saytw --script tools.nu cue cmd generate ./pronto`. Inspect the
-generated configuration, then lock the new tools before step 4:
+To upgrade Pronto, run `./saytw --script tools.nu cue cmd generate ./pronto`
+after `cue mod get`: `generate` updates `.mise.toml` and `.mise.host.toml`, and
+refreshes `mise.lock` and `mise.host.lock` automatically for every roster file
+that still matches Pronto's defaults.
+
+When customizing a terminal, cluster, builder, or extra tool in
+`pronto/config.cue` (or split seat files, which unify the same way), run
+`./saytw --script tools.nu cue cmd generate ./pronto`, inspect the generated
+configuration, then lock the customized configuration before step 4:
 
 ```sh
 ./saytw --script tools.nu mise lock
 ```
 
-`mise lock` resolves release metadata through mise's versions host and
-downloads each HTTP artifact once to record its checksum, for every platform
-the lock already lists. Installs stay locked: an unlocked install would
-rewrite the lock and fail on `mise.local.toml`'s `path:` pins.
+If custom `hostTools` were added as well, also run
+`MISE_ENV=host ./saytw --script tools.nu mise lock`. `mise lock` resolves
+release metadata through mise's versions host and downloads each HTTP artifact
+once to record its checksum, for every platform the lock already lists. Installs
+stay locked: an unlocked install would rewrite the lock and fail on
+`mise.local.toml`'s `path:` pins.
 
 Once the app has a `program.cue`, that command rewrites only `.mise.toml` and
 `.mise.host.toml`; the seat's Sayt rules reach `.say.yaml` on the next

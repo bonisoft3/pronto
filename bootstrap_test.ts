@@ -181,6 +181,24 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
     await cue(app, ["cmd", "generate", "./pronto"]);
     assert(mise === await Deno.readTextFile(join(app, ".mise.toml")), "Mise generation drifted");
     assert(miseHost === await Deno.readTextFile(join(app, ".mise.host.toml")), "Mise host generation drifted");
+    // Distributed lockfiles refresh whenever the generated config still matches #Host
+    // so Pronto upgrades keep mise.lock and mise.host.lock aligned without relocking.
+    const lockBytes = await Deno.readTextFile(join(app, "mise.lock"));
+    const hostLockBytes = await Deno.readTextFile(join(app, "mise.host.lock"));
+    await Deno.writeTextFile(join(app, "mise.lock"), "# stale lock\n");
+    await Deno.writeTextFile(join(app, "mise.host.lock"), "# stale host lock\n");
+    await cue(app, ["cmd", "generate", "./pronto"]);
+    assert(lockBytes === await Deno.readTextFile(join(app, "mise.lock")), "generate did not refresh mise.lock for default roster");
+    assert(hostLockBytes === await Deno.readTextFile(join(app, "mise.host.lock")), "generate did not refresh mise.host.lock for default roster");
+    // Custom tools leave mise.lock alone while still refreshing mise.host.lock when hostTools match #Host.
+    await Deno.writeTextFile(join(app, "pronto/custom.cue"), 'package prontoproject\npronto: tools: "github:example/custom": "1.0.0"\n');
+    await Deno.writeTextFile(join(app, "mise.lock"), "# custom lock\n");
+    await Deno.writeTextFile(join(app, "mise.host.lock"), "# stale host lock\n");
+    await cue(app, ["cmd", "generate", "./pronto"]);
+    assert((await Deno.readTextFile(join(app, "mise.lock"))) === "# custom lock\n", "generate overwrote custom mise.lock");
+    assert(hostLockBytes === await Deno.readTextFile(join(app, "mise.host.lock")), "generate did not refresh mise.host.lock while custom tools left host roster unchanged");
+    await Deno.remove(join(app, "pronto/custom.cue"));
+    await cue(app, ["cmd", "generate", "./pronto"]);
     // Compared semantically, not by byte: the seed and the regeneration
     // compose the same roster two ways (one inline expression, one file),
     // and CUE orders the unified keys by composition, so the first
