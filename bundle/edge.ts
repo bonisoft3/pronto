@@ -23,7 +23,7 @@
 //                applies them, the cluster's pgroll set last: what a publish
 //                hands a data directory the object kept (publish-edge.ts)
 // <out>/src/index.ts, <out>/wrangler.jsonc
-import { readEdgeHatches, applyHatchAttributes } from './edge-hatches.ts'
+import { applyHatchAttributes, type EdgeHatchSpec, isWorkerHatch, readEdgeHatches, writeEdgeContainerHatches } from './edge-hatches.ts'
 import { clusterRaster, writeEdgeRaster } from './edge-raster.ts'
 import * as path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -125,14 +125,15 @@ if (!clustered && (flags['--derived'] || flags['--from'] || flags['--ssr-origin'
 // static file the seat starts from a blob: under the document's policy.
 const name = flags['--name'] ?? shell.app ?? path.basename(app)
 if (!WORKER_NAME.test(name)) fail(`the worker name ${JSON.stringify(name)} is refused: ${workerNameRefusal}`)
-let specs: { edge: { src: string } }[] = []
+let specs: EdgeHatchSpec[] = []
 try {
-  specs = JSON.parse(await Deno.readTextFile(path.join(app, '.pronto/edge-hatches.json'))) as { edge: { src: string } }[]
+  specs = JSON.parse(await Deno.readTextFile(path.join(app, '.pronto/edge-hatches.json'))) as EdgeHatchSpec[]
 } catch (e) {
   if (!(e instanceof Deno.errors.NotFound)) throw e
 }
 const builtDirs = new Set<string>()
 for (const spec of specs) {
+  if (!isWorkerHatch(spec)) continue
   const dir = spec.edge.src.split('/')[0]
   if (!dir || builtDirs.has(dir)) continue
   builtDirs.add(dir)
@@ -406,8 +407,9 @@ await run(Deno.execPath(), ['install', '--frozen', '--config', path.join(mecha, 
 // The clock outside the object: a Cron Trigger poking hourly where anything
 // can owe a tick, so the free plan pays a day of object wakes for an alarm
 // the platform lost rather than a minute's; the alarm is the exact one.
+const workerHatches = hatches.filter(isWorkerHatch)
 const armed = Object.values(reducers).some((h) => timed(h.reducer as MechaReducerMachine))
-const pokes = !!compute || clock !== 'disabled' && (crons.length > 0 || armed || withEffects || hatches.length > 0)
+const pokes = !!compute || clock !== 'disabled' && (crons.length > 0 || armed || withEffects || workerHatches.length > 0)
 const POKE_CRON = '0 * * * *'
 
 const rel = (p: string) => {
@@ -415,9 +417,21 @@ const rel = (p: string) => {
   return r.startsWith('.') ? r : `./${r}`
 }
 if (raster) await writeEdgeRaster(out, omnishell, raster)
+const containerHatches = await writeEdgeContainerHatches(out, app, hatches)
+const containers = [
+  ...(raster ? [{ class_name: 'Raster', image: './Dockerfile.raster', image_build_context: './raster', instance_type: 'standard-1', max_instances: 1 }] : []),
+  ...containerHatches.map(h => ({
+    class_name: h.className,
+    image: h.image,
+    image_build_context: h.imageBuildContext,
+    ...(Object.keys(h.imageVars).length ? { image_vars: h.imageVars } : {}),
+    instance_type: h.instanceType,
+    max_instances: 1,
+  })),
+]
 const eventsCode = eventsRelease(eventsOf, entrySpecifier(out, path.join(here, 'edge-events.ts')), entrySpecifier(out, path.join(mecha, 'services/lake/event.ts')))
 await Deno.writeTextFile(path.join(out, 'src/index.ts'), clusterEntry({
-  out, name, mecha, omnishell, app, blobs, eventsCode, compute, reader, hatches, raster, clock, shell, drains, realmDocuments, subdomainArgs, iceServers,
+  out, name, mecha, omnishell, app, blobs, eventsCode, compute, reader, hatches, containerHatches, raster, clock, shell, drains, realmDocuments, subdomainArgs, iceServers,
   machines: Object.keys(reducers).length > 0, functions: Object.keys(functions).length > 0, effects: withEffects,
 }))
 await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({
@@ -431,12 +445,12 @@ await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({
   // Cache-Control: public, max-age=31536000, immutable strictly on 200 responses,
   // while 404 responses are served with Cache-Control: no-store.
   assets: { directory: './public', binding: 'ASSETS', run_worker_first: await edgeRoutingRules(publicDir), html_handling: 'drop-trailing-slash' },
-  durable_objects: { bindings: [{ name: 'CLUSTER', class_name: 'Cluster' }, ...(raster ? [{ name: 'RASTER', class_name: 'Raster' }] : []), ...(compute ? [{ name: 'COMPUTE_COORDINATOR', class_name: 'ComputeCoordinator' }, reader] : [])] },
+  durable_objects: { bindings: [{ name: 'CLUSTER', class_name: 'Cluster' }, ...(raster ? [{ name: 'RASTER', class_name: 'Raster' }] : []), ...containerHatches.map(h => ({ name: h.binding, class_name: h.className })), ...(compute ? [{ name: 'COMPUTE_COORDINATOR', class_name: 'ComputeCoordinator' }, reader] : [])] },
   ...(shell.ai ? { ai: { binding: 'AI' } } : {}),
   version_metadata: { binding: 'CF_VERSION_METADATA' },
-  ...(hatches.some(h => h.edge.email) ? { send_email: hatches.flatMap(h => h.edge.email ? [{name: h.edge.email.name, allowed_destination_addresses: h.edge.email.recipients}] : []) } : {}),
-  exports: { Cluster: { type: 'durable-object', storage: 'sqlite' }, ...(raster ? { Raster: { type: 'durable-object', storage: 'sqlite' } } : {}), ...(compute ? { ComputeCoordinator: { type: 'durable-object', storage: 'sqlite' } } : {}) },
-  ...(raster ? { containers: [{ class_name: 'Raster', image: './Dockerfile.raster', image_build_context: './raster', instance_type: 'standard-1', max_instances: 1 }] } : {}),
+  ...(workerHatches.some(h => h.edge.email) ? { send_email: workerHatches.flatMap(h => h.edge.email ? [{name: h.edge.email.name, allowed_destination_addresses: h.edge.email.recipients}] : []) } : {}),
+  exports: { Cluster: { type: 'durable-object', storage: 'sqlite' }, ...(raster ? { Raster: { type: 'durable-object', storage: 'sqlite' } } : {}), ...Object.fromEntries(containerHatches.map(h => [h.className, { type: 'durable-object', storage: 'sqlite' }])), ...(compute ? { ComputeCoordinator: { type: 'durable-object', storage: 'sqlite' } } : {}) },
+  ...(containers.length ? { containers } : {}),
   observability: { enabled: true },
   ...blobBindings,
   ...eventsCode.wrangler,

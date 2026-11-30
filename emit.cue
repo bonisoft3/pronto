@@ -4277,7 +4277,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	cluster!: _
 	// The terminal, whose own statics the build serves from omnishell's image.
 	terminal!: _
-	_hatchDirSet: {for _, h in D.code.capabilities.hatches if h.edge != _|_ {
+	_hatchDirSet: {for _, h in D.code.capabilities.hatches if h.edge != _|_ if h.edge.kind == "worker" {
 		(strings.Split(h.edge.src, "/")[0]): true
 	}}
 	out: prontobuild.#Build & {

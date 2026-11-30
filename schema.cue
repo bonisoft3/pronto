@@ -2552,8 +2552,8 @@ import (
 			kind: "container" | "isolate" | "sql" | "proto" | "host-dom"
 			note: string
 			edge?: {
-				kind:  *"worker" | "worker"
-				src:   string & =~"^[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)*\\.js$"
+				let E = self
+				kind:  *"worker" | "container"
 				route: string & =~"^/[A-Za-z][A-Za-z0-9_-]*$" & !~"^/(auth|crud|electric|import|poke|blobs|img|rtc-ice)$"
 				// Plain settings, which the release supplies and uploads.
 				environment: *[] | [...(string & =~"^[A-Z][A-Z0-9_]*$")]
@@ -2561,7 +2561,17 @@ import (
 				// reads or uploads them ([[docs/release-targets#Keys]]).
 				secrets:          *[] | [...(string & =~"^[A-Z][A-Z0-9_]*$")]
 				publicAttributes: *{} | {[string & =~"^data-[a-z][a-z0-9-]*$"]: string}
-				email?:           {name: string & =~"^[A-Z][A-Z0-9_]*$", recipients: [string & =~"^[^@ ]+@[^@ ]+\\.[^@ ]+$", ...string]}
+				if E.kind == "worker" {
+					src!:   string & =~"^[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)*\\.js$"
+					email?: {name: string & =~"^[A-Z][A-Z0-9_]*$", recipients: [string & =~"^[^@ ]+@[^@ ]+\\.[^@ ]+$", ...string]}
+				}
+				if E.kind == "container" {
+					port!:        int & >0 & <65536
+					instanceType: *"lite" | "basic" | "standard-1" | "standard-2" | "standard-3" | "standard-4"
+					sleepAfter:   *"10m" | (string & =~"^[1-9][0-9]*[smh]$")
+					internet:     *false | bool
+					vars:         *{} | {[string & =~"^[A-Z][A-Z0-9_]*$"]: string}
+				}
 			}
 			if H.edge != _|_ {kind: "container"}
 
@@ -4032,6 +4042,13 @@ import (
 		},
 	]
 	_rasterRefusal: [if len(_rasterViolations) == 0 {true}, _rasterViolations[0]][0] & true
+
+	_containerEdgeViolations: [
+		for hn, h in A.capabilities.hatches if h.edge != _|_ if h.edge.kind == "container" if A._targetSet["cloudflare"] != _|_ && !A.meta.cloudflare.workersPaid {
+			"edge container hatch \(hn) on cloudflare requires meta.cloudflare.workersPaid: true"
+		},
+	]
+	_containerEdgeRefusal: [if len(_containerEdgeViolations) == 0 {true}, _containerEdgeViolations[0]][0] & true
 }
 
 #faviconMime: {

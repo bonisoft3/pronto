@@ -112,6 +112,13 @@ export async function writeIsolateWorker(out: string, app: string, bridge: Clust
 /** What `wrangler deploy` builds and runs the container with, as bayt
  * resolved it into .bayt/compose.<build>.yaml: the frontend pin, the build
  * args beside it, and the environment, which the dispatcher's class carries. */
+export interface TargetBuild {
+  syntax: string
+  args: Record<string, string>
+  environment: Record<string, string>
+  additionalContexts: string[]
+}
+
 export interface BridgeBuild {
   syntax: string
   args: Record<string, string>
@@ -134,29 +141,43 @@ function literal(values: Record<string, unknown>, what: string, where: string): 
   }))
 }
 
-export async function bridgeBuild(app: string, bridge: ClusterBridge): Promise<BridgeBuild> {
-  const file = `.bayt/compose.${bridge.build}.yaml`
+export async function targetBuild(
+  app: string,
+  target: string,
+  label: string,
+  options: { rejectAdditionalContexts?: boolean; literalEnvironment?: boolean } = {},
+): Promise<TargetBuild> {
+  const { rejectAdditionalContexts = true, literalEnvironment = true } = options
+  const file = `.bayt/compose.${target}.yaml`
   const compose = parse(await Deno.readTextFile(path.join(app, file))) as { services?: Record<string, ComposeService> }
-  const service = Object.values(compose.services ?? {}).find(s => s.build?.target === bridge.build)
-  if (service?.build === undefined) throw new Error(`${file} builds no service targeting ${bridge.build}: regenerate the app with this pronto's bayt`)
+  const service = Object.values(compose.services ?? {}).find(s => s.build?.target === target)
+  if (service?.build === undefined) throw new Error(`${file} builds no service targeting ${target}: regenerate the app with this pronto's bayt`)
   // `docker build` as wrangler runs it has no --build-context, so a stage
   // bayt wires to another service (deps, from.ref, copy.from.ref or image,
   // incremental) has nothing to resolve against.
-  const contexts = Object.keys(service.build.additional_contexts ?? {})
-  if (contexts.length) {
-    throw new Error(`bridge ${bridge.name}: its container ${bridge.container} builds from other contexts (${contexts.join(', ')}), which wrangler's docker build cannot be given: a container on cloudflare builds from its own Dockerfile alone, with no deps, from.ref, copy.from, or incremental build`)
+  const additionalContexts = Object.keys(service.build.additional_contexts ?? {})
+  if (rejectAdditionalContexts && additionalContexts.length) {
+    throw new Error(`${label}: its container builds from other contexts (${additionalContexts.join(', ')}), which wrangler's docker build cannot be given: a container on cloudflare builds from its own Dockerfile alone, with no deps, from.ref, copy.from, or incremental build`)
   }
   // BAYT_DIR is empty in the standalone build whose context, the app dir,
   // is the one wrangler builds from.
   const { BUILDKIT_SYNTAX: syntax, BAYT_DIR: _, ...args } = service.build.args ?? {}
-  if (typeof syntax !== 'string') throw new Error(`${file} names no BUILDKIT_SYNTAX for the Dockerfile ${bridge.name} is built from`)
-  const environment = service.environment ?? {}
-  if (typeof environment !== 'object' || environment === null || Array.isArray(environment)) throw new Error(`${file}: the environment of ${bridge.build} is not a map`)
+  if (typeof syntax !== 'string') throw new Error(`${file} names no BUILDKIT_SYNTAX for the Dockerfile ${label} is built from`)
+  const rawEnv = service.environment ?? {}
+  if (typeof rawEnv !== 'object' || rawEnv === null || Array.isArray(rawEnv)) throw new Error(`${file}: the environment of ${target} is not a map`)
   return {
     syntax,
-    args: literal(args, 'build arg', `bridge ${bridge.name}`),
-    environment: literal(environment as Record<string, unknown>, 'environment variable', `bridge ${bridge.name}`),
+    args: literal(args, 'build arg', label),
+    environment: literalEnvironment
+      ? literal(rawEnv as Record<string, unknown>, 'environment variable', label)
+      : Object.fromEntries(Object.entries(rawEnv as Record<string, unknown>).map(([k, v]) => [k, String(v)])),
+    additionalContexts,
   }
+}
+
+export async function bridgeBuild(app: string, bridge: ClusterBridge): Promise<BridgeBuild> {
+  const { syntax, args, environment } = await targetBuild(app, bridge.build, `bridge ${bridge.name}`)
+  return { syntax, args, environment }
 }
 
 /** The named stages of a Dockerfile, in order, outside its heredocs: a
@@ -178,22 +199,26 @@ function stages(lines: string[], source: string): { index: number; name: string 
 }
 
 /** The Dockerfile `wrangler deploy` builds, from the one bayt renders for the
- * cluster target: the container's own stages, `<build>` and any helper before
- * it (a multi-arch `fetch_*`, a `<build>_build` a finalCopy flattens), up to
- * the first packaging view (`<build>_ctxs`, `<build>_outs_ctxs` or
- * `<build>_bayt_ctxs`), since a build of the whole file would ship a scratch
+ * cluster target: the container's own stages, `<target>` and any helper before
+ * it (a multi-arch `fetch_*`, a `<target>_build` a finalCopy flattens), up to
+ * the first packaging view (`<target>_ctxs`, `<target>_outs_ctxs` or
+ * `<target>_bayt_ctxs`), since a build of the whole file would ship a scratch
  * image. Kept whole under the frontend pin the compose file names, so the
  * image is the one the cluster builds; the build context is the app
  * directory, which bayt's COPY paths are relative to. */
-export async function bridgeDockerfile(app: string, bridge: ClusterBridge, build: BridgeBuild): Promise<string> {
-  const source = path.join(app, '.bayt', `Dockerfile.${bridge.build}`)
+export async function sliceTargetDockerfile(app: string, target: string, label: string, syntax: string): Promise<string> {
+  const source = path.join(app, '.bayt', `Dockerfile.${target}`)
   const lines = (await Deno.readTextFile(source)).split('\n')
   const named = stages(lines, source)
-  const view = named.find(s => new RegExp(`^${bridge.build}(_outs|_bayt)?_ctxs$`).test(s.name))
-  if (view === undefined) throw new Error(`${source}: no packaging view (${bridge.build}_ctxs, _outs_ctxs or _bayt_ctxs) follows the container's stages: regenerate the app with this pronto's bayt`)
-  if (!named.some(s => s.index < view.index && s.name === bridge.build)) {
-    throw new Error(`${source}: no stage is named ${bridge.build} before its packaging views, so the bridge ${bridge.name} has no image to ship`)
+  const view = named.find(s => new RegExp(`^${target}(_outs|_bayt)?_ctxs$`).test(s.name))
+  if (view === undefined) throw new Error(`${source}: no packaging view (${target}_ctxs, _outs_ctxs or _bayt_ctxs) follows the container's stages: regenerate the app with this pronto's bayt`)
+  if (!named.some(s => s.index < view.index && s.name === target)) {
+    throw new Error(`${source}: no stage is named ${target} before its packaging views, so ${label} has no image to ship`)
   }
   const first = lines.findIndex(l => l.trim() !== '' && !l.startsWith('#'))
-  return `# syntax=${build.syntax}\n${lines.slice(first, view.index).join('\n').trimEnd()}\n`
+  return `# syntax=${syntax}\n${lines.slice(first, view.index).join('\n').trimEnd()}\n`
+}
+
+export async function bridgeDockerfile(app: string, bridge: ClusterBridge, build: BridgeBuild): Promise<string> {
+  return await sliceTargetDockerfile(app, bridge.build, `the bridge ${bridge.name}`, build.syntax)
 }

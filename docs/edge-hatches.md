@@ -181,3 +181,34 @@ a simulation or explicit unavailability; it cannot host this privileged route.
 The generated Cloudflare GitHub Actions job maps each `environment` name to the
 same-named repository secret, and never a `secrets` name. Local publishing reads the
 process environment. Neither path stores values in generated release artifacts.
+
+## Container edge hatches (`edge.kind: "container"`)
+
+A hatch whose cluster service already runs a standalone HTTP container (without
+references to sibling compose build contexts in its shipped build stage) can also
+ship directly on Cloudflare Containers via `edge.kind: "container"`:
+
+```cue
+code: capabilities: hatches: whatsapp: {
+    kind: "container"
+    note: "Stateful HTTP service packaged as a Cloudflare Container"
+    edge: {
+        kind:         "container"
+        route:        "/whatsapp"
+        port:         8772
+        instanceType: "lite"
+        sleepAfter:   "65m"
+        internet:     true
+        vars: {WHATSAPP_SESSION_TTL: "1h"}
+        secrets: ["CONVERSATION_CHANNEL_TOKEN", "WHATSAPP_OPERATOR_TOKEN"]
+    }
+}
+```
+
+On Cloudflare, `edge.ts` slices the target's `.bayt/Dockerfile.<hatch>` before
+its packaging views, declares a `Bridge` Durable Object (`HATCH_<NAME>` /
+`Hatch<Name>`), routes `route` and `route/*` to that singleton Durable Object,
+sets literal `vars`, forwards Worker `ORIGIN` as `PUBLIC_ORIGIN` (when not set
+in `vars`), and forwards every declared `environment` and `secrets` binding into
+the container at startup. Container edge hatches require
+`meta.cloudflare.workersPaid: true`.

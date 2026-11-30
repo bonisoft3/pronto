@@ -75,3 +75,31 @@ Deno.test('capabilities.raster emits compose service and cluster metadata, and r
  const paid = await cue(['export', '-', '-e', 'out'], `${program.replace('targets: []', 'targets: ["cloudflare"]')}\napp: meta: cloudflare: workersPaid: true\n`);
  assertEquals(paid.success, true);
 });
+
+const containerEdgeHatch = `
+app: capabilities: hatches: whatsapp: {
+ kind: "container", note: "Cloudflare container hatch"
+ edge: {
+  kind: "container", route: "/whatsapp", port: 8772
+  instanceType: "lite", sleepAfter: "65m", internet: true
+  vars: { WHATSAPP_SESSION_TTL: "1h" }
+  secrets: ["WHATSAPP_OPERATOR_TOKEN"]
+ }
+}
+`;
+Deno.test('container edge hatches compile into edge-hatches.json and require workersPaid on cloudflare', async () => {
+ const files = await emitFiles(paymentProgram() + containerEdgeHatch);
+ const manifest = files['.pronto/edge-hatches.json'] as unknown as { data: { name: string; edge: { kind: string; route: string; port: number; sleepAfter: string; internet: boolean; vars: Record<string, string>; secrets: string[] } }[] };
+ assertEquals(manifest.data[0].name, 'whatsapp');
+ assertEquals(manifest.data[0].edge.kind, 'container');
+ assertEquals(manifest.data[0].edge.port, 8772);
+ assertEquals(manifest.data[0].edge.sleepAfter, '65m');
+ assertEquals(manifest.data[0].edge.internet, true);
+ assertEquals(manifest.data[0].edge.vars, { WHATSAPP_SESSION_TTL: '1h' });
+ assertEquals(manifest.data[0].edge.secrets, ['WHATSAPP_OPERATOR_TOKEN']);
+ const unpaid = await cue(['export', '-', '-e', 'out'], paymentProgram().replace('targets: []', 'targets: ["cloudflare"]') + containerEdgeHatch);
+ assertEquals(unpaid.success, false);
+ assertStringIncludes(unpaid.stderr, 'workersPaid');
+ const paid = await cue(['export', '-', '-e', 'out'], `${paymentProgram().replace('targets: []', 'targets: ["cloudflare"]')}\napp: meta: cloudflare: workersPaid: true\n${containerEdgeHatch}`);
+ assertEquals(paid.success, true);
+});
