@@ -2416,16 +2416,16 @@ import (
 			table:  =~"^[a-z_][a-z0-9_]*$"
 			access: {group: =~"^[a-z_][a-z0-9_]*$", user: =~"^[a-z_][a-z0-9_]*$"}
 		}
-		_adminPolicy: (#adminPolicy & {code: A}).out
+		let _adminMember = A.state.entities[A.capabilities.admin.membership]
 		_adminRefusal: [
-			for f in A.state.entities[A.capabilities.admin.membership].fields
-			if f.name == A._adminPolicy.membership.user if f.type != "uuid" {"Admin membership user must be uuid"},
+			for f in _adminMember.fields
+			if f.name == _adminMember.access.user if f.type != "uuid" {"Admin membership user must be uuid"},
 			if A.capabilities.auth == _|_ {"Admin needs the app's auth declaration"},
 			if A.capabilities.auth != _|_ if A.capabilities.auth.providers == _|_ {"Admin needs email-code sign-in"},
 			if A.capabilities.auth != _|_ if A.capabilities.auth.providers != _|_ if !list.Contains(A.capabilities.auth.providers, "email") {"Admin needs email-code sign-in"},
 			if A.meta.events == _|_ {"Admin Analytics needs meta.events"},
-			for f in A.state.entities[A.capabilities.admin.membership].fields
-			if f.name != A._adminPolicy.membership.group if f.name != A._adminPolicy.membership.user
+			for f in _adminMember.fields
+			if f.name != _adminMember.access.group if f.name != _adminMember.access.user
 			if f.required if f.default == _|_ if f.generated == _|_ {
 				"Admin membership field \(f.name) needs a default for provisioning"
 			},

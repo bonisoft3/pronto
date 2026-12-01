@@ -48,3 +48,16 @@ app: state: entities: Operators: {
     assertEquals((await cue(['vet', '-'], bad)).success, false)
   }
 })
+
+// Regression: CUE 0.18 flagged a structural cycle in apps/snapcards when #App
+// unified #adminPolicy with {code: A} while #DefaultCluster concatenated terminal statics
+// and state.migrations was non-empty.
+Deno.test('Admin avoids CUE 0.18 structural cycle with statics concatenation and state.migrations', async () => {
+  const withStaticsAndMigrations = adminProgram()
+    .replace('import "bonisoft.org/plugins/pronto"', 'import "list"\nimport "bonisoft.org/plugins/pronto"')
+    .replace('state: {', 'state: { migrations: "20261129_noop": {operations: [{sql: {up: "SELECT 1", onComplete: true}}]},')
+    .replace('_cluster: (pronto.#DefaultCluster & {code: app, statics: []}).out', '_cluster: (pronto.#DefaultCluster & {code: app, statics: list.Concat([_terminal.surface.statics, []])}).out')
+  const result = await cue(['export', '-', '-e', '_cluster.capabilities.admin', '--out', 'json'], withStaticsAndMigrations)
+  assertEquals(result.success, true, result.stderr)
+  assertEquals(JSON.parse(result.stdout).membership.table, 'pronto_admin_member')
+})

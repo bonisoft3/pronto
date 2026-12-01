@@ -43,6 +43,19 @@ Deno.test("the domain rule is forgiven only in the file pronto derives", () => {
   assertEquals(found[0].path, "services/database/sql/011_owner.sql");
 });
 
+Deno.test("the domain rule is also forgiven when 004_types.sql is pinned as a baseline rawMigration", () => {
+  const reported = [
+    { file: "/app/migrations/baseline/004_types.sql", line: 9, rule_name: "ban-create-domain-with-constraint", message: "m" },
+    { file: "/app/migrations/baseline/005_create_tables.sql", line: 2, rule_name: "ban-create-domain-with-constraint", message: "m" },
+  ];
+  const found = sqlFindings(reported, "/app", [
+    { name: "004_types.sql", src: "migrations/baseline/004_types.sql" },
+    { name: "005_create_tables.sql", src: "migrations/baseline/005_create_tables.sql" },
+  ]);
+  assertEquals(found.length, 1);
+  assertEquals(found[0].path, "migrations/baseline/005_create_tables.sql");
+});
+
 Deno.test("only a proto-kind hatch withholds a proto", () => {
   const skip = protoWithheld({
     legacy: { kind: "sql", files: ["services/database/sql/legacy.sql"], note: "sql" },

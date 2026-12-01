@@ -3923,7 +3923,8 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		if len([for r in M.raw if r.name == "000_extensions.sql" {r}]) == 0 {"services/database/migrations/000_extensions.sql"},
 		"services/database/migrations/001_roles.sql",
 		"services/database/migrations/002_grants.sql",
-		"services/database/migrations/004_types.sql",
+		// A live baseline keeps the types it applied; later type helpers are a migration's.
+		if len([for r in M.raw if r.name == "004_types.sql" {r}]) == 0 {"services/database/migrations/004_types.sql"},
 		// A live baseline keeps the tables it applied; a later column is a migration's.
 		if len([for r in M.raw if r.name == "005_create_tables.sql" {r}]) == 0 {"services/database/migrations/005_create_tables.sql"},
 		if len(M.accessed) > 0 {"services/database/migrations/006_policies.sql"},
@@ -6651,9 +6652,11 @@ _pgrollDir: "services/database/pgroll"
 			if E.code.state.baseline != _|_ for n, m in (#laterEntityMigrations & {code: E.code, later: E._appMigrations.later}).out {
 				"\(_pgrollDir)/\(n).json": {format: "json", data: m}
 			}
-			"services/database/migrations/004_types.sql": {
-				format: "type-sql"
-				data:   [for _, e in E.code.state.entities if e.server for f in e.fields if f.type == "decimal" {precision: f.precision, scale: f.scale}]
+			if len([for r in E._raw if r.name == "004_types.sql" {r}]) == 0 {
+				"services/database/migrations/004_types.sql": {
+					format: "type-sql"
+					data:   [for _, e in E.code.state.entities if e.server for f in e.fields if f.type == "decimal" {precision: f.precision, scale: f.scale}]
+				}
 			}
 			if len([for r in E._raw if r.name == "000_extensions.sql" {r}]) == 0 {
 				"services/database/migrations/000_extensions.sql": {

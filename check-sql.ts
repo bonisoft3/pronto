@@ -101,13 +101,14 @@ export function withheld(hatches: Record<string, Hatch>, raw: RawMigration[]): M
 }
 
 /** squawk's findings as lint findings, with the forgiven rule dropped. */
-export function findings(reported: Squawk[], appDir: string): Finding[] {
+export function findings(reported: Squawk[], appDir: string, raw: RawMigration[] = []): Finding[] {
   const out: Finding[] = [];
   const normApp = appDir.replaceAll("\\", "/");
+  const pinnedTypes = raw.find((r) => r.name === "004_types.sql")?.src;
   for (const r of reported) {
     const normFile = r.file.replaceAll("\\", "/");
     const path = normFile.startsWith(normApp + "/") ? normFile.slice(normApp.length + 1) : normFile;
-    if (r.rule_name === FORGIVEN.rule && path === FORGIVEN.path) continue;
+    if (r.rule_name === FORGIVEN.rule && (path === FORGIVEN.path || (pinnedTypes !== undefined && path === pinnedTypes))) continue;
     out.push({
       severity: "error",
       path,
@@ -344,7 +345,7 @@ async function main(appDir: string) {
     squawkReported = stdout === "" ? [] : JSON.parse(stdout);
   }
 
-  const found = [...findings(squawkReported, appDir), ...duckFindings];
+  const found = [...findings(squawkReported, appDir, raw), ...duckFindings];
   console.log(JSON.stringify(found, null, 2));
   if (found.some((f) => f.severity === "error")) Deno.exit(1);
 }
