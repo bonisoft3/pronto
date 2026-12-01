@@ -1,3 +1,4 @@
+import { duckdbDistribution, duckdbExtension } from './duckdb-assets.ts'
 import * as path from 'node:path'
 import { encodeBase64 } from '@std/encoding/base64'
 import { renderMachines } from './edge-machines.ts'
@@ -44,25 +45,12 @@ export async function browserComputations(programs: PackagedComputation[], mecha
     return await gzip(new TextEncoder().encode(workerTrust + await Deno.readTextFile(dest)))
   }
   try {
-    // Resolving via Deno uses its lock/cache; these are the lake's pinned engine assets.
-    const info = await new Deno.Command(Deno.execPath(), { args: ['info', '--no-config', '--node-modules-dir=none', '--json', 'npm:@duckdb/duckdb-wasm@1.33.1-dev57.0'], stdout: 'piped', stderr: 'inherit' }).output()
-    if (!info.success) throw new Error('cannot resolve the pinned browser DuckDB')
-    const cache = await new Deno.Command(Deno.execPath(), { args: ['info', '--json'], stdout: 'piped', stderr: 'inherit' }).output()
-    if (!cache.success) throw new Error('cannot locate the Deno cache')
-    const dist = path.join(JSON.parse(new TextDecoder().decode(cache.stdout)).denoDir, 'npm/registry.npmjs.org/@duckdb/duckdb-wasm/1.33.1-dev57.0/dist')
-    const extension = async (name: string, expected: string) => {
-      const response = await fetch(`https://extensions.duckdb.org/v1.5.4/wasm_eh/${name}.duckdb_extension.wasm`)
-      if (!response.ok) throw new Error(`${name} extension download failed: ${response.status}`)
-      const data = new Uint8Array(await response.arrayBuffer())
-      const checksum = [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map((b) => b.toString(16).padStart(2, '0')).join('')
-      if (checksum !== expected) throw new Error(`DuckDB ${name} extension checksum mismatch`)
-      return gzip(data)
-    }
+    const dist = await duckdbDistribution()
     return {
       programs: await Promise.all(programs.map(async (p) => ({ ...p, wasm: Object.fromEntries(await Promise.all(p.spec.wasm.map(async (file) => [path.basename(file, '.wasm'), encodeBase64(await Deno.readFile(file))]))) }))),
       assets: {
-        json: await extension('json', '993b19f7929cc305b2529c548f2842e8e7a5b112d1c88f31c84798b51901ca16'),
-        icu: await extension('icu', 'ecdbbb29331f72103b8eb227db5792f186b191a4f7a359db8dda9919b0a736de'),
+        json: await gzip(await duckdbExtension('json')),
+        icu: await gzip(await duckdbExtension('icu')),
         duckdb: await gzip(new TextEncoder().encode(workerTrust + await Deno.readTextFile(path.join(dist, 'duckdb-browser-eh.worker.js')))),
         wasm: await gzip(await Deno.readFile(path.join(dist, 'duckdb-eh.wasm'))),
         cage: await bundle(path.join(mecha, 'services/compute/cage.ts')),

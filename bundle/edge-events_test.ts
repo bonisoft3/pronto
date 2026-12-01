@@ -155,6 +155,7 @@ Deno.test('a clustered Worker refuses an invalid event at /e and sends a valid o
     const source = clusterEntry({
       out, name: 'app', mecha, omnishell: fileURLToPath(new URL('../../omnishell/', import.meta.url)), app: out, blobs: false,
       eventsCode: eventsRelease(eventsPlan('app', EVENTS_COLUMNS), entrySpecifier(out, path.join(here, 'edge-events.ts')), entrySpecifier(out, path.join(mecha, 'services/lake/event.ts'))),
+      admin: { emails: ['operator@example.test'], membership: { table: 'member', group: 'group_id', user: 'user_id' } },
       hatches: [], clock: 'ticker', shell: { tables: [] }, drains: [], realmDocuments: [], subdomainArgs: '', iceServers: [],
       machines: false, functions: false, effects: false,
     })
@@ -176,6 +177,19 @@ Deno.test('a clustered Worker refuses an invalid event at /e and sends a valid o
     const res = await worker.fetch(beacon(event(1).at), { EVENTS: stream, EVENTS_LIMIT: open }, { waitUntil() {} })
     assert.equal(res.status, 200)
     assert.equal(stream.sent.length, 1)
+    let allowed = true
+    const adminEnv = {
+      CLUSTER: { idFromName: () => 'cluster', get: () => ({ fetch: (req: Request) => {
+        assert.equal(new URL(req.url).pathname, '/auth/admin')
+        assert.equal(req.headers.get('cookie'), 'session=operator')
+        return Promise.resolve(allowed ? Response.json({ user: { id: 'operator' } }) : new Response(null, { status: 403 }))
+      } }) },
+      ADMIN_EVENTS: { list: () => Promise.resolve({ objects: [], truncated: false }) },
+    }
+    const request = () => new Request('https://app.test/admin/events?partition=2026-11-30', { headers: { cookie: 'session=operator' } })
+    assert.equal((await worker.fetch(request(), adminEnv, {})).status, 200)
+    allowed = false
+    assert.equal((await worker.fetch(request(), adminEnv, {})).status, 403)
   } finally { await Deno.remove(out, { recursive: true }) }
 })
 

@@ -4468,6 +4468,7 @@ _pgrollDir: "services/database/pgroll"
 		// built, because the same instance reaches the build seat and the
 		// emitter; #emit restates them as constraints.
 		capabilities: {
+			if D.code.capabilities.admin != _|_ {admin: (#adminPolicy & {code: D.code}).out}
 			auth: _model._authOn
 			if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.providers != _|_ {
 				signIn: (#signIn & {auth: D.code.capabilities.auth}).out
@@ -6046,6 +6047,7 @@ _pgrollDir: "services/database/pgroll"
 	// The cluster handed in must be the program's: #DefaultCluster derives
 	// these from the code, and a cluster that disagrees conflicts here.
 	cluster: state: (#MachineTimerState & {code: E.code}).out
+	if E.code.capabilities.admin != _|_ {cluster: capabilities: admin: (#adminPolicy & {code: E.code}).out}
 	cluster: capabilities: auth: E._authOn
 	if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.providers != _|_ {
 		cluster: capabilities: signIn: (#signIn & {auth: E.code.capabilities.auth}).out
@@ -6822,8 +6824,12 @@ _pgrollDir: "services/database/pgroll"
 				"services/database/migrations/005_create_tables.sql": {
 					format:      "sql"
 					_indexLines: list.Concat([for ent in E._baseServer if ent.indexes != _|_ {(#indexSql & {e: ent}).out}])
+                    // Generated membership references the app's identity table.
+                    _tables: [if E.code.capabilities.admin != _|_ if E.code.capabilities.admin.membership == "AdminMember" {
+                        list.Concat([[for ent in E._baseServer if ent.name != "AdminMember" {ent}], [for ent in E._baseServer if ent.name == "AdminMember" {ent}]])
+                    }, E._baseServer][0]
 					text: strings.Join(list.Concat([
-						[for ent in E._baseServer {(#tableSql & {e: ent, columns: E.code._machineColumns, entities: E.code.state.entities, if ent.access != _|_ {rls: true}}).out}],
+						[for ent in _tables {(#tableSql & {e: ent, columns: E.code._machineColumns, entities: E.code.state.entities, if ent.access != _|_ {rls: true}}).out}],
 						[if len(_indexLines) > 0 {strings.Join(_indexLines, "\n")}],
 						[if len(E._uniqueLines) > 0 {strings.Join(E._uniqueLines, "\n")}],
 					]), "\n\n") + "\n"

@@ -151,6 +151,7 @@ import (
 			// is rate-limited unauthenticated, as in every monorepo app. The
 			// global toggles go alongside the backend-scoped ones, which do not
 			// override them.
+			disable_backends:    ["aqua"]
 			github_attestations: false
 			slsa:                false
 			github:              {slsa: false, github_attestations: false}

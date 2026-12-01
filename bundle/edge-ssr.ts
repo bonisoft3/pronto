@@ -21,6 +21,9 @@ export async function writeEdgeSsr(out: string, omnishell: string, mecha: string
   const separate = databaseMode === 'separate'
   const database = databaseScript(name, databaseMode)
   const config = JSON.parse(await Deno.readTextFile(path.join(out, 'wrangler.jsonc')))
+  let admin
+  try { admin = JSON.parse(await Deno.readTextFile(path.join(out, 'src/admin.json'))) }
+  catch (error) { if (!(error instanceof Deno.errors.NotFound)) throw error }
   let compute
   try { compute = JSON.parse(await Deno.readTextFile(path.join(out, 'src/compute.json'))) }
   catch (error) { if (!(error instanceof Deno.errors.NotFound)) throw error }
@@ -87,6 +90,7 @@ class SnapshotReader extends RpcTarget {
   [Symbol.dispose]() { this.finish() }
 }
 const Base = edgeObject({
+  ${admin ? `admin: ${JSON.stringify(admin)},` : ''}
   clock: ${JSON.stringify(clock)},
   assets: { pgliteWasm, initdbWasm, pgliteData, icu },
   tables: ${JSON.stringify(cfg.tables)},
@@ -149,7 +153,7 @@ ${separate ? "// The Cron Trigger pokes the object from the Worker that holds it
   catch (error) { if (!(error instanceof Deno.errors.NotFound)) throw error }
   const eventsCode = eventsRelease(events, fromSrc(fileURLToPath(new URL('edge-events.ts', import.meta.url))), fromSrc(path.join(mecha, 'services/lake/event.ts')), 'request')
   await Deno.writeTextFile(path.join(out, 'src/index.ts'), `
-${eventsCode.imports}import { edgeWorker } from '${fromSrc(path.join(edge, 'worker.ts'))}'
+${admin ? `import { adminEventReads, adminEventAuthorization } from '${fromSrc(fileURLToPath(new URL('edge-admin-events.ts', import.meta.url)))}'\n` : ''}${eventsCode.imports}import { edgeWorker } from '${fromSrc(path.join(edge, 'worker.ts'))}'
 import { edgeHints } from '${fromSrc(fileURLToPath(new URL('edge-hints.ts', import.meta.url)))}'
 import { originAssets } from '${fromSrc(fileURLToPath(new URL('edge-templates.ts', import.meta.url)))}'
 ${images ? `import { edgeImage } from '${fromSrc(fileURLToPath(new URL('edge-images.ts', import.meta.url)))}'\n` : ''}import { acceptedLanguages, IMAGE_WIDTHS, routeAt, stripProgressiveReads } from '${fromSrc(path.join(omnishell, 'interpreter/fragment.js'))}'
@@ -167,7 +171,12 @@ ${separate ? '' : '  scheduled: edgeWorker.scheduled,\n'}
   async fetch(request, env, ctx) {
     if (env.ASSETS) env = { ...env, ASSETS: originAssets(env.ASSETS, ${JSON.stringify(realmDocumentsOf(cfg))}${Object.keys(subdomainRealmsOf(cfg)).length ? `, ${JSON.stringify(subdomainRealmsOf(cfg))}` : ''}) }
 ${images ? '    const image = await edgeImage(request, env, caches.default, ctx, IMAGE_WIDTHS)\n    if (image) return image\n' : ''}    const url = new URL(request.url)
-${eventsCode.route}    const preferred = acceptedLanguages(request.headers.get('accept-language') ?? '')
+${admin ? `    if (url.pathname === '/admin/events' || url.pathname === '/admin/events/object') {
+      const cluster = env.CLUSTER.get(env.CLUSTER.idFromName('cluster'))
+      return adminEventReads(env.ADMIN_EVENTS, 'events', adminEventAuthorization(req => cluster.fetch(req)))(request)
+    }
+    if (url.pathname === '/admin' || url.pathname.startsWith('/admin/')) return env.ASSETS.fetch(request)
+` : ''}${eventsCode.route}    const preferred = acceptedLanguages(request.headers.get('accept-language') ?? '')
     const isAsset = /^\\/(?:_immutable-|(?:shell|omnishell|messages)\\/)/.test(url.pathname)
     const found = (!isAsset && (request.method === 'GET' || request.method === 'HEAD')) ? routeAt(hints, url.pathname, url.search, preferred) : null
     // What a spa route serves: the entry shell, whose store reads the rows itself.

@@ -2397,6 +2397,42 @@ import (
 		seed?: {src: string}
 	}
 
+	if A.capabilities.admin != _|_ {
+		if A.capabilities.admin.membership == "AdminMember" {
+			state: entities: AdminMember: {
+				table:      "pronto_admin_member"
+				uniques:    [{name: "pronto_admin_member_group_user", cols: ["group_id", "user_id"]}]
+				durability: "server"
+				access:     {scope: "group", group: "group_id", user: "user_id"}
+				fields: [
+					{name: "id", type: "uuid", pk: true, default: "gen_random_uuid()"},
+					{name: "group_id", type: "string"},
+					{name: "user_id", type: "uuid", ref: "app_user"},
+				]
+			}
+		}
+		state: entities: (A.capabilities.admin.membership): {
+			access: scope: "group"
+			table:  =~"^[a-z_][a-z0-9_]*$"
+			access: {group: =~"^[a-z_][a-z0-9_]*$", user: =~"^[a-z_][a-z0-9_]*$"}
+		}
+		_adminPolicy: (#adminPolicy & {code: A}).out
+		_adminRefusal: [
+			for f in A.state.entities[A.capabilities.admin.membership].fields
+			if f.name == A._adminPolicy.membership.user if f.type != "uuid" {"Admin membership user must be uuid"},
+			if A.capabilities.auth == _|_ {"Admin needs the app's auth declaration"},
+			if A.capabilities.auth != _|_ if A.capabilities.auth.providers == _|_ {"Admin needs email-code sign-in"},
+			if A.capabilities.auth != _|_ if A.capabilities.auth.providers != _|_ if !list.Contains(A.capabilities.auth.providers, "email") {"Admin needs email-code sign-in"},
+			if A.meta.events == _|_ {"Admin Analytics needs meta.events"},
+			for f in A.state.entities[A.capabilities.admin.membership].fields
+			if f.name != A._adminPolicy.membership.group if f.name != A._adminPolicy.membership.user
+			if f.required if f.default == _|_ if f.generated == _|_ {
+				"Admin membership field \(f.name) needs a default for provisioning"
+			},
+			true,
+		][0] & true
+	}
+
 	// What state.seed.src must satisfy, for `cue vet -d`: a server entity's
 	// rows under every constraint its own `seed` carries. Closed, so a row of
 	// an entity that is not a server one, or of none, is refused — a tab
@@ -2417,6 +2453,7 @@ import (
 	}
 
 	capabilities: {
+		admin?: #Admin
 		// Browser fetches outside the app are authored authority. Script sources
 		// remain the terminal's; only reader-supplied images may name a scheme.
 		resources?: [string]: {

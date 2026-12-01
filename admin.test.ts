@@ -1,0 +1,50 @@
+import { PGlite } from 'npm:@electric-sql/pglite@0.5.17'
+import { assertEquals, assertRejects, assertStringIncludes } from 'jsr:@std/assert@1.0.11'
+import { cue, emitFiles, paymentProgram } from './effects-fixtures.ts'
+
+export const adminProgram = () => paymentProgram().replace('capabilities: {hatches: {},', `capabilities: {
+  admin: {emails: ["operator@example.test"]}
+  auth: {required: false, service: "/auth", providers: ["email"], provider: email: {issuer: "https://id.example.test", client: "origin", scope: "openid profile email"}}
+  hatches: {},`) + '\napp: meta: events: {}\n'
+
+Deno.test('Admin compiles one service-written membership list and a private auth policy', async () => {
+  const program = adminProgram()
+  const result = await cue(['export', '-', '-e', '_cluster.capabilities.admin', '--out', 'json'], program)
+  assertEquals(result.success, true, result.stderr)
+  assertEquals(JSON.parse(result.stdout), { emails: ['operator@example.test'], membership: { table: 'pronto_admin_member', group: 'group_id', user: 'user_id' } })
+  const files = await emitFiles(program)
+  const db = await PGlite.create()
+  try {
+    await db.exec('CREATE DOMAIN portable_decimal_12_2 AS numeric(12,2)')
+    await db.exec(files['services/database/migrations/005_create_tables.sql'].text)
+    const id = crypto.randomUUID()
+    await db.query("INSERT INTO app_user(id,handle) VALUES ($1,'operator')", [id])
+    await db.query("INSERT INTO pronto_admin_member(group_id,user_id) VALUES ('pronto/app/admin',$1)", [id])
+    await assertRejects(() => db.query("INSERT INTO pronto_admin_member(group_id,user_id) VALUES ('pronto/app/admin',$1)", [id]))
+    await db.query('DELETE FROM app_user WHERE id=$1', [id])
+    assertEquals((await db.query('SELECT * FROM pronto_admin_member')).rows, [])
+  } finally { await db.close() }
+  assertStringIncludes(files['services/database/migrations/006_policies.sql'].text, 'pronto_admin_member')
+  const auth = await cue(['export', '-', '-e', '_cluster.surface.targets.auth.entrypoint.env.ADMIN_POLICY', '--out', 'text'], program)
+  assertEquals(auth.success, true, auth.stderr)
+  assertStringIncludes(auth.stdout, 'operator@example.test')
+  for (const bad of [program.replace('providers: ["email"]', 'providers: ["google"]'), program.replace('app: meta: events: {}', ''), program.replace('operator@example.test', 'not-an-email')]) {
+    assertEquals((await cue(['vet', '-'], bad)).success, false)
+  }
+})
+
+Deno.test('Admin custom membership validates provisioning types and SQL identifiers', async () => {
+  const custom = adminProgram().replace('admin: {emails:', 'admin: {membership: "Operators", emails:') + `
+app: state: entities: Operators: {
+  table: "operators"
+  durability: "server"
+  access: {scope: "group", group: "team", user: "account"}
+  fields: [{name: "id", type: "uuid", pk: true, default: "gen_random_uuid()"}, {name: "team", type: "string"}, {name: "account", type: "uuid"}]
+}`
+  const result = await cue(['export', '-', '-e', '_cluster.capabilities.admin', '--out', 'json'], custom)
+  assertEquals(result.success, true, result.stderr)
+  assertEquals(JSON.parse(result.stdout).membership, { table: 'operators', group: 'team', user: 'account' })
+  for (const bad of [custom.replace('name: "account", type: "uuid"', 'name: "account", type: "string"'), custom.replace('table: "operators"', 'table: "bad-table"'), custom.replace('name: "id", type: "uuid", pk: true, default: "gen_random_uuid()"', 'name: "id", type: "uuid", pk: true')]) {
+    assertEquals((await cue(['vet', '-'], bad)).success, false)
+  }
+})

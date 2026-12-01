@@ -42,6 +42,7 @@ import { type MechaReducerMachine, timed } from '../mecha-reducer.ts'
 import { computationPackages } from './compute.ts'
 import { writeEdgeCompute } from './edge-compute.ts'
 import { writeEdgeReader } from './edge-reader.ts'
+import { writeEdgeAdmin } from './edge-admin.ts'
 import { type Functions, renderFunctions } from './edge-functions.ts'
 import { renderEffects } from './edge-effects.ts'
 import { appManifest, conversionsFlag, NO_CONVERSIONS } from './edge-conversions.ts'
@@ -163,14 +164,16 @@ if (conversions === 'off') {
 // Asked before anything is cleared: a refused release leaves the last one's output standing.
 const seedOut = await new Deno.Command('cue', { args: ['export', '.', '-e', EDGE_CAPABILITIES_CUE, '--out', 'json'], cwd: app, stdout: 'piped', stderr: 'inherit' }).output()
 if (!seedOut.success) fail('cue export of code.capabilities failed')
-const { assets, seedBlobs, blobs, images, signIn, events } = JSON.parse(new TextDecoder().decode(seedOut.stdout)) as { assets: { manifest: string; origin: string } | null; seedBlobs: { dir: string } | null; blobs: boolean; images: { sourceBucket?: string; plan: 'free' | 'paid' } | null; signIn: Record<string, { client?: string; issuer?: string; scope?: string; params?: string; credential?: true }>; events: boolean }
+const { assets, seedBlobs, blobs, images, signIn, admin, events } = JSON.parse(new TextDecoder().decode(seedOut.stdout)) as { assets: { manifest: string; origin: string } | null; seedBlobs: { dir: string } | null; blobs: boolean; images: { sourceBucket?: string; plan: 'free' | 'paid' } | null; signIn: Record<string, { client?: string; issuer?: string; scope?: string; params?: string; credential?: true }>; admin: {emails: string[]; membership: {table: string; group: string; user: string}} | null; events: boolean }
 const routeScreens: Record<string, string> = {}
 for (const { files } of shell.routes ?? []) routeScreens[files.html] = await Deno.readTextFile(path.join(app, files.html))
 const imagePlan = imagePlanRefusal(routeScreens, images)
 if (imagePlan) fail(imagePlan)
 // Basin's stream, sink and pipeline, which publish-edge.ts provisions from
 // src/events.json; a name they refuse is refused here.
-const eventsOf = events ? eventsPlan(name, (await import(String(pathToFileURL(path.join(mecha, 'services/lake/event.ts'))))).EVENTS_COLUMNS) : undefined
+if (admin && !clustered) fail('Admin Analytics requires the Cloudflare app cluster')
+const eventColumns = events ? (await import(String(pathToFileURL(path.join(mecha, 'services/lake/event.ts'))))).EVENTS_COLUMNS as string : undefined
+const eventsOf = events ? eventsPlan(name, eventColumns!) : undefined
 
 let retainedFrom = previousAssets
 let tempRetained: string | undefined
@@ -279,6 +282,8 @@ async function assetlinksApkKeyHashes(publicDir: string): Promise<string> {
   }
   return [...hashes].join(',')
 }
+
+if (admin) await writeEdgeAdmin(publicDir, app, omnishell, eventColumns!)
 
 const androidApkKeyHashes = Deno.env.get('ANDROID_APK_KEY_HASHES') ?? await assetlinksApkKeyHashes(publicDir)
 const nativeSchemes = Deno.env.get('NATIVE_SCHEMES') ?? ((shell.native || androidApkKeyHashes !== '') && shell.app ? shell.app : '')
@@ -427,9 +432,10 @@ const containers = [
     max_instances: 1,
   })),
 ]
+if (admin) await Deno.writeTextFile(path.join(out, 'src/admin.json'), JSON.stringify(admin))
 const eventsCode = eventsRelease(eventsOf, entrySpecifier(out, path.join(here, 'edge-events.ts')), entrySpecifier(out, path.join(mecha, 'services/lake/event.ts')))
 await Deno.writeTextFile(path.join(out, 'src/index.ts'), clusterEntry({
-  out, name, mecha, omnishell, app, blobs, eventsCode, compute, reader, hatches, containerHatches, raster, clock, shell, drains, realmDocuments, subdomainArgs, iceServers,
+  out, name, mecha, omnishell, app, blobs, eventsCode, admin: admin ?? undefined, compute, reader, hatches, containerHatches, raster, clock, shell, drains, realmDocuments, subdomainArgs, iceServers,
   machines: Object.keys(reducers).length > 0, functions: Object.keys(functions).length > 0, effects: withEffects,
 }))
 await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({
@@ -452,6 +458,7 @@ await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({
   observability: { enabled: true },
   ...blobBindings,
   ...eventsCode.wrangler,
+  ...(admin ? { r2_buckets: [...(blobs ? [{ binding: 'BLOB_OBJECTS', bucket_name: `${name}-mecha-objects` }] : []), { binding: 'ADMIN_EVENTS', bucket_name: eventsOf!.bucket }] } : {}),
   // A handler's sink.origin: the release's domain, never the host a request came by.
   ...(Object.keys(workerVars).length ? { vars: workerVars } : {}),
   ...(pokes ? { triggers: { crons: [POKE_CRON] } } : {}),

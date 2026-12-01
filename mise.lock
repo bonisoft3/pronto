@@ -156,6 +156,83 @@ checksum = "sha256:6658c9e61fe42c88326c1caa99e8dc9ad99bec6c0bc353e6ecb7c5d3f79fe
 url = "https://github.com/nushell/nushell/releases/download/0.116.1/nu-0.116.1-x86_64-pc-windows-msvc.zip"
 url_api = "https://api.github.com/repos/nushell/nushell/releases/assets/610069956"
 
+[[tools."github:protocolbuffers/protobuf"]]
+version = "33.0"
+backend = "github:protocolbuffers/protobuf"
+
+[tools."github:protocolbuffers/protobuf".options]
+asset_pattern = "protoc-*-linux-aarch_64.zip"
+
+[tools."github:protocolbuffers/protobuf"."platforms.linux-arm64"]
+checksum = "sha256:4b96bc91f8b54d829b8c3ca2207ff1ceb774843321e4fa5a68502faece584272"
+checksum_source = "mise-versions"
+url = "https://github.com/protocolbuffers/protobuf/releases/download/v33.0/protoc-33.0-linux-aarch_64.zip"
+url_api = "https://api.github.com/repos/protocolbuffers/protobuf/releases/assets/304726593"
+
+[tools."github:protocolbuffers/protobuf"."platforms.linux-arm64-musl"]
+checksum = "sha256:4b96bc91f8b54d829b8c3ca2207ff1ceb774843321e4fa5a68502faece584272"
+checksum_source = "mise-versions"
+url = "https://github.com/protocolbuffers/protobuf/releases/download/v33.0/protoc-33.0-linux-aarch_64.zip"
+url_api = "https://api.github.com/repos/protocolbuffers/protobuf/releases/assets/304726593"
+
+[[tools."github:protocolbuffers/protobuf"]]
+version = "33.0"
+backend = "github:protocolbuffers/protobuf"
+
+[tools."github:protocolbuffers/protobuf".options]
+asset_pattern = "protoc-*-linux-x86_64.zip"
+
+[tools."github:protocolbuffers/protobuf"."platforms.linux-x64"]
+checksum = "sha256:d99c011b799e9e412064244f0be417e5d76c9b6ace13a2ac735330fa7d57ad8f"
+checksum_source = "mise-versions"
+url = "https://github.com/protocolbuffers/protobuf/releases/download/v33.0/protoc-33.0-linux-x86_64.zip"
+url_api = "https://api.github.com/repos/protocolbuffers/protobuf/releases/assets/304726602"
+
+[tools."github:protocolbuffers/protobuf"."platforms.linux-x64-musl"]
+checksum = "sha256:d99c011b799e9e412064244f0be417e5d76c9b6ace13a2ac735330fa7d57ad8f"
+checksum_source = "mise-versions"
+url = "https://github.com/protocolbuffers/protobuf/releases/download/v33.0/protoc-33.0-linux-x86_64.zip"
+url_api = "https://api.github.com/repos/protocolbuffers/protobuf/releases/assets/304726602"
+
+[[tools."github:protocolbuffers/protobuf"]]
+version = "33.0"
+backend = "github:protocolbuffers/protobuf"
+
+[tools."github:protocolbuffers/protobuf".options]
+asset_pattern = "protoc-*-osx-aarch_64.zip"
+
+[tools."github:protocolbuffers/protobuf"."platforms.macos-arm64"]
+checksum = "sha256:3cf55dd47118bd2efda9cd26b74f8bbbfcf5beb1bf606bc56ad4c001b543f6d3"
+checksum_source = "mise-versions"
+url = "https://github.com/protocolbuffers/protobuf/releases/download/v33.0/protoc-33.0-osx-aarch_64.zip"
+url_api = "https://api.github.com/repos/protocolbuffers/protobuf/releases/assets/304726601"
+
+[[tools."github:protocolbuffers/protobuf"]]
+version = "33.0"
+backend = "github:protocolbuffers/protobuf"
+
+[tools."github:protocolbuffers/protobuf".options]
+asset_pattern = "protoc-*-osx-x86_64.zip"
+
+[tools."github:protocolbuffers/protobuf"."platforms.macos-x64"]
+checksum = "sha256:e4e50a703147a92d1a5a2d3a34c9e41717f67ade67d4be72b9a466eb8f22fe87"
+checksum_source = "mise-versions"
+url = "https://github.com/protocolbuffers/protobuf/releases/download/v33.0/protoc-33.0-osx-x86_64.zip"
+url_api = "https://api.github.com/repos/protocolbuffers/protobuf/releases/assets/304726604"
+
+[[tools."github:protocolbuffers/protobuf"]]
+version = "33.0"
+backend = "github:protocolbuffers/protobuf"
+
+[tools."github:protocolbuffers/protobuf".options]
+asset_pattern = "protoc-*-win64.zip"
+
+[tools."github:protocolbuffers/protobuf"."platforms.windows-x64"]
+checksum = "sha256:3742cd49c8b6bd78b6760540367eb0ff62fa70a1032e15dafe131bfaf296986a"
+checksum_source = "mise-versions"
+url = "https://github.com/protocolbuffers/protobuf/releases/download/v33.0/protoc-33.0-win64.zip"
+url_api = "https://api.github.com/repos/protocolbuffers/protobuf/releases/assets/304726610"
+
 [[tools."github:terrastruct/d2"]]
 version = "0.9.0"
 backend = "github:terrastruct/d2"
@@ -226,42 +303,3 @@ url = "https://github.com/duckdb/duckdb/releases/download/v1.5.6/duckdb_cli-osx-
 [tools."http:duckdb"."platforms.windows-x64"]
 checksum = "sha256:798eae475d07c645ff3b914f7b0e676d06502b5412dd7552638fafed81f9e916"
 url = "https://github.com/duckdb/duckdb/releases/download/v1.5.6/duckdb_cli-windows-amd64.zip"
-
-[[tools.protoc]]
-version = "33.0"
-backend = "aqua:protocolbuffers/protobuf/protoc"
-
-[tools.protoc."platforms.linux-arm64"]
-checksum = "sha256:4b96bc91f8b54d829b8c3ca2207ff1ceb774843321e4fa5a68502faece584272"
-url = "https://github.com/protocolbuffers/protobuf/releases/download/v33.0/protoc-33.0-linux-aarch_64.zip"
-url_api = "https://api.github.com/repos/protocolbuffers/protobuf/releases/assets/304726593"
-
-[tools.protoc."platforms.linux-arm64-musl"]
-checksum = "sha256:4b96bc91f8b54d829b8c3ca2207ff1ceb774843321e4fa5a68502faece584272"
-url = "https://github.com/protocolbuffers/protobuf/releases/download/v33.0/protoc-33.0-linux-aarch_64.zip"
-url_api = "https://api.github.com/repos/protocolbuffers/protobuf/releases/assets/304726593"
-
-[tools.protoc."platforms.linux-x64"]
-checksum = "sha256:d99c011b799e9e412064244f0be417e5d76c9b6ace13a2ac735330fa7d57ad8f"
-url = "https://github.com/protocolbuffers/protobuf/releases/download/v33.0/protoc-33.0-linux-x86_64.zip"
-url_api = "https://api.github.com/repos/protocolbuffers/protobuf/releases/assets/304726602"
-
-[tools.protoc."platforms.linux-x64-musl"]
-checksum = "sha256:d99c011b799e9e412064244f0be417e5d76c9b6ace13a2ac735330fa7d57ad8f"
-url = "https://github.com/protocolbuffers/protobuf/releases/download/v33.0/protoc-33.0-linux-x86_64.zip"
-url_api = "https://api.github.com/repos/protocolbuffers/protobuf/releases/assets/304726602"
-
-[tools.protoc."platforms.macos-arm64"]
-checksum = "sha256:3cf55dd47118bd2efda9cd26b74f8bbbfcf5beb1bf606bc56ad4c001b543f6d3"
-url = "https://github.com/protocolbuffers/protobuf/releases/download/v33.0/protoc-33.0-osx-aarch_64.zip"
-url_api = "https://api.github.com/repos/protocolbuffers/protobuf/releases/assets/304726601"
-
-[tools.protoc."platforms.macos-x64"]
-checksum = "sha256:e4e50a703147a92d1a5a2d3a34c9e41717f67ade67d4be72b9a466eb8f22fe87"
-url = "https://github.com/protocolbuffers/protobuf/releases/download/v33.0/protoc-33.0-osx-x86_64.zip"
-url_api = "https://api.github.com/repos/protocolbuffers/protobuf/releases/assets/304726604"
-
-[tools.protoc."platforms.windows-x64"]
-checksum = "sha256:3742cd49c8b6bd78b6760540367eb0ff62fa70a1032e15dafe131bfaf296986a"
-url = "https://github.com/protocolbuffers/protobuf/releases/download/v33.0/protoc-33.0-win64.zip"
-url_api = "https://api.github.com/repos/protocolbuffers/protobuf/releases/assets/304726610"

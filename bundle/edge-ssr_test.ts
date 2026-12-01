@@ -855,3 +855,48 @@ Deno.test('separate SSR upgrades pin each entry to its renderer while retaining 
     assert.equal(database.durable_objects.bindings.some(item => item.name === 'RENDERER'), false)
   } finally { await Deno.remove(out, { recursive: true }) }
 })
+
+Deno.test('SSR preserves Admin policy and guards telemetry before rendering in both database modes', async () => {
+  const omnishell = fileURLToPath(new URL('../../omnishell/', import.meta.url))
+  const mecha = fileURLToPath(new URL('../../../libraries/mecha/', import.meta.url))
+  const admin = { emails: ['operator@example.test'], membership: { table: 'admins', group: 'group_id', user: 'user_id' } }
+  for (const mode of ['existing', 'separate'] as const) {
+    const out = await Deno.makeTempDir()
+    try {
+      await Deno.mkdir(path.join(out, 'src'))
+      await Deno.mkdir(path.join(out, 'public/shell'), { recursive: true })
+      await Deno.writeTextFile(path.join(out, 'public/shell/shell.json'), JSON.stringify({ routes: [], tables: [], schema: {} }))
+      await securityHeaders(out)
+      const buckets = [{ binding: 'BLOB_OBJECTS', bucket_name: 'blobs' }, { binding: 'ADMIN_EVENTS', bucket_name: 'events' }]
+      await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({ assets: { directory: './public' }, r2_buckets: buckets }))
+      await Deno.writeTextFile(path.join(out, 'src/admin.json'), JSON.stringify(admin))
+      await writeEdgeSsr(out, omnishell, mecha, 'app', 'https://app.example', [], mode)
+      assert.ok((await Deno.readTextFile(path.join(out, 'src/database.ts'))).includes(`admin: ${JSON.stringify(admin)}`))
+      assert.deepEqual(JSON.parse(await Deno.readTextFile(path.join(out, 'wrangler.jsonc'))).r2_buckets, buckets)
+      await Deno.writeTextFile(path.join(out, 'src/hints.json'), JSON.stringify({ common: [], catalogues: {}, routes: [] }))
+      const source = (await Deno.readTextFile(path.join(out, 'src/index.ts'))).replace(/^export \{ Cluster \} from .+$/m, '').replace(/^import \{ edgeWorker \} from '[^']+'$/m, 'const edgeWorker = { fetch() { throw new Error("unexpected fallback") } }')
+      const entryPath = path.join(out, 'src/admin-test.ts')
+      await Deno.writeTextFile(entryPath, source)
+      const worker = (await import(pathToFileURL(entryPath).href)).default
+      let allowed = false, reads = 0
+      const env = {
+        CLUSTER: { idFromName: () => 'cluster', get: () => ({ fetch: (req: Request) => {
+          assert.equal(new URL(req.url).pathname, '/auth/admin')
+          assert.equal(req.headers.get('cookie'), 'session=fixture')
+          return Promise.resolve(allowed ? Response.json({ user: { id: 'operator' } }) : new Response(null, { status: 403 }))
+        } }) },
+        ADMIN_EVENTS: { list: () => { reads++; return Promise.resolve({ objects: [], truncated: false }) } },
+        ASSETS: { fetch: () => Promise.resolve(new Response('admin asset')) },
+      }
+      const request = () => new Request('https://app.example/admin/events?partition=2026-11-30', { headers: { cookie: 'session=fixture' } })
+      assert.equal((await worker.fetch(request(), env, {})).status, 403)
+      assert.equal(reads, 0)
+      allowed = true
+      assert.equal((await worker.fetch(request(), env, {})).status, 200)
+      assert.equal(reads, 1)
+      const page = await worker.fetch(new Request('https://app.example/admin'), env, {})
+      assert.equal(await page.text(), 'admin asset')
+      assert.equal(page.headers.has('Link'), false)
+    } finally { await Deno.remove(out, { recursive: true }) }
+  }
+})

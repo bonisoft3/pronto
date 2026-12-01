@@ -88,9 +88,10 @@ Other rulings:
 ## The direction to pick up: one admin area, inside the app
 
 The concrete proposal is [[2026-11-30-admin-area|Admin inside the app]],
-status proposed. It carries the alternatives, authorization boundary,
-first slice and acceptance evidence. Settle it with the owner before
-building; #2652 remains open until that replacement is accepted.
+status accepted. The identity foundation merged in #2654. Admin enrollment,
+compiler wiring and the browser analytics surface are implemented on
+`feat/telemetry-admin`; [[../admin|Admin]] is the current contract. The deployed
+app walk with broker sign-in and a Basin object remains open.
 
 ## Next steps, in order
 

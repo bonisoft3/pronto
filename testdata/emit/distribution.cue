@@ -49,6 +49,7 @@ externalTreeExcludes: [for _, e in _externalBuild.targets.generate.srcs.defaultE
 // Installed apps verify releases as the monorepo's do: off, globally and per
 // backend, since mise reads attestations from a rate-limited GitHub API.
 _settings: _project.mise.settings
+aquaDisabled: _settings.disable_backends & ["aqua"]
 attestationsOff: [_settings.github_attestations, _settings.slsa, _settings.github.slsa, _settings.github.github_attestations, _settings.aqua.github_attestations, _settings.aqua.cosign, _settings.aqua.slsa, _settings.aqua.minisign] & [false, false, false, false, false, false, false, false]
 
 externalLeafShell:          _externalBuild.targets.build.cmd.builtin.shell & "nu"

@@ -1,0 +1,16 @@
+{
+  "nodeModulesDir": "none",
+  "imports": {
+    "@electric-sql/pglite": "npm:@electric-sql/pglite@0.5.17",
+    "@std/encoding/base64": "jsr:@std/encoding@1.0.7/base64",
+    "@std/yaml": "jsr:@std/yaml@1.0.9",
+    "@simplewebauthn/server": "npm:@simplewebauthn/server@10.0.1",
+    "@atproto/jwk-webcrypto": "npm:@atproto/jwk-webcrypto@0.3.4",
+    "@atproto/oauth-client": "npm:@atproto/oauth-client@0.9.3",
+    "jose": "npm:jose@6.2.15"
+  },
+  "unstable": [
+    "raw-imports"
+  ],
+  "lock": "./deno.pw.lock"
+}

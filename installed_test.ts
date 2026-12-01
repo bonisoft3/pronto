@@ -17,7 +17,7 @@ const testModules = new Set<string>(JSON.parse(new TextDecoder().decode(classifi
 
 const shipped = ["", "scales", "bundle"].flatMap((dir) =>
   readdirSync(join(ROOT, dir))
-    .filter((name) => name.endsWith(".ts") && !name.endsWith("_test.ts") && !name.endsWith(".test.ts"))
+    .filter((name) => name.endsWith(".ts") && !/(?:_test|\.test|\.pw)\.ts$/.test(name))
     .map((name) => join(dir, name))
     .filter((file) => !testModules.has(file))
 );

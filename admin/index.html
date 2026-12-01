@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; frame-src 'self'; connect-src 'self' blob:; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'">
+<title>Admin · Analytics</title>
+<link rel="stylesheet" href="/admin/admin.css">
+<script type="module" src="/admin/main.js"></script>
+</head>
+<body>
+<header><a href="/">← Back to app</a><button id="signout" hidden>Sign out</button></header>
+<main><p class="eyebrow">ADMIN</p><h1>Analytics</h1><p id="status" role="status" aria-live="polite">Checking access…</p>
+<section id="entry" aria-label="Admin access"></section>
+<section id="analytics" hidden>
+<div class="toolbar"><p id="range"></p><button id="refresh">Refresh</button></div>
+<p class="note">Events recorded and received in this window. Every funnel step must occur inside it. Visitors are recorded anonymous identifiers, not people.</p>
+<div id="totals" class="totals"></div>
+<section><h2>Pageviews over time</h2><div id="timeline"></div></section>
+<section><h2>Pages</h2><div id="pages"></div></section>
+<section><h2>Declared funnels</h2><div id="funnels"></div></section>
+<p id="measurement" class="note"></p>
+</section></main>
+</body></html>

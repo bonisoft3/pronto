@@ -6,7 +6,7 @@
 // for the cluster target, are all decided here.
 import * as path from 'node:path'
 import { createHash } from 'node:crypto'
-import { parse } from '@std/yaml'
+import { parse } from 'jsr:@std/yaml@1.0.9'
 import { PRONTO_RUNTIME_CLOUDFLARE_WORKER_COMPATIBILITY_DATE } from './cloudflare-runtime.ts'
 
 export type BridgeInstanceType = 'lite' | 'basic' | 'standard-1' | 'standard-2' | 'standard-3' | 'standard-4'

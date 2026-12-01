@@ -276,15 +276,19 @@ Deno.test('a new deployment can propagate before its release is checked, while p
 // An opaque-origin sandboxed realm iframe (/shell/units/...) navigated with
 // sec-fetch-mode: navigate must not receive top-level shell Link preload hints
 // carrying crossorigin=anonymous, which abort with net::ERR_FAILED under origin "null".
-Deno.test('the clustered entry omits shell preload Link headers on /shell/units/*, /docs/* and the auth service\'s HTML', async () => {
+Deno.test('the clustered entry omits shell preload Link headers on /shell/units/*, /docs/* and auth/admin HTML', async () => {
   const edgeSource = await Deno.readTextFile(new URL('./edge-entry.ts', import.meta.url))
-  assert.match(edgeSource, /\/\^\\\\\/\(\?:_immutable-\|\(\?:shell\|omnishell\|messages\|docs\|auth\)\\\\\/\)\/\.test\(url\.pathname\)/)
-  const guard = new RegExp('^/(?:_immutable-|(?:shell|omnishell|messages|docs|auth)/)')
+  assert.match(edgeSource, /\/\^\\\\\/\(\?:_immutable-\|\(\?:shell\|omnishell\|messages\|docs\|auth\|admin\)\\\\\/\)\/\.test\(url\.pathname\)/)
+  const guard = new RegExp('^/(?:_immutable-|(?:shell|omnishell|messages|docs|auth|admin)/)')
   assert.equal(guard.test('/shell/units/camera-lens/index.html'), true)
   assert.equal(guard.test('/docs/ir.html'), true)
   // Regression: the app's stylesheet hints reached the auth service's button
   // page, whose policy refuses them.
   assert.equal(guard.test('/auth/oidc/google/button'), true)
+  assert.match(edgeSource, /url\.pathname === '\/admin'/)
+  assert.equal(guard.test('/admin/chart.html'), true)
+  assert.equal(guard.test('/admin/'), true)
+  assert.equal(guard.test('/administrator'), false)
   assert.equal(guard.test('/camera'), false)
   assert.equal(guard.test('/gallery'), false)
 })
