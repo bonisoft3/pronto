@@ -134,7 +134,7 @@
           }
         },
         "self": {
-          "version": "v0.49.2"
+          "version": "v0.49.3"
         },
         "doctor": {
           "do": "use tools.nu [run-mise]; run-mise exec -- cue version; run-mise exec -- deno --version; run-mise where github:bonisoft3/pronto"
@@ -1052,7 +1052,7 @@
           "lazybox-copy": {
             "name": "lazybox-copy",
             "priority": -10,
-            "line": "COPY --from=bonitao/lazybox:0.8.6@sha256:0f30c48513fac757f844f02c864802991dec045f9c4189e3db2ae4ac297544df /lazybox/ /root/.local/share/lazybox/"
+            "line": "COPY --from=bonitao/lazybox:0.8.7@sha256:8d791aa3c9b6ee912aac18af698703a899dc007d677fa193489959c55c592bf4 /lazybox/ /root/.local/share/lazybox/"
           },
           "mise-trusted": {
             "name": "mise-trusted",
@@ -2039,7 +2039,7 @@
         "manual": true,
         "build": {
           "additional_contexts": {
-            "plugins_omnishell-runtime-image": "${MONOREPO_COMPOSE_MODE:-docker-image://bonitao/omnishell:0.40.0@sha256:9843df4acb0c7538f2ef6f20f6f2e27d907264e95e7d59f082b347c8af4ee46e}${MONOREPO_COMPOSE_MODE:+:plugins_omnishell-runtime-image}"
+            "plugins_omnishell-runtime-image": "${MONOREPO_COMPOSE_MODE:-docker-image://bonitao/omnishell:0.42.0@sha256:f2ac5a43f9aa9b093354c8cf08643a9b11fe6c72bf314a67b3cbe818ae7539b4}${MONOREPO_COMPOSE_MODE:+:plugins_omnishell-runtime-image}"
           },
           "secrets": [],
           "args": {}
@@ -2460,7 +2460,7 @@
           "lazybox-copy": {
             "name": "lazybox-copy",
             "priority": -11,
-            "line": "COPY --from=bonitao/lazybox:0.8.6@sha256:0f30c48513fac757f844f02c864802991dec045f9c4189e3db2ae4ac297544df /lazybox/ /root/.local/share/lazybox/"
+            "line": "COPY --from=bonitao/lazybox:0.8.7@sha256:8d791aa3c9b6ee912aac18af698703a899dc007d677fa193489959c55c592bf4 /lazybox/ /root/.local/share/lazybox/"
           },
           "path-env": {
             "name": "path-env",
@@ -3306,7 +3306,7 @@
           "lazybox-copy": {
             "name": "lazybox-copy",
             "priority": -11,
-            "line": "COPY --from=bonitao/lazybox:0.8.6@sha256:0f30c48513fac757f844f02c864802991dec045f9c4189e3db2ae4ac297544df /lazybox/ /root/.local/share/lazybox/"
+            "line": "COPY --from=bonitao/lazybox:0.8.7@sha256:8d791aa3c9b6ee912aac18af698703a899dc007d677fa193489959c55c592bf4 /lazybox/ /root/.local/share/lazybox/"
           },
           "path-env": {
             "name": "path-env",
@@ -4122,7 +4122,7 @@
         "defaultCopy": {
           "http200-curl": {
             "from": {
-              "name": "bonitao/lazybox:0.8.6@sha256:0f30c48513fac757f844f02c864802991dec045f9c4189e3db2ae4ac297544df"
+              "name": "bonitao/lazybox:0.8.7@sha256:8d791aa3c9b6ee912aac18af698703a899dc007d677fa193489959c55c592bf4"
             },
             "name": "http200-curl",
             "srcs": [
@@ -4136,7 +4136,7 @@
           },
           "http200-ca": {
             "from": {
-              "name": "bonitao/lazybox:0.8.6@sha256:0f30c48513fac757f844f02c864802991dec045f9c4189e3db2ae4ac297544df"
+              "name": "bonitao/lazybox:0.8.7@sha256:8d791aa3c9b6ee912aac18af698703a899dc007d677fa193489959c55c592bf4"
             },
             "name": "http200-ca",
             "srcs": [
@@ -4655,7 +4655,7 @@
         "manual": true,
         "build": {
           "additional_contexts": {
-            "plugins_omnishell-runtime-image": "${MONOREPO_COMPOSE_MODE:-docker-image://bonitao/omnishell:0.40.0@sha256:9843df4acb0c7538f2ef6f20f6f2e27d907264e95e7d59f082b347c8af4ee46e}${MONOREPO_COMPOSE_MODE:+:plugins_omnishell-runtime-image}"
+            "plugins_omnishell-runtime-image": "${MONOREPO_COMPOSE_MODE:-docker-image://bonitao/omnishell:0.42.0@sha256:f2ac5a43f9aa9b093354c8cf08643a9b11fe6c72bf314a67b3cbe818ae7539b4}${MONOREPO_COMPOSE_MODE:+:plugins_omnishell-runtime-image}"
           },
           "secrets": [],
           "args": {}

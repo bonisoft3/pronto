@@ -289,7 +289,7 @@
     "copy": [
       {
         "from": {
-          "name": "bonitao/lazybox:0.8.6@sha256:0f30c48513fac757f844f02c864802991dec045f9c4189e3db2ae4ac297544df"
+          "name": "bonitao/lazybox:0.8.7@sha256:8d791aa3c9b6ee912aac18af698703a899dc007d677fa193489959c55c592bf4"
         },
         "srcs": [
           "/lazybox/share/ca-certificates/ca-certificates.crt"
@@ -301,7 +301,7 @@
       },
       {
         "from": {
-          "name": "bonitao/lazybox:0.8.6@sha256:0f30c48513fac757f844f02c864802991dec045f9c4189e3db2ae4ac297544df"
+          "name": "bonitao/lazybox:0.8.7@sha256:8d791aa3c9b6ee912aac18af698703a899dc007d677fa193489959c55c592bf4"
         },
         "srcs": [
           "/lazybox/libexec/static-curl"
