@@ -5,7 +5,7 @@ import { validateHatches } from './edge-hatches.ts'
 
 const sample = {
   port: 8091,
-  playwright: 'mcr.microsoft.com/playwright:v1.61.1-noble@sha256:5b8f294aff9041b7191c34a4bab3ac270157a28774d4b0660e9743297b697e48',
+  playwright: 'mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579',
   deno: 'denoland/deno:debian-2.9.7@sha256:fa335acdf6b72106eda2cb6a8cb5f4187e7630e357467489db4b2e7352d5e432',
 }
 
@@ -36,9 +36,11 @@ Deno.test('writeEdgeRaster stages a self-contained server context and Dockerfile
     assert.equal(await Deno.readTextFile(path.join(out, 'raster/server/raster.ts')), '// raster')
     const dockerfile = await Deno.readTextFile(path.join(out, 'Dockerfile.raster'))
     assert.equal(dockerfile, rasterDockerfile(sample))
-    assert.match(dockerfile, /^FROM mcr\.microsoft\.com\/playwright:v1\.61\.1-noble@sha256:/m)
+    assert.match(dockerfile, /^FROM mcr\.microsoft\.com\/playwright:v1\.65\.1-noble@sha256:/m)
     assert.match(dockerfile, /^USER pwuser$/m)
     assert.match(dockerfile, /^EXPOSE 8091$/m)
+    // Playwright 1.65.1 probes /proc/sys/fs/binfmt_misc/WSLInterop on Linux, which Deno restricts unless --allow-all is passed.
+    assert.match(dockerfile, /ENTRYPOINT \["deno", "run",.*"--allow-all".*"server\/raster\.ts"\]/)
     const cls = rasterBridgeClass(sample)
     assert.match(cls, /export class Raster extends Bridge/)
     assert.match(cls, /enableInternet = false/)

@@ -4820,7 +4820,7 @@ _pgrollDir: "services/database/pgroll"
 					expose: http: {port: omnishell.#Raster.port, env: "PORT"}
 					entrypoint: {
 						shell: "nu"
-						do:    "let omni = (if (($env.OMNISHELL_DIR? | default '') != '') { $env.OMNISHELL_DIR } else { (^mise where github:bonisoft3/omnishell | str trim) }); ^deno run --frozen --cached-only --config ($omni | path join 'server/deno.json') --lock ($omni | path join 'server/deno.lock') --allow-net --allow-env --allow-read --allow-write=/tmp --allow-run --allow-sys ($omni | path join 'server/raster.ts')"
+						do:    "let omni = (if (($env.OMNISHELL_DIR? | default '') != '') { $env.OMNISHELL_DIR } else { (^mise where github:bonisoft3/omnishell | str trim) }); ^deno run --frozen --cached-only --config ($omni | path join 'server/deno.json') --lock ($omni | path join 'server/deno.lock') --allow-all ($omni | path join 'server/raster.ts')"
 						env: {}
 					}
 					dockerfile: {

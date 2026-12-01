@@ -2,7 +2,7 @@
 // which engine get as far as a rendered frame.
 //
 //   deno run -A lockdown.ts <ses-first|babylon-first> <null|webgl|webgpu> [moderate|severe] [--metadata]
-import { chromium } from "npm:playwright@1.61.1"
+import { chromium } from "npm:playwright@1.65.1"
 
 const [order = "ses-first", engine = "null", overrideTaming = "moderate"] = Deno.args.filter((a) => !a.startsWith("--"))
 const metadata = Deno.args.includes("--metadata")

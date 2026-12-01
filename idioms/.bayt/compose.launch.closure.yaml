@@ -16,6 +16,8 @@ include:
   required: false
 - path: .././.bayt/compose.served.yaml
   required: false
+- path: .././.bayt/compose.served-source.yaml
+  required: false
 - path: .././.bayt/compose.integrate.yaml
   required: false
 - path: ../monorepo/${MONOREPO_COMPOSE_MODE:-docker-image}.yaml

@@ -369,7 +369,7 @@ export async function verifyBrowser(
   let ownsBrowser = false;
 
   if (!browser) {
-    const { chromium } = await import("npm:playwright@1.61.1");
+    const { chromium } = await import("npm:playwright@1.65.1");
     try {
       browser = await chromium.launch({
         headless: options.headless ?? true,
@@ -381,7 +381,7 @@ export async function verifyBrowser(
         launchErr.message?.includes("Executable doesn't exist")
       ) {
         const cmd = new Deno.Command(Deno.execPath(), {
-          args: ["run", "-A", "npm:playwright@1.61.1", "install", "--with-deps", "chromium"],
+          args: ["run", "-A", "npm:playwright@1.65.1", "install", "--with-deps", "chromium"],
           stdout: "inherit",
           stderr: "inherit",
         });

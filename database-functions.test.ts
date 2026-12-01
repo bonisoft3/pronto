@@ -43,6 +43,16 @@ Deno.test("a function's declaration and module are refused before they compile",
   assertThrows(compile({ name: "round", fuel: 1 }, "({ x: 1 })"), Error, "must end in an arrow");
 });
 
+Deno.test("a function engine rejects a stale PLV8 SES runtime instead of running on older intrinsics", () => {
+  const sql = compileFunction({ name: "round", fuel: 10000 }, ROUND, terminal);
+  const body = sql.match(/LANGUAGE plv8 AS \$function\$([\s\S]*?)\$function\$;/)?.[1];
+  if (!body) throw new Error("missing function body");
+  const invoke = new Function("input", "g", body.replaceAll("globalThis", "g"));
+  const staleGlobal = {};
+  Object.defineProperty(staleGlobal, "__prontoHybridSES", { value: true });
+  assertThrows(() => invoke(round, staleGlobal), Error, "stale PLV8 SES runtime; reconnect");
+});
+
 Deno.test("a program's functions are one migration and one local module file the writer compiles, and the schema refuses a bad declaration", async () => {
   const program = (decl: string) => paymentProgram().replace("    effects: charge: {", `    functions: ${decl}\n    effects: charge: {`);
   const files = await emitFiles(program(`round: {rules: "rules/round.js", fuel: 10000, note: "a provider's round"}`)) as unknown as Record<string, { format?: string; data?: unknown }>;

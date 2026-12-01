@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { MECHA_NAME } from "./mecha-spec.ts";
 import type { MechaPorts, MechaPortSql } from "./mecha-ports.ts";
 import { jessieFacts } from "./jessie.ts";
@@ -8,6 +9,19 @@ import { carries, contracted } from "./mecha-contracts.ts";
 import "./mecha-runtime.js";
 import runtime from "./mecha-runtime.js" with { type: "text" };
 import { mechaXStateSource } from "./mecha-xstate.ts";
+
+export function sesLockdownGuard(ses: string): string {
+  const tag = createHash("sha256").update(ses).digest("hex").slice(0, 16);
+  return [
+    `if (!globalThis.__prontoHybridSES) {`,
+    `  ${ses}`,
+    `  lockdown({errorTaming: 'unsafe'});`,
+    `  Object.defineProperty(globalThis, '__prontoHybridSES', {value: ${JSON.stringify(tag)}});`,
+    `} else if (globalThis.__prontoHybridSES !== ${JSON.stringify(tag)}) {`,
+    `  throw new Error('stale PLV8 SES runtime; reconnect');`,
+    `}`,
+  ].join("\n");
+}
 
 export type Shape =
   | { type: "string"; maxLength: number; values?: string[] }
@@ -130,15 +144,13 @@ export async function compileMechaReducer(
       return JSON.stringify(answer);
     };
   })()`;
-  // Schema, protocol marker and SES guard survive function replacement in live databases.
+  // Schema, protocol marker and SES guard survive function replacement in live databases;
+  // digest-pinning __prontoHybridSES prevents a pooled PLV8 session locked down under an
+  // older SES bundle from silently skipping lockdown and evaluating on stale intrinsics.
   const schema = `hybrid_${spec.name}`;
   const body = `
 "use strict";
-if (!globalThis.__prontoHybridSES) {
-  ${terminal.ses}
-  lockdown({errorTaming: 'unsafe'});
-  Object.defineProperty(globalThis, '__prontoHybridSES', {value: true});
-}
+${sesLockdownGuard(terminal.ses)}
 let spent = 0;
 const meter = harden(() => { if (++spent > ${spec.fuel}) throw new RangeError('mecha fuel exhausted'); });
 const cage = new Compartment();

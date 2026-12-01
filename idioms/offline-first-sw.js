@@ -7,7 +7,7 @@
 // and offline it is the page. The worker holds no release state; the page
 // learns of a newer entry itself (shell.js) and drops the kept one to take it.
 const ADDRESSED_CACHE = "pronto-addressed-v1";
-const ENTRY_CACHE = "pronto-entries-v1";
+const ENTRY_CACHE = "pronto-entries-v2";
 
 const ADDRESSED = /\/_immutable-[0-9a-f]{64}-[^/]*$/;
 const BYPASS_PREFIXES = ["/electric/", "/crud/", "/auth/", "/events/"];
@@ -29,6 +29,86 @@ async function keptCopy(response) {
     statusText: response.statusText,
     headers,
   });
+}
+
+const revalidating = new Map();
+let entryGeneration = 0;
+let entryPurge = Promise.resolve();
+let purgeDirty = false;
+
+function purgeEntries() {
+  entryGeneration++;
+  revalidating.clear();
+  const current = entryPurge.then(async () => {
+    try {
+      await caches.delete(ENTRY_CACHE);
+      purgeDirty = false;
+    } catch (error) {
+      purgeDirty = true;
+      throw error;
+    }
+  });
+  entryPurge = current.catch(() => {});
+  return current;
+}
+
+// CacheStorage.delete detaches existing handles. Keeping the original handle
+// also fences delayed work across worker replacement and external eviction.
+function entryScope() {
+  const ready = entryPurge.then(async () => {
+    if (!purgeDirty) return;
+    await caches.delete(ENTRY_CACHE);
+    purgeDirty = false;
+  });
+  entryPurge = ready.catch(() => {});
+  return {
+    generation: entryGeneration,
+    cache: ready.then(() => caches.open(ENTRY_CACHE)),
+  };
+}
+
+function revalidate(req, scope) {
+  if (scope.generation !== entryGeneration) return Promise.resolve();
+  const pending = revalidating.get(req.url);
+  if (pending) return pending;
+  const work = (async () => {
+    const cache = await scope.cache;
+    const cached = await cache.match(req);
+    if (scope.generation !== entryGeneration) return;
+    const headers = new Headers(req.headers);
+    // The HTTP cache validates wire bytes; our stored HTML has been transformed.
+    headers.delete("If-None-Match");
+    headers.delete("If-Modified-Since");
+    headers.set("Pronto-Render", "buffered");
+    let fresh;
+    try {
+      fresh = await fetch(new Request(req.url, {
+        headers, credentials: "same-origin", cache: "no-cache",
+      }));
+    } catch (error) {
+      if (cached) return;
+      throw error;
+    }
+    if (scope.generation !== entryGeneration) return;
+    const cc = fresh.headers.get("Cache-Control") || "";
+    const privateResponse = /(?:^|,)\s*private(?:\s|,|=|$)/i.test(cc);
+    const keepable = !privateResponse && !/(?:^|,)\s*no-store(?:\s|,|$)/i.test(cc);
+    if ([401, 403, 404, 410].includes(fresh.status) || fresh.redirected || privateResponse) {
+      await cache.delete(req);
+    } else if (fresh.status === 200 && keepable) {
+      await cache.put(req, await keptCopy(fresh));
+    }
+  })();
+  const tracked = work.finally(() => {
+    if (revalidating.get(req.url) === tracked) revalidating.delete(req.url);
+  });
+  revalidating.set(req.url, tracked);
+  return tracked;
+}
+
+async function finish(response) {
+  const reader = response.body?.getReader();
+  if (reader) while (!(await reader.read()).done) {}
 }
 
 self.addEventListener("install", () => self.skipWaiting());
@@ -61,7 +141,7 @@ self.addEventListener("fetch", (event) => {
       const fresh = await fetch(req);
       if (fresh.ok) event.waitUntil(cache.put(url.pathname, fresh.clone()));
       else if (fresh.status === 404 || fresh.status === 410) {
-        event.waitUntil(caches.delete(ENTRY_CACHE));
+        event.waitUntil(purgeEntries());
       }
       return fresh;
     })());
@@ -69,33 +149,38 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (req.mode !== "navigate") return;
+  const scope = entryScope();
   event.respondWith((async () => {
-    const cache = await caches.open(ENTRY_CACHE);
+    const cache = await scope.cache;
     const cached = await cache.match(req);
-    const update = (async () => {
-      let fresh;
-      try {
-        fresh = await fetch(req);
-      } catch (error) {
-        if (cached) return cached;
-        throw error;
-      }
-      const cc = fresh.headers.get("Cache-Control") || "";
-      const keepable = !cc.includes("no-store") && !cc.includes("private");
-      if (fresh.ok && keepable) event.waitUntil(keptCopy(fresh.clone()).then((copy) => cache.put(req, copy)));
-      else if (fresh.status === 404 || fresh.status === 410 || (fresh.ok && !keepable)) event.waitUntil(cache.delete(req));
-      return fresh;
-    })();
-    if (cached) {
-      event.waitUntil(update);
+    if (cached && scope.generation === entryGeneration) {
+      event.waitUntil(revalidate(req, scope));
       return cached;
     }
-    return update;
+    const fresh = await fetch(req);
+    const cc = fresh.headers.get("Cache-Control") || "";
+    const privateResponse = /(?:^|,)\s*private(?:\s|,|=|$)/i.test(cc);
+    const noStore = /(?:^|,)\s*no-store(?:\s|,|$)/i.test(cc);
+    if (fresh.status === 200 && !fresh.redirected && !privateResponse) {
+      if (!noStore) {
+        event.waitUntil(keptCopy(fresh.clone()).then((copy) =>
+          scope.generation === entryGeneration ? cache.put(req, copy) : undefined));
+      } else if (fresh.headers.get("Pronto-Render") === "streamed") {
+        event.waitUntil(finish(fresh.clone()).then(() => revalidate(req, scope)));
+      }
+    }
+    return fresh;
   })());
 });
 
 self.addEventListener("message", (event) => {
+  if (event.data?.type === "pronto:revalidate") {
+    const url = new URL(event.source.url);
+    if (url.origin !== self.location.origin || BYPASS_PREFIXES.some((p) => url.pathname.startsWith(p))) return;
+    url.hash = "";
+    event.waitUntil(revalidate(new Request(url, { credentials: "same-origin" }), entryScope()));
+  }
   if (event.data === "pronto:purge-entries" || event.data?.type === "pronto:purge-entries") {
-    event.waitUntil(caches.delete(ENTRY_CACHE));
+    event.waitUntil(purgeEntries().then(() => event.ports?.[0]?.postMessage({ type: "pronto:entries-purged" })));
   }
 });

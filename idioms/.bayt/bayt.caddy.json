@@ -531,7 +531,8 @@
       },
       "upClosure": [
         "./.bayt/compose.caddy.yaml",
-        "./.bayt/compose.served.yaml"
+        "./.bayt/compose.served.yaml",
+        "./.bayt/compose.served-source.yaml"
       ]
     },
     "outs": {
@@ -560,7 +561,8 @@
       },
       "upClosure": [
         "./.bayt/compose.caddy.yaml",
-        "./.bayt/compose.served.yaml"
+        "./.bayt/compose.served.yaml",
+        "./.bayt/compose.served-source.yaml"
       ]
     },
     "srcs": {
@@ -591,7 +593,8 @@
       },
       "upClosure": [
         "./.bayt/compose.caddy.yaml",
-        "./.bayt/compose.served.yaml"
+        "./.bayt/compose.served.yaml",
+        "./.bayt/compose.served-source.yaml"
       ]
     }
   },
@@ -609,7 +612,8 @@
   "transitiveCrossDeps": [],
   "upClosure": [
     "./.bayt/compose.caddy.yaml",
-    "./.bayt/compose.served.yaml"
+    "./.bayt/compose.served.yaml",
+    "./.bayt/compose.served-source.yaml"
   ],
   "chainedDeps": [
     {

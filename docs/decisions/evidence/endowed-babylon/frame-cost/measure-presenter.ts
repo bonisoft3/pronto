@@ -2,7 +2,7 @@
 // worker's draws, timed from inside it through the browser's own debugger,
 // since a presenter sends nothing back.
 //   deno run -A measure-presenter.ts [seconds]
-import { chromium } from "npm:playwright@1.61.1";
+import { chromium } from "npm:playwright@1.65.1";
 const seconds = Number(Deno.args[0] ?? 20);
 const browser = await chromium.launch({ channel: "chromium", args: ["--enable-unsafe-webgpu", "--ignore-certificate-errors"] });
 const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 720 } });

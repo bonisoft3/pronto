@@ -8,7 +8,7 @@
 // --csp serves the worker with connect-src 'none' and script-src limited to
 // babylon.js; --eval adds 'unsafe-eval', which SES compartments need; --lockdown
 // seals the worker with SES after Babylon loads, before the scene.
-import { chromium } from "npm:playwright@1.61.1";
+import { chromium } from "npm:playwright@1.65.1";
 const csp = Deno.args.includes("--csp");
 const unsafeEval = Deno.args.includes("--eval");
 const seal = Deno.args.includes("--lockdown");

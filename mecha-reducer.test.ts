@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
-import { assert, assertEquals } from "jsr:@std/assert@1.0.11";
-import { compileMechaReducer } from "./mecha-reducer.ts";
+import { assert, assertEquals, assertThrows } from "jsr:@std/assert@1.0.11";
+import { compileMechaReducer, sesLockdownGuard } from "./mecha-reducer.ts";
 import { ROOT, fixture, initial, request, run, terminal } from "./mecha-fixtures.ts";
 
 Deno.test("the SQL engine bootstraps SES inside a function and reuses it across transitions", async () => {
@@ -17,6 +17,17 @@ Deno.test("the SQL engine bootstraps SES inside a function and reuses it across 
   `], body);
   assert(result.ok, result.err);
   assertEquals(JSON.parse(result.out), ["accepted", "accepted", 2]);
+});
+
+Deno.test("SES lockdown guard fails loudly when an existing session holds a different SES bundle digest", () => {
+  const guard = sesLockdownGuard(terminal.ses);
+  // Simulate an older PLV8 backend session locked down before an SES upgrade.
+  const child = new Function(`
+    const g = { lockdown() {} };
+    Object.defineProperty(g, "__prontoHybridSES", { value: true });
+    ${guard.replaceAll("globalThis", "g")}
+  `);
+  assertThrows(() => child(), Error, "stale PLV8 SES runtime; reconnect");
 });
 
 Deno.test("SQL entropy omits UUID version and variant nibbles and fills byte boundaries", async () => {

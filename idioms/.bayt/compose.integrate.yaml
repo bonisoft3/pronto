@@ -20,12 +20,7 @@ services:
     - deno
     - run
     - --node-modules-dir=auto
-    - --allow-read
-    - --allow-write
-    - --allow-net
-    - --allow-env
-    - --allow-run
-    - --allow-sys
+    - --allow-all
     - --unsafely-ignore-certificate-errors=caddy
     - /omnishell/check-visual.ts
     - '.'

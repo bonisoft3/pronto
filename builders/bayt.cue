@@ -869,7 +869,7 @@ import (
 				activate: ""
 				entrypoint: {
 					shell: "nu"
-					do:    "if ('tests/visual-fixture.ts' | path exists) { ^deno run --no-lock --allow-env --allow-net --unsafely-ignore-certificate-errors=caddy,localhost,127.0.0.1 tests/visual-fixture.ts }; let omni = (if (($env.OMNISHELL_DIR? | default '') != '') { $env.OMNISHELL_DIR } else { (^mise where github:bonisoft3/omnishell | str trim) }); ^deno run --node-modules-dir=auto --allow-read --allow-write --allow-net --allow-env --allow-run --allow-sys --allow-ffi --unsafely-ignore-certificate-errors=caddy,localhost,127.0.0.1 ($omni | path join 'check-visual.ts') ."
+					do:    "if ('tests/visual-fixture.ts' | path exists) { ^deno run --no-lock --allow-env --allow-net --unsafely-ignore-certificate-errors=caddy,localhost,127.0.0.1 tests/visual-fixture.ts }; let omni = (if (($env.OMNISHELL_DIR? | default '') != '') { $env.OMNISHELL_DIR } else { (^mise where github:bonisoft3/omnishell | str trim) }); ^deno run --node-modules-dir=auto --allow-all --unsafely-ignore-certificate-errors=caddy,localhost,127.0.0.1 ($omni | path join 'check-visual.ts') ."
 					env: {
 						APP_URL: {peer: "caddy", port: "door", host: "localhost", prefix: "https://"}
 						let door = resilience.resilience.timeouts.door
@@ -932,8 +932,7 @@ import (
 					depends_on: "\(B.meta.app)-launch": condition: "service_healthy"
 					command: [
 						"deno", "run", "--node-modules-dir=auto",
-						"--allow-read", "--allow-write", "--allow-net",
-						"--allow-env", "--allow-run", "--allow-sys",
+						"--allow-all",
 						"--unsafely-ignore-certificate-errors=caddy",
 						"/omnishell/check-visual.ts", ".",
 					]

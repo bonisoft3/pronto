@@ -1,7 +1,7 @@
 // Pixel parity: the showcase at fixed sim ticks, held throttle, same seed.
 //   deno run -A --unsafely-ignore-certificate-errors=localhost parity.ts <outdir>
 //   deno run -A parity.ts --compare <dirA> <dirB>
-import { chromium } from "npm:playwright@1.61.1";
+import { chromium } from "npm:playwright@1.65.1";
 import { PNG } from "npm:pngjs@7.0.0";
 import pixelmatch from "npm:pixelmatch@6.0.0";
 import { Buffer } from "node:buffer";

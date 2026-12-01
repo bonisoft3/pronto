@@ -4,7 +4,7 @@
 // plv8 under SES, as it runs a Mecha reducer's rules; the edge object runs the same
 // instrumented module through pgl_step (mecha-edge's machines.ts).
 import { jessieFacts, splitCompletion } from "./jessie.ts";
-import type { Terminal } from "./mecha-reducer.ts";
+import { sesLockdownGuard, type Terminal } from "./mecha-reducer.ts";
 
 export const FUNCTION_NAME = /^[a-z][a-z0-9_]{0,30}$/;
 /** The schema holding each tier's engine; `public.fn_<name>` is the name callers use. */
@@ -53,11 +53,7 @@ export function compileFunction(spec: DatabaseFunction, source: string, terminal
   const script = functionScript(spec, source, terminal);
   const body = `
 "use strict";
-if (!globalThis.__prontoHybridSES) {
-  ${terminal.ses}
-  lockdown({errorTaming: 'unsafe'});
-  Object.defineProperty(globalThis, '__prontoHybridSES', {value: true});
-}
+${sesLockdownGuard(terminal.ses)}
 const plain = ${PLAIN};
 let spent = 0;
 const meter = harden(() => { if (++spent > ${spec.fuel}) throw new RangeError('function ${spec.name}: fuel exhausted'); });

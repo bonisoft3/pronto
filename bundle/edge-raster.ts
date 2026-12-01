@@ -28,7 +28,7 @@ export function rasterDockerfile(raster: ClusterRaster): string {
     'RUN deno cache --frozen --config server/deno.json --lock server/deno.lock server/raster.ts',
     'USER pwuser',
     `EXPOSE ${raster.port}`,
-    'ENTRYPOINT ["deno", "run", "--frozen", "--cached-only", "--config", "server/deno.json", "--lock", "server/deno.lock", "--allow-net", "--allow-env", "--allow-read", "--allow-write=/tmp", "--allow-run", "--allow-sys", "server/raster.ts"]',
+    'ENTRYPOINT ["deno", "run", "--frozen", "--cached-only", "--config", "server/deno.json", "--lock", "server/deno.lock", "--allow-all", "server/raster.ts"]',
     '',
   ].join('\n')
 }

@@ -5,7 +5,7 @@
 //   deno run -A --unsafely-ignore-certificate-errors=localhost measure.ts <baseline|worker> [seconds] [--fixed] [--raf]
 // --fixed holds the resolution scale at 1 in both; --raf has the worker draw
 // on its own animation frame instead of on the frame's arrival.
-import { chromium } from "npm:playwright@1.61.1";
+import { chromium } from "npm:playwright@1.65.1";
 import { Buffer } from "node:buffer";
 const mode = Deno.args[0];
 const seconds = Number(Deno.args[1] ?? 20);

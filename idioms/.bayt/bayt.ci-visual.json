@@ -486,10 +486,11 @@
         "./.bayt/compose.ci-visual.yaml",
         "./.bayt/compose.integrate.yaml",
         "./.bayt/compose.caddy.yaml",
-        "./.bayt/compose.served.yaml",
+        "./.bayt/compose.served-source.yaml",
         "./.bayt/compose.build.yaml",
         "./.bayt/compose.generate.yaml",
         "./.bayt/compose.launch.yaml",
+        "./.bayt/compose.served.yaml",
         "./.bayt/compose.setup.yaml"
       ]
     },
@@ -521,10 +522,11 @@
         "./.bayt/compose.ci-visual.yaml",
         "./.bayt/compose.integrate.yaml",
         "./.bayt/compose.caddy.yaml",
-        "./.bayt/compose.served.yaml",
+        "./.bayt/compose.served-source.yaml",
         "./.bayt/compose.build.yaml",
         "./.bayt/compose.generate.yaml",
         "./.bayt/compose.launch.yaml",
+        "./.bayt/compose.served.yaml",
         "./.bayt/compose.setup.yaml"
       ]
     }
@@ -540,29 +542,30 @@
     "integrate_srcs",
     "integrate_bayt",
     "caddy_srcs",
-    "served_srcs"
+    "served-source_srcs"
   ],
   "sameProjectDeps": [
     "integrate_srcs",
     "integrate_bayt",
     "caddy_srcs",
-    "served_srcs"
+    "served-source_srcs"
   ],
   "transitiveDeps": [
     "integrate_srcs",
     "integrate_bayt",
     "caddy_srcs",
-    "served_srcs"
+    "served-source_srcs"
   ],
   "transitiveCrossDeps": [],
   "upClosure": [
     "./.bayt/compose.ci-visual.yaml",
     "./.bayt/compose.integrate.yaml",
     "./.bayt/compose.caddy.yaml",
-    "./.bayt/compose.served.yaml",
+    "./.bayt/compose.served-source.yaml",
     "./.bayt/compose.build.yaml",
     "./.bayt/compose.generate.yaml",
     "./.bayt/compose.launch.yaml",
+    "./.bayt/compose.served.yaml",
     "./.bayt/compose.setup.yaml"
   ],
   "chainedDeps": [
@@ -622,7 +625,7 @@
       }
     },
     {
-      "name": "served_srcs",
+      "name": "served-source_srcs",
       "project": "idioms",
       "dir": ".",
       "outs": {

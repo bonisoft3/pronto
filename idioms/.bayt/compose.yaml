@@ -71,6 +71,13 @@ services:
     profiles:
     - caddy
     scale: 1
+  served-source:
+    extends:
+      file: ./compose.served-source.yaml
+      service: idioms-served-source
+    profiles:
+    - served-source
+    scale: 1
   served:
     extends:
       file: ./compose.served.yaml

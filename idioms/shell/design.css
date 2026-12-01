@@ -497,7 +497,6 @@ body > nav .shell-me [hidden] { display: none; }
 /* A screen arriving on the navigation stack; the one it replaces is
    hidden at once — overlapping two live screens would need a stacking
    layout the terminal does not own. */
-.shell-screen { transition: opacity var(--motion-fast) var(--motion-ease); }
 .shell-screen[data-entering] { opacity: 0; }
 
 /* The login ceremony — the one full surface the terminal renders,
