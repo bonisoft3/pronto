@@ -77,6 +77,9 @@ jobs:
         run: |
           cue export . -e '{types: #types, aliases: #typeAlias}' > /dev/null
 
+      - name: Emit fixtures vet against released dependencies
+        run: cue vet -c ./testdata/emit
+
       # `source: kind: "git"` in module.cue makes publish reject an unclean
       # working tree, so nothing may write to the checkout before this runs.
       - name: Publish CUE module
