@@ -27,7 +27,7 @@
 // differently. A NULL currency failed the order's own write. It needs Docker.
 import { assert, assertEquals, assertMatch } from "jsr:@std/assert@1.0.11";
 import { cue, paymentProgram } from "./effects-fixtures.ts";
-import { generateTypeSQL } from "./type-sql.ts";
+import { generateTypeAggregatesSQL, generateTypeSQL } from "./type-sql.ts";
 import { createSimulator, type Recorded } from "./simulators/ads.ts";
 
 const POSTGRES = "postgres:18-trixie@sha256:073e7c8b84e2197f94c8083634640ab37105effe1bc853ca4d5fbece3219b0e8";
@@ -126,7 +126,7 @@ Deno.test("the fixture key is the local stack's alone: compose's default and the
 
 Deno.test({ name: "declared conversions are claimed once per destination and delivered to the ads simulator", sanitizeOps: false, sanitizeResources: false, fn: async (t) => {
   const { files, migrations } = await emitted(program());
-  const text = (m: string) => files[m].text ?? (files[m].format === "type-sql" ? generateTypeSQL(files[m].data as { precision: number; scale: number }[]) : null) ?? (() => { throw new Error(`${m} has no text`); })();
+  const text = (m: string) => files[m].text ?? (files[m].format === "type-sql" ? generateTypeSQL(files[m].data as { precision: number; scale: number }[]) : files[m].format === "type-aggregates-sql" ? generateTypeAggregatesSQL() : null) ?? (() => { throw new Error(`${m} has no text`); })();
   const container = `pronto-conversions-${crypto.randomUUID().slice(0, 8)}`;
   const dir = await Deno.makeTempDir();
   const sim = createSimulator({ publicKey: await Deno.readTextFile(new URL("ads-fixture-key.pem", SIMULATORS)) });

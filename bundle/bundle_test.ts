@@ -754,6 +754,37 @@ Deno.test('Pages precomputation forces snapshots, wires compute-events on transf
     services: { 'realworld-caddy': { healthcheck: { test: ['CMD', 'sh', '-ec', health] } } as Record<string, unknown> },
   })))
   assert.equal(serialized.services['realworld-caddy'].healthcheck.test[3], health)
+
+  const eventsModel = snapshotCompose({
+    services: {
+      'snapcards-lake': {},
+      'snapcards-vector': {},
+      'snapcards-mesh-events': {},
+      'snapcards-database': { environment: { POSTGRES_DB: 'snapcards' } },
+      'snapcards-launch': {
+        depends_on: {
+          'snapcards-lake': { condition: 'service_healthy' },
+          'snapcards-vector': { condition: 'service_healthy' },
+          'snapcards-mesh-events': { condition: 'service_healthy' },
+          'snapcards-database': { condition: 'service_healthy' },
+        },
+        build: {
+          context: '.',
+          additional_contexts: {
+            'snapcards-lake': 'service:snapcards-lake',
+            'snapcards-vector': 'service:snapcards-vector',
+            'snapcards-mesh-events': 'service:snapcards-mesh-events',
+            'snapcards-database': 'service:snapcards-database',
+          },
+        },
+      },
+    },
+  })
+  assert.equal(eventsModel.services['snapcards-lake'], undefined)
+  assert.equal(eventsModel.services['snapcards-vector'], undefined)
+  assert.equal(eventsModel.services['snapcards-mesh-events'], undefined)
+  assert.deepEqual(eventsModel.services['snapcards-launch'].depends_on, { 'snapcards-database': { condition: 'service_healthy' } })
+  assert.deepEqual(eventsModel.services['snapcards-launch'].build?.additional_contexts, { 'snapcards-database': 'service:snapcards-database' })
 })
 
 // A realm unit is a document of its own, so a single-file page serves it from

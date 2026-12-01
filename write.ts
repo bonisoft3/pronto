@@ -24,7 +24,7 @@ import { mint } from "./identity.ts";
 import { jessieFacts } from "./jessie.ts";
 import { entries, exists, ifMissing } from "./missing.ts";
 import { projectSay, projectGates } from "./project-config.ts";
-import { generateTypeSQL } from "./type-sql.ts";
+import { generateTypeAggregatesSQL, generateTypeSQL } from "./type-sql.ts";
 import { generateProto, type ProtoEntity } from "./type-proto.ts";
 import { checkTypeSeeds, type TypeEntity } from "./type-check.ts";
 import { parseHeld, seedSql, type SeedData } from "./seed.ts";
@@ -114,6 +114,7 @@ function render(rel: string, f: EmitFile, cueReads: (rel: string) => boolean = (
     return sqlFile(rel, compileCortexSources(input.charts, input.entities));
   }
   if (f.format === "type-sql" || f.format === "carrier-sql") return sqlFile(rel, generateTypeSQL(f.data as { precision: number; scale: number }[]));
+  if (f.format === "type-aggregates-sql") return sqlFile(rel, generateTypeAggregatesSQL());
   if (f.format === "seed-sql") {
     const data = f.data as SeedData;
     // Read, not judged: derive judged these bytes, and check-facts holds the

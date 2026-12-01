@@ -50,3 +50,25 @@ Deno.test('failed maintenance stops publication without rollback or reset', asyn
   }), /409 active snapshots/)
   assert.deepEqual(calls, ['storage', 'compress'])
 })
+
+Deno.test('storage preparation retries transient 401 responses while worker versions settle', async () => {
+  let attempts = 0
+  await prepareStorage(async () => {
+    attempts++
+    if (attempts <= 3) return new Response('{"error":"unauthorized"}', { status: 401 })
+    return Response.json({ ...pending, ready: true })
+  }, () => {}, { delayMs: 0 })
+  assert.equal(attempts, 4)
+})
+
+Deno.test('storage preparation fails loudly after exhausting 401 retries', async () => {
+  let attempts = 0
+  await assert.rejects(
+    () => prepareStorage(async () => {
+      attempts++
+      return new Response('{"error":"unauthorized"}', { status: 401 })
+    }, () => {}, { delayMs: 0 }),
+    /storage maintenance refused: 401/,
+  )
+  assert.equal(attempts, 6)
+})

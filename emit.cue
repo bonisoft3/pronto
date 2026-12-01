@@ -38,7 +38,7 @@ import (
 )
 
 #File: {
-	format: "sql" | "cortex-sql" | "local-handler" | "mecha-reducer-sql" | "mecha-reducer-local" | "function-sql" | "function-local" | "type-sql" | "carrier-sql" | "seed-sql" | "proto" | "yaml" | "json" | "caddyfile" | "html" | "css" | "cue" | "bloblang" | "jessie" | "js" | "text" | "toml" | "document"
+	format: "sql" | "cortex-sql" | "local-handler" | "mecha-reducer-sql" | "mecha-reducer-local" | "function-sql" | "function-local" | "type-sql" | "type-aggregates-sql" | "carrier-sql" | "seed-sql" | "proto" | "yaml" | "json" | "caddyfile" | "html" | "css" | "cue" | "bloblang" | "jessie" | "js" | "text" | "toml" | "document"
 	text?:  string // raw formats, writer-materialized
 	data?:  _      // structured formats, writer-serialized
 	src?:   string // assembly file authored in place; writer verifies presence
@@ -3936,6 +3936,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		if M.code.state.signals != _|_ if len([for r in M.raw if r.name == "802_signals.sql" {r}]) == 0 {"services/database/migrations/802_signals.sql"},
 		if M.code.capabilities.blobs {"services/database/migrations/803_blob_claims.sql"},
 		if M.code.meta.privacy != _|_ if (#serverOn & {servers: [for _, e in M.code.state.entities {e.server}], auth: M.code.capabilities.auth != _|_}).out {"services/database/migrations/804_telemetry.sql"},
+		"services/database/migrations/805_type_aggregates.sql",
 		if len(M.code.state.mecha.reducers) > 0 if len([for r in M.raw if r.name == M._steps.actors {r}]) == 0 {"services/database/migrations/\(M._steps.actors)"},
 		for r in M.raw {"services/database/migrations/\(r.name)"},
 		if len(M.behaved) > 0 {"services/database/migrations/799_field_behavior.sql"},
@@ -6938,6 +6939,11 @@ _pgrollDir: "services/database/pgroll"
 					format: "sql"
 					text:   #telemetrySql
 				}
+			}
+
+			"services/database/migrations/805_type_aggregates.sql": {
+				format: "type-aggregates-sql"
+				data:   {}
 			}
 
 			// What the airlock runs (libraries/mecha/services/airlock): one entry

@@ -1,5 +1,5 @@
 import { seedSql } from "./seed.ts";
-import { generateTypeSQL } from "./type-sql.ts";
+import { generateTypeAggregatesSQL, generateTypeSQL } from "./type-sql.ts";
 import { typeTable } from "./type-table.ts";
 import { created } from "./docker-copy.ts";
 
@@ -71,6 +71,7 @@ Deno.test({ name: "PostgREST answers every type canonically, and Electric compar
   if (!columns.success) fail(`cue export of #colSql failed: ${new TextDecoder().decode(columns.stderr).trim()}`);
   const column: string[] = JSON.parse(new TextDecoder().decode(columns.stdout));
   const schema = `${generateTypeSQL([{ precision: 18, scale: 2 }])}
+${generateTypeAggregatesSQL()}
 CREATE ROLE anon NOLOGIN;
 GRANT USAGE ON SCHEMA public TO anon;
 CREATE TABLE public.type_http_smoke (

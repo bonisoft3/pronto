@@ -29,7 +29,7 @@ import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { SEED_TYPES } from './edge-blobs.ts'
 import { releaseEvents } from './edge-events.ts'
-import { builtRelease, deployedRelease, holdIceServers, releasedIceServers } from './edge-ice.ts'
+import { builtRelease, deployedRelease, holdIceServers, releasedIceServers, settledRelease } from './edge-ice.ts'
 import { migrateKeptDirectory, previousDeployment, rollbackRefusedMigration } from './publish-edge-state.ts'
 import { keptJwtSecrets, missingDispatcherSecrets, releaseRefusals, selectedRouteKeys, validateJwtMode } from './publish-edge-secrets.ts'
 import { prepareStorage } from './publish-edge-storage.ts'
@@ -183,7 +183,8 @@ if (!settings.durable_objects) {
   await Deno.writeTextFile(path.join(out, 'origin.txt'), origin)
   const ghEnv = Deno.env.get('GITHUB_ENV')
   if (ghEnv) await Deno.writeTextFile(ghEnv, `PRONTO_DEPLOYED_URL=${origin}\n`, { append: true })
-  await holdIceServers(deployedRelease(origin), await releasedIceServers(builtRelease(path.join(out, 'public'))), origin)
+  await settledRelease(builtRelease(path.join(out, 'public')), origin, edgeFetch)
+  await holdIceServers(deployedRelease(origin, edgeFetch), await releasedIceServers(builtRelease(path.join(out, 'public'))), origin)
   Deno.exit(0)
 }
 
@@ -480,6 +481,7 @@ if (ssr) {
 }
 // What a page reads at the deployment's door is what the build wrote: its
 // terminal config carries the target's ICE servers (edge-ice.ts).
+await settledRelease(builtRelease(path.join(out, 'public')), origin, edgeFetch)
 await holdIceServers(deployedRelease(origin, edgeFetch), await releasedIceServers(builtRelease(path.join(out, 'public'))), origin)
 const triggers = authSettings.triggers
 if (triggers) {

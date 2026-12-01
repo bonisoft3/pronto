@@ -2,7 +2,7 @@ import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { cue, paymentProgram } from "./effects-fixtures.ts";
-import { generateTypeSQL } from "./type-sql.ts";
+import { generateTypeAggregatesSQL, generateTypeSQL } from "./type-sql.ts";
 import { heldClock } from "./bundle/held-clock.ts";
 
 const POSTGRES = "postgres:18-trixie@sha256:073e7c8b84e2197f94c8083634640ab37105effe1bc853ca4d5fbece3219b0e8";
@@ -312,7 +312,7 @@ Deno.test({ name: "a page's own clock fires a machine's deadline while it is ope
   if (!emitted.success) throw new Error(emitted.stderr);
   const { files, migrations } = JSON.parse(emitted.stdout) as { files: Record<string, { text?: string; format: string; data: unknown }>; migrations: string[] };
   // As write.ts renders each.
-  const text = (m: string) => files[m].text ?? (files[m].format === "type-sql" ? generateTypeSQL(files[m].data as { precision: number; scale: number }[]) : null) ?? (() => { throw new Error(`${m} has no text`); })();
+  const text = (m: string) => files[m].text ?? (files[m].format === "type-sql" ? generateTypeSQL(files[m].data as { precision: number; scale: number }[]) : files[m].format === "type-aggregates-sql" ? generateTypeAggregatesSQL() : null) ?? (() => { throw new Error(`${m} has no text`); })();
   const repo = path.resolve(import.meta.dirname!, "../..");
   const browser = path.join(repo, "libraries/mecha/packages/mecha-browser");
   const dir = await Deno.makeTempDir({ prefix: "page-timers-" });
@@ -376,7 +376,7 @@ Deno.test({ name: "a page under a held clock moves a machine's deadline only whe
   const emitted = await cue(["export", "-", "-e", "{files: out, migrations: _cluster.state.migrations}", "--out", "json"], source);
   if (!emitted.success) throw new Error(emitted.stderr);
   const { files, migrations } = JSON.parse(emitted.stdout) as { files: Record<string, { text?: string; format: string; data: unknown }>; migrations: string[] };
-  const text = (m: string) => files[m].text ?? (files[m].format === "type-sql" ? generateTypeSQL(files[m].data as { precision: number; scale: number }[]) : null) ?? (() => { throw new Error(`${m} has no text`); })();
+  const text = (m: string) => files[m].text ?? (files[m].format === "type-sql" ? generateTypeSQL(files[m].data as { precision: number; scale: number }[]) : files[m].format === "type-aggregates-sql" ? generateTypeAggregatesSQL() : null) ?? (() => { throw new Error(`${m} has no text`); })();
   const repo = path.resolve(import.meta.dirname!, "../..");
   const browser = path.join(repo, "libraries/mecha/packages/mecha-browser");
   const dir = await Deno.makeTempDir({ prefix: "page-held-timers-" });

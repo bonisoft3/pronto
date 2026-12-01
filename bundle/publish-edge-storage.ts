@@ -7,9 +7,19 @@ interface StorageStatus {
   databaseSize: number
 }
 
-export async function prepareStorage(send: (route: string, init?: RequestInit) => Promise<Response>, report: (status: StorageStatus) => void = () => {}) {
+export async function prepareStorage(
+  send: (route: string, init?: RequestInit) => Promise<Response>,
+  report: (status: StorageStatus) => void = () => {},
+  options: { delayMs?: number } = {},
+) {
+  const delayMs = options.delayMs ?? 2000
   async function read(route: string, init?: RequestInit): Promise<StorageStatus> {
-    const response = await send(route, init)
+    let response = await send(route, init)
+    for (let attempt = 0; attempt < 5 && response.status === 401; attempt++) {
+      await response.body?.cancel().catch(() => {})
+      if (delayMs > 0) await new Promise((resolve) => setTimeout(resolve, delayMs))
+      response = await send(route, init)
+    }
     if (!response.ok) throw new Error(`storage maintenance refused: ${response.status} ${await response.text()}`)
     const status = await response.json() as StorageStatus
     if (typeof status.ready !== 'boolean' || !Number.isSafeInteger(status.databaseSize) || status.databaseSize < 0) {

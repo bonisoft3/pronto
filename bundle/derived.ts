@@ -199,7 +199,9 @@ type Compose = { services: Record<string, Service>; [key: string]: unknown }
 
 export function snapshotCompose(model: Compose): Compose {
   const snapshot = structuredClone(model)
-  const dropped = Object.keys(snapshot.services).filter((name) => name.endsWith('-risingwave') || name.endsWith('-rill'))
+  const dropped = Object.keys(snapshot.services).filter((name) =>
+    name.endsWith('-risingwave') || name.endsWith('-rill') || name.endsWith('-lake') || name.endsWith('-vector') || name.endsWith('-mesh-events')
+  )
   for (const name of dropped) delete snapshot.services[name]
   const hasComputations = Object.entries(snapshot.services).some(([name, service]) => name.endsWith('-compute') && Boolean(service.environment?.COMPUTATIONS))
   for (const [name, service] of Object.entries(snapshot.services)) {
