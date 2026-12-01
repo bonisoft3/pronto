@@ -222,6 +222,7 @@ def test_trusted_keys [] {
 	rm $data
 	let pod = ($yaml | from yaml | where kind == "Deployment" and metadata.name == "sample-crud" | first | get spec.template)
 	let crud = $pod.spec.containers.0.env
+	assert equal ($crud | where name == "PGRST_DB_AGGREGATES_ENABLED" | first | get value) "true"
 	assert equal ($crud | where name == "PGRST_JWT_SECRET" | length) 1
 	assert equal ($crud | where name == "PGRST_JWT_SECRET" | first | get valueFrom.secretKeyRef) {name: "sample-trusted-keys", key: "PGRST_JWKS"}
 	assert (($crud | where name == "PGRST_JWT_AUD" | first | get value) ends-with "/crud")

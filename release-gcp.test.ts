@@ -66,6 +66,7 @@ Deno.test("the door dials each upstream at its own port in the shared instance",
   assertEquals(env.PRONTO_UPSTREAM_ELECTRIC, "127.0.0.1:3002");
   assertEquals(electric.env.find((e: { name: string }) => e.name === "ELECTRIC_PORT").value, "3002");
   assertEquals(crud.env.find((e: { name: string }) => e.name === "PGRST_SERVER_PORT").value, "3000");
+  assertEquals(crud.env.find((e: { name: string }) => e.name === "PGRST_DB_AGGREGATES_ENABLED").value, "true");
   // Cloud Run probes a container at the instance's address, not loopback: a
   // crud bound to 127.0.0.1 never answered /ready (found on a real revision).
   assertEquals(crud.env.find((e: { name: string }) => e.name === "PGRST_SERVER_HOST").value, "*");

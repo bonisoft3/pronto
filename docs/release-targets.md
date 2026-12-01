@@ -821,7 +821,29 @@ What fixes its shape:
   together, both on named volumes or neither: the lake's catalog is the `lake`
   database in `PGDATA` and names the Parquet files under `/var/lib/lake`, and
   the lake writer refuses to start when a file the catalog names is missing.
+- **External PostgreSQL (`PGHOST`).** When `PGHOST` is set, the appliance
+  skips starting its in-container PostgreSQL server and skips mapping
+  `database` to `127.0.0.1` in `/etc/hosts`, pointing every database consumer
+  (`crud`, `electric`, `auth`, `airlock`, `airlock-upgrade`, `timer-check`,
+  `migrate`, `conduit`, `compute`, and `lake`) at the external instance.
+  `PGHOST` accepts either a TCP host (such as `127.0.0.1` behind a Cloud SQL
+  Auth Proxy sidecar) or a Unix socket directory (such as
+  `/cloudsql/<project>:<region>:<instance>`), though **Electric requires TCP**
+  and refuses a Unix socket `PGHOST` at startup (run with a TCP proxy sidecar
+  when using Cloud SQL). Schema initialization (`appliance-external-initdb.sh`)
+  supports managed non-superuser owner roles (`BYPASSRLS` on `PGUSER`, `SET`
+  grants on token roles, `REPLICATION` on `electric`, while keeping
+  `authenticator` `NOBYPASSRLS`) and re-runs idempotent definitions on start
+  after first bootstrap. To run initial schema setup in a separate one-shot
+  Job (for example over a Unix socket mount), run the image with entrypoint
+  `/usr/local/bin/appliance-initdb.sh` and start the serving container with
+  `PRONTO_INITDB=skip`.
+- **Single instance (`max-instances: 1`).** Run at most one appliance
+  container per database: Electric owns a single replication slot and local
+  shape cache, and the in-container ticker, airlock, and change-feed workers
+  assume a single active instance.
 - **Configuration knobs.**
+  - `PGHOST`, `PGPORT` (default `5432`), `PGDATABASE` (default `postgres`), `PGUSER` (default `postgres`), `PGPASSWORD` (or `POSTGRES_PASSWORD`), `AUTHENTICATOR_PASSWORD`, `ELECTRIC_PASSWORD`, `PGSSLMODE` (default `disable`), `ELECTRIC_STORAGE_DIR` (default `/tmp/electric` when `PGHOST` is set), `PRONTO_INITDB` (set to `skip` in serving containers when initialization runs via `/usr/local/bin/appliance-initdb.sh`): external PostgreSQL connection and non-superuser initialization controls.
   - `COMPUTE_STATE_DIR`: computation state directory (default `/var/lib/duckstream`), storing RisingWave single-node state under `${COMPUTE_STATE_DIR}/risingwave`. Mount a named volume there in production alongside `PGDATA` so unchanged computations reattach across restarts; when unmounted or when a computation's version or SQL changes, RisingWave reconstructs that computation from PostgreSQL on startup.
   - `RISINGWAVE_MEMORY_BYTES` and `RISINGWAVE_PARALLELISM`: optional RisingWave memory budget and compute-node parallelism overrides when unset defaults do not match the host container.
   - `CADDY_DATA_HOME`: Caddy data directory (default `/var/lib/caddy`). Optionally mount a named volume there to retain ACME certificates across container replacement.

@@ -104,6 +104,13 @@ Deno.test("every checked type has the predicate its column CHECK calls", () => {
 // The generator does not read the table: its output is a migration each app
 // has committed and applied, so a tightened pattern is a new migration rather
 // than a rewrite of one already run.
+Deno.test("base source defines JSON numeric aggregates for PostgREST domain columns", () => {
+  match(TYPE_SQL, /CREATE OR REPLACE FUNCTION public\.portable_json_numeric\(value json\)/);
+  for (const agg of ["sum", "avg", "min", "max"]) {
+    match(TYPE_SQL, new RegExp(`CREATE OR REPLACE AGGREGATE public\\.${agg}\\(json\\)`));
+  }
+});
+
 Deno.test("the domains spell the patterns the table states, where they state the same one", () => {
   const table = typeTable();
   for (const name of ["duration", "int64"]) {

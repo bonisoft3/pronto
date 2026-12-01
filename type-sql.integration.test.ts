@@ -93,7 +93,8 @@ CREATE PUBLICATION electric_publication_default FOR TABLE public.type_http_smoke
     await eventually(() => docker(["exec", database, "psql", "-U", "postgres", "-d", "type_db", "-c", "SELECT 1 FROM public.type_http_smoke LIMIT 0"]), () => true);
     await docker(["run", "--rm", "-d", "--name", rest, "--network", network, "-p", "127.0.0.1::3000",
       "-e", "PGRST_DB_URI=postgres://postgres:type_pwd@" + database + ":5432/type_db",
-      "-e", "PGRST_DB_SCHEMA=public", "-e", "PGRST_DB_ANON_ROLE=anon", POSTGREST]);
+      "-e", "PGRST_DB_SCHEMA=public", "-e", "PGRST_DB_ANON_ROLE=anon",
+      "-e", "PGRST_DB_AGGREGATES_ENABLED=true", POSTGREST]);
     restStarted = true;
     const port = (await docker(["port", rest, "3000/tcp"])).trim().match(/:(\d+)$/)?.[1] ?? fail("PostgREST did not publish a host port");
     const base = `http://127.0.0.1:${port}/type_http_smoke`;
@@ -209,6 +210,35 @@ CREATE PUBLICATION electric_publication_default FOR TABLE public.type_http_smoke
       await response.body?.cancel();
     }
     await dockerFails(["exec", database, "psql", "-U", "postgres", "-d", "type_db", "-v", "ON_ERROR_STOP=1", "-c", "SELECT public.portable_timestamp_from_text('10000-01-01T00:00:00.000000Z')"]);
+
+    // Aggregates on domain-represented columns (decimal, int64) return exact strings.
+    response = await request(base, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify([
+        { ...row, id: 101, string_value: "agg", decimal_value: "1.25", int64_value: "9007199254740993" },
+        { ...row, id: 102, string_value: "agg", decimal_value: "3.75", int64_value: "9007199254740995" },
+      ]),
+    });
+    if (!response.ok) fail(`aggregate seed insert: ${response.status} ${await response.text()}`);
+    await response.body?.cancel();
+    response = await request(`${base}?string_value=eq.agg&select=string_value,total:decimal_value.sum(),average:decimal_value.avg(),low:decimal_value.min(),high:decimal_value.max(),i64:int64_value.sum()`);
+    if (!response.ok) fail(`decimal/int64 aggregate select: ${response.status} ${await response.text()}`);
+    const aggRows = await response.json();
+    if (JSON.stringify(aggRows) !== JSON.stringify([{ string_value: "agg", total: "5", average: "2.5", low: "1.25", high: "3.75", i64: "18014398509481988" }])) {
+      fail(`unexpected aggregate result: ${JSON.stringify(aggRows)}`);
+    }
+    response = await request(`${base}?id=eq.-99999&select=total:decimal_value.sum(),average:decimal_value.avg(),low:decimal_value.min(),high:decimal_value.max()`);
+    if (!response.ok) fail(`empty aggregate select: ${response.status} ${await response.text()}`);
+    const emptyAgg = await response.json();
+    if (JSON.stringify(emptyAgg) !== JSON.stringify([{ total: null, average: null, low: null, high: null }])) {
+      fail(`unexpected empty aggregate result: ${JSON.stringify(emptyAgg)}`);
+    }
+    response = await request(`${base}?id=eq.1&select=bad:json_value.sum()`);
+    const badText = await response.text();
+    if (response.status !== 400 || !badText.includes("22023")) {
+      fail(`non-numeric json sum should fail with 400/22023, got ${response.status}: ${badText}`);
+    }
 
     await docker(["run", "--rm", "-d", "--name", electric, "--network", network, "-p", "127.0.0.1::3000",
       "-e", `DATABASE_URL=postgresql://postgres:type_pwd@${database}:5432/type_db?sslmode=disable`,

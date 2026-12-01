@@ -122,9 +122,12 @@ eventsUpstream: _eventfulTargets.caddy.compose.environment.PRONTO_UPSTREAM_EVENT
 
 // The docker appliance runs both as processes.
 _eventfulAppliance: _eventfulTargets["release-docker"].dockerfile
+_applianceEpilogue: strings.Join(_eventfulAppliance.epilogue, "\n")
 eventsAppliance:    list.Contains(_eventfulAppliance.cmd, "vector") & true
 _applianceOverlay:  [for l in _eventfulAppliance.preamble if strings.HasPrefix(l, "COPY <<'APPLIANCE'") {l}][0]
-eventsApplianceLake: strings.Contains(_applianceOverlay, "LAKE_CATALOG=postgresql://lake@database:5432/lake") & true
+eventsApplianceLake: strings.Contains(_applianceOverlay, "LAKE_CATALOG=${PRONTO_LAKE_CATALOG}") & true
+eventsApplianceLakeDefault: strings.Contains(_applianceEpilogue, "PRONTO_LAKE_CATALOG=\"postgresql://lake@database:${DATABASE_PG_PORT}/lake\"") & true
+eventsNoUriPasswordEpilogue: strings.Contains(_applianceEpilogue, "postgresql://lake:") & false
 // The appliance named /var/lib/lake and made it nowhere, so a container
 // without a volume there had no data directory for the lake to flush to.
 eventsApplianceLakeDir: strings.Contains(_applianceOverlay, "mkdir -p /var/lib/lake && exec lake-deno run") & true

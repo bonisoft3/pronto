@@ -381,7 +381,7 @@ export async function verifyBrowser(
         launchErr.message?.includes("Executable doesn't exist")
       ) {
         const cmd = new Deno.Command(Deno.execPath(), {
-          args: ["run", "-A", "npm:playwright@1.65.1", "install", "--with-deps", "chromium"],
+          args: ["run", "-A", "npm:playwright@1.65.1", "install", "chromium"],
           stdout: "inherit",
           stderr: "inherit",
         });

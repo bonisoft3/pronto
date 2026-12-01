@@ -415,6 +415,7 @@ import (
 						(secretOf & {env: "PGRST_JWT_SECRET", secret: sq.PGRST_JWT_SECRET}).out,
 						{name: "PGRST_DB_SCHEMA", value: "public"},
 						{name: "PGRST_DB_ANON_ROLE", value: "anon"},
+						{name: "PGRST_DB_AGGREGATES_ENABLED", value: "true"},
 						{name: "PGRST_DB_PRE_REQUEST", value: "public.app_pre_request"},
 						{name: "PGRST_APP_SETTINGS_TOKEN_ROLES", value: strings.Join(R.database.declaredRoles, ",")},
 						// Cloud Run probes the instance's address, not loopback.
