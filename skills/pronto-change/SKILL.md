@@ -132,6 +132,14 @@ units/hatches, and unit/driver tests against the emitted contracts:
 
 ## 4. Rung 4 — System / Verify (drain background seats, `qa` seat, journal, and handoff)
 
+**Commit the first green slice.** As soon as `sayt generate`, `sayt lint` and
+`sayt test` pass on a slice that does what was asked, commit it (rules in
+[section 5](#5-commit-and-hand-back)) before polishing, chasing integrate or
+writing the journal; fold later fixes and the journal in with `git commit
+--amend`. Time runs out: a session that ends with good work uncommitted has
+delivered nothing. Never read Pronto's or Omnishell's installed sources to
+find a fix; the references and `llms.txt` are the contract.
+
 Run the smallest final gate that proves the changed layer, plus `sayt
 integrate` whenever the change affects an acceptance flow or rendered output.
 Do not claim coverage that was skipped.
