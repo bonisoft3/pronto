@@ -1535,3 +1535,32 @@ app: state: mecha: rows: OtherMachine: {
     assertEquals((await db.query("SELECT table_name FROM mecha.rls_exempt WHERE table_name LIKE 'cortex_runtime.%' ORDER BY table_name")).rows.length, 2);
   } finally { await db.close(); }
 }});
+
+// Regression: copying arrow action lists across many invoking states caused exponential CUE 0.18 memory growth.
+Deno.test("multi-state invoking machines evaluate reject rules via boolean flags and still refuse outcome rejects", async () => {
+  const states = Array.from({ length: 10 }, (_, idx) => ({ state: `step_${idx}`, eff: idx === 0 ? "charge" : `eff-${idx}` }));
+  const branchList = Array.from({ length: 19 }, (_, b) =>
+    `{guard: "outcome->'data'->>'branch' = '${b}'", target: "settled", actions: [{raise: {notify: "trace", payload: "b${b}"}}]}`
+  ).concat(`{target: "settled", actions: [{raise: {notify: "trace", payload: "fallback"}}]}`).join(", ");
+  const buildProgram = (step0OnError = '"settled"', settledEntry = '[{raise: {notify: "trace", payload: "entered"}}]') => paymentProgram({
+    machine: `
+      pending: on: pay: "step_0"
+      settled: {entry: ${settledEntry}}
+      ${states.map(({ state, eff }, idx) => `${state}: {exit: {raise: {notify: "trace", payload: "left"}}, invoke: {src: "${eff}", onDone: [${branchList}], onError: ${idx === 0 ? step0OnError : '"settled"'}}}`).join("\n      ")}
+    `,
+  }) + `
+app: state: effects: {
+  ${states.slice(1).map(({ eff }) => `"${eff}": {input: {amount: "NEW.total"}, sink: {origin: "https://api.acquirer.example", idempotent: true}, note: "step ${eff}"}`).join("\n  ")}
+}
+`;
+  const okRes = await cue(["export", "-", "-e", "app.meta.name"], buildProgram());
+  assertEquals(okRes.success, true, okRes.stderr);
+
+  const actionReject = await cue(["export", "-", "-e", "app"], buildProgram('{target: "settled", actions: [{reject: "blocked"}]}'));
+  assertEquals(actionReject.success, false);
+  assertStringIncludes(actionReject.stderr, "outcome's actions reject");
+
+  const entryReject = await cue(["export", "-", "-e", "app"], buildProgram('"settled"', '[{reject: "blocked"}]'));
+  assertEquals(entryReject.success, false);
+  assertStringIncludes(entryReject.stderr, "outcome's entry or exit actions reject");
+});

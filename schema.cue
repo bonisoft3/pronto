@@ -3640,15 +3640,17 @@ import (
 			src:     st.invoke.src
 			others:  st.on != _|_ || st.after != _|_
 			final:   [if st.type != _|_ {st.type == "final"}, false][0]
-			states:  [for n, _ in m.states {n}]
+			states:      [for n, _ in m.states {n}]
+			exitRejects: len([if st.exit != _|_ for a in [if (st.exit & [...]) != _|_ {st.exit}, [st.exit]][0] if a.reject != _|_ {true}]) > 0
 			fallbacks: [for tr in [st.invoke.onDone, st.invoke.onError] {
 				let choices = [if (tr & string) != _|_ {[{target: tr}]}, if (tr & [...]) != _|_ {tr}, [tr]][0]
 				guarded: choices[len(choices)-1].guard != _|_
 			}]
 			arrows: [for tr in [st.invoke.onDone, st.invoke.onError]
 			for t in [if (tr & string) != _|_ {[{target: tr}]}, if (tr & [...]) != _|_ {tr}, [tr]][0] {
-				target:  t.target
-				actions: [if t.actions != _|_ {[if (t.actions & [...]) != _|_ {t.actions}, [t.actions]][0]}, []][0]
+				target:       t.target
+				rejects:      len([if t.actions != _|_ for a in [if (t.actions & [...]) != _|_ {t.actions}, [t.actions]][0] if a.reject != _|_ {true}]) > 0
+				entryRejects: len([if m.states[t.target] != _|_ for a in m.states[t.target]._entryChecked if a.reject != _|_ {true}]) > 0
 			}]
 
 		},
@@ -3699,14 +3701,10 @@ import (
 			"machine \(i.machine) state \(i.state) invokes \(i.src) with an outcome targeting itself: the row would never leave"
 		}],
 
-		[for i in _invokes for ar in i.arrows for a in ar.actions if a.reject != _|_ {
+		[for i in _invokes for ar in i.arrows if ar.rejects {
 			"machine \(i.machine) state \(i.state): an outcome's actions reject, which would refuse the recorded outcome's delivery"
 		}],
-		[for i in _invokes let m = A.state.mecha.rows[i.machine]
-		for actions in list.Concat([
-			[if m.states[i.state].exit != _|_ {m.states[i.state].exit}],
-			[for ar in i.arrows if m.states[ar.target] != _|_ {m.states[ar.target]._entryChecked}],
-		]) for a in [if (actions & [...]) != _|_ {actions}, [actions]][0] if a.reject != _|_ {
+		[for i in _invokes if i.exitRejects || len([for ar in i.arrows if ar.entryRejects {true}]) > 0 {
 			"machine \(i.machine) state \(i.state): an outcome's entry or exit actions reject, which would refuse the recorded outcome's delivery"
 		}],
 		[for n, ens in _effectEntityNames if _effects[n] != _|_ for en in ens for k, v in _effects[n].input if (v & string) != _|_ if strings.HasPrefix(v, "NEW.") || strings.HasPrefix(v, "OLD.") if A._entityFieldNames[en][strings.SplitN(v, ".", 2)[1]] == _|_ {
