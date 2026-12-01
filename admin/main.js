@@ -10,6 +10,7 @@ let query = null;
 let busy = false;
 const say = (text, error = false) => { status.textContent = text; status.toggleAttribute('data-error', error); };
 const failure = (error) => {
+  analytics.hidden = true;
   if (['NotAllowedError', 'AbortError'].includes(error.name)) say('Verification cancelled. Your access has not changed.');
   else if (error.status === 403) say('This account does not have Admin access.', true);
   else say(error.message, true);
@@ -44,7 +45,7 @@ async function load() {
   say('Reading analytics…');
   const access = await postJson('/auth/admin', {});
   query ??= (await import(new URL('./analytics.js', import.meta.url).href)).showAnalytics;
-  await query(access.asOf);
+  await query(access.asOf, () => { analytics.hidden = false; });
   analytics.hidden = false;
   say('Analytics ready.');
 }

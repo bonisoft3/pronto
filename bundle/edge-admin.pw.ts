@@ -59,6 +59,7 @@ it('Admin loads pinned WASM under CSP, reads authenticated Parquet, and distingu
     const key = `events/year=${day.slice(0, 4)}/month=${day.slice(5, 7)}/day=${day.slice(8)}/fixture.parquet`
     const object = { key, size: bytes.length, etag: 'fixture', httpEtag: '"fixture"' }
     let listingFault: 'size' | 'cursor' | null = null
+    let chartFault = false
     let allowed = true, empty = false, transferred = 0, ranged = 0, full = 0
     const reader = adminEventReads({
       list: ({ prefix }) => Promise.resolve({ objects: !empty && key.startsWith(prefix) ? [object] : [], truncated: false }),
@@ -73,6 +74,10 @@ it('Admin loads pinned WASM under CSP, reads authenticated Parquet, and distingu
     server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, async req => {
       const url = new URL(req.url)
       if (url.pathname === '/admin/events' && listingFault) return Response.json({ objects: listingFault === 'size' ? [{ ...object, size: 257 * 1024 * 1024 }] : [], cursor: listingFault === 'cursor' ? 'repeated' : null })
+      if (url.pathname === '/admin/queries.json' && chartFault) {
+        const queries = JSON.parse(await Deno.readTextFile(`${dir}/public/admin/queries.json`))
+        return Response.json({ ...queries, funnels: { broken: "SELECT 1 AS step, NULL AS stage, 'broken' AS event, 1 AS entrants" } })
+      }
       if (url.pathname.startsWith('/admin/events')) return reader(req)
       if (url.pathname.startsWith('/auth/admin') && !req.headers.get('cookie')) return new Response(null, { status: 401 })
       if (url.pathname.startsWith('/auth/admin')) return Response.json(allowed ? { enrolled: true, passkey: true, recent: true, setupRecent: true, asOf: new Date().toISOString() } : { error: 'denied' }, { status: allowed ? 200 : 403 })
@@ -136,10 +141,21 @@ it('Admin loads pinned WASM under CSP, reads authenticated Parquet, and distingu
         await page.getByRole('button', { name: 'Try again' }).click()
         await page.getByText('Analytics ready.', { exact: true }).waitFor()
       }
+      chartFault = true
+      await page.locator('#refresh').click()
+      await page.getByRole('button', { name: 'Try again' }).waitFor()
+      assertEquals(await page.locator('#analytics').isVisible(), false)
+      assertStringIncludes(await page.locator('#status').innerText(), 'Invalid chart data')
+      chartFault = false
+      await page.getByRole('button', { name: 'Try again' }).click()
+      await page.getByText('Analytics ready.', { exact: true }).waitFor()
+      assertEquals(await page.locator('#analytics').isVisible(), true)
+      assertEquals(await page.locator('iframe.chart').count(), 3)
       empty = true
       await page.locator('#refresh').click()
       await page.waitForFunction(() => document.querySelector('#status')!.textContent === 'Analytics ready.' && document.querySelector('#measurement')!.textContent!.startsWith('0 files'))
       assertStringIncludes(await page.locator('#pages').innerText(), 'No events')
+      assertEquals(await page.locator('iframe.chart').count(), 0)
       allowed = false
       await page.locator('#refresh').click()
       await page.waitForFunction(() => document.querySelector('#status')!.textContent!.includes('does not have Admin'))
@@ -153,6 +169,29 @@ it('Admin loads pinned WASM under CSP, reads authenticated Parquet, and distingu
         }), true)
       }
     })
+    listingFault = null
+    chartFault = false
+    allowed = true
+    empty = false
+    await withPage(async page => {
+      const errors: string[] = []
+      page.on('pageerror', error => errors.push(error.message))
+      await page.context().addCookies([{ name: 'admin', value: 'fixture', url: origin }])
+      await page.goto(`${origin}/admin`)
+      await page.waitForFunction(() => document.querySelector('#status')!.textContent === 'Analytics ready.', undefined, { timeout: 60000 })
+      for (const section of ['timeline', 'pages', 'funnels']) {
+        await page.locator(`#${section} iframe`).scrollIntoViewIfNeeded()
+        const chartFrame = page.frameLocator(`#${section} iframe`)
+        await chartFrame.locator('svg.main-svg').first().waitFor()
+        const svgWidth = Number(await chartFrame.locator('svg.main-svg').first().getAttribute('width'))
+        assertEquals(svgWidth > 0 && svgWidth <= 360, true, `expected mobile ${section} SVG width <= 360, got ${svgWidth}`)
+      }
+      assertEquals(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
+      const headerHeights = await page.locator('#funnels th').evaluateAll(ths => ths.map(th => th.getBoundingClientRect().height))
+      assertEquals(headerHeights.length, 4)
+      for (const h of headerHeights) assertEquals(h > 0 && h < 48, true, `expected single-line funnel header, got height ${h}`)
+      assertEquals(errors, [])
+    }, { viewport: { width: 390, height: 844 } })
   } finally {
     if (server) await server.shutdown()
     con.closeSync(); database.closeSync()

@@ -12,14 +12,17 @@ function table(id, columns, rows) {
   const target = typeof id === 'string' ? document.getElementById(id) : id;
   target.replaceChildren();
   if (!rows.length) { target.textContent = 'No events in this window.'; return; }
+  const wrap = document.createElement('div');
+  wrap.className = 'table-wrap';
   const table = document.createElement('table');
   const head = table.createTHead().insertRow();
   for (const label of columns) { const th = document.createElement('th'); th.textContent = label; head.append(th); }
   const body = table.createTBody();
   for (const row of rows) { const tr = body.insertRow(); for (const value of row) tr.insertCell().textContent = String(value ?? '—'); }
-  target.append(table);
+  wrap.append(table);
+  target.append(wrap);
 }
-export async function showAnalytics(asOf) {
+export async function showAnalytics(asOf, onReady) {
   const started = performance.now();
   const end = new Date(asOf);
   if (!Number.isFinite(end.getTime())) throw new Error('Invalid analytics server time.');
@@ -44,6 +47,7 @@ export async function showAnalytics(asOf) {
   const db = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), worker);
   let connection;
   let wasmURL;
+  let timeline, daily, pages, funnelEntries;
   try {
     const wasm = await fetch(new URL('./duckdb-eh.wasm.gz', import.meta.url));
     if (!wasm.ok) throw new Error(`Cannot load analytics engine: ${wasm.status}`);
@@ -71,30 +75,36 @@ export async function showAnalytics(asOf) {
     await connection.query(`CREATE TEMP TABLE events_dedup AS ${config.dedup.trim().replace(/;$/, '')}`);
     const rows = async (sql) => (await connection.query(sql)).toArray().map((row) => Object.values(row.toJSON()));
     table('totals', ['Pageviews', 'Visitors', 'Events'], await rows("SELECT count(*) FILTER (WHERE type='page'), count(DISTINCT anonymous_id), count(*) FROM events_dedup"));
-    const timeline = await rows("SELECT strftime(\"at\", '%Y-%m-%d') AS day, count(*) FROM events_dedup WHERE type='page' GROUP BY day ORDER BY day");
+    timeline = await rows("SELECT strftime(\"at\", '%Y-%m-%d') AS day, count(*) FROM events_dedup WHERE type='page' GROUP BY day ORDER BY day");
     table('timeline', ['UTC date', 'Pageviews'], timeline);
-    const daily = new Map(timeline);
-    const days = Array.from({ length: 7 }, (_, i) => new Date(start.getTime() + i * 86400000).toISOString().slice(0, 10));
-    await chart(document.getElementById('timeline'), 'Daily pageviews', 'timeline', days, days.map(day => daily.get(day) ?? 0));
-    const pages = await rows("SELECT coalesce(properties->>'path',name) AS path, count(*), count(DISTINCT anonymous_id) FROM events_dedup WHERE type='page' GROUP BY path ORDER BY count(*) DESC, path");
+    daily = new Map(timeline);
+    pages = await rows("SELECT coalesce(properties->>'path',name) AS path, count(*), count(DISTINCT anonymous_id) FROM events_dedup WHERE type='page' GROUP BY path ORDER BY count(*) DESC, path");
     table('pages', ['Page', 'Pageviews', 'Visitors'], pages);
-    if (pages.length) await chart(document.getElementById('pages'), 'Top ten pages by pageviews', 'bars', pages.slice(0, 10).map(row => String(row[0] ?? '—')), pages.slice(0, 10).map(row => row[1]));
     const funnels = document.getElementById('funnels'); funnels.replaceChildren();
     if (!Object.keys(config.funnels).length) funnels.textContent = 'No funnels declared.';
+    funnelEntries = [];
     for (const [name, sql] of Object.entries(config.funnels)) {
       const heading = document.createElement('h3'); heading.textContent = name;
       const target = document.createElement('div'); funnels.append(heading, target);
       const result = await connection.query(sql);
       const stages = result.toArray().map(row => row.toJSON());
       table(target, result.schema.fields.map((field) => field.name), stages.map(Object.values));
-      await chart(target, `${name} funnel entrants`, 'bars', stages.map(row => row.stage), stages.map(row => row.entrants));
+      funnelEntries.push({ name, target, stages });
     }
-    document.getElementById('range').textContent = `${start.toISOString().slice(0, 10)} – ${end.toISOString()} (UTC)`;
-    document.getElementById('measurement').textContent = `${files.length} files · ${(files.reduce((n, f) => n + f.size, 0) / 1048576).toFixed(2)} MiB listed · ${((performance.now() - started) / 1000).toFixed(2)} seconds. Counts deduplicate deliveries within these storage partitions.`;
   } finally {
     if (connection) await connection.close();
     await db.terminate();
     worker.terminate();
     if (wasmURL) URL.revokeObjectURL(wasmURL);
   }
+  const days = Array.from({ length: 7 }, (_, i) => new Date(start.getTime() + i * 86400000).toISOString().slice(0, 10));
+  document.getElementById('range').textContent = `${start.toISOString().slice(0, 10)} – ${end.toISOString()} (UTC)`;
+  document.getElementById('measurement').textContent = '';
+  onReady?.();
+  if (timeline.length) await chart(document.getElementById('timeline'), 'Daily pageviews', 'timeline', days, days.map(day => daily.get(day) ?? 0));
+  if (pages.length) await chart(document.getElementById('pages'), 'Top ten pages by pageviews', 'bars', pages.slice(0, 10).map(row => String(row[0] ?? '—')), pages.slice(0, 10).map(row => row[1]));
+  for (const { name, target, stages } of funnelEntries) {
+    if (stages.some(row => Number(row.entrants) > 0)) await chart(target, `${name} funnel entrants`, 'bars', stages.map(row => row.stage), stages.map(row => row.entrants));
+  }
+  document.getElementById('measurement').textContent = `${files.length} files · ${(files.reduce((n, f) => n + f.size, 0) / 1048576).toFixed(2)} MiB listed · ${((performance.now() - started) / 1000).toFixed(2)} seconds. Counts deduplicate deliveries within these storage partitions.`;
 }
