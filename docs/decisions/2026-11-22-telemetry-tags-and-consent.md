@@ -282,7 +282,7 @@ the change feed: `mecha.mark_txn()` records each transaction's traceparent as a
 `mecha.txn_trace` row that reaches the WAL just ahead of the transaction's changes, the
 transform stamps it on each following row, and every call a pipeline makes sends it on, so a
 derived write's transaction joins the same trace
-([change capture](https://github.com/bonisoft3/mecha/blob/v0.37.0/docs/change-capture.md#transaction-traces)).
+([change capture](https://github.com/bonisoft3/mecha/blob/v0.38.0/docs/change-capture.md#transaction-traces)).
 Three gaps decide what `capabilities.observability` adds:
 
 - *The trace starts at the door.* The terminal opens none, so a reader's action cannot be
