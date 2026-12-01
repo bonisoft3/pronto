@@ -15,11 +15,7 @@ tasks:
       let marker = (\$pw_dir | path join \".playwright-chromium-1.65.1\")
       let has_chromium = ((glob (\$pw_dir | path join \"chromium-*\" | str replace -a (char -u 5c) \"/\") | length) > 0)
       if (not (\$marker | path exists)) or (not \$has_chromium) {
-        if \$os == \"linux\" {
-          ^mise x -- deno run -A --node-modules-dir=none npm:playwright@1.65.1 install --with-deps chromium
-        } else {
-          ^mise x -- deno run -A --node-modules-dir=none npm:playwright@1.65.1 install chromium
-        }
+        ^mise x -- deno run -A --node-modules-dir=none npm:playwright@1.65.1 install chromium
         \"\" | save -f \$marker
       }
       let omnishell = (if ((\$env.OMNISHELL_DIR? | default \"\") != \"\") { \$env.OMNISHELL_DIR } else { (^mise where github:bonisoft3/omnishell | str trim) })

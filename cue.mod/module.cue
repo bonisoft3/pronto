@@ -30,11 +30,11 @@ deps: {
 		default: true
 	}
 	"github.com/bonisoft3/mecha@v0": {
-		v:       "v0.40.0"
+		v:       "v0.41.0"
 		default: true
 	}
 	"github.com/bonisoft3/omnishell@v0": {
-		v:       "v0.42.0"
+		v:       "v0.43.0"
 		default: true
 	}
 	"github.com/bonisoft3/sayt@v0": {

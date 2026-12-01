@@ -77,7 +77,7 @@ package integrity, but does not contact Cloudflare to establish which package
 is deployed; that additional receipt check belongs to publishing.
 
 The local browser rehearsal is in
-[omnishell/test/engine-confidence/README](https://github.com/bonisoft3/omnishell/blob/v0.42.0/test/engine-confidence/README.md). It uses these same package
+[omnishell/test/engine-confidence/README](https://github.com/bonisoft3/omnishell/blob/v0.43.0/test/engine-confidence/README.md). It uses these same package
 operations and serves the resulting Assets bindings through an ordinary TLS
 reverse proxy. It covers live updates, confirmed writes, navigation refresh,
 open tabs across both switches, and every retained immutable file's HTTP hash.

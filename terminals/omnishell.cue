@@ -14,7 +14,7 @@ import (
 	toolchain "github.com/bonisoft3/omnishell/toolchain"
 )
 
-#Version: "0.42.0"
+#Version: "0.43.0"
 
 #Tools: {
 	...
@@ -40,7 +40,7 @@ import (
 // as pronto pins it: the consumer pins what it builds on, as with mecha's
 // images (clusters/mecha.cue). From the pin line an omnishell release prints.
 published: runtime: =~"^bonitao/omnishell:[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?@sha256:[0-9a-f]{64}$"
-published: runtime: "bonitao/omnishell:0.42.0@sha256:f2ac5a43f9aa9b093354c8cf08643a9b11fe6c72bf314a67b3cbe818ae7539b4"
+published: runtime: "bonitao/omnishell:0.43.0@sha256:859b5b3a4ebcd966a67561025a5383b51c67e2229ae4d546cbe5bc6234f36d3c"
 
 // The build context an app's images copy omnishell's runtime tree from: that
 // image, or in the monorepo the target building it.
