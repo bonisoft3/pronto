@@ -79,7 +79,11 @@ Pronto has no money type. An app assembles money from the primitives the
 way it prefers: a `decimal` of the precision and scale its amounts need, or
 an integer of minor units, with a currency column beside it. The rules a
 currency brings, a scale no finer than its minor units and sums only within
-one currency, are the app's to check. Some fields carry physical labels (`text`,
+one currency, are the app's to check. Display formatting with currency symbols
+or fixed fraction digits (such as preserving trailing zeros on a decimal like
+`143,072.70`) belongs in an app renderer under `shell/renderers/` granted
+`Intl` via `surface.endowments` and bound with `data-text-format`, never in a
+handler. Some fields carry physical labels (`text`,
 `int`, `bigint`, `timestamptz`, `tsvector`), which `#typeAlias` maps to their
 types; `tsvector` is an index, not a value anyone states
 ([pending](../PENDING.md#types-and-identity)). A generated column searches

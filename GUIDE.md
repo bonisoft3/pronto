@@ -430,9 +430,10 @@ catalogues, `messages/<tag>.json`, are embedded in the app and handed in
 ([catalogues](docs/localization.md#catalogues)). Markup names a message as
 `{msg.key}`, or `{msg[column]}` where a row stores the key, as text content or
 an attribute value, never CSS `content`; an element's `data-msg-plural` or
-`data-msg-select` picks an arm of a message that is a map. Dates, numbers and
-money are the terminal's value formats
-([where locale-dependent code runs](docs/localization.md#where-locale-dependent-code-runs)).
+`data-msg-select` picks an arm of a message that is a map. Dates, times, numbers
+and languages are the terminal's value formats
+([where locale-dependent code runs](docs/localization.md#where-locale-dependent-code-runs));
+currency and fixed-decimal display use an app renderer granted `Intl` via `surface.endowments`.
 
 A screen opts into a localized address with `slug: "<key>"`, localizes its nav
 word with `label: "<key>"`, and, on a route with no `:param` over no rows the

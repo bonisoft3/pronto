@@ -147,19 +147,22 @@ QuickJS, the database image's `plv8` engine, has no `Intl`, and PGlite hosts no
 engine at all, so
 in the browser the store's predicate is the only one.
 
-So `Intl` is the interpreter's. The terminal formats (`datetime`, `number`,
-`money`) and picks plural arms, because a formatter's output is text for one
-reader's pixels, and that reader's own ICU is the authority on how their dates
-look. No handler, renderer, validation or fold is endowed with `Intl`. An
-adapter gets a guarded one that refuses the host's defaults (it must name its
-locale, its `timeZone` and its instant). It may store what a classifier returns
-or a number, such as an offset, but never a formatter's text, which would bake
-one host's CLDR into a row.
+So `Intl` is the interpreter's. The terminal formats (`datetime`, `date`,
+`date-medium`, `time`, `number`, `language`) and picks plural arms, because a
+formatter's output is text for one reader's pixels, and that reader's own ICU
+is the authority on how their dates look. Handlers, validations and folds stay
+free of `Intl`; a renderer (such as a currency/money formatter under
+`shell/renderers/`) may opt into guarded `Intl` via `surface.endowments`, and
+an adapter gets it by default — in both cases the cage refuses host defaults so
+the module names its locale, `timeZone` (where zoned) and options explicitly.
+An adapter may store what a classifier returns or a number, such as an offset,
+but never a formatter's text, which would bake one host's CLDR into a row.
 
-The refusal comes before release. `jessie.ts` lists `Intl` as a denied name
-for every role but the adapter. For a handler it is a `check-facts` finding at
-`lint`; for a validation, `derive.ts` refuses it at generation, since the
-source is embedded in a migration.
+The refusal comes before release. `jessie.ts` lists `Intl` as denied for
+handlers, validations and folds (and for renderers unless granted in
+`surface.endowments`); for a handler it is a `check-facts` finding at `lint`,
+and for a validation `derive.ts` refuses it at generation, since the source is
+embedded in a migration.
 
 ## Sorting
 
