@@ -1,0 +1,23 @@
+<!-- Concepts: a chart per row. See README.md. -->
+<section class="screen" data-screen="cascade">
+  <!-- The list carries no chart; each item nests a region of its own row
+       (data-filter="id=eq.{id}") holding one. The chart is the only writer of
+       `state`. The fold on the list hears every change to `tile` and writes
+       only `want`: a hidden tile an open blank one touches. The tile's chart
+       answers that fact with an `always` arrow, so a cascade spreads one ring
+       per refresh with no handler moving `state`, and `check machines` walks
+       every arrow of the tile's chart for free. -->
+  <div class="tiles" data-live="tile" data-order="id.asc" data-reads="tile" data-on-mutation="spread">
+    <template data-item>
+      <!-- The chart's region sits INSIDE the item rather than being its root:
+           an item root resolves its own filter against no row, so {id} would
+           stay literal and the chart would read nothing. -->
+      <div class="slot">
+      <div class="cell" data-live="tile" data-filter="id=eq.{id}"
+           data-machine='{"field":"state","initial":"hidden","states":{"hidden":{"always":[{"guard":{"type":"wanted","params":{"want":"yes"}},"target":"open"}],"on":{"click":"open","contextmenu":"flagged"}},"flagged":{"on":{"contextmenu":"hidden"}},"open":{}}}'>
+        <button type="button" class="tile" id="tile-{id}" data-state="{state}" data-blank="{blank}" aria-label="{id}, {state}"></button>
+      </div>
+      </div>
+    </template>
+  </div>
+</section>

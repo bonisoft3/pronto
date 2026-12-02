@@ -9,13 +9,14 @@
     {"path":"shell/screens/grid.css","token":"--cols"}
   ],
   "artifact": [
-    {"path":"program.cue","sha256":"80cb424c2abe64c3c47f6208e315555ad8b48d37a009a35e14f208282a17f0d2","derived":false},
+    {"path":"program.cue","sha256":"f05884b88b9d788a5364555d64a47e305d0a8c1f89f32962caa281d61bd6755b","derived":false},
     {"path":"DESIGN.md","sha256":"c9bc72b3f10be238fe138f161387c0b3f33fcd93870a05d2e9fa4a17a6a26dce","derived":false},
-    {"path":"ir.html","sha256":"2a952e22c01805439461f28b6bd82956eb437426a0d49b6ccf3428ce05ef96eb","derived":false},
-    {"path":"acceptance.md","sha256":"bfae8afb56631706f1f381f56983c91c8758edf8e1b2f34224cf5571f4c7f5ae","derived":false},
-    {"path":".pronto/cel.json","sha256":"6f329a0da8a906e06169bf594a6386934a55a788b2f00875c05be0eb365163c9","derived":true},
-    {"path":"program_cel.cue","sha256":"9de53df1a4959a847a175f58541bc5a1a47b406a79d34a59697dbf3ea58f59c9","derived":true},
-    {"path":"program_derived.cue","sha256":"008f9333f737f79880c0449d3bb0bc5f0a9b9c24ac32c3987e54269a7da7f496","derived":true},
+    {"path":"ir.html","sha256":"0a11c9de1d18d8f9a2f169de6a9caf481ec027f7bd20c196fc2ef0afe819a8a2","derived":false},
+    {"path":"acceptance.md","sha256":"22930ef6b6084d0cc0dc655aca85eb5398c2e6a8da79e3eef0afa66e156a0f7a","derived":false},
+    {"path":".pronto/cel.json","sha256":"c691c839b2b131a7e274f579968816c22c72e57d9fb9863685e84a1817b9825c","derived":true},
+    {"path":"program_cel.cue","sha256":"120d01a665d7de75074af6d9b37949a89bb4d0857c1054f6cec61a3269f95db5","derived":true},
+    {"path":"program_derived.cue","sha256":"70f1476b087ab4a829645d769bb21c8d252c08ce53b0eaf35a6d5a7d77e8e307","derived":true},
+    {"path":"shell/screens/cascade.css","sha256":"d1805039d79f248538d43c826ca88442dbf2453050100401345a5092e076d5dd","derived":false},
     {"path":"shell/screens/counter.css","sha256":"8d03b57574d7db7120048a394c764c0d62134ee2b08f11715769c97e65683441","derived":false},
     {"path":"shell/screens/difficulty.css","sha256":"da10532fb20cf01709c2a8adf91f41dddd2cf7ed65eaf711b5b6209ccb12f651","derived":false},
     {"path":"shell/screens/grid.css","sha256":"0a0a8faea9e085a84b0e62484b3fc5d456057d622610178d11bd1c2f727ea260","derived":false},
@@ -33,8 +34,10 @@
     {"cel":"this >= 0 && this <= 25"},
     {"cel":"this >= 1 && this <= 6"},
     {"cel":"this in ['easy', 'medium', 'hard']"},
+    {"cel":"this in ['hidden', 'flagged', 'open']"},
     {"cel":"this in ['no', 'yes']"},
     {"cel":"this in ['paused', 'running']"},
+    {"cel":"this.matches('^r[0-3]c[0-3]$')"},
     {"cel":"this.matches('^r[0-4]c[0-4]$')"},
     {"cel":"this.size() >= 1 && this.size() <= 80"}
   ],
@@ -52,13 +55,21 @@
     {"entity":"Clock","col":"n","cel":"this >= 0"},
     {"entity":"Clock","col":"run","cel":"this in ['paused', 'running']"},
     {"entity":"Clock","col":"face","cel":"this >= 1 && this <= 6"},
+    {"entity":"Tile","col":"id","cel":"this.matches('^r[0-3]c[0-3]$')"},
+    {"entity":"Tile","col":"state","cel":"this in ['hidden', 'flagged', 'open']"},
+    {"entity":"Tile","col":"blank","cel":"this in ['no', 'yes']"},
+    {"entity":"Tile","col":"want","cel":"this in ['no', 'yes']"},
     {"entity":"Difficulty","col":"id","cel":"this == 'difficulty'"},
     {"entity":"Difficulty","col":"level","cel":"this in ['easy', 'medium', 'hard']"}
   ],
   "chart": [
+    {"screen":"cascade","table":"tile","field":"state","initial":"hidden","machine":"{\"field\":\"state\",\"initial\":\"hidden\",\"states\":{\"hidden\":{\"always\":[{\"guard\":{\"type\":\"wanted\",\"params\":{\"want\":\"yes\"}},\"target\":\"open\"}],\"on\":{\"click\":\"open\",\"contextmenu\":\"flagged\"}},\"flagged\":{\"on\":{\"contextmenu\":\"hidden\"}},\"open\":{}}}"},
     {"screen":"timer","table":"clock","field":"run","initial":"paused","machine":"{\"field\":\"run\",\"initial\":\"paused\",\"states\":{\"paused\":{\"on\":{\"click@toggle\":[{\"target\":\"running\"}]}},\"running\":{\"after\":{\"1000\":{\"assign\":{\"n\":\"tick\"},\"target\":\"running\"}},\"on\":{\"click@toggle\":[{\"target\":\"paused\"}]}}}}"}
   ],
   "chart_state": [
+    {"screen":"cascade","table":"tile","field":"state","state":"hidden"},
+    {"screen":"cascade","table":"tile","field":"state","state":"flagged"},
+    {"screen":"cascade","table":"tile","field":"state","state":"open"},
     {"screen":"timer","table":"clock","field":"run","state":"paused"},
     {"screen":"timer","table":"clock","field":"run","state":"running"}
   ],
@@ -68,52 +79,62 @@
     {"rung":"acceptance","kind":"accept","id":"accept-grid","where":null},
     {"rung":"acceptance","kind":"accept","id":"accept-timer","where":null},
     {"rung":"acceptance","kind":"accept","id":"accept-difficulty","where":null},
+    {"rung":"acceptance","kind":"accept","id":"accept-cascade","where":null},
     {"rung":"program","kind":"accept-citation","id":"accept-count","where":"screens.counter.paths.count"},
     {"rung":"program","kind":"accept-citation","id":"accept-todo","where":"screens.todo.paths.add"},
     {"rung":"program","kind":"accept-citation","id":"accept-grid","where":"screens.grid.paths.press"},
     {"rung":"program","kind":"accept-citation","id":"accept-timer","where":"screens.timer.paths.run"},
+    {"rung":"program","kind":"accept-citation","id":"accept-cascade","where":"screens.cascade.paths.open"},
     {"rung":"program","kind":"accept-citation","id":"accept-difficulty","where":"screens.difficulty.paths.pick"},
     {"rung":"program","kind":"path","id":"counter.count","where":null},
     {"rung":"program","kind":"path","id":"todo.add","where":null},
     {"rung":"program","kind":"path","id":"grid.press","where":null},
     {"rung":"program","kind":"path","id":"timer.run","where":null},
+    {"rung":"program","kind":"path","id":"cascade.open","where":null},
     {"rung":"program","kind":"path","id":"difficulty.pick","where":null},
     {"rung":"ir","kind":"path","id":"counter.count","where":null},
     {"rung":"ir","kind":"path","id":"todo.add","where":null},
     {"rung":"ir","kind":"path","id":"grid.press","where":null},
     {"rung":"ir","kind":"path","id":"timer.run","where":null},
     {"rung":"ir","kind":"path","id":"difficulty.pick","where":null},
+    {"rung":"ir","kind":"path","id":"cascade.open","where":null},
     {"rung":"ir","kind":"entity","id":"Todo","where":null,"owed":null},
     {"rung":"ir","kind":"screen","id":"counter","where":null,"owed":null},
     {"rung":"ir","kind":"screen","id":"todo","where":null,"owed":null},
     {"rung":"ir","kind":"screen","id":"grid","where":null,"owed":null},
     {"rung":"ir","kind":"screen","id":"timer","where":null,"owed":null},
     {"rung":"ir","kind":"screen","id":"difficulty","where":null,"owed":null},
+    {"rung":"ir","kind":"screen","id":"cascade","where":null,"owed":null},
     {"rung":"ir","kind":"state","id":"counter-populated","where":null,"owed":null},
     {"rung":"ir","kind":"state","id":"todo-empty","where":null,"owed":null},
     {"rung":"ir","kind":"state","id":"todo-populated","where":null,"owed":null},
     {"rung":"ir","kind":"state","id":"grid-populated","where":null,"owed":null},
     {"rung":"ir","kind":"state","id":"timer-populated","where":null,"owed":null},
     {"rung":"ir","kind":"state","id":"difficulty-populated","where":null,"owed":null},
+    {"rung":"ir","kind":"state","id":"cascade-populated","where":null,"owed":null},
     {"rung":"ir","kind":"decision","id":"decision-escape-hatches","where":null,"owed":null},
     {"rung":"program","kind":"entity","id":"Counter","where":"entities.Counter","owed":false},
     {"rung":"program","kind":"entity","id":"Todo","where":"entities.Todo","owed":true},
     {"rung":"program","kind":"entity","id":"Light","where":"entities.Light","owed":false},
     {"rung":"program","kind":"entity","id":"Board","where":"entities.Board","owed":false},
     {"rung":"program","kind":"entity","id":"Clock","where":"entities.Clock","owed":false},
+    {"rung":"program","kind":"entity","id":"Tile","where":"entities.Tile","owed":false},
     {"rung":"program","kind":"entity","id":"Difficulty","where":"entities.Difficulty","owed":false},
+    {"rung":"program","kind":"screen","id":"cascade","where":"screens.cascade","owed":true},
     {"rung":"program","kind":"screen","id":"counter","where":"screens.counter","owed":true},
     {"rung":"program","kind":"screen","id":"difficulty","where":"screens.difficulty","owed":true},
     {"rung":"program","kind":"screen","id":"grid","where":"screens.grid","owed":true},
     {"rung":"program","kind":"screen","id":"timer","where":"screens.timer","owed":true},
     {"rung":"program","kind":"screen","id":"todo","where":"screens.todo","owed":true},
     {"rung":"program","kind":"decision","id":"decision-escape-hatches","where":"decisions.decision-escape-hatches","owed":true},
+    {"rung":"program","kind":"state","id":"cascade-populated","where":"screens.cascade.states.populated","owed":true},
     {"rung":"program","kind":"state","id":"counter-populated","where":"screens.counter.states.populated","owed":true},
     {"rung":"program","kind":"state","id":"difficulty-populated","where":"screens.difficulty.states.populated","owed":true},
     {"rung":"program","kind":"state","id":"grid-populated","where":"screens.grid.states.populated","owed":true},
     {"rung":"program","kind":"state","id":"timer-populated","where":"screens.timer.states.populated","owed":true},
     {"rung":"program","kind":"state","id":"todo-empty","where":"screens.todo.states.empty","owed":true},
     {"rung":"program","kind":"state","id":"todo-populated","where":"screens.todo.states.populated","owed":true},
+    {"rung":"program","kind":"machine","id":"Tile-state","where":"screens.cascade.tile.state","owed":false},
     {"rung":"program","kind":"machine","id":"Clock-run","where":"screens.timer.clock.run","owed":false}
   ],
   "denied_identifier": [
@@ -377,6 +398,7 @@
     {"name":"Light","table":"light","durability":"tab"},
     {"name":"Board","table":"board","durability":"tab"},
     {"name":"Clock","table":"clock","durability":"tab"},
+    {"name":"Tile","table":"tile","durability":"tab"},
     {"name":"Difficulty","table":"difficulty","durability":"tab"}
   ],
   "enum_value": [
@@ -389,6 +411,13 @@
     {"entity":"Clock","field":"id","value":"clock"},
     {"entity":"Clock","field":"run","value":"paused"},
     {"entity":"Clock","field":"run","value":"running"},
+    {"entity":"Tile","field":"state","value":"hidden"},
+    {"entity":"Tile","field":"state","value":"flagged"},
+    {"entity":"Tile","field":"state","value":"open"},
+    {"entity":"Tile","field":"blank","value":"no"},
+    {"entity":"Tile","field":"blank","value":"yes"},
+    {"entity":"Tile","field":"want","value":"no"},
+    {"entity":"Tile","field":"want","value":"yes"},
     {"entity":"Difficulty","field":"id","value":"difficulty"},
     {"entity":"Difficulty","field":"level","value":"easy"},
     {"entity":"Difficulty","field":"level","value":"medium"},
@@ -414,6 +443,10 @@
     {"entity":"Clock","name":"n","type":"int32","cel":"this >= 0"},
     {"entity":"Clock","name":"run","type":"string","cel":"this in ['paused', 'running']"},
     {"entity":"Clock","name":"face","type":"int32","cel":"this >= 1 && this <= 6"},
+    {"entity":"Tile","name":"id","type":"string","cel":"this.matches('^r[0-3]c[0-3]$')"},
+    {"entity":"Tile","name":"state","type":"string","cel":"this in ['hidden', 'flagged', 'open']"},
+    {"entity":"Tile","name":"blank","type":"string","cel":"this in ['no', 'yes']"},
+    {"entity":"Tile","name":"want","type":"string","cel":"this in ['no', 'yes']"},
     {"entity":"Difficulty","name":"id","type":"string","cel":"this == 'difficulty'"},
     {"entity":"Difficulty","name":"level","type":"string","cel":"this in ['easy', 'medium', 'hard']"}
   ],
@@ -422,8 +455,10 @@
     {"path":"shell/handlers/press.js","completion":"arrow","role":"handler"},
     {"path":"shell/handlers/remove.js","completion":"arrow","role":"handler"},
     {"path":"shell/handlers/roll.js","completion":"arrow","role":"handler"},
+    {"path":"shell/handlers/spread.js","completion":"arrow","role":"handler"},
     {"path":"shell/handlers/tally.js","completion":"arrow","role":"handler"},
-    {"path":"shell/handlers/tick.js","completion":"arrow","role":"handler"}
+    {"path":"shell/handlers/tick.js","completion":"arrow","role":"handler"},
+    {"path":"shell/handlers/wanted.js","completion":"arrow","role":"handler"}
   ],
   "handler_reference": [
 
@@ -446,21 +481,25 @@
     {"id":"timer-populated","kind":"state","inside":"timer","inside_kind":"screen"},
     {"id":"","kind":"paths","inside":"timer","inside_kind":"screen"},
     {"id":"difficulty-populated","kind":"state","inside":"difficulty","inside_kind":"screen"},
-    {"id":"","kind":"paths","inside":"difficulty","inside_kind":"screen"}
+    {"id":"","kind":"paths","inside":"difficulty","inside_kind":"screen"},
+    {"id":"cascade-populated","kind":"state","inside":"cascade","inside_kind":"screen"},
+    {"id":"","kind":"paths","inside":"cascade","inside_kind":"screen"}
   ],
   "ir_path_accept": [
     {"screen":"counter","name":"count","accept":"accept-count"},
     {"screen":"todo","name":"add","accept":"accept-todo"},
     {"screen":"grid","name":"press","accept":"accept-grid"},
     {"screen":"timer","name":"run","accept":"accept-timer"},
-    {"screen":"difficulty","name":"pick","accept":"accept-difficulty"}
+    {"screen":"difficulty","name":"pick","accept":"accept-difficulty"},
+    {"screen":"cascade","name":"open","accept":"accept-cascade"}
   ],
   "ir_route": [
     {"id":"counter","route":"/"},
     {"id":"todo","route":"/todo"},
     {"id":"grid","route":"/grid"},
     {"id":"timer","route":"/timer"},
-    {"id":"difficulty","route":"/difficulty"}
+    {"id":"difficulty","route":"/difficulty"},
+    {"id":"cascade","route":"/cascade"}
   ],
   "literal_exception": [
 
@@ -487,6 +526,7 @@
     {"locale":"en","key":"easy","arm":"","value":"Easy"},
     {"locale":"en","key":"medium","arm":"","value":"Medium"},
     {"locale":"en","key":"hard","arm":"","value":"Hard"},
+    {"locale":"en","key":"nav_cascade","arm":"","value":"Cascade"},
     {"locale":"pt-BR","key":"nav_counter","arm":"","value":"Contador"},
     {"locale":"pt-BR","key":"nav_todo","arm":"","value":"Tarefas"},
     {"locale":"pt-BR","key":"nav_grid","arm":"","value":"Apague as luzes"},
@@ -507,7 +547,8 @@
     {"locale":"pt-BR","key":"difficulty","arm":"","value":"Dificuldade"},
     {"locale":"pt-BR","key":"easy","arm":"","value":"Fácil"},
     {"locale":"pt-BR","key":"medium","arm":"","value":"Médio"},
-    {"locale":"pt-BR","key":"hard","arm":"","value":"Difícil"}
+    {"locale":"pt-BR","key":"hard","arm":"","value":"Difícil"},
+    {"locale":"pt-BR","key":"nav_cascade","arm":"","value":"Cascata"}
   ],
   "owned_token": [
     {"token":"--size-000"},
@@ -705,6 +746,7 @@
     {"severity":"error","kind_a":"effect","rung_a":"ir","kind_b":"effect","rung_b":"program","noun":"effect","a_missing":"has no counterpart in program.cue","b_missing":"has no counterpart in ir.html"}
   ],
   "program_route": [
+    {"id":"cascade","route":"/cascade","where":"screens.cascade"},
     {"id":"counter","route":"/","where":"screens.counter"},
     {"id":"difficulty","route":"/difficulty","where":"screens.difficulty"},
     {"id":"grid","route":"/grid","where":"screens.grid"},
@@ -715,6 +757,7 @@
 
   ],
   "reads": [
+    {"screen":"cascade","entity":"Tile"},
     {"screen":"counter","entity":"Counter"},
     {"screen":"difficulty","entity":"Difficulty"},
     {"screen":"grid","entity":"Board"},
@@ -1117,6 +1160,7 @@
     {"token":"--motion-ease","dimension":"token","norm":"ease:cubic-bezier(.2,0,0,1)","kind":"role"}
   ],
   "screen": [
+    {"name":"cascade"},
     {"name":"counter"},
     {"name":"difficulty"},
     {"name":"grid"},
@@ -1146,14 +1190,18 @@
     {"file":"shell/screens/grid.css","target":"/srv/shell/screens/grid.css"},
     {"file":"shell/screens/timer.html","target":"/srv/shell/screens/timer.html"},
     {"file":"shell/screens/timer.css","target":"/srv/shell/screens/timer.css"},
+    {"file":"shell/screens/cascade.html","target":"/srv/shell/screens/cascade.html"},
+    {"file":"shell/screens/cascade.css","target":"/srv/shell/screens/cascade.css"},
     {"file":"shell/screens/difficulty.html","target":"/srv/shell/screens/difficulty.html"},
     {"file":"shell/screens/difficulty.css","target":"/srv/shell/screens/difficulty.css"},
     {"file":"shell/handlers/count.js","target":"/srv/shell/handlers/count.js"},
     {"file":"shell/handlers/press.js","target":"/srv/shell/handlers/press.js"},
     {"file":"shell/handlers/remove.js","target":"/srv/shell/handlers/remove.js"},
     {"file":"shell/handlers/roll.js","target":"/srv/shell/handlers/roll.js"},
+    {"file":"shell/handlers/spread.js","target":"/srv/shell/handlers/spread.js"},
     {"file":"shell/handlers/tally.js","target":"/srv/shell/handlers/tally.js"},
     {"file":"shell/handlers/tick.js","target":"/srv/shell/handlers/tick.js"},
+    {"file":"shell/handlers/wanted.js","target":"/srv/shell/handlers/wanted.js"},
     {"file":"messages/en.json","target":"/srv/messages/en.json"},
     {"file":"messages/pt-BR.json","target":"/srv/messages/pt-BR.json"},
     {"file":"brief.md","target":"/srv/docs/brief.md"},
@@ -1164,6 +1212,7 @@
     {"file":"acceptance.md","target":"/srv/docs/acceptance.md"},
     {"file":"DESIGN.md","target":"/srv/docs/DESIGN.md"},
     {"file":"ir/neighbourhood-app.svg","target":"/srv/docs/ir/neighbourhood-app.svg"},
+    {"file":"ir/neighbourhood-cascade.svg","target":"/srv/docs/ir/neighbourhood-cascade.svg"},
     {"file":"ir/neighbourhood-counter.svg","target":"/srv/docs/ir/neighbourhood-counter.svg"},
     {"file":"ir/neighbourhood-difficulty.svg","target":"/srv/docs/ir/neighbourhood-difficulty.svg"},
     {"file":"ir/neighbourhood-grid.svg","target":"/srv/docs/ir/neighbourhood-grid.svg"},
@@ -1173,7 +1222,7 @@
     {"file":"sitemap.xml","target":"/srv/sitemap.xml"}
   ],
   "shell_chrome": [
-    {"nav":"topbar","branded":false,"strip_routes":5,"has_auth":false}
+    {"nav":"topbar","branded":false,"strip_routes":6,"has_auth":false}
   ],
   "template_msg_ref": [
     {"screen":"counter","path":"shell/screens/counter.html","key":"nav_counter"},
@@ -1196,6 +1245,9 @@
 
   ],
   "transition": [
+    {"screen":"cascade","table":"tile","field":"state","from_state":"hidden","event":"click","to_state":"open"},
+    {"screen":"cascade","table":"tile","field":"state","from_state":"hidden","event":"contextmenu","to_state":"flagged"},
+    {"screen":"cascade","table":"tile","field":"state","from_state":"flagged","event":"contextmenu","to_state":"hidden"},
     {"screen":"timer","table":"clock","field":"run","from_state":"paused","event":"click@toggle","to_state":"running"},
     {"screen":"timer","table":"clock","field":"run","from_state":"running","event":"click@toggle","to_state":"paused"},
     {"screen":"timer","table":"clock","field":"run","from_state":"running","event":"after:1000","to_state":"running"}

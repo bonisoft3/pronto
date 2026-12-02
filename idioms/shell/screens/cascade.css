@@ -1,0 +1,6 @@
+[data-screen="cascade"] { padding: var(--sp-lg); }
+.tiles { display: grid; grid-template-columns: repeat(4, 3rem); gap: var(--sp-sm); justify-content: center; }
+.tile { box-sizing: border-box; width: 100%; aspect-ratio: var(--ratio-square); padding: var(--size-1); border: var(--border-size-1) solid var(--border); border-radius: var(--r-sm); background: var(--surface-muted); cursor: pointer; }
+.tile[data-state="flagged"] { background: var(--accent); }
+.tile[data-state="open"] { background: var(--surface); }
+.tile[data-state="open"][data-blank="no"] { border-color: var(--primary); }

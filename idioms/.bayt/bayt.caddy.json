@@ -149,6 +149,16 @@
         },
         {
           "action": "rebuild",
+          "path": "../shell/screens/cascade.html",
+          "target": "/srv/shell/screens/cascade.html"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/screens/cascade.css",
+          "target": "/srv/shell/screens/cascade.css"
+        },
+        {
+          "action": "rebuild",
           "path": "../shell/screens/difficulty.html",
           "target": "/srv/shell/screens/difficulty.html"
         },
@@ -179,6 +189,11 @@
         },
         {
           "action": "rebuild",
+          "path": "../shell/handlers/spread.js",
+          "target": "/srv/shell/handlers/spread.js"
+        },
+        {
+          "action": "rebuild",
           "path": "../shell/handlers/tally.js",
           "target": "/srv/shell/handlers/tally.js"
         },
@@ -186,6 +201,11 @@
           "action": "rebuild",
           "path": "../shell/handlers/tick.js",
           "target": "/srv/shell/handlers/tick.js"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/handlers/wanted.js",
+          "target": "/srv/shell/handlers/wanted.js"
         },
         {
           "action": "rebuild",
@@ -236,6 +256,11 @@
           "action": "rebuild",
           "path": "../ir/neighbourhood-app.svg",
           "target": "/srv/docs/ir/neighbourhood-app.svg"
+        },
+        {
+          "action": "rebuild",
+          "path": "../ir/neighbourhood-cascade.svg",
+          "target": "/srv/docs/ir/neighbourhood-cascade.svg"
         },
         {
           "action": "rebuild",

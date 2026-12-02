@@ -15,6 +15,7 @@ local:
   board: tab
   light: tab
   clock: tab
+  tile: tab
   difficulty: tab
 seed:
   counter:
@@ -80,6 +81,71 @@ seed:
       'n': 0
       run: paused
       face: 1
+  tile:
+    - id: r0c0
+      state: hidden
+      blank: 'yes'
+      want: 'no'
+    - id: r0c1
+      state: hidden
+      blank: 'yes'
+      want: 'no'
+    - id: r0c2
+      state: hidden
+      blank: 'yes'
+      want: 'no'
+    - id: r0c3
+      state: hidden
+      blank: 'no'
+      want: 'no'
+    - id: r1c0
+      state: hidden
+      blank: 'yes'
+      want: 'no'
+    - id: r1c1
+      state: hidden
+      blank: 'yes'
+      want: 'no'
+    - id: r1c2
+      state: hidden
+      blank: 'no'
+      want: 'no'
+    - id: r1c3
+      state: hidden
+      blank: 'no'
+      want: 'no'
+    - id: r2c0
+      state: hidden
+      blank: 'yes'
+      want: 'no'
+    - id: r2c1
+      state: hidden
+      blank: 'no'
+      want: 'no'
+    - id: r2c2
+      state: hidden
+      blank: 'no'
+      want: 'no'
+    - id: r2c3
+      state: hidden
+      blank: 'no'
+      want: 'no'
+    - id: r3c0
+      state: hidden
+      blank: 'no'
+      want: 'no'
+    - id: r3c1
+      state: hidden
+      blank: 'no'
+      want: 'no'
+    - id: r3c2
+      state: hidden
+      blank: 'no'
+      want: 'no'
+    - id: r3c3
+      state: hidden
+      blank: 'no'
+      want: 'no'
   difficulty:
     - id: difficulty
       level: easy
@@ -144,6 +210,22 @@ routes:
         - shell/handlers/tick.js
       html: shell/screens/timer.html
       css: shell/screens/timer.css
+      shared: []
+    ssr: spa
+    states:
+      - populated
+  - path: /cascade
+    screen: cascade
+    nav:
+      key: nav_cascade
+      label: Cascade
+    files:
+      adapters: []
+      handlers:
+        - shell/handlers/spread.js
+        - shell/handlers/wanted.js
+      html: shell/screens/cascade.html
+      css: shell/screens/cascade.css
       shared: []
     ssr: spa
     states:
@@ -261,6 +343,34 @@ schema:
           intMax: 6
         name: face
         type: int32
+        required: true
+  tile:
+    durability: tab
+    fields:
+      - bounds:
+          regex: '^r[0-3]c[0-3]$'
+        name: id
+        pk: true
+        type: string
+        required: true
+      - enum:
+          - hidden
+          - flagged
+          - open
+        name: state
+        type: string
+        required: true
+      - enum:
+          - 'no'
+          - 'yes'
+        name: blank
+        type: string
+        required: true
+      - enum:
+          - 'no'
+          - 'yes'
+        name: want
+        type: string
         required: true
   difficulty:
     durability: tab

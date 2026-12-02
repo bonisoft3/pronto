@@ -12,7 +12,7 @@
 </head>
 <body>
   <h1>Idioms — IR</h1>
-  <p>Six <code>tab</code> entities and one <code>device</code> entity, read and written by five screens in one browser tab.
+  <p>Seven <code>tab</code> entities and one <code>device</code> entity, read and written by six screens in one browser tab.
   A <code>tab</code> entity and the handlers only it reaches are machine-checked and owe this document nothing; the <code>device</code> one does.</p>
 
   <h2>Entities</h2>
@@ -52,7 +52,7 @@
   </section>
 
   <h2>Screens</h2>
-    <!-- pronto:app-neighbourhood --><details class="pronto-neighbourhood app-neighbourhood"><summary>App entity neighbourhood · 6 entities</summary><div class="neighbourhood-canvas" role="region" tabindex="0" aria-label="App entity diagram"><img src="ir/neighbourhood-app.svg" width="610" height="230" alt="App entity diagram"></div><p><b>entities:</b> <span>Board</span>, <span>Clock</span>, <span>Counter</span>, <span>Difficulty</span>, <span>Light</span>, <a href="#Todo">Todo</a></p></details><!-- /pronto:app-neighbourhood -->
+    <!-- pronto:app-neighbourhood --><details class="pronto-neighbourhood app-neighbourhood"><summary>App entity neighbourhood · 7 entities</summary><div class="neighbourhood-canvas" role="region" tabindex="0" aria-label="App entity diagram"><img src="ir/neighbourhood-app.svg" width="687" height="282" alt="App entity diagram"></div><p><b>entities:</b> <span>Board</span>, <span>Clock</span>, <span>Counter</span>, <span>Difficulty</span>, <span>Light</span>, <span>Tile</span>, <a href="#Todo">Todo</a></p></details><!-- /pronto:app-neighbourhood -->
 <section id="counter" data-kind="screen" data-route="/">
       <h3>Counter (/)</h3>
 <!-- pronto:neighbourhood --><figure class="pronto-neighbourhood" aria-label="Counter entity neighbourhood"><div class="neighbourhood-canvas" role="region" tabindex="0" aria-label="Counter entity diagram"><img src="ir/neighbourhood-counter.svg" width="189" height="106" alt="Counter entity diagram"></div><figcaption><b>entities:</b> <span>Counter</span></figcaption></figure><!-- /pronto:neighbourhood -->
@@ -106,6 +106,17 @@
         <figcaption>[Easy] Medium Hard</figcaption>
       </figure>
       <script type="application/json" data-kind="paths" data-of="difficulty">{"pick": {"states": ["populated", "populated"], "accepts": ["accept-difficulty"]}}</script>
+    </section>
+
+    <section id="cascade" data-kind="screen" data-route="/cascade">
+      <h3>Cascade (/cascade)</h3>
+<!-- pronto:neighbourhood --><figure class="pronto-neighbourhood" aria-label="Cascade entity neighbourhood"><div class="neighbourhood-canvas" role="region" tabindex="0" aria-label="Cascade entity diagram"><img src="ir/neighbourhood-cascade.svg" width="266" height="142" alt="Cascade entity diagram"></div><figcaption><b>entities:</b> <span>Tile</span></figcaption></figure><!-- /pronto:neighbourhood -->
+      <p>Each tile's <code>state</code> belongs to a chart nested in its item and to nothing else. A fold over the list writes <code>want</code> on the hidden tiles an open blank tile touches, and each tile's chart opens itself on that fact through an <code>always</code> arrow, so the cascade crosses rows while every move of <code>state</code> stays an arrow <code>check machines</code> walks.</p>
+      <figure id="cascade-populated" data-kind="state" data-of="cascade" data-state="populated">
+        <svg viewBox="0 0 120 60" width="120" height="60" role="img" aria-label="Four by four tiles, the top-left corner open"><rect x="1" y="1" width="118" height="58" fill="none" stroke="currentColor"/><text x="60" y="34" text-anchor="middle" font-size="9">[ ][ ][ ][#]</text></svg>
+        <figcaption>Four by four tiles, the top-left corner open</figcaption>
+      </figure>
+      <script type="application/json" data-kind="paths" data-of="cascade">{"open": {"states": ["populated", "populated"], "accepts": ["accept-cascade"]}}</script>
     </section>
 
   <h2>Decisions</h2>

@@ -51,6 +51,18 @@
     <xhtml:link rel="alternate" hreflang="x-default" href="{{$o}}/timer"/>
   </url>
   <url>
+    <loc>{{$o}}/cascade</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="{{$o}}/cascade"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="{{$o}}/pt-br/cascade"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="{{$o}}/cascade"/>
+  </url>
+  <url>
+    <loc>{{$o}}/pt-br/cascade</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="{{$o}}/cascade"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="{{$o}}/pt-br/cascade"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="{{$o}}/cascade"/>
+  </url>
+  <url>
     <loc>{{$o}}/difficulty</loc>
     <xhtml:link rel="alternate" hreflang="en" href="{{$o}}/difficulty"/>
     <xhtml:link rel="alternate" hreflang="pt-BR" href="{{$o}}/pt-br/difficulty"/>

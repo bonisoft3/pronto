@@ -23,6 +23,12 @@
     <p>A hands-on reference application demonstrating Pronto’s reactive forms, statecharts, optimistic mutations, and zero-effect screen bindings in a single self-contained catalog. <a href="#initial-brief">Latest product brief ↓</a></p>
   </header>
 <main>
+  <article id="cascade">
+    <time datetime="2026-12-02">2026-12-02 · Cascade screen</time>
+    <h2>A chart per row, and a cascade that never moves state from a handler</h2>
+    <p>Before: every chart here sat on a singleton row, so an app with many rows each in a few states (a minesweeper's cells) moved that state from a reduce, where no walk could reach its transitions and only hand-written tests covered them.</p>
+    <p>After: <code>/cascade</code> nests a chart in each tile's item, closed over that tile's row; the chart alone writes <code>state</code>. A fold over the list writes <code>want</code> on the hidden tiles an open blank tile touches, and the tile's <code>always</code> arrow opens it, so opening the corner spreads ring by ring. <code>check machines</code> fires every arrow of the tile's chart.</p>
+  </article>
   <article id="difficulty">
     <time datetime="2026-11-29">2026-11-29 · Difficulty screen</time>
     <h2>A pressed button is derived, not stored</h2>

@@ -684,6 +684,192 @@
       "uniques": [],
       "validations": {}
     },
+    "Tile": {
+      "name": "Tile",
+      "ir": "Tile",
+      "table": "tile",
+      "id": "0xe156229e40292054",
+      "fields": [
+        {
+          "name": "id",
+          "ordinal": 1,
+          "retired": false,
+          "type": "string",
+          "pk": true,
+          "required": true,
+          "cel": "this.matches('^r[0-3]c[0-3]$')"
+        },
+        {
+          "name": "state",
+          "ordinal": 2,
+          "retired": false,
+          "type": "string",
+          "pk": false,
+          "required": true,
+          "cel": "this in ['hidden', 'flagged', 'open']"
+        },
+        {
+          "name": "blank",
+          "ordinal": 3,
+          "retired": false,
+          "type": "string",
+          "pk": false,
+          "required": true,
+          "cel": "this in ['no', 'yes']"
+        },
+        {
+          "name": "want",
+          "ordinal": 4,
+          "retired": false,
+          "type": "string",
+          "pk": false,
+          "required": true,
+          "cel": "this in ['no', 'yes']"
+        }
+      ],
+      "seed": [
+        {
+          "id": "r0c0",
+          "state": "hidden",
+          "blank": "yes",
+          "want": "no"
+        },
+        {
+          "id": "r0c1",
+          "state": "hidden",
+          "blank": "yes",
+          "want": "no"
+        },
+        {
+          "id": "r0c2",
+          "state": "hidden",
+          "blank": "yes",
+          "want": "no"
+        },
+        {
+          "id": "r0c3",
+          "state": "hidden",
+          "blank": "no",
+          "want": "no"
+        },
+        {
+          "id": "r1c0",
+          "state": "hidden",
+          "blank": "yes",
+          "want": "no"
+        },
+        {
+          "id": "r1c1",
+          "state": "hidden",
+          "blank": "yes",
+          "want": "no"
+        },
+        {
+          "id": "r1c2",
+          "state": "hidden",
+          "blank": "no",
+          "want": "no"
+        },
+        {
+          "id": "r1c3",
+          "state": "hidden",
+          "blank": "no",
+          "want": "no"
+        },
+        {
+          "id": "r2c0",
+          "state": "hidden",
+          "blank": "yes",
+          "want": "no"
+        },
+        {
+          "id": "r2c1",
+          "state": "hidden",
+          "blank": "no",
+          "want": "no"
+        },
+        {
+          "id": "r2c2",
+          "state": "hidden",
+          "blank": "no",
+          "want": "no"
+        },
+        {
+          "id": "r2c3",
+          "state": "hidden",
+          "blank": "no",
+          "want": "no"
+        },
+        {
+          "id": "r3c0",
+          "state": "hidden",
+          "blank": "no",
+          "want": "no"
+        },
+        {
+          "id": "r3c1",
+          "state": "hidden",
+          "blank": "no",
+          "want": "no"
+        },
+        {
+          "id": "r3c2",
+          "state": "hidden",
+          "blank": "no",
+          "want": "no"
+        },
+        {
+          "id": "r3c3",
+          "state": "hidden",
+          "blank": "no",
+          "want": "no"
+        }
+      ],
+      "durability": "tab",
+      "level": "ephemeral",
+      "server": false,
+      "writers": [
+        {
+          "by": "cascade",
+          "kind": "screen",
+          "ops": [
+            "reduce"
+          ]
+        },
+        {
+          "by": "Tile-state",
+          "kind": "chart",
+          "ops": [
+            "update"
+          ]
+        }
+      ],
+      "cel": {
+        "checks": {},
+        "enums": {
+          "state": [
+            "hidden",
+            "flagged",
+            "open"
+          ],
+          "blank": [
+            "no",
+            "yes"
+          ],
+          "want": [
+            "no",
+            "yes"
+          ]
+        },
+        "bounds": {
+          "id": {
+            "regex": "^r[0-3]c[0-3]$"
+          }
+        }
+      },
+      "uniques": [],
+      "validations": {}
+    },
     "Difficulty": {
       "name": "Difficulty",
       "ir": "Difficulty",

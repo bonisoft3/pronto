@@ -358,6 +358,16 @@
       "watch": true
     },
     {
+      "file": "shell/screens/cascade.html",
+      "target": "/srv/shell/screens/cascade.html",
+      "watch": true
+    },
+    {
+      "file": "shell/screens/cascade.css",
+      "target": "/srv/shell/screens/cascade.css",
+      "watch": true
+    },
+    {
       "file": "shell/screens/difficulty.html",
       "target": "/srv/shell/screens/difficulty.html",
       "watch": true
@@ -388,6 +398,11 @@
       "watch": true
     },
     {
+      "file": "shell/handlers/spread.js",
+      "target": "/srv/shell/handlers/spread.js",
+      "watch": true
+    },
+    {
       "file": "shell/handlers/tally.js",
       "target": "/srv/shell/handlers/tally.js",
       "watch": true
@@ -395,6 +410,11 @@
     {
       "file": "shell/handlers/tick.js",
       "target": "/srv/shell/handlers/tick.js",
+      "watch": true
+    },
+    {
+      "file": "shell/handlers/wanted.js",
+      "target": "/srv/shell/handlers/wanted.js",
       "watch": true
     },
     {
@@ -445,6 +465,11 @@
     {
       "file": "ir/neighbourhood-app.svg",
       "target": "/srv/docs/ir/neighbourhood-app.svg",
+      "watch": true
+    },
+    {
+      "file": "ir/neighbourhood-cascade.svg",
+      "target": "/srv/docs/ir/neighbourhood-cascade.svg",
       "watch": true
     },
     {

@@ -2,6 +2,20 @@
 package idioms
 
 code: surface: screens: {
+	cascade: {
+		reads: [
+			{table: "tile", kind: "live", nested: false, lists: [], route: "whole", clauses: [], embeds: [], orders: ["id"]},
+			{table: "tile", kind: "reads", nested: false, lists: [], route: "whole", clauses: [], embeds: [], orders: []},
+			{table: "tile", kind: "live", nested: true, lists: [0], route: "view", clauses: [{"col":"id","op":"eq"}], embeds: [], orders: []},
+		]
+		writes: [
+			{table: "tile", op: "reduce"},
+		]
+		charts: [
+			{table: "tile", field: "state", writes: []},
+		]
+		files: {handlers: ["shell/handlers/spread.js", "shell/handlers/wanted.js"], adapters: []}
+	}
 	counter: {
 		reads: [
 			{table: "counter", kind: "live", nested: false, lists: [], route: "view", clauses: [{"col":"id","op":"eq"}], embeds: [], orders: []},
@@ -79,4 +93,4 @@ if !_deriving {
 	code: meta: tests: [string]~(Id,_): accepts: _irAccepts[Id]
 }
 
-code: meta: ladder: ["ir/neighbourhood-app.svg","ir/neighbourhood-counter.svg","ir/neighbourhood-difficulty.svg","ir/neighbourhood-grid.svg","ir/neighbourhood-timer.svg","ir/neighbourhood-todo.svg"]
+code: meta: ladder: ["ir/neighbourhood-app.svg","ir/neighbourhood-cascade.svg","ir/neighbourhood-counter.svg","ir/neighbourhood-difficulty.svg","ir/neighbourhood-grid.svg","ir/neighbourhood-timer.svg","ir/neighbourhood-todo.svg"]

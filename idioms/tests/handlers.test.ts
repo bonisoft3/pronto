@@ -59,3 +59,37 @@ Deno.test("roll asks for a draw, then turns the same draw into the same face", a
   assertEquals(roll(state, { type: "click", id: "clock", from: "roll" }).then, { type: "drawn", seed: true });
   assertEquals(roll(state, { type: "drawn", seed: 3_000_000_005 }).updates, [{ op: "patch", id: "clock", row: { face: 6 } }]);
 });
+
+// The cascade board as seeded: the top-left corner (r + c <= 2) is blank.
+const tiles = () => Array.from({ length: 16 }, (_, i) => {
+  const r = Math.floor(i / 4), c = i % 4;
+  return { id: `r${r}c${c}`, state: "hidden", blank: r + c <= 2 ? "yes" : "no", want: "no" };
+});
+
+// The fold asks; it never moves `state`, which is the tile's chart's alone.
+Deno.test("spread marks the hidden tiles an open blank tile touches, and writes only want", async () => {
+  const spread = await load("spread");
+  const board = tiles().map((t) => t.id === "r0c0" ? { ...t, state: "open" } : t);
+  const { updates } = spread({ rows: { tile: board } }, { type: "mutation" });
+  assertEquals(updates.map((u) => u.id).sort(), ["r0c1", "r1c0", "r1c1"]);
+  assertEquals(updates.every((u) => Object.keys(u.row ?? {}).join() === "want" && u.row?.want === "yes"), true);
+  assertEquals(spread({ rows: { tile: tiles() } }, { type: "mutation" }).updates, []);
+});
+
+// Run the fold and each tile's `always` arrow (hidden -> open when wanted)
+// until neither writes: the fixpoint the terminal reaches one refresh at a time.
+Deno.test("opening the corner cascades to thirteen tiles and leaves a flag closed", async () => {
+  const spread = await load("spread");
+  const wanted = await load("wanted") as unknown as (s: { items: unknown[] }) => boolean;
+  let board = tiles().map((t) => t.id === "r0c0" ? { ...t, state: "open" } : t.id === "r2c2" ? { ...t, state: "flagged" } : t);
+  for (let step = 0; step < 20; step++) {
+    const { updates } = spread({ rows: { tile: board } }, { type: "mutation" });
+    board = board.map((t) => ({ ...t, ...(updates.find((u) => u.id === t.id)?.row ?? {}) }));
+    const opening = board.filter((t) => t.state === "hidden" && wanted({ items: [t] }));
+    if (updates.length === 0 && opening.length === 0) break;
+    board = board.map((t) => opening.includes(t) ? { ...t, state: "open" } : t);
+  }
+  assertEquals(board.filter((t) => t.state === "open").length, 12);
+  assertEquals(board.find((t) => t.id === "r2c2")?.state, "flagged");
+  assertEquals(board.filter((t) => t.state === "hidden").map((t) => t.id).sort(), ["r2c3", "r3c2", "r3c3"]);
+});

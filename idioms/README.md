@@ -11,6 +11,7 @@ everything else here is emitted by `generate` and is never copied or edited.
 | Todo `/todo` | **forms**: `create` mints the key, `{now}` in a hidden `data-value`, a form inside an item updates that item; `device` durability; `{msg.*}` in two locales; state as an attribute CSS draws | omnishell `docs/data.md`, `docs/lattice.md`, `docs/localization.md` |
 | Lights out `/grid` | **fold**: the row id is the datum, a CUE-computed seed, read vs heard, recompute absolutely and write differentially, total over any rows | omnishell `GUIDE.md` (rules that bite), `docs/data.md` |
 | Timer `/timer` | **machine and time**: a `data-machine` chart, `after` on the terminal's clock, a draw by `then: {seed: true}` | omnishell `docs/machines.md`, `docs/data.md` (the step after) |
+| Cascade `/cascade` | **a chart per row**: a list without a chart nests, in each item, a region of its own row (`data-filter="id=eq.{id}"`) holding a chart that alone writes `state`; a fold writes an intent column (`want`) the chart reads with an `always` arrow, so a cascade crosses rows and every move of `state` is an arrow the walk fires | omnishell `docs/machines.md` (machine or reduce, closed over the row) |
 | Difficulty `/difficulty` | **derive, don't store**: one field holds the choice; each button's `aria-pressed` is a `data-project` `eq` against its literal, never a flag per button; a form inside the item writes the field | omnishell `REFERENCE.md` (derived columns), `docs/accessibility.md` |
 
 `tests/handlers.test.ts` loads a handler file as the value it is and calls it.

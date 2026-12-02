@@ -70,6 +70,8 @@
       "shell/screens/grid.css",
       "shell/screens/timer.html",
       "shell/screens/timer.css",
+      "shell/screens/cascade.html",
+      "shell/screens/cascade.css",
       "shell/screens/difficulty.html",
       "shell/screens/difficulty.css"
     ],
@@ -188,6 +190,8 @@
           "shell/screens/grid.css",
           "shell/screens/timer.html",
           "shell/screens/timer.css",
+          "shell/screens/cascade.html",
+          "shell/screens/cascade.css",
           "shell/screens/difficulty.html",
           "shell/screens/difficulty.css"
         ],
@@ -267,6 +271,8 @@
           "shell/screens/grid.css",
           "shell/screens/timer.html",
           "shell/screens/timer.css",
+          "shell/screens/cascade.html",
+          "shell/screens/cascade.css",
           "shell/screens/difficulty.html",
           "shell/screens/difficulty.css",
           "[t]ests/**"
@@ -293,6 +299,8 @@
           "shell/screens/grid.css",
           "shell/screens/timer.html",
           "shell/screens/timer.css",
+          "shell/screens/cascade.html",
+          "shell/screens/cascade.css",
           "shell/screens/difficulty.html",
           "shell/screens/difficulty.css"
         ],

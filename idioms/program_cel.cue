@@ -90,6 +90,24 @@ code: state: entities: {
 			}
 		}
 	}
+	Tile: {
+		seed: [...{
+			id?: =~ "^r[0-3]c[0-3]$"
+			state?: ("hidden" | "flagged" | "open")
+			blank?: ("no" | "yes")
+			want?: ("no" | "yes")
+		}]
+		cel: {
+			enums: {
+				state: ["hidden","flagged","open"]
+				blank: ["no","yes"]
+				want: ["no","yes"]
+			}
+			bounds: {
+				id: {regex: "^r[0-3]c[0-3]$"}
+			}
+		}
+	}
 	Difficulty: {
 		seed: [...{
 			id?: "difficulty"

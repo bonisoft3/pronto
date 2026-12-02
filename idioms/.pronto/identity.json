@@ -99,6 +99,31 @@
       }
     }
   },
+  "0xe156229e40292054": {
+    "name": "tile",
+    "fields": {
+      "1": {
+        "name": "id",
+        "type": "string",
+        "retired": false
+      },
+      "2": {
+        "name": "state",
+        "type": "string",
+        "retired": false
+      },
+      "3": {
+        "name": "blank",
+        "type": "string",
+        "retired": false
+      },
+      "4": {
+        "name": "want",
+        "type": "string",
+        "retired": false
+      }
+    }
+  },
   "0xef7f3e652b0da231": {
     "name": "difficulty",
     "fields": {

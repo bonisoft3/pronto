@@ -1,4 +1,4 @@
-// Five screens, each the smallest working instance of the idioms a pure pronto
+// Six screens, each the smallest working instance of the idioms a pure pronto
 // app is made of. Every entity is `tab`, `device` or below: the whole app runs
 // in one browser tab, and the same rows, clicks, seed and clock replay the same
 // screens. See AGENTS.md at pronto's root for the rules these instantiate.
@@ -84,6 +84,31 @@ code: pronto.#App & {
 			]
 			seed: [{id: "clock", n: 0, run: "paused", face: 1}]
 		}
+		// A chart per row: each tile's `state` is moved by the chart nested in
+		// its item, and by nothing else. `want` is the fold's: it marks a hidden
+		// tile an open blank one touches, and the tile's chart opens itself on
+		// it, so a cascade crosses rows without a handler moving `state`.
+		Tile: {
+			id: "0xe156229e40292054"
+			table:      "tile"
+			durability: "tab"
+			fields: [
+				{ordinal: 1, name: "id", type: "string", pk: true, cel: "this.matches('^r[0-3]c[0-3]$')"},
+				{ordinal: 2, name: "state", type: "string", cel: "this in ['hidden', 'flagged', 'open']"},
+				{ordinal: 3, name: "blank", type: "string", cel: "this in ['no', 'yes']"},
+				{ordinal: 4, name: "want", type: "string", cel: "this in ['no', 'yes']"},
+			]
+			// The top-left corner is blank: opening it opens its blank tiles and
+			// every tile they touch.
+			seed: list.FlattenN([for r in list.Range(0, 4, 1) {
+				[for c in list.Range(0, 4, 1) {
+					id:    "r\(r)c\(c)"
+					state: "hidden"
+					blank: [if r+c <= 2 {"yes"}, "no"][0]
+					want:  "no"
+				}]
+			}], 1)
+		}
 		// A choice is one field. Which button is pressed the screen derives
 		// from it, so no flag per button is stored or kept in step.
 		Difficulty: {
@@ -110,6 +135,7 @@ code: pronto.#App & {
 			todo: {title: "Todo", route: "/todo", label: "nav_todo", states: ["empty", "populated"], paths: {add: {states: ["empty", "populated"], accepts: ["accept-todo"]}}}
 			grid: {title: "Lights out", route: "/grid", label: "nav_grid", states: ["populated"], paths: {press: {states: ["populated", "populated"], accepts: ["accept-grid"]}}}
 			timer: {title: "Timer", route: "/timer", label: "nav_timer", states: ["populated"], paths: {run: {states: ["populated", "populated"], accepts: ["accept-timer"]}}}
+			cascade: {title: "Cascade", route: "/cascade", label: "nav_cascade", states: ["populated"], paths: {open: {states: ["populated", "populated"], accepts: ["accept-cascade"]}}}
 			difficulty: {title: "Difficulty", route: "/difficulty", label: "nav_difficulty", states: ["populated"], paths: {pick: {states: ["populated", "populated"], accepts: ["accept-difficulty"]}}}
 		}
 		// Handlers and flows are derived from the markup that names them; declaring one
