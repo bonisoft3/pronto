@@ -6,7 +6,7 @@ import (
 	saycfg "github.com/bonisoft3/sayt:say"
 )
 
-#Version:     "1.25.0"
+#Version:     "1.26.0"
 #SaytVersion: "0.49.3"
 
 // Checkout-only modules: the compiler's test fixtures read omnishell beside
