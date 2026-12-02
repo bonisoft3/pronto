@@ -90,13 +90,18 @@ without blocking.
 When `program.cue`, `seed.cue`, `ir.html` topology (`entity`, `pipeline`,
 `hatch`), RLS, or migrations change:
 
-1. Edit `program.cue` / `seed.cue` and run `sayt generate && sayt lint`. A
+1. Choose each entity's durability for the person using the app, not for the
+   request/response habit: shared rows people write are `live` (or `offline`
+   when they must read with no signal), so writes show at once and survive a
+   dropped connection; `server` only where `llms.txt` says the code or the brief
+   forces it, with the reason in the journal.
+2. Edit `program.cue` / `seed.cue` and run `sayt generate && sayt lint`. A
    nonzero exit is a failed gate; iterate until both exit `0`. Read each
    gate's own exit: piped into `tail` or `head`, a failed gate reports `0`.
-2. Right after `sayt generate && sayt lint` are green, **launch the `architect`
+3. Right after `sayt generate && sayt lint` are green, **launch the `architect`
    seat in the background** ([review seats](references/studio-seats.md)) and
    immediately continue to Rung 3 while it reviews in parallel.
-3. Skip the `architect` seat when `program.cue`, `seed.cue`, topology, and
+4. Skip the `architect` seat when `program.cue`, `seed.cue`, topology, and
    hatches are untouched.
 
 ## 3. Rung 3 — Code / Unit (`engineer` seat in background + simplify)

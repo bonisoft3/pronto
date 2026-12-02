@@ -144,7 +144,7 @@ state: entities: {
 	Player: {
 		// Do NOT hand-author `id: "0x..."` on new entities; `write.ts` / `identity.ts mint` stamps it!
 		table:      "player"          // PostgreSQL / store table name
-		durability: "server"          // Lattice tier: tab | device | offline | server | live
+		durability: "live"            // Lattice tier: tab | device | offline | server | live
 		access:     {scope: "public"} // Required for server/live/offline; omit for tab/device
 		fields: [
 			// Do NOT hand-author `ordinal:` on new fields; keep each field a single-line `{name: "...", ...}` literal:
@@ -165,9 +165,10 @@ state: entities: {
 #### The 5 Durability Rungs & Seed Guidance:
 1. `tab`: In-memory in the single browser tab. Never reaches disk or server. Omit `access`. Ideal for UI view state, game boards, modal toggles, ephemeral filters. Supports `seed: [...]` in `program.cue`.
 2. `device`: Stored in IndexedDB in the browser. Persists across page reloads on that device, never leaves the browser. Omit `access`. **Cannot declare non-empty `seed:` in `program.cue`** (`schema.cue` enforces `if durability == "device" { seed: [] }`); for `device` singleton slots, use `data-empty-row='{...}'` in markup and `op: "put"` in handlers.
-3. `offline`: Client-first sync. Writes succeed locally immediately, background-reconcile to the cluster when online.
+3. `offline`: Client-first sync, read eagerly: the whole table is kept in the client, so it reads with no signal. Writes are the same as `live`'s (below).
 4. `server`: Canonical PostgreSQL table on the server/edge, read through PostgREST per region mount and re-read after **this client's own write to that entity** only. A row born on the server (a trigger, another client) is not seen until the region re-mounts or the page reloads; a page that must see rows it did not write declares the entity `live` instead.
 5. `live`: Server-authoritative table pushed through a sync shape. **The sync layer applies no RLS**: every row in the shape reaches every client in its scope. State only two parties may see is therefore never one row: declare two `private` rows, one in each party's scope, kept equal by SECURITY DEFINER triggers in a raw migration, and let the public table hold the settled result alone.
+*Choosing a rung, for the person using the app:* `live` and `offline` writes are optimistic: the row shows at once, waits in a durable IndexedDB outbox when the network is slow or gone, is delivered on reconnect, and reaches every other open client through the shape stream; a write the server vetoes rolls back and the region hears `refused`. A `server` write waits on every round trip, fails with no network (there is no outbox), and other clients see it only after a reload. So shared data the app's people write is `live`, or `offline` when they must also read it with no signal; their own data that stays on one device is `device`; view state is `tab`. Request/response is the familiar model, not the better one: choose `server` only where the code forces it (a `secret` field, a schedule's `emits`, two-party private rows mirrored by triggers) or the brief needs a write held until the server agrees (stock, money, a seat that two people must not both get), and write that reason in the journal. Uniqueness and CEL rules do not need `server`: rules run in the browser before the write, and the server still vetoes.
 *Diagram labels are read:* `check-facts` reads the `(word)` in an architecture-diagram node label (`Karma (server)`) as the entity's durability; write the durability there, never a remark.
 *Seed Data Placement:* Never bloat `program.cue` with large inline `seed:` arrays. When a database exists and the data is user-generated content (UGC) or operational state, favor SQL migrations (`services/database/sql/*.sql`) or runtime writes; when static CUE seed rows are needed, split them into a sibling `seed.cue` in the same package (or hold large server archives in `seed.json` via `state: seed: src: "seed.json"`).
 
