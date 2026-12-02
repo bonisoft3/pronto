@@ -26,7 +26,7 @@ in place of the page.
   second target on `browser` as `gcp` and `aws` are two on `cloud`. It is named
   for its host, as `cloudflare` is.
 - **The cluster is mecha's.** `Deno.serve` hands its requests to
-  [mecha-browser](https://github.com/bonisoft3/mecha/blob/v0.41.0/docs/browser.md)'s `createCluster`,
+  [mecha-browser](https://github.com/bonisoft3/mecha/blob/v0.42.0/docs/browser.md)'s `createCluster`,
   the fetch handler that answers `/auth/*`, `/crud/*` and `/electric/v1/shape`,
   over PGlite from `createDatabase`. The page is pages' bundle without a
   cluster, so its door is the server's: one database behind the page and every
