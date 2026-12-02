@@ -38,7 +38,7 @@ deps: {
 		default: true
 	}
 	"github.com/bonisoft3/sayt@v0": {
-		v:       "v0.49.3"
+		v:       "v0.49.4"
 		default: true
 	}
 }

@@ -7,7 +7,7 @@ import (
 )
 
 #Version:     "1.26.0"
-#SaytVersion: "0.49.3"
+#SaytVersion: "0.49.4"
 
 // Checkout-only modules: the compiler's test fixtures read omnishell beside
 // pronto, and the portable types are refreshed from the checkout's mecha
