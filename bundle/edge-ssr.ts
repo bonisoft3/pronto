@@ -155,7 +155,7 @@ ${separate ? "// The Cron Trigger pokes the object from the Worker that holds it
   await Deno.writeTextFile(path.join(out, 'src/index.ts'), `
 ${admin ? `import { adminEventReads, adminEventAuthorization } from '${fromSrc(fileURLToPath(new URL('edge-admin-events.ts', import.meta.url)))}'\n` : ''}${eventsCode.imports}import { edgeWorker } from '${fromSrc(path.join(edge, 'worker.ts'))}'
 import { edgeHints } from '${fromSrc(fileURLToPath(new URL('edge-hints.ts', import.meta.url)))}'
-import { originAssets } from '${fromSrc(fileURLToPath(new URL('edge-templates.ts', import.meta.url)))}'
+import { faviconFallback, originAssets } from '${fromSrc(fileURLToPath(new URL('edge-templates.ts', import.meta.url)))}'
 ${images ? `import { edgeImage } from '${fromSrc(fileURLToPath(new URL('edge-images.ts', import.meta.url)))}'\n` : ''}import { acceptedLanguages, IMAGE_WIDTHS, routeAt, stripProgressiveReads } from '${fromSrc(path.join(omnishell, 'interpreter/fragment.js'))}'
 import hints from './hints.json' with { type: 'json' }
 ${separate ? '' : `export { Cluster${compute ? ", ComputeCoordinator" : ""} } from './database.ts'`}
@@ -170,6 +170,10 @@ export default {
 ${separate ? '' : '  scheduled: edgeWorker.scheduled,\n'}
   async fetch(request, env, ctx) {
     if (env.ASSETS) env = { ...env, ASSETS: originAssets(env.ASSETS, ${JSON.stringify(realmDocumentsOf(cfg))}${Object.keys(subdomainRealmsOf(cfg)).length ? `, ${JSON.stringify(subdomainRealmsOf(cfg))}` : ''}) }
+    if (env.ASSETS) {
+      const icon = await faviconFallback(request, env.ASSETS)
+      if (icon) return icon
+    }
 ${images ? '    const image = await edgeImage(request, env, caches.default, ctx, IMAGE_WIDTHS)\n    if (image) return image\n' : ''}    const url = new URL(request.url)
 ${admin ? `    if (url.pathname === '/admin/events' || url.pathname === '/admin/events/object') {
       const cluster = env.CLUSTER.get(env.CLUSTER.idFromName('cluster'))

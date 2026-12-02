@@ -3,7 +3,7 @@ import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { writeEdgeAssets } from './edge-assets.ts'
 import { addressEdgeAssets } from './edge-addresses.ts'
-import { extensionless, originAssets, prepareEdgeTemplate, subdomainRealmsOf } from './edge-templates.ts'
+import { extensionless, faviconFallback, originAssets, prepareEdgeTemplate, subdomainRealmsOf } from './edge-templates.ts'
 
 const declaration = '{{- $o := placeholder "http.vars.origin" -}}'
 
@@ -113,4 +113,54 @@ Deno.test('addressed origin templates preserve their hashed bytes across hosts',
       assert.equal(await logical.text(), `${name}: ${host}/regras`)
     }
   }
+})
+
+// The container door answers /favicon.ico from the first icon the app ships
+// (assets/Caddyfile). The edge Worker did not: snapcards.fun answered 404 to
+// every page that links no icon, the generated /admin among them, though its
+// shell carries favicon.svg.
+Deno.test('/favicon.ico answers the first icon the app ships, as the door does, or 204', async () => {
+  const assets = (held: string[]) => {
+    const asked: string[] = []
+    return {
+      asked,
+      fetch(request: Request) {
+        const at = new URL(request.url).pathname
+        asked.push(at)
+        return Promise.resolve(held.includes(at) ? new Response(`icon at ${at}`, { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=31536000, immutable' } }) : new Response('not found', { status: 404 }))
+      },
+    }
+  }
+  const icon = 'https://app.example/favicon.ico'
+  const shell = assets(['/shell/favicon.svg', '/favicon.png'])
+  const served = await faviconFallback(new Request(icon), shell)
+  assert.equal(served?.status, 200)
+  assert.equal(await served?.text(), 'icon at /shell/favicon.svg')
+  assert.equal(served?.headers.get('cache-control'), 'no-cache')
+  assert.equal(served?.headers.get('content-type'), 'image/svg+xml')
+  assert.deepEqual(shell.asked, ['/favicon.ico', '/shell/favicon.ico', '/favicon.svg', '/shell/favicon.svg'])
+  const none = await faviconFallback(new Request(icon), assets([]))
+  assert.equal(none?.status, 204)
+  assert.equal(await faviconFallback(new Request('https://app.example/favicon.svg'), shell), null)
+  assert.equal(await faviconFallback(new Request(icon, { method: 'POST' }), shell), null)
+})
+
+// Review of #2721: a rebuilt request dropped If-None-Match, so an unchanged
+// icon came back in full, and a failing asset read was taken for a miss.
+Deno.test('/favicon.ico revalidates through the matching icon and surfaces a failing read', async () => {
+  const icon = 'https://app.example/favicon.ico'
+  const etagged = {
+    fetch(request: Request) {
+      const at = new URL(request.url).pathname
+      if (at !== '/shell/favicon.svg') return Promise.resolve(new Response(null, { status: 404 }))
+      return Promise.resolve(request.headers.get('if-none-match') === '"v1"' ? new Response(null, { status: 304, headers: { etag: '"v1"' } }) : new Response('svg', { headers: { etag: '"v1"' } }))
+    },
+  }
+  const revalidated = await faviconFallback(new Request(icon, { headers: { 'if-none-match': '"v1"' } }), etagged)
+  assert.equal(revalidated?.status, 304)
+  assert.equal(revalidated?.headers.get('cache-control'), 'no-cache')
+  const failing = { fetch: (request: Request) => Promise.resolve(new URL(request.url).pathname === '/favicon.ico' ? new Response(null, { status: 404 }) : new Response('asset error', { status: 500 })) }
+  const failed = await faviconFallback(new Request(icon), failing)
+  assert.equal(failed?.status, 500)
+  assert.equal(await failed?.text(), 'asset error')
 })

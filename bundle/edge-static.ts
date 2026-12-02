@@ -1,8 +1,10 @@
-import { originAssets } from './edge-templates.ts'
+import { faviconFallback, originAssets } from './edge-templates.ts'
 
 export const staticWorker = (realmDocuments: string[], subdomainRealms: Record<string, string[]> = {}) => ({
   async fetch(req: Request, env: { ASSETS: { fetch(req: Request): Promise<Response> } }): Promise<Response> {
     env = { ...env, ASSETS: originAssets(env.ASSETS, realmDocuments, subdomainRealms) }
+    const icon = await faviconFallback(req, env.ASSETS)
+    if (icon) return icon
     const path = new URL(req.url).pathname
     const res = await env.ASSETS.fetch(req)
     if (res.status === 200 && (path.startsWith('/_immutable-') || path.includes('/_immutable-'))) {

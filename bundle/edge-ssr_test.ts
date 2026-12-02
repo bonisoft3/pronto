@@ -3,7 +3,7 @@ import * as path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { writeEdgeSsr } from './edge-ssr.ts'
 import { edgeImage } from './edge-images.ts'
-import { originAssets } from './edge-templates.ts'
+import { faviconFallback, originAssets } from './edge-templates.ts'
 
 const policy = "script-src 'self'; frame-ancestors 'none'"
 
@@ -757,9 +757,9 @@ Deno.test('SSR retains native images and origin-bound assets', async () => {
       const imageImport = source.match(/^import \{ edgeImage \} from '([^']+)'$/m)
       assert.ok(imageImport)
       assert.ok((await Deno.stat(path.resolve(out, 'src', imageImport[1]))).isFile)
-      const worker = new Function('edgeImage', 'IMAGE_WIDTHS', 'originAssets', 'edgeWorker', 'acceptedLanguages', 'routeAt', 'hints', 'edgeHints', 'caches', source
+      const worker = new Function('edgeImage', 'IMAGE_WIDTHS', 'originAssets', 'faviconFallback', 'edgeWorker', 'acceptedLanguages', 'routeAt', 'hints', 'edgeHints', 'caches', source
         .replace(/^import .+$/gm, '').replace(/^export \{.+$/gm, '').replace('export default', 'return'))(
-          edgeImage, [320, 640, 960], originAssets, { fetch: () => new Response('api') }, () => [], () => null, {}, () => null,
+          edgeImage, [320, 640, 960], originAssets, faviconFallback, { fetch: () => new Response('api') }, () => [], () => null, {}, () => null,
           { default: { match: () => Promise.resolve(undefined), put: () => Promise.resolve() } },
         )
       let transforms = 0

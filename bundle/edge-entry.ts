@@ -45,7 +45,7 @@ export function clusterEntry({ out, name, mecha, omnishell, app, blobs, eventsCo
 import { edgeObject } from '${from(path.join(mecha, 'packages/mecha-edge/src/object.ts'))}'
 import { edgeWorker } from '${from(path.join(mecha, 'packages/mecha-edge/src/worker.ts'))}'
 ${needsBridge ? `import { Bridge } from '${from(path.join(mecha, 'packages/mecha-edge/src/bridge.ts'))}'\n` : ''}import { edgeHints } from '${from(path.join(here, 'edge-hints.ts'))}'
-import { originAssets } from '${from(path.join(here, 'edge-templates.ts'))}'
+import { faviconFallback, originAssets } from '${from(path.join(here, 'edge-templates.ts'))}'
 ${blobs ? `import { edgeImage } from '${from(path.join(here, 'edge-images.ts'))}'\n` : ''}import { acceptedLanguages, IMAGE_WIDTHS, routeAt } from '${from(path.join(omnishell, 'interpreter/fragment.js'))}'
 import hints from './hints.json'
 ${admin ? `import { adminEventReads, adminEventAuthorization } from '${from(path.join(here, "edge-admin-events.ts"))}'\n` : ''}${eventsCode.imports}${compute ? `import { computeCoordinator } from '${from(path.join(mecha, "packages/mecha-edge/src/compute-coordinator.ts"))}'\nexport class ComputeCoordinator extends computeCoordinator(undefined, ${JSON.stringify(compute.paged ?? [])}, ${JSON.stringify(compute.services[0].service)}) {}\n` : ''}
@@ -70,6 +70,8 @@ export default {
   scheduled: edgeWorker.scheduled,
   async fetch(req, env, ctx) {
     env = { ...env, ASSETS: originAssets(env.ASSETS, ${JSON.stringify(realmDocuments)}${subdomainArgs}) }
+    const icon = await faviconFallback(req, env.ASSETS)
+    if (icon) return icon
     const reqPath = new URL(req.url).pathname
 ${workerHatches.length ? `    if (${JSON.stringify(workerHatches.map(h => h.edge.route))}.some(route => reqPath === route || reqPath.startsWith(route + '/'))) return env.CLUSTER.get(env.CLUSTER.idFromName('cluster')).fetch(req)\n` : ''}${containerHatches.map(h => `    if (reqPath === ${JSON.stringify(h.route)} || reqPath.startsWith(${JSON.stringify(h.route + '/')})) return env.${h.binding}.get(env.${h.binding}.idFromName(${JSON.stringify(h.name)})).fetch(req)\n`).join('')}${blobs ? '    const image = await edgeImage(req, env, caches.default, ctx, IMAGE_WIDTHS)\n    if (image) return image\n' : ''}
 ${shell.presenter ? `    // A presenter's module import of this origin is answered by a static

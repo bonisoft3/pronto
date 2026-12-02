@@ -38,6 +38,27 @@ export function subdomainRealmsOf(shell: { units?: Record<string, { isolation?: 
   return out
 }
 
+/** The door's /favicon.ico (assets/Caddyfile): the first icon the app ships,
+ * revalidated with the browser's own validators, or 204 so an unsolicited
+ * probe logs no 404. A miss is a 404; any other failure is the answer. */
+const FAVICONS = ['/favicon.ico', '/shell/favicon.ico', '/favicon.svg', '/shell/favicon.svg', '/favicon.png', '/shell/favicon.png']
+export async function faviconFallback(request: Request, assets: Assets): Promise<Response | null> {
+  const url = new URL(request.url)
+  if (url.pathname !== '/favicon.ico' || (request.method !== 'GET' && request.method !== 'HEAD')) return null
+  for (const candidate of FAVICONS) {
+    const response = await assets.fetch(new Request(new URL(candidate, url), request))
+    if (response.status === 404) {
+      await response.body?.cancel()
+      continue
+    }
+    if (response.status !== 200 && response.status !== 304) return response
+    const served = new Response(response.body, response)
+    served.headers.set('cache-control', 'no-cache')
+    return served
+  }
+  return new Response(null, { status: 204 })
+}
+
 /** These templates vary only with the deployment's origin, so their file
  * validators remain valid, as they do behind the container's Caddy door. */
 export function originAssets(assets: Assets, realmDocuments: string[] = [], subdomainRealms: Record<string, string[]> = {}): Assets {
