@@ -219,9 +219,9 @@ say:
           # A declared token role from Hydra's client credentials through the
           # door and PostgREST; Hydra is identity/hydra's tool, as signin's.
           - do: "mise -C identity/hydra x -- sh -c 'export HYDRA_BIN=$(command -v hydra); cd ../.. && deno test --no-config --allow-read --allow-write --allow-env --allow-net --allow-run=docker,cue,hydra token-roles.integration.test.ts'"
-      # Needs libraries/mecha/packages/pglite-workerd/dist. Runs locally:
-      # edge-compute's native DuckDB build does not reproduce its manifest
-      # hashes on CI's runners.
+      # Needs libraries/mecha/packages/pglite-workerd/dist for the reader/SSR
+      # tests; edge-compute_test.ts and edge-compute.integration.test.ts run in
+      # CI's duckdb-workerd job.
       edge-compute:
         platform: cloudflare
         priority: -1

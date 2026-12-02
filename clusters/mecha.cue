@@ -264,6 +264,7 @@ published: impl.#Published & {
 	compute:          "bonitao/mecha-compute:0.42.0@sha256:9cb09b64080960c0c313c2ecee703d4ea386e9a72b8eb5ae9c4ff68e7d786d13"
 	conduit:          "bonitao/mecha-conduit:0.42.0@sha256:a6b2b7abbbd5ee91950dcf1cc84e5c919d91b888383c0958a3bbf6d054029ed9"
 	database:         "bonitao/mecha-database:0.42.0@sha256:7aa1ae87e3d9a3a25308255c25595a49d922ccf4b524e1cdf766fb65696eda42"
+	"duckdb-workerd": "bonitao/mecha-duckdb-workerd:0.42.0@sha256:b008336d0bf52e43913f00f1dc3e47275ebb0d502b86ae564db6c7aa4ba33c62"
 	extensions:       "bonitao/mecha-extensions:0.42.0@sha256:2b691abb92b3c6d3b42614e545c651e1f9e94294a0201b5f3bc25112f875b067"
 	mesh:             "bonitao/mecha-mesh:0.42.0@sha256:741e59654afdbf1e90005fca733db281e341815230c74b319a6dd72e4ebeecd4"
 	"pglite-workerd": "bonitao/mecha-pglite-workerd:0.42.0@sha256:427c0de60f6d76ff2b06d387c689467b7697b35dcbc84e978b4dbf9af9e2a249"

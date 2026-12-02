@@ -111,7 +111,7 @@ export class Queries {
   open(paged){
     if(this.mode!==null&&this.mode!==paged)throw new Error('query object mode differs');
     this.mode=paged;
-    return this.ready??=this.ctx.blockConcurrencyWhile(()=>createDuckDB(this.env.ASSETS,paged
+    return this.ready??=this.ctx.blockConcurrencyWhile(()=>createDuckDB(paged
       ?{storage:this.ctx.storage.sql,memoryLimit:'32MB',maxDatabaseBytes:4*1024**3,maxTemporaryBytes:1024**3}
       :{memoryLimit:'80MB'}));
   }
@@ -169,7 +169,6 @@ export default {fetch(request,env){return env.COMPUTATIONS.get(env.COMPUTATIONS.
   }
   const queryConfig = {
     ...common,
-    assets: { directory: './duckdb/assets', binding: 'ASSETS', run_worker_first: true },
     durable_objects: { bindings: [{ name: 'QUERIES', class_name: 'Queries' }] },
     migrations: [{ tag: 'v1', new_sqlite_classes: ['Queries'] }],
   }
