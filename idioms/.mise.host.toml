@@ -21,7 +21,7 @@ postgres-3e889cd904bd = 'github:theseus-rs/postgresql-binaries'
 
 [tools]
 'github:ConduitIO/conduit' = 'v0.20.4'
-'github:F1bonacc1/process-compose' = 'v1.122.0'
+'github:F1bonacc1/process-compose' = 'v1.124.0'
 'github:axllent/mailpit' = 'v1.32.0'
 'github:conduitio-labs/conduit-connector-http' = 'v0.4.0'
 'github:dapr/dapr' = 'v1.16.1'

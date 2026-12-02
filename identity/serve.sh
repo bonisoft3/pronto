@@ -44,5 +44,5 @@ case "$(uname -s)-$(uname -m)" in
 	*) echo "identity/serve.sh: no Hydra release for $(uname -sm)" >&2; exit 2 ;;
 esac
 cd "$here/hydra"
-exec mise x "github:ory/hydra[asset_pattern=hydra_*-$asset.tar.gz]@26.2.0" deno@2.5.0 github:f1bonacc1/process-compose@1.122.0 -- \
+exec mise x "github:ory/hydra[asset_pattern=hydra_*-$asset.tar.gz]@26.2.0" deno@2.5.0 github:f1bonacc1/process-compose@1.124.0 -- \
 	process-compose --no-server -t=false -f process-compose.yaml up

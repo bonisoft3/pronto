@@ -49,7 +49,7 @@ import (
 #Toolchain: {
 	...
 	tools:     {"github:bonisoft3/bayt": "0.75.0", ...}
-	hostTools: {"github:F1bonacc1/process-compose": "v1.122.0", ...}
+	hostTools: {"github:F1bonacc1/process-compose": "v1.124.0", ...}
 	say: say: {
 		...
 
@@ -597,12 +597,12 @@ import (
 	_processComposeAdd: [{
 		platforms: {
 			amd64: {
-				url:      "https://github.com/F1bonacc1/process-compose/releases/download/v1.122.0/process-compose_linux_amd64.tar.gz"
-				checksum: "sha256:9b6dbc38324c0b0481f1cd1dd828ffdc78117129ec797678f4bf8c4023311281"
+				url:      "https://github.com/F1bonacc1/process-compose/releases/download/v1.124.0/process-compose_linux_amd64.tar.gz"
+				checksum: "sha256:487ce011d5324b4578d3ec1860aaa1dd3a95bd4b2b433e03791f73a23d215fd3"
 			}
 			arm64: {
-				url:      "https://github.com/F1bonacc1/process-compose/releases/download/v1.122.0/process-compose_linux_arm64.tar.gz"
-				checksum: "sha256:52fa7d5a2d5e0db470faec5976204fc215ed7e3d13689e930cf522becfb63778"
+				url:      "https://github.com/F1bonacc1/process-compose/releases/download/v1.124.0/process-compose_linux_arm64.tar.gz"
+				checksum: "sha256:98e02400a05d1da74a6506a4ffb2682b1205b18f02ecfbfdea1005f9389fc52d"
 			}
 		}
 		dest:   "/usr/local/bin/process-compose"
