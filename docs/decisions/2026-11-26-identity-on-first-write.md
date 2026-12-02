@@ -1,6 +1,10 @@
 # Identity on the first owned write
 
-Status: proposed. The behavior in [[../identity]] remains the implemented contract.
+Status: Slice A (subjectless public reads across CRUD, Electric, and SSR) and
+lazy mint-on-first-write are built. Transactional guest provisioning inside the
+first owned Postgres write (Option 2: pgroll/PostgREST boundary validated in a
+spike) is deferred pending Slice B. The behavior in [[../identity]] describes
+the implemented contract.
 
 ## Problem and boundary
 
@@ -97,18 +101,27 @@ A crawler that deliberately submits a valid allowed mutation may still create an
 account. This change removes read-triggered provisioning; it is not bot detection
 or permission to weaken mutation admission and abuse controls.
 
-## Sequence and open decisions
+## Sequence and status
 
-First spike subjectless public reads across CRUD, Electric and SSR. Then make
-browser boot and SSR startup use that path, and move guest provisioning behind
-the existing write/session machine. Prove atomic first-write admission before
-claiming the stronger no-orphan guarantee; a separate mint-before-write rollout
-would be an explicitly weaker intermediate stage. Finally migrate directory
-classification and cover every release target, including edge and native hosts.
+Slice A (subjectless public reads across CRUD, Electric and SSR) and lazy
+mint-on-first-write are implemented:
 
-Existing guest accounts with work remain valid. The Golaberto cleanup is an
-operator-authorized incident repair, not a general account-retention policy.
-Old clients calling `/auth/guest` need an explicit compatibility window and
-upgrade/refusal behavior; silently retaining unrestricted provisioning forever
-would preserve the original problem. Rendering and planner work need no new
-invalidation algorithm for this change.
+- Pronto emits `<table>_anon_select` policies on `public` entities when
+  `capabilities.auth.required` is false and grants `anon` `SELECT` only (with
+  application forward migrations carrying `anon` read policies and revoking
+  `anon` DML on existing databases).
+- Mecha serves public CRUD reads, public Electric shapes and SSR public snapshots
+  under `anon` when unauthenticated while returning `401`/`403` for non-public
+  tables, invalid tokens, and unauthenticated writes.
+- Omnishell boots and renders on the server in visitor mode (`session === null`,
+  zero `POST /auth/guest` calls at startup or page load) and mints a guest
+  lazily via `ensureWriteSession()` on the first remote write, upload, mutating
+  `/crud` fetch, or passkey registration; ad clicks persist in `sessionStorage`
+  and consent/attribution RPCs flush before the triggering write proceeds.
+
+Atomic provisioning inside the first owned mutation transaction (Slice B —
+eliminating orphan guests when a first remote write is rejected by Postgres RLS
+or constraints) and directory classification migration remain deferred.
+Old clients calling `/auth/guest` still receive guest sessions during the lazy
+mint-on-first-write stage. Rendering and planner work need no new invalidation
+algorithm for this change.

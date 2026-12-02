@@ -59,24 +59,24 @@ Deno.test("a served app without declared auth has anon, app_user and service, wh
     assertEquals(a.schemaGrants, [{ to: ["anon", "app_user", "service"], privileges: ["USAGE"] }, { to: ["electric"], privileges: ["USAGE"] }]);
     assertEquals(a.tableGrants, [{ to: ["app_user", "service"], privileges: dml }, { to: ["electric"], privileges: ["SELECT"] }]);
     assertEquals(a.defaultPrivileges, a.tableGrants);
-    assertEquals(a.publishedGrants, [{ to: ["anon"], privileges: dml }]);
+    assertEquals(a.publishedGrants, [{ to: ["anon"], privileges: ["SELECT"] }]);
   }
 });
 
-Deno.test("auth adds app_user, and anon may connect but is granted no table by 002, only by 008 once something is synced", async () => {
+Deno.test("auth adds app_user, and anon may connect and select once synced without write grants", async () => {
   const program = readProgram();
   const a = await access(program);
   assertEquals(a.order, ["anon", "app_user", "service", "electric", "authenticator"]);
   assertEquals(a.roles.authenticator.memberOf, ["anon", "app_user", "service"]);
   assertEquals(a.schemaGrants[0], { to: ["anon", "app_user", "service"], privileges: ["USAGE"] });
   assertEquals(a.tableGrants[0], { to: ["app_user", "service"], privileges: dml });
-  assertEquals(a.publishedGrants, [{ to: ["anon"], privileges: dml }]);
+  assertEquals(a.publishedGrants, [{ to: ["anon"], privileges: ["SELECT"] }]);
   const files = await emitFiles(program);
   assertEquals(sql(files, "002_grants"), `GRANT USAGE ON SCHEMA public TO anon, app_user, service;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO app_user, service;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO app_user, service;
 `);
-  assertStringIncludes(sql(files, "008_publication"), "-- tier: any\nGRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon;\n");
+  assertStringIncludes(sql(files, "008_publication"), "-- tier: any\nGRANT SELECT ON ALL TABLES IN SCHEMA public TO anon;\n");
 });
 
 Deno.test("a declared token role is guarded, held to the client's bounds and reachable by authenticator", async () => {
@@ -247,4 +247,23 @@ Deno.test("checked provisioning needs a server tier", async () => {
   assertStringIncludes(refused.stderr, "provisioning: checked needs the app's database, and the app has no server tier");
   // A served app is never refused for this one.
   assertNotMatch((await whole(checked(anonOnly()))).stderr, /provisioning: checked/);
+});
+
+Deno.test("006_policies grants anon SELECT only on scope public when auth.required is false", async () => {
+  const scoped = (required: boolean) =>
+    paymentProgram({
+      entity: `
+      Catalog: {table: "catalog", durability: "server", access: {scope: "public"}, fields: [{name: "id", type: "uuid", pk: true}]}
+      Secret: {table: "secret", durability: "server", access: {scope: "private", owner: "owner"}, fields: [{name: "id", type: "uuid", pk: true}, {name: "owner", type: "uuid"}]}`,
+    })
+      .replace(`table: "payment"\n        durability: "server"`, `table: "payment"\n        durability: "server"\n        access: {scope: "public", write: true}`)
+      .replace("capabilities: {hatches: {},", `capabilities: {auth: {required: ${required}, service: "/auth"}, hatches: {},`);
+
+  const anonPolicies = sql(await emitFiles(scoped(false)), "006_policies");
+  assertStringIncludes(anonPolicies, "CREATE POLICY catalog_anon_select ON catalog FOR SELECT TO anon USING (true);");
+  assertStringIncludes(anonPolicies, "CREATE POLICY payment_anon_select ON payment FOR SELECT TO anon USING (true);");
+  assertNotMatch(anonPolicies, /secret_anon_select|app_user_anon_select/);
+
+  const gatedPolicies = sql(await emitFiles(scoped(true)), "006_policies");
+  assertNotMatch(gatedPolicies, /TO anon/);
 });

@@ -1905,6 +1905,7 @@ _sqlType: {
 
 	e:            {access: #Access, ...}
 	entities:     _ // parent lookup for folder scope
+	authRequired: *false | bool
 	_t:           P.e.table
 	_isShared:    (#isShared & {a: P.e.access}).out
 	_underShared: bool
@@ -2155,6 +2156,9 @@ _sqlType: {
 		_write: ({write: *false | bool | "update", ...} & P.e.access).write
 		_appUser: list.Concat([
 			[(#policy & {name: "\(P._t)_app_user_select", table: P._t, rest: "FOR SELECT TO app_user USING (true)"}).out],
+			[if !P.authRequired {
+				(#policy & {name: "\(P._t)_anon_select", table: P._t, rest: "FOR SELECT TO anon USING (true)"}).out
+			}],
 			[if P._write == true || P._write == "update" {
 				(#policy & {name: "\(P._t)_app_user_write", table: P._t, rest: "FOR ALL TO app_user USING (true) WITH CHECK (true)"}).out
 			}],
@@ -2445,7 +2449,7 @@ _sqlType: {
 		schemaGrants:      [{to: visible, privileges: ["USAGE"]}, if M._serverOn {to: ["electric"], privileges: ["USAGE"]}]
 		tableGrants:       [{to: granted, privileges: dml}, if M._serverOn {to: ["electric"], privileges: ["SELECT"]}]
 		defaultPrivileges: [{to: granted, privileges: dml}, if M._serverOn {to: ["electric"], privileges: ["SELECT"]}]
-		publishedGrants:   [if len(M._baseTables) > 0 {to: ["anon"], privileges: dml}]
+		publishedGrants:   [if len(M._baseTables) > 0 {to: ["anon"], privileges: [if M._authOn {["SELECT"]}, dml][0]}]
 	}
 }
 
@@ -3927,9 +3931,9 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		if len([for r in M.raw if r.name == "004_types.sql" {r}]) == 0 {"services/database/migrations/004_types.sql"},
 		// A live baseline keeps the tables it applied; a later column is a migration's.
 		if len([for r in M.raw if r.name == "005_create_tables.sql" {r}]) == 0 {"services/database/migrations/005_create_tables.sql"},
-		if len(M.accessed) > 0 {"services/database/migrations/006_policies.sql"},
+		if len(M.accessed) > 0 if len([for r in M.raw if r.name == "006_policies.sql" {r}]) == 0 {"services/database/migrations/006_policies.sql"},
 		"services/database/migrations/007_txid.sql",
-		"services/database/migrations/008_publication.sql",
+		if len([for r in M.raw if r.name == "008_publication.sql" {r}]) == 0 {"services/database/migrations/008_publication.sql"},
 		if M.code.state.functions != _|_ if len([for r in M.raw if r.name == "009_functions.sql" {r}]) == 0 {"services/database/migrations/009_functions.sql"},
 		if len(M._validatedTables) > 0 {"services/database/migrations/009_validations.sql"},
 		if len(M.machines) > 0 if len([for r in M.raw if r.name == M._steps.machines {r}]) == 0 {"services/database/migrations/\(M._steps.machines)"},
@@ -3957,8 +3961,10 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	let L = self
 	code!: _
 	// mecha's rule for the change feed (#Cluster's capabilities.capture).
-	_capture: len(L.code.state.pipelines)+len(L.code.state.computations)+len(L.code.state.schedules) > 0
-	_pub:     "\(strings.Replace(L.code.meta.name, "-", "_", -1))_cdc"
+	_capture:     len(L.code.state.pipelines)+len(L.code.state.computations)+len(L.code.state.schedules) > 0
+	_authOn:      (#serverOn & {servers: [for _, e in L.code.state.entities {e.server}], auth: L.code.capabilities.auth != _|_}).out || len([for _, e in L.code.state.entities if e.access != _|_ {e}]) > 0
+	_authRequired: [if L.code.capabilities.auth != _|_ {L.code.capabilities.auth.required}, false][0]
+	_pub:         "\(strings.Replace(L.code.meta.name, "-", "_", -1))_cdc"
 	_effects: [if L.code.state.effects != _|_ {L.code.state.effects}, {}][0]
 	// A database that ran an entity's migration refuses changed text, so once
 	// it is released the app declares it, its bytes kept, and the emitter
@@ -3993,7 +3999,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			[(#tableSql & {"e": e, columns: L.code._machineColumns, entities: L.code.state.entities}).out],
 			[if e.indexes != _|_ {strings.Join((#indexSql & {"e": e}).out, "\n")}],
 			[for u in e.uniques {"CREATE UNIQUE INDEX IF NOT EXISTS \(u.name) ON \(e.table) (\(strings.Join(u.cols, ", ")));"}],
-			[if e.access != _|_ {(#policySql & {"e": e, entities: L.code.state.entities}).out}],
+			[if e.access != _|_ {(#policySql & {"e": e, entities: L.code.state.entities, authRequired: L._authRequired}).out}],
 			["""
 				DROP TRIGGER IF EXISTS restamp_txid ON \(e.table);
 				CREATE TRIGGER restamp_txid BEFORE UPDATE ON \(e.table)
@@ -4001,7 +4007,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				"""],
 			["-- tier: container\n" + [if !list.Contains((#offFeed & {code: L.code}).out, e.table) {(#publication & {name: L._pub, tables: [e.table]}).out + [if L._capture {"\n" + (#txnMarker & {pub: L._pub, tables: [e.table]}).out}, ""][0] + "\n"}, ""][0] +
 				(#publication & {name: "electric_publication_default", tables: [e.table]}).out + "\nALTER TABLE \(e.table) REPLICA IDENTITY FULL;\n-- tier: any"],
-			["GRANT SELECT, INSERT, UPDATE, DELETE ON \(e.table) TO anon;"],
+			[[if L._authOn {"GRANT SELECT ON \(e.table) TO anon;"}, "GRANT SELECT, INSERT, UPDATE, DELETE ON \(e.table) TO anon;"][0]],
 			[if e.server if (#behaved & {"e": e}).out {(#fieldBehaviorSql & {"e": e, columns: L.code._machineColumns}).out}],
 			[for m in machines {(#mechaMachineSql & {machine: m, entities: L.code.state.entities, effects: L._effects, signals: [if L.code.state.signals != _|_ {L.code.state.signals}, {}][0], runtime: false}).out}],
 		]), "\n\n") + "\n"
@@ -6757,59 +6763,61 @@ _pgrollDir: "services/database/pgroll"
 				// the schedule tables, which anon never reaches, are its.
 				text: (#grantsSql & {access: E._access, schemas: !E._checked}).requested
 			}
-			"services/database/migrations/008_publication.sql": {
-				format: "sql"
-				// Runs after 005_create_tables: FOR TABLE fails on missing tables
-				// and initdb aborts on the first error. The explicit list limits CDC
-				// to application entities; Conduit's tables setting does not filter
-				// logrepl events.
-				// publish_generated_columns = stored: Electric sets REPLICA IDENTITY
-				// FULL, and a publication excluding generated columns from a FULL
-				// identity refuses UPDATE/DELETE (42P10). Slots belong to consumers,
-				// created on first connect.
-				// REPLICA IDENTITY FULL is declared here, not inherited. Under the
-				// DEFAULT identity a DELETE replicates only the primary key, so a
-				// pipeline keyed on any other column reads its own key as empty and
-				// cannot recount the group the row left — the count freezes at its
-				// last value and a junk sink row keyed on "" accumulates beside it.
-				// Electric sets FULL on the tables it syncs, which made this work by
-				// accident on any cluster it had already reached and fail on a fresh
-				// one until it did; delete-to-zero must not depend on that.
-				// An app whose entities all live in the browser (tab, device) has no
-				// crud table at all, and `FOR TABLE` with an empty list is a syntax
-				// error that aborts initdb — so the publication is emitted only when
-				// there is something to publish.
-				// The publications and the replica identity need a WAL reader, so
-				// they go inside the fence (libraries/mecha/docs/browser.md#the-fence).
-				_wal: #Tier & "container"
-				// Marked only where the feed runs: with nothing reading the WAL,
-				// a marker is a write per statement for nobody.
-				_marker: [if E.cluster.capabilities.capture {"\n" + (#txnMarker & {pub: E._pub, tables: E._cdcBaseTables}).out}, ""][0]
-				text: [
-					if len(E._baseTables) > 0 {
-						"""
-							\([if len(E._cdcBaseTables) > 0 {"-- tier: \(_wal)\n" + (#publication & {name: E._pub, tables: E._cdcBaseTables}).out + _marker + "\n-- tier: any"}, "-- No authoritative source entity: nothing for the bus to read."][0])
-
-							-- Electric's own publication, declared rather than left to it.
-							-- ELECTRIC_MANUAL_TABLE_PUBLISHING makes it validate this instead of
-							-- building one, which is what lets its role hold only REPLICATION and
-							-- SELECT: creating a publication needs CREATE on the database, and
-							-- adding a table to one needs ownership of that table. A sync service
-							-- that owns the app's tables can drop them.
-							-- tier: \(_wal)
-							\((#publication & {name: "electric_publication_default", tables: E._baseTables}).out)
-
-							\(strings.Join([for t in E._baseTables {"ALTER TABLE \(t) REPLICA IDENTITY FULL;"}], "\n"))
-							-- tier: any
-							\(strings.TrimSuffix((#grantsSql & {access: E._access}).published, "\n"))
-
+			if len([for r in E._raw if r.name == "008_publication.sql" {r}]) == 0 {
+				"services/database/migrations/008_publication.sql": {
+					format: "sql"
+					// Runs after 005_create_tables: FOR TABLE fails on missing tables
+					// and initdb aborts on the first error. The explicit list limits CDC
+					// to application entities; Conduit's tables setting does not filter
+					// logrepl events.
+					// publish_generated_columns = stored: Electric sets REPLICA IDENTITY
+					// FULL, and a publication excluding generated columns from a FULL
+					// identity refuses UPDATE/DELETE (42P10). Slots belong to consumers,
+					// created on first connect.
+					// REPLICA IDENTITY FULL is declared here, not inherited. Under the
+					// DEFAULT identity a DELETE replicates only the primary key, so a
+					// pipeline keyed on any other column reads its own key as empty and
+					// cannot recount the group the row left — the count freezes at its
+					// last value and a junk sink row keyed on "" accumulates beside it.
+					// Electric sets FULL on the tables it syncs, which made this work by
+					// accident on any cluster it had already reached and fail on a fresh
+					// one until it did; delete-to-zero must not depend on that.
+					// An app whose entities all live in the browser (tab, device) has no
+					// crud table at all, and `FOR TABLE` with an empty list is a syntax
+					// error that aborts initdb — so the publication is emitted only when
+					// there is something to publish.
+					// The publications and the replica identity need a WAL reader, so
+					// they go inside the fence (libraries/mecha/docs/browser.md#the-fence).
+					_wal: #Tier & "container"
+					// Marked only where the feed runs: with nothing reading the WAL,
+					// a marker is a write per statement for nobody.
+					_marker: [if E.cluster.capabilities.capture {"\n" + (#txnMarker & {pub: E._pub, tables: E._cdcBaseTables}).out}, ""][0]
+					text: [
+						if len(E._baseTables) > 0 {
 							"""
-					},
-					"""
-						-- No synced entity: nothing to publish, nothing to grant.
+								\([if len(E._cdcBaseTables) > 0 {"-- tier: \(_wal)\n" + (#publication & {name: E._pub, tables: E._cdcBaseTables}).out + _marker + "\n-- tier: any"}, "-- No authoritative source entity: nothing for the bus to read."][0])
 
-						""",
-				][0]
+								-- Electric's own publication, declared rather than left to it.
+								-- ELECTRIC_MANUAL_TABLE_PUBLISHING makes it validate this instead of
+								-- building one, which is what lets its role hold only REPLICATION and
+								-- SELECT: creating a publication needs CREATE on the database, and
+								-- adding a table to one needs ownership of that table. A sync service
+								-- that owns the app's tables can drop them.
+								-- tier: \(_wal)
+								\((#publication & {name: "electric_publication_default", tables: E._baseTables}).out)
+
+								\(strings.Join([for t in E._baseTables {"ALTER TABLE \(t) REPLICA IDENTITY FULL;"}], "\n"))
+								-- tier: any
+								\(strings.TrimSuffix((#grantsSql & {access: E._access}).published, "\n"))
+
+								"""
+						},
+						"""
+							-- No synced entity: nothing to publish, nothing to grant.
+
+							""",
+					][0]
+				}
 			}
 			// Tables, their indexes and their composite uniques in one step. A
 			// unique index belongs to the transaction that creates its table:
@@ -6839,11 +6847,11 @@ _pgrollDir: "services/database/pgroll"
 					]), "\n\n") + "\n"
 				}
 			}
-			if len(E._accessed) > 0 {
+			if len(E._accessed) > 0 if len([for r in E._raw if r.name == "006_policies.sql" {r}]) == 0 {
 				"services/database/migrations/006_policies.sql": {
 					format: "sql"
 					text: strings.Join([for ent in E._entities if ent.access != _|_ if E._appMigrations.held[ent.name] != _|_ {
-						(#policySql & {e: ent, entities: E.code.state.entities}).out
+						(#policySql & {e: ent, entities: E.code.state.entities, authRequired: [if E.code.capabilities.auth != _|_ {E.code.capabilities.auth.required}, false][0]}).out
 					}], "\n\n") + "\n"
 				}
 			}

@@ -39,7 +39,7 @@ Deno.test("an entity outside the baseline leaves the baseline's bytes alone and 
     "CREATE TRIGGER restamp_txid BEFORE UPDATE ON receipt",
     "CREATE PUBLICATION electric_publication_default FOR TABLE receipt;",
     "ALTER TABLE receipt REPLICA IDENTITY FULL;",
-    "GRANT SELECT, INSERT, UPDATE, DELETE ON receipt TO anon;",
+    "GRANT SELECT ON receipt TO anon;",
   ]) assertStringIncludes(up.stdout, part);
   // The publications need a WAL reader, which the edge has not.
   assert(up.stdout.indexOf("-- tier: container") < up.stdout.indexOf("CREATE PUBLICATION"));
@@ -94,6 +94,15 @@ Deno.test("a released later entity keeps its applied migration, and moves on onl
   const again = await cue(["export", "-", "-e", "_cluster.state.pgroll", "--out", "json"],
     program(moved + `\n          {name: "memo", type: "string", required: false},`, kept + carrying + acknowledged));
   assertEquals(again.success, false, "a change past the acknowledged one");
+});
+
+Deno.test("rawMigrations can override 006_policies.sql and 008_publication.sql for retained baselines", async () => {
+  const program = paymentProgram({
+    entity: `Catalog: {table: "catalog", durability: "server", access: {scope: "public"}, fields: [{name: "id", type: "uuid", pk: true}]}`,
+  }) + `\napp: state: rawMigrations: [{name: "006_policies.sql", src: "pinned/006.sql"}, {name: "008_publication.sql", src: "pinned/008.sql"}]\n`;
+  const files = await emitFiles(program) as Record<string, unknown>;
+  assertEquals(files["services/database/migrations/006_policies.sql"], { format: "sql", src: "pinned/006.sql" });
+  assertEquals(files["services/database/migrations/008_publication.sql"], { format: "sql", src: "pinned/008.sql" });
 });
 
 // A live database that ran migrations past `after` refuses a later entity named

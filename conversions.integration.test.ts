@@ -220,7 +220,7 @@ Deno.test({ name: "declared conversions are claimed once per destination and del
       ('${thirteen}', 'pending', 10, 'ivy', 'ivy@example.com', 100, '${r13}'), ('${fourteen}', 'pending', 10, 'gus', E' Jane.Doe+shop@GMail.com\\t', 100, '${r14}'),
       ('${fifteen}', 'pending', 10, 'kim', '  ', 100, '${r15}'), ('${sixteen}', 'pending', 10, 'lou', '+x@gmail.com', 100, '${r16}');`);
     // The writer is an API role, which may not read the telemetry tables.
-    const write = (id: string, status: string) => must(`BEGIN; SET LOCAL ROLE anon; UPDATE payment SET status = '${status}' WHERE id = '${id}'; COMMIT;`);
+    const write = (id: string, status: string) => must(`BEGIN; SET LOCAL ROLE app_user; UPDATE payment SET status = '${status}' WHERE id = '${id}'; COMMIT;`);
     const claims = async () => (await must(`SELECT key FROM airlock.external_effect_ledger ORDER BY key`)).split("\n").filter(Boolean);
 
     let conversion = "";
@@ -267,16 +267,28 @@ Deno.test({ name: "declared conversions are claimed once per destination and del
     });
 
     await t.step("no API role reads, writes, changes or removes a Conversion row", async () => {
-      // An app with sign-in grants app_user what it grants anon.
+      // An app with sign-in grants app_user table DML, leaving RLS to block it,
+      // while anon holds SELECT alone so writes fail at table privileges too.
       await must(`GRANT SELECT, INSERT, UPDATE, DELETE ON conversion TO app_user`);
       for (const role of ["anon", "app_user"]) {
         const as = (sql: string) => psql(`BEGIN; SET LOCAL ROLE ${role}; ${sql}; COMMIT;`);
         const forged = await as(`INSERT INTO conversion (id, name, key, person, amount, currency, minor, at) VALUES (gen_random_uuid(), 'print_paid', 'forged', 'ana', 1, 'BRL', true, now())`);
         assertEquals(forged.ok, false);
-        assertMatch(forged.err, /row-level security/);
+        assertMatch(forged.err, role === "anon" ? /permission denied/ : /row-level security/);
         assertEquals((await as(`SELECT count(*) FROM conversion`)).out, "0");
-        assertEquals((await as(`WITH u AS (UPDATE conversion SET email_meta = 'x' RETURNING 1) SELECT count(*) FROM u`)).out, "0");
-        assertEquals((await as(`WITH d AS (DELETE FROM conversion RETURNING 1) SELECT count(*) FROM d`)).out, "0");
+        if (role === "anon") {
+          for (const dml of [
+            `UPDATE conversion SET email_meta = 'x'`,
+            `DELETE FROM conversion`,
+          ]) {
+            const refused = await as(dml);
+            assertEquals(refused.ok, false);
+            assertMatch(refused.err, /permission denied/);
+          }
+        } else {
+          assertEquals((await as(`WITH u AS (UPDATE conversion SET email_meta = 'x' RETURNING 1) SELECT count(*) FROM u`)).out, "0");
+          assertEquals((await as(`WITH d AS (DELETE FROM conversion RETURNING 1) SELECT count(*) FROM d`)).out, "0");
+        }
       }
       assertEquals(await must(`SELECT count(*) || ',' || bool_and(email_meta = '${await hex("ana@example.com")}') FROM conversion`), "1,true");
       assertEquals(await claims(), [`conversion-google-ads:${conversion}`, `conversion-meta:${conversion}`]);
@@ -286,12 +298,12 @@ Deno.test({ name: "declared conversions are claimed once per destination and del
       // The first holds the key's lock uncommitted; the second waits on it,
       // then finds the first's row.
       const first = run("docker", ["exec", "-i", container, "psql", "-qtAX", "-v", "ON_ERROR_STOP=1", "-U", "postgres"],
-        `BEGIN; SET LOCAL ROLE anon; UPDATE payment SET status = 'placed' WHERE id = '${three}'; SELECT pg_sleep(2); COMMIT;`);
+        `BEGIN; SET LOCAL ROLE app_user; UPDATE payment SET status = 'placed' WHERE id = '${three}'; SELECT pg_sleep(2); COMMIT;`);
       for (let i = 0; (await must(`SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'PgSleep'`)) !== "1"; i++) {
         if (i > 200) throw new Error("the first write never held its lock");
         await new Promise((r) => setTimeout(r, 25));
       }
-      const second = psql(`BEGIN; SET LOCAL ROLE anon; UPDATE payment SET status = 'placed' WHERE id = '${four}'; COMMIT;`);
+      const second = psql(`BEGIN; SET LOCAL ROLE app_user; UPDATE payment SET status = 'placed' WHERE id = '${four}'; COMMIT;`);
       for (let i = 0; (await must(`SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'`)) !== "1"; i++) {
         if (i > 200) throw new Error("the second write never waited on the key's lock");
         await new Promise((r) => setTimeout(r, 25));

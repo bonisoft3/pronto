@@ -19,15 +19,16 @@ One account per browser. Three postures, one control at the nav's end:
 | **Guest** | "Guest" (Visitante), "This device", an open lock | "Signed in as guest" over "Keep it with" the same ways, then Sign out |
 | **Person** | their name, the provider's address or "Passkey", a closed lock | their page, Rename, Sign out |
 
-- **A guest** is minted on the first visit of an app that keeps tables, and
-  shown once it writes — a favourite, a card — or at once when Sign in is
-  tapped on a device nobody signed in on: it asks nothing. Signing out of a
-  guest forgets it and its work. The cluster of an app that keeps server
-  rows runs the auth service that mints it whether or not the program
-  declares `capabilities.auth`: the block configures the terminal's sign-in,
-  not whether the service runs. The service keeps every account, a guest's
-  too, in the program's own `app_user` table, so a served program declares
-  that entity.
+- **A guest** is minted lazily on the first remote write (or passkey
+  registration on an unregistered device) of an app that keeps tables without
+  `auth.required: true`, and shown once it writes — a favourite, a card;
+  passive reading and server-side rendering stay subjectless (`anon`) with no
+  `app_user` row inserted. Signing out of a guest forgets it and returns to
+  visitor mode. The cluster of an app that keeps server rows runs the auth
+  service that mints it whether or not the program declares `capabilities.auth`:
+  the block configures the terminal's sign-in, not whether the service runs. The
+  service keeps every account, a guest's too, in the program's own `app_user`
+  table, so a served program declares that entity.
 - **Passkey** opens onto the accounts this device signed in to, as faces (the
   most recent first, as many as the panel holds), and one field. A face asks
   for its own passkey alone, so no browser list opens. The field holds the

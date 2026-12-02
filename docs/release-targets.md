@@ -698,8 +698,8 @@ credential such as `CLOUDFLARE_API_TOKEN` is the release's own, not the app's.
 `sayt release@docker` packages the container tier into a single-container
 appliance image running under process-compose: PostgreSQL 18, PostgREST (`crud`),
 Caddy as reverse proxy and static asset server, Deno running the app's `auth`
-service (the auth plane, on wherever the data plane is, since a reader of
-server rows holds the guest session it mints), and, when the program declares
+service (the auth plane, on wherever the data plane is, since writes and private
+reads hold the session it mints), and, when the program declares
 them, the program's forward migrations, the airlock with its daprd, the change
 feed, RisingWave with `compute`, and the ticker with its clock.
 
