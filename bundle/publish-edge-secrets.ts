@@ -6,7 +6,6 @@ export function validateJwtMode(keepJwtSecret: boolean, reset: boolean, temporar
 
 export async function keptJwtSecrets(
   config: string,
-  importToken: string,
   runWrangler: (args: string[]) => Promise<string>,
 ): Promise<Record<string, string>> {
   const listing: unknown = JSON.parse(await runWrangler(['secret', 'list', '--config', config]))
@@ -16,7 +15,35 @@ export async function keptJwtSecrets(
     throw new Error(`${config}: --keep-jwt-secret requires an existing JWT_SECRET secret_text binding`)
   }
   // Pinned Wrangler retains unspecified secret bindings in the deployed version.
-  return { IMPORT_TOKEN: importToken }
+  return {}
+}
+
+/** The operator's own Cloudflare login and the account it releases into: the
+ * Worker admits /import/* for that account's administrators (mecha's
+ * docs/decisions/2026-12-01-cloudflare-operator-imports.md). */
+export async function operatorCredential(
+  runWrangler: (args: string[]) => Promise<string>,
+  chosen: string | undefined,
+): Promise<{ token: string; account: string }> {
+  const { token } = JSON.parse(await runWrangler(['auth', 'token', '--json'])) as { token?: string }
+  if (!token) throw new Error('wrangler auth token named no token: run `wrangler login`')
+  const { accounts = [] } = JSON.parse(await runWrangler(['whoami', '--json'])) as { accounts?: { id: string }[] }
+  const ids = accounts.map((a) => a.id)
+  if (chosen) {
+    if (!ids.includes(chosen)) throw new Error(`CLOUDFLARE_ACCOUNT_ID ${chosen} is not among this login's accounts: ${ids.join(', ')}`)
+    return { token, account: chosen }
+  }
+  if (ids.length !== 1) throw new Error(`this login reaches ${ids.length} accounts (${ids.join(', ')}): set CLOUDFLARE_ACCOUNT_ID`)
+  return { token, account: ids[0] }
+}
+
+/** A deploy keeps the secrets it does not name: the per-release IMPORT_TOKEN
+ * of earlier releases goes once the account decides who imports. */
+export async function dropImportToken(config: string, runWrangler: (args: string[]) => Promise<string>): Promise<boolean> {
+  const listing = JSON.parse(await runWrangler(['secret', 'list', '--config', config])) as { name: string }[]
+  if (!listing.some((secret) => secret.name === 'IMPORT_TOKEN')) return false
+  await runWrangler(['secret', 'delete', 'IMPORT_TOKEN', '--config', config])
+  return true
 }
 
 /** The key groups the selected routes read, for the AI settings this publish

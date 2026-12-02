@@ -3,7 +3,8 @@ import { hatchEnvironment, refuseMissingHatchSecrets } from './edge-hatches.ts'
 // Makes an edge release live: deploys <out> (edge.ts's) with the wrangler
 // mecha's pglite-workerd pins, its secrets in the same version, and loads the
 // data directory into its object. JWT_SECRET is set once, since every session
-// is signed with it; IMPORT_TOKEN is new at every publish and lives only here.
+// is signed with it. /import/* is reached as the operator's own Cloudflare
+// login, which the Worker checks against its account (operatorCredential).
 // Secrets put after a deploy are a version of their own, which a request in
 // between does not see. The load resumes a partial one and leaves a complete
 // directory, live data, alone, unless --reset replaces it: the object answers
@@ -31,7 +32,7 @@ import { SEED_TYPES } from './edge-blobs.ts'
 import { releaseEvents } from './edge-events.ts'
 import { builtRelease, deployedRelease, holdIceServers, releasedIceServers, settledRelease } from './edge-ice.ts'
 import { migrateKeptDirectory, previousDeployment, rollbackRefusedMigration } from './publish-edge-state.ts'
-import { keptJwtSecrets, missingDispatcherSecrets, releaseRefusals, selectedRouteKeys, validateJwtMode } from './publish-edge-secrets.ts'
+import { dropImportToken, keptJwtSecrets, operatorCredential, missingDispatcherSecrets, releaseRefusals, selectedRouteKeys, validateJwtMode } from './publish-edge-secrets.ts'
 import { prepareStorage } from './publish-edge-storage.ts'
 import { releaseJwtSecret } from './edge-jwt.ts'
 import { releaseSealKey } from './edge-seal.ts'
@@ -188,19 +189,20 @@ if (!settings.durable_objects) {
   Deno.exit(0)
 }
 
-const token = random()
 if (temporary.length) fail('Cluster releases require a Cloudflare account to preserve deployed secrets')
+const { token, account } = await operatorCredential(runWrangler, Deno.env.get('CLOUDFLARE_ACCOUNT_ID'))
+const operator = ['--var', `CLOUDFLARE_ACCOUNT_ID:${account}`]
 const previous = await previousVersion(authConfig)
 const authSettings = JSON.parse(await Deno.readTextFile(authConfig))
 await requireLocalCluster({ config: authConfig, name: authSettings.name, previous, wrangler: runWrangler })
 const jwtSecret = keepJwtSecret
-  ? (await keptJwtSecrets(authConfig, token, runWrangler), undefined)
+  ? (await keptJwtSecrets(authConfig, runWrangler), undefined)
   : await releaseJwtSecret({ secret: Deno.env.get('JWT_SECRET'), config: authConfig, previous, wrangler: runWrangler, random })
 const oidcSecrets: Record<string, string> = {}
 for (const [k, v] of Object.entries(Deno.env.toObject())) {
   if (/^OIDC_[A-Z0-9_]+$/.test(k) && v.trim()) oidcSecrets[k] = v
 }
-const secrets: Record<string, string> = { ...oidcSecrets, ...await hatchEnvironment(out, name => Deno.env.get(name)), IMPORT_TOKEN: token, ...(jwtSecret ? { JWT_SECRET: jwtSecret } : {}) }
+const secrets: Record<string, string> = { ...oidcSecrets, ...await hatchEnvironment(out, name => Deno.env.get(name)), ...(jwtSecret ? { JWT_SECRET: jwtSecret } : {}) }
 const turnId = Deno.env.get('CLOUDFLARE_TURN_KEY_ID')
 const turnToken = Deno.env.get('CLOUDFLARE_TURN_KEY_TOKEN')
 if (Boolean(turnId) !== Boolean(turnToken)) fail('Configure both Cloudflare TURN credentials together')
@@ -328,11 +330,13 @@ try {
   if (ssr) {
     console.log(await deploy(path.join(archive, 'renderer.jsonc'), '--durable-objects-code-update-mode', 'immediate'))
     if (authConfig !== config) {
-      console.log(await deploy(authConfig, '--secrets-file', secretsFile, '--durable-objects-code-update-mode', 'immediate'))
+      console.log(await deploy(authConfig, '--secrets-file', secretsFile, ...operator, '--durable-objects-code-update-mode', 'immediate'))
+      await dropImportToken(authConfig, runWrangler)
     }
   }
   // The object restarts on the new code rather than at its next idle.
-  deployedText = await deploy(config, '--secrets-file', secretsFile, '--durable-objects-code-update-mode', 'immediate')
+  deployedText = await deploy(config, '--secrets-file', secretsFile, ...operator, '--durable-objects-code-update-mode', 'immediate')
+  await dropImportToken(config, runWrangler)
 } finally {
   await Deno.remove(secretsDir, { recursive: true })
 }

@@ -72,7 +72,7 @@ export function validateHatches(hatches: EdgeHatchSpec[]) {
   const routes = new Set<string>()
   const bindings = new Set<string>()
   const attributes = new Map<string, string>()
-  const reserved = new Set(['CLUSTER', 'ASSETS', 'CF_VERSION_METADATA', 'IMPORT_TOKEN', 'JWT_SECRET', 'CLOUDFLARE_TURN_KEY_ID', 'CLOUDFLARE_TURN_KEY_TOKEN', 'RASTER'])
+  const reserved = new Set(['CLUSTER', 'ASSETS', 'CF_VERSION_METADATA', 'CLOUDFLARE_ACCOUNT_ID', 'IMPORT_TOKEN', 'JWT_SECRET', 'CLOUDFLARE_TURN_KEY_ID', 'CLOUDFLARE_TURN_KEY_TOKEN', 'RASTER'])
   const containerNames = new Map<string, string>()
   for (const hatch of hatches) {
     if (!isContainerHatch(hatch)) continue

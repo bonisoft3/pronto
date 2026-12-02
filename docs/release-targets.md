@@ -513,9 +513,11 @@ the data directory in `pgdata/`; and a Worker in `src/index.ts` exporting
 [mecha's edge cluster](https://github.com/bonisoft3/mecha/blob/v0.42.0/packages/mecha-edge/README.md)
 as its one Durable Object, over the shell's tables. `publish` runs
 [`publish-edge.ts`](../bundle/publish-edge.ts): `wrangler deploy` at the
-version pglite-workerd's `mise.toml` pins, with `JWT_SECRET` (once) and a new
-`IMPORT_TOKEN` in the same version, then the data directory loaded into the
-object. The first cluster deployment provisions `JWT_SECRET` in Cloudflare,
+version pglite-workerd's `mise.toml` pins, with `JWT_SECRET` (once) and the
+account as `CLOUDFLARE_ACCOUNT_ID` in the same version, then the data directory
+loaded into the object as the operator's own `wrangler login`, which the Worker
+admits for the account's administrators
+([decision](https://github.com/bonisoft3/mecha/blob/v0.42.0/docs/decisions/2026-12-01-cloudflare-operator-imports.md)). The first cluster deployment provisions `JWT_SECRET` in Cloudflare,
 using an explicit environment value or generating one. Subsequent deployments
 verify the stored secret and leave it unchanged, even if the environment has an
 older key. Local signing-key files are not read or written. An existing Worker
