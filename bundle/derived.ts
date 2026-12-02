@@ -193,7 +193,7 @@ async function run(cmd: string, args: string[], cwd: string): Promise<Run> {
   return { ok: out.success, stdout: new TextDecoder().decode(out.stdout), stderr: new TextDecoder().decode(out.stderr) }
 }
 
-type Service = { command?: string[] | string; depends_on?: Record<string, unknown>; environment?: Record<string, string>; build?: { context?: string; additional_contexts?: Record<string, string> }; develop?: { watch?: { path: string; target?: string }[] }; networks?: Record<string, { aliases?: string[] } | null> }
+type Service = { command?: string[] | string; depends_on?: Record<string, unknown>; volumes_from?: string[]; environment?: Record<string, string>; build?: { context?: string; additional_contexts?: Record<string, string> }; develop?: { watch?: { path: string; target?: string }[] }; networks?: Record<string, { aliases?: string[] } | null> }
 
 type Compose = { services: Record<string, Service>; [key: string]: unknown }
 
@@ -206,6 +206,7 @@ export function snapshotCompose(model: Compose): Compose {
   const hasComputations = Object.entries(snapshot.services).some(([name, service]) => name.endsWith('-compute') && Boolean(service.environment?.COMPUTATIONS))
   for (const [name, service] of Object.entries(snapshot.services)) {
     for (const dependency of dropped) if (service.depends_on) delete service.depends_on[dependency]
+    if (service.volumes_from) service.volumes_from = service.volumes_from.filter((source) => !dropped.includes(source.split(':')[0]))
     for (const [context, source] of Object.entries(service.build?.additional_contexts ?? {})) {
       if (dropped.some((name) => source === `service:${name}`)) delete service.build!.additional_contexts![context]
     }

@@ -851,3 +851,18 @@ Deno.test('a bundled page carries its realm units inlined beside the boot, its a
     await Deno.remove(app, { recursive: true })
   }
 })
+
+// Snapcards' acceptance check mounts the lake's volume (volumes_from), and the
+// snapshot drops the lake: an entry left behind made compose refuse the whole
+// project, "depends on undefined service", and every release with it.
+Deno.test('a dropped service leaves no volumes_from behind', () => {
+  const result = snapshotCompose({
+    services: {
+      'snapcards-lake': { environment: {} },
+      'snapcards-check-acceptance': { volumes_from: ['snapcards-lake:ro', 'snapcards-database'] },
+      'snapcards-database': { environment: { POSTGRES_DB: 'snapcards' } },
+    },
+  })
+  assert.equal(result.services['snapcards-lake'], undefined)
+  assert.deepEqual(result.services['snapcards-check-acceptance'].volumes_from, ['snapcards-database'])
+})
