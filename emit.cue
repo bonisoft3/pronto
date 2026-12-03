@@ -2375,6 +2375,9 @@ _sqlType: {
 	// Rights 008_publication.sql gives the tables it publishes, once there are
 	// any: the sync of an entity reaches them as a request does.
 	publishedGrants: [...#accessGrant]
+	// Whether a role that replicates may get rds_replication in place of
+	// REPLICATION (state.database, #rdsReplication).
+	managed: bool
 }
 
 // The access model of a program, computed from its code alone so that the
@@ -2402,7 +2405,8 @@ _sqlType: {
 	// Whether the database's owner provisions it (state.provisioning).
 	_checked: [if M.code.state.provisioning != _|_ if M.code.state.provisioning == "checked" {true}, false][0]
 	out: #access & {
-		schema: "public"
+		schema:  "public"
+		managed: [if M.code.state.database != _|_ {M.code.state.database == "managed"}, false][0]
 		let base = list.Concat([["anon"], [if M._authOn {"app_user"}, if M._serviceOn {"service"}], [if M._serverOn {"electric"}]])
 		order: list.Concat([base, M._declaredRoles, ["authenticator"]])
 		for r in base if r != "electric" {
@@ -2464,8 +2468,28 @@ _sqlType: {
 	}
 }
 
-// A role's seven attributes as CREATE ROLE and ALTER ROLE spell them, always
-// all of them: the check compares them all, so its fix sets them all.
+// REPLICATION takes a superuser or a role that holds it, and a managed
+// Postgres gives neither (Amazon RDS and Aurora: "Only roles with the
+// REPLICATION attribute may change the REPLICATION attribute"); there the
+// provider's role, rds_replication, grants what logical replication needs.
+// The statements for each, chosen where they run.
+#rdsReplication: {
+	managed: [...string]
+	otherwise: string
+	out:       """
+		DO $$ BEGIN
+		  IF NOT (SELECT rolsuper OR rolreplication FROM pg_roles WHERE rolname = current_user)
+		    AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rds_replication') THEN
+		\(strings.Join([for m in managed {"    \(m)\n"}], ""))  ELSE
+		    \(otherwise)
+		  END IF;
+		END $$;
+
+		"""
+}
+
+// A role's seven attributes as CREATE ROLE spells them, always all of them: a
+// role created is the model's whole.
 #roleAttrs: {
 	role: #accessRole
 	out: strings.Join([
@@ -2512,8 +2536,17 @@ _sqlType: {
 		a:      access.roles[r]
 		sql:    (#roleName & {role: r, declared: a.declared}).out
 		attrs:  (#roleAttrs & {role: a}).out
-		create: "CREATE ROLE \(sql) WITH \(attrs);"
-		alter:  "ALTER ROLE \(sql) WITH \(attrs);"
+		// A role that replicates, on a managed Postgres, is created as the owner
+		// who runs it can (#rdsReplication).
+		let plain = "CREATE ROLE \(sql) WITH \(attrs);"
+		alter: "ALTER ROLE \(sql) WITH \(attrs);"
+		create: [if a.replication if access.managed {strings.TrimSuffix((#rdsReplication & {
+			managed: [
+				"CREATE ROLE \(sql) WITH \((#roleAttrs & {role: {for k, v in a if k != "replication" {(k): v}, replication: false}}).out);",
+				"GRANT rds_replication TO \(sql);",
+			]
+			otherwise: plain
+		}).out, "\n")}, plain][0]
 	}]
 	_edges: [for r in access.order for m in access.roles[r].memberOf {member: r, role: m}]
 	edges: [for i, x in R._edges {
@@ -2561,11 +2594,19 @@ _sqlType: {
 	let sname = (#sqlLit & {v: access.schema}).out
 	let names = "ARRAY[\(strings.Join([for r in access.order {(#sqlLit & {v: r}).out}], ", "))]::text[]"
 
+	// A replicating role's rds_replication, which a managed Postgres gives in
+	// place of REPLICATION (state.database).
+	let rdsMember = [if access.managed {"\n        AND NOT (pg_get_userbyid(m.roleid)::text = 'rds_replication' AND pg_get_userbyid(m.member)::text = ANY (\(replicating)))"}, ""][0]
+	let replicating = "ARRAY[\(strings.Join([for r in access.order if access.roles[r].replication {(#sqlLit & {v: r}).out}], ", "))]::text[]"
 	// Membership in authenticator also reaches the roles that it can SET.
 	let privileged = "ARRAY[\(strings.Join([for r in access.order if access.roles[r].bypassrls || access.roles[r].replication || access.roles[r].kind == "authenticator" {(#sqlLit & {v: r}).out}], ", "))]::text[]"
 	let roleTable = (#valuesOr & {
-		cols:   list.Concat([[{name: "ord", type: "int"}, {name: "name", type: "text"}], [for b in ["login", "inherit", "superuser", "createrole", "createdb", "bypassrls", "replication"] {name: b, type: "boolean"}], [{name: "create_fix", type: "text"}, {name: "alter_fix", type: "text"}]])
-		"rows": [for r in rows.roles {(#sqlRow & {vs: [r.ord, r.name, r.a.login, r.a.inherit, r.a.superuser, r.a.createrole, r.a.createdb, r.a.bypassrls, r.a.replication, r.create, r.alter]}).out}]
+		cols: list.Concat([[{name: "ord", type: "int"}, {name: "name", type: "text"}], [for b in ["login", "inherit", "superuser", "createrole", "createdb", "bypassrls", "replication"] {name: b, type: "boolean"}], [
+			if access.managed {{name: "role_sql", type: "text"}},
+			{name: "create_fix", type: "text"},
+			if !access.managed {{name: "alter_fix", type: "text"}},
+		]])
+		"rows": [for r in rows.roles {(#sqlRow & {vs: list.Concat([[r.ord, r.name, r.a.login, r.a.inherit, r.a.superuser, r.a.createrole, r.a.createdb, r.a.bypassrls, r.a.replication], [if access.managed {r.sql}, r.create, if !access.managed {r.alter}]])}).out}]
 	}).out
 	let edgeTable = (#valuesOr & {
 		cols:   [{name: "ord", type: "int"}, {name: "member", type: "text"}, {name: "role", type: "text"}, {name: "inherit", type: "boolean"}, {name: "fix", type: "text"}]
@@ -2584,12 +2625,39 @@ _sqlType: {
 		"rows": [for x in rows.schema {(#sqlRow & {vs: [x.ord, x.role, x.privilege, x.fix]}).out}]
 	}).out
 	let phases = [
-		"""
+		// On a managed Postgres (state.database), a fix alters only what differs:
+		// ALTER ROLE refuses an owner who lacks an attribute it names, even
+		// unchanged (its owner lacks SUPERUSER, CREATEDB and REPLICATION), and
+		// rds_replication, where it exists, stands for REPLICATION. Elsewhere the
+		// check is the one databases have applied, byte for byte.
+		[if access.managed {
+			"""
+				SELECT 1 AS phase, e.ord, CASE
+				        WHEN r.oid IS NULL THEN e.create_fix
+				        ELSE concat_ws(' ',
+				          CASE WHEN d.attrs <> '' THEN format('ALTER ROLE %s WITH %s;', e.role_sql, d.attrs) END,
+				          CASE WHEN e.replication AND NOT x.replicates AND rds.oid IS NOT NULL THEN format('GRANT rds_replication TO %s;', e.role_sql) END)
+				      END AS fix
+				      FROM \(roleTable) LEFT JOIN pg_roles r ON r.rolname = e.name
+				      LEFT JOIN pg_roles rds ON rds.rolname = 'rds_replication'
+				      CROSS JOIN LATERAL (SELECT r.rolreplication OR (e.replication AND EXISTS (SELECT FROM pg_auth_members m WHERE m.member = r.oid AND m.roleid = rds.oid)) AS replicates) x
+				      CROSS JOIN LATERAL (SELECT concat_ws(' ',
+				        CASE WHEN r.rolcanlogin <> e.login THEN CASE WHEN e.login THEN 'LOGIN' ELSE 'NOLOGIN' END END,
+				        CASE WHEN r.rolinherit <> e.inherit THEN CASE WHEN e.inherit THEN 'INHERIT' ELSE 'NOINHERIT' END END,
+				        CASE WHEN r.rolsuper <> e.superuser THEN CASE WHEN e.superuser THEN 'SUPERUSER' ELSE 'NOSUPERUSER' END END,
+				        CASE WHEN r.rolcreaterole <> e.createrole THEN CASE WHEN e.createrole THEN 'CREATEROLE' ELSE 'NOCREATEROLE' END END,
+				        CASE WHEN r.rolcreatedb <> e.createdb THEN CASE WHEN e.createdb THEN 'CREATEDB' ELSE 'NOCREATEDB' END END,
+				        CASE WHEN r.rolbypassrls <> e.bypassrls THEN CASE WHEN e.bypassrls THEN 'BYPASSRLS' ELSE 'NOBYPASSRLS' END END,
+				        CASE WHEN x.replicates <> e.replication AND NOT (e.replication AND rds.oid IS NOT NULL) THEN CASE WHEN e.replication THEN 'REPLICATION' ELSE 'NOREPLICATION' END END) AS attrs) d
+				      WHERE r.oid IS NULL OR ROW(r.rolcanlogin, r.rolinherit, r.rolsuper, r.rolcreaterole, r.rolcreatedb, r.rolbypassrls, x.replicates)
+				        IS DISTINCT FROM ROW(e.login, e.inherit, e.superuser, e.createrole, e.createdb, e.bypassrls, e.replication)
+				"""
+		}, """
 			SELECT 1 AS phase, e.ord, CASE WHEN r.oid IS NULL THEN e.create_fix ELSE e.alter_fix END AS fix
 			      FROM \(roleTable) LEFT JOIN pg_roles r ON r.rolname = e.name
 			      WHERE r.oid IS NULL OR ROW(r.rolcanlogin, r.rolinherit, r.rolsuper, r.rolcreaterole, r.rolcreatedb, r.rolbypassrls, r.rolreplication)
 			        IS DISTINCT FROM ROW(e.login, e.inherit, e.superuser, e.createrole, e.createdb, e.bypassrls, e.replication)
-			""",
+			"""][0],
 		"""
 			SELECT 2, 0, format('ALTER DATABASE %I OWNER TO %I;', current_database(), current_user)
 			      FROM pg_database WHERE datname = current_database() AND pg_get_userbyid(datdba)::text = ANY (\(names))
@@ -2623,8 +2691,15 @@ _sqlType: {
 			                      WHERE d.datname = current_database() AND owner.oid = m.member AND owner.rolcreaterole)
 			          AND EXISTS (SELECT FROM pg_roles grantor WHERE grantor.oid = m.grantor AND grantor.rolsuper)
 			        )
-			        AND NOT EXISTS (SELECT FROM \(pairTable) WHERE e.member = pg_get_userbyid(m.member)::text AND e.role = pg_get_userbyid(m.roleid)::text)
+			        AND NOT EXISTS (SELECT FROM \(pairTable) WHERE e.member = pg_get_userbyid(m.member)::text AND e.role = pg_get_userbyid(m.roleid)::text)\(rdsMember)
 			""",
+		// A replicating role's rds_replication carries no admin option; revoking
+		// that alone keeps its replication.
+		if access.managed {"""
+			SELECT 4, 1, format('REVOKE ADMIN OPTION FOR rds_replication FROM %I GRANTED BY %I;', pg_get_userbyid(m.member), pg_get_userbyid(m.grantor))
+			      FROM pg_auth_members m
+			      WHERE pg_get_userbyid(m.roleid)::text = 'rds_replication' AND pg_get_userbyid(m.member)::text = ANY (\(replicating)) AND m.admin_option
+			"""},
 		"""
 			SELECT 5, e.ord, e.fix FROM \(settingTable)
 			      WHERE (SELECT substr(c, length(e.key) + 2) FROM pg_db_role_setting s, unnest(s.setconfig) c
@@ -6732,7 +6807,13 @@ _pgrollDir: "services/database/pgroll"
 				// No password: the deployment's secret sets it (mecha's
 				// #RolePasswordsStep), and a schema that set one would
 				// overwrite it whenever it ran.
-				_bypass: [for r in _a.order if _a.roles[r].kind != "authenticator" if _attrs[r] != "" {"\nALTER ROLE \((#roleName & {role: r, declared: _a.roles[r].declared}).out) \(_attrs[r]);\n"}]
+				_bypass: [for r in _a.order if _a.roles[r].kind != "authenticator" if _attrs[r] != "" {
+					let n = (#roleName & {role: r, declared: _a.roles[r].declared}).out
+					let rest = strings.Join([if _a.roles[r].bypassrls {"BYPASSRLS"}, if _a.roles[r].login {"LOGIN"}], " ")
+					[if _a.roles[r].replication if _a.managed {
+						"\n" + (#rdsReplication & {managed: [if rest != "" {"ALTER ROLE \(n) \(rest);"}, "GRANT rds_replication TO \(n);"], otherwise: "ALTER ROLE \(n) \(_attrs[r]);"}).out
+					}, "\nALTER ROLE \(n) \(_attrs[r]);\n"][0]
+				}]
 
 				// The innermost timeouts of a request (plugins/pronto/resilience), per token role.
 				_timeouts: [for r in _a.order if len(_a.roles[r].settings) > 0 {

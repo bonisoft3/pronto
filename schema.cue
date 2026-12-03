@@ -2253,6 +2253,12 @@ import (
 		// which every release then checks before its migrations ("checked"),
 		// refusing any difference with the statements that fix it.
 		provisioning?:      "generated" | "checked"
+		// Whether the database may be a managed Postgres (Amazon RDS, Aurora),
+		// whose admin can give no role REPLICATION: a role that replicates gets
+		// the provider's rds_replication there instead (docs/access.md). Asked
+		// for, never assumed: it rewrites 001_roles.sql, which a database that
+		// applied it refuses changed.
+		database?: "managed"
 		_rawMigrationNames: [if rawMigrations != _|_ for migration in rawMigrations {migration.name}] & list.UniqueItems()
 		// Where the framework's own steps run, for an app whose steps already
 		// hold their default digits (#steps). The program writes each step's

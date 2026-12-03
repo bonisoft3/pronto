@@ -1215,7 +1215,10 @@ import (
 				// reads the schema already waits on, over the migrate image's files.
 				let _pgroll = B.cluster.surface.schema.pgroll
 				let _requiredTables = [if len(B.cluster.state.schedules) > 0 {"schedule"}, ""][0]
-				let _db = "postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@database:5432/${POSTGRES_DB:-\(B.meta.app)}"
+				// process-compose expands ${VAR} in its files as it loads them, before
+				// the YAML: a secret there (a quote in a password) breaks the file, so the
+				// commands expand theirs in the shell ($$), and the admin URL is the one
+				// appliance-entrypoint.sh encodes.
 				let _ready = {period_seconds: 1, timeout_seconds: 5, failure_threshold: 120}
 
 				// process-compose.yaml declares these processes too: an override's
@@ -1253,7 +1256,7 @@ import (
 						}
 						electric: {
 							readiness_probe: _ready & {exec: command: "httpcheck http://127.0.0.1:3002/v1/health"}
-							command: (_command & {args: ["sh", "-c", "set -eu; case \"$${PGHOST:-}\" in /*) echo \"electric: PGHOST is a Unix socket directory ($$PGHOST); Electric requires TCP (use the Cloud SQL Auth Proxy sidecar with PGHOST=127.0.0.1)\" >&2; exit 1;; esac; db=\"$${PRONTO_ADMIN_DB_URL:-\(_db)}\"; edb=\"$${PRONTO_ELECTRIC_DB_URL:-postgresql://electric:$${ELECTRIC_PASSWORD:-dev-electric-password}@127.0.0.1:5432/$${POSTGRES_DB:-\(B.meta.app)}?sslmode=disable}\"; edir=\"$${PRONTO_ELECTRIC_STORAGE_DIR:-$${PGDATA:-/var/lib/pgsql/data}/electric}\"; lost=$$(psql \"$$db\" -XAt -v ON_ERROR_STOP=1 -c \"SELECT 1 FROM pg_replication_slots WHERE slot_name = 'electric_slot_default' AND wal_status = 'lost';\"); if [ \"$$lost\" = \"1\" ]; then echo 'electric: slot electric_slot_default was lost; dropping it and clearing shape storage to rebuild' >&2; psql \"$$db\" -X -v ON_ERROR_STOP=1 -c \"SELECT pg_drop_replication_slot('electric_slot_default');\"; rm -rf \"$$edir\"; fi; exec env \"DATABASE_URL=$$edb\" \"ELECTRIC_SECRET=${ELECTRIC_SECRET:-dev-electric-secret}\" ELECTRIC_MANUAL_TABLE_PUBLISHING=true ELECTRIC_PORT=3002 \"ELECTRIC_STORAGE_DIR=$$edir\" LD_LIBRARY_PATH=/electric-libs ELIXIR_ERL_OPTIONS=+fnu /electric-app/bin/entrypoint start"]}).out
+							command: (_command & {args: ["sh", "-c", "set -eu; case \"$${PGHOST:-}\" in /*) echo \"electric: PGHOST is a Unix socket directory ($$PGHOST); Electric requires TCP (use the Cloud SQL Auth Proxy sidecar with PGHOST=127.0.0.1)\" >&2; exit 1;; esac; db=\"$${PRONTO_ADMIN_DB_URL:?appliance-entrypoint.sh sets it}\"; edb=\"$${PRONTO_ELECTRIC_DB_URL:-postgresql://electric:$${ELECTRIC_PASSWORD:-dev-electric-password}@127.0.0.1:5432/$${POSTGRES_DB:-\(B.meta.app)}?sslmode=disable}\"; edir=\"$${PRONTO_ELECTRIC_STORAGE_DIR:-$${PGDATA:-/var/lib/pgsql/data}/electric}\"; lost=$$(psql \"$$db\" -XAt -v ON_ERROR_STOP=1 -c \"SELECT 1 FROM pg_replication_slots WHERE slot_name = 'electric_slot_default' AND wal_status = 'lost';\"); if [ \"$$lost\" = \"1\" ]; then echo 'electric: slot electric_slot_default was lost; dropping it and clearing shape storage to rebuild' >&2; psql \"$$db\" -X -v ON_ERROR_STOP=1 -c \"SELECT pg_drop_replication_slot('electric_slot_default');\"; rm -rf \"$$edir\"; fi; exec env \"DATABASE_URL=$$edb\" \"ELECTRIC_SECRET=$${ELECTRIC_SECRET:-dev-electric-secret}\" ELECTRIC_MANUAL_TABLE_PUBLISHING=true ELECTRIC_PORT=3002 \"ELECTRIC_STORAGE_DIR=$$edir\" LD_LIBRARY_PATH=/electric-libs ELIXIR_ERL_OPTIONS=+fnu /electric-app/bin/entrypoint start"]}).out
 						}
 						// Large subset predicates exceed Bandit's HTTP/1 request line bound.
 						caddy: environment: ["PRONTO_UPSTREAM_ELECTRIC=h2c://127.0.0.1:3002", if _renders {"PRONTO_UPSTREAM_RENDER=127.0.0.1:8090"}]
@@ -1268,7 +1271,7 @@ import (
 						}
 						if _effects {
 							"airlock-upgrade": {
-								command: (_command & {args: ["sh", "-c", "exec psql \"$${PRONTO_ADMIN_DB_URL:-\(_db)}\" -X --set=ON_ERROR_STOP=1 --single-transaction --file=/airlock-upgrade.sql"]}).out
+								command: (_command & {args: ["sh", "-c", "exec psql \"$${PRONTO_ADMIN_DB_URL:?appliance-entrypoint.sh sets it}\" -X --set=ON_ERROR_STOP=1 --single-transaction --file=/airlock-upgrade.sql"]}).out
 								depends_on: database: condition: "process_healthy"
 							}
 							for c, a in _containers {
@@ -1812,12 +1815,30 @@ import (
 							},
 							// Point base processes at PRONTO_* DB variables so external PGHOST
 							// rewires them without merging across process-compose -f files.
-							#"RUN nu -c 'let f = "/.bayt/process-compose.yaml"; let doc = (open $f); let procs = ($doc.processes | items {|k, v| let e = ($v | get -o environment); let next = (if $e == null { $v } else if $k in ["auth" "migrate" "conduit" "compute" "airlock"] { $v | upsert environment ($e | where {|x| not ($x | str starts-with "DATABASE_URL=") } | append "DATABASE_URL=${PRONTO_ADMIN_DB_URL}") } else if $k == "electric" { $v | upsert environment ($e | where {|x| not (($x | str starts-with "ADMIN_DATABASE_URL=") or ($x | str starts-with "DATABASE_URL=")) } | append ["ADMIN_DATABASE_URL=${PRONTO_ADMIN_DB_URL}" "DATABASE_URL=${PRONTO_ELECTRIC_DB_URL}"]) } else if $k == "crud" { $v | upsert environment ($e | where {|x| not ($x | str starts-with "PGRST_DB_URI=") } | append "PGRST_DB_URI=${PRONTO_CRUD_DB_URI}") } else if $k in ["timer-check" "airlock-upgrade"] { $v | upsert environment ($e | where {|x| not (($x | str starts-with "PGHOST=") or ($x | str starts-with "PGPORT=") or ($x | str starts-with "PGDATABASE=") or ($x | str starts-with "PGUSER=") or ($x | str starts-with "PGPASSWORD=")) } | append ["PGHOST=${PRONTO_PGHOST}" "PGPORT=${PRONTO_PGPORT}" "PGDATABASE=${POSTGRES_DB}" "PGUSER=${POSTGRES_USER}" "PGPASSWORD=${POSTGRES_PASSWORD}"]) } else { $v }); {key: $k, val: $next} } | reduce -f {} {|it, acc| $acc | insert $it.key $it.val }); $doc | upsert processes $procs | to yaml | save -f $f'"#,
+							#"RUN nu -c 'let f = "/.bayt/process-compose.yaml"; let doc = (open $f); let procs = ($doc.processes | items {|k, v| let e = ($v | get -o environment); let next = (if $e == null { $v } else if $k in ["auth" "migrate" "conduit" "compute" "airlock" "rclone-s3"] { $v | upsert environment ($e | where {|x| not ($x | str starts-with "DATABASE_URL=") } | append "DATABASE_URL=${PRONTO_ADMIN_DB_URL}") } else if $k == "electric" { $v | upsert environment ($e | where {|x| not (($x | str starts-with "ADMIN_DATABASE_URL=") or ($x | str starts-with "DATABASE_URL=")) } | append ["ADMIN_DATABASE_URL=${PRONTO_ADMIN_DB_URL}" "DATABASE_URL=${PRONTO_ELECTRIC_DB_URL}"]) } else if $k == "crud" { $v | upsert environment ($e | where {|x| not ($x | str starts-with "PGRST_DB_URI=") } | append "PGRST_DB_URI=${PRONTO_CRUD_DB_URI}") } else if $k in ["timer-check" "airlock-upgrade"] { $v | upsert environment ($e | where {|x| not (($x | str starts-with "PGHOST=") or ($x | str starts-with "PGPORT=") or ($x | str starts-with "PGDATABASE=") or ($x | str starts-with "PGUSER=") or ($x | str starts-with "PGPASSWORD=")) } | append ["PGHOST=${PRONTO_PGHOST}" "PGPORT=${PRONTO_PGPORT}" "PGDATABASE=${POSTGRES_DB}" "PGUSER=${POSTGRES_USER}" "PGPASSWORD=${POSTGRES_PASSWORD}"]) } else { $v }); {key: $k, val: $next} } | reduce -f {} {|it, acc| $acc | insert $it.key $it.val }); $doc | upsert processes $procs | to yaml | save -f $f'"#,
 							// A bridge's port is no port an appliance process takes, the ones bayt
 							// assigns the app included, and no other bridge's.
 							if len(_bridges) > 0 {
 								#"RUN ports="\#(strings.Join([for _, a in _containers {"\(a.port)"}], " "))"; for p in $ports; do if grep -Eq ":-$p\}" /.bayt/process-compose.yaml; then echo "appliance: bridge port $p is one an appliance process takes; name another" >&2; exit 1; fi; done; dup="$(printf '%s\n' $ports | sort | uniq -d)"; if [ -n "$dup" ]; then echo "appliance: bridges share port $dup" >&2; exit 1; fi"#
 							},
+							// process-compose pastes ${VAR} into a file's text before it parses
+							// the YAML, and never expands an environment entry later: each entry
+							// that names one becomes a literal block, which takes any value but a
+							// newline (a password ending in `:` made its entry a mapping).
+							#"""
+								COPY <<'BLOCK_ENV' /usr/local/lib/block-env.nu
+								def main [f: string] {
+								  let doc = (open $f)
+								  let pasted = ($doc.processes | values | each {|v| $v | get -o environment | default [] } | flatten | where {|e| $e | str contains '${' } | uniq)
+								  let procs = ($doc.processes | items {|k, v| {key: $k, val: (if ($v | get -o environment) == null { $v } else { $v | update environment {|p| $p.environment | each {|e| let i = ($pasted | enumerate | where item == $e | get -o 0.index); if $i == null { $e } else { $"PC_ENV_BLOCK_($i)" } } } })} } | reduce -f {} {|it, acc| $acc | insert $it.key $it.val })
+								  $doc | upsert processes $procs | to yaml | lines | each {|l|
+								    let m = ($l | parse -r '^(?<ind> *)- PC_ENV_BLOCK_(?<i>[0-9]+)$')
+								    if ($m | is-empty) { $l } else { $"($m.0.ind)- |-\n($m.0.ind)  ($pasted | get ($m.0.i | into int))" }
+								  } | str join "\n" | $in + "\n" | save -f $f
+								}
+								BLOCK_ENV
+								"""#,
+							"RUN nu /usr/local/lib/block-env.nu /.bayt/process-compose.yaml && nu /usr/local/lib/block-env.nu /.bayt/process-compose.appliance.yaml",
 							// Every edit above leaves a Caddyfile the door can load, or the image fails here.
 							"RUN ELECTRIC_SECRET=validation-only caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile",
 						]

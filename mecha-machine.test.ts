@@ -656,6 +656,37 @@ Deno.test("the roles migration leaves electric's password to the deployment", as
   assertEquals(/PASSWORD/i.test(roles), false);
 });
 
+// Databases applied these bytes, and the edge's ledger refuses a kept directory whose applied script changed: a
+// change to 001_roles.sql reaches only the programs that ask for it, as state.database does.
+Deno.test("without state.database, 001_roles.sql is the bytes databases applied, generated or checked", async () => {
+  const sha = async (p: string) => {
+    const text = (await emitFiles(p))["services/database/migrations/001_roles.sql"].text;
+    return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))).map((b) => b.toString(16).padStart(2, "0")).join("");
+  };
+  assertEquals(await sha(paymentProgram()), "edc9b16cd3535bd790203ab0eeacfd5e385baabae2598ba8bed77ec11afab0f4");
+  assertEquals(await sha(paymentProgram().replace("  state: {\n", `  state: {\n    provisioning: "checked"\n`)), "27042de0ececd6cc68a1ebdd23f904559b66709ab3b5ef452c7b1af7a2fe922d");
+});
+
+// Amazon RDS and Aurora give no role REPLICATION, so electric takes their rds_replication there. Only where the
+// program says its database may be one: the edge's ledger refuses an applied 001_roles.sql whose bytes changed.
+Deno.test("the roles migration gives electric rds_replication only where the database may be managed", async () => {
+  const roles = async (p: string) => (await emitFiles(p))["services/database/migrations/001_roles.sql"].text;
+  const generated = await roles(paymentProgram());
+  assertEquals(generated.includes("rds_replication"), false);
+  const managed = await roles(paymentProgram().replace("  state: {\n", `  state: {\n    database: "managed"\n`));
+  assertStringIncludes(managed, `DO $$ BEGIN
+  IF NOT (SELECT rolsuper OR rolreplication FROM pg_roles WHERE rolname = current_user)
+    AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rds_replication') THEN
+    ALTER ROLE electric BYPASSRLS LOGIN;
+    GRANT rds_replication TO electric;
+  ELSE
+    ALTER ROLE electric BYPASSRLS REPLICATION LOGIN;
+  END IF;
+END $$;
+`);
+  assertEquals(managed.replace(/\nDO \$\$ BEGIN[\s\S]*?END \$\$;\n/, "\nALTER ROLE electric BYPASSRLS REPLICATION LOGIN;\n"), generated);
+});
+
 Deno.test("an effect reached through a bridge gets the bridge's in-cluster endpoint", async () => {
   const files = await emitFiles(bridged(LOCAL_MAIL));
   assertEquals((await renderedEndpoints(files)).charge, "http://smtp:8080");

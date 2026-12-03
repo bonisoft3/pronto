@@ -248,7 +248,7 @@ Migrations continue to manage tables, policies, table grants and default privile
 
 | What the check reads | What must hold |
 |---|---|
-| Role attributes and ownership | Each runtime role has the model's login, inheritance, superuser, role creation, database creation, RLS bypass and replication attributes. Database and application schema ownership stay separate from runtime roles. |
+| Role attributes and ownership | Each runtime role has the model's login, inheritance, superuser, role creation, database creation, RLS bypass and replication attributes; with `state.database: "managed"`, membership in `rds_replication` stands for replication. Database and application schema ownership stay separate from runtime roles. |
 | Memberships | Each declared membership permits `SET`, has the expected inheritance and lacks `ADMIN`. Runtime roles have only their declared memberships. Grants of `authenticator`, RLS-bypassing roles and replication roles are restricted to declared members. PostgreSQL's admin-only grants to a delegated database owner can remain when issued by a superuser. |
 | Role settings | Timeout values match the model's spelling and have no override for this database. |
 | Schema privileges | Roles hold the declared privileges on `public`. Neither runtime roles nor `PUBLIC` have a grant of `CREATE` there. |
@@ -257,7 +257,14 @@ Migrations continue to manage tables, policies, table grants and default privile
 **Requirements.** Membership options require PostgreSQL 16 or later. The
 migration login needs ownership of the app's tables for subsequent migrations.
 Provisioning requires an administrator with permission to create roles with
-`BYPASSRLS` and `REPLICATION`. The owner supplies credentials and installs
+`BYPASSRLS` and `REPLICATION`. Amazon RDS and Aurora give no role
+`REPLICATION`: a program whose database may be one sets
+`state.database: "managed"`, and `provision.sql` and generated provisioning
+give a replicating role `rds_replication` there instead. The check then takes
+that membership for replication and repairs with it, and its repairs alter
+only the attributes that differ, since `ALTER ROLE` refuses an administrator
+who lacks an attribute it names, even unchanged. The field is never assumed, since it rewrites `001_roles.sql`, which a database that applied
+it refuses changed ([[schema-change-admission]]). The owner supplies credentials and installs
 extensions that require elevated privileges. The check covers the catalog
 state listed above. Passwords, other settings, database-level grants,
 table and function ownership, object grants, and installed extensions require

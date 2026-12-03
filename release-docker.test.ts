@@ -85,7 +85,7 @@ Deno.test("the appliance runs the patched Electric with storage on the database 
   assertStringIncludes(electric.command, "PRONTO_ELECTRIC_DB_URL");
   assertStringIncludes(electric.command, "DATABASE_URL=$$edb");
   assertStringIncludes(electric.command, "ELECTRIC_STORAGE_DIR=$$edir");
-  assertStringIncludes(electric.command, "ELECTRIC_SECRET=${ELECTRIC_SECRET:-dev-electric-secret}");
+  assertStringIncludes(electric.command, "ELECTRIC_SECRET=$${ELECTRIC_SECRET:-dev-electric-secret}");
   assertStringIncludes(electric.command, "ELECTRIC_MANUAL_TABLE_PUBLISHING=true");
   assertStringIncludes(electric.command, "LD_LIBRARY_PATH=/electric-libs");
   assertStringIncludes(electric.command, "electric_slot_default");
@@ -129,6 +129,98 @@ Deno.test("a server out of restarts ends the appliance, and a one-off does not",
   const ending = Object.entries(overlay.processes).filter(([, p]) => p.availability?.exit_on_end === true).map(([n]) => n);
   for (const server of ["electric", "airlock-mesh", "airlock"]) assert(ending.includes(server), `${server} does not end the appliance: ${ending}`);
   assert(!ending.includes("airlock-upgrade"), "a one-off ends the appliance");
+});
+
+// process-compose's expansion of a file's text, before the YAML: $$ is a literal $, ${VAR:-default} and ${VAR}
+// take the environment.
+function expandLikeProcessCompose(text: string, env: Record<string, string>) {
+  const literal = "\u0000";
+  return text
+    .replaceAll("$$", literal)
+    .replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (_m, name: string, dflt?: string) => env[name] ?? dflt ?? "")
+    .replaceAll(literal, "$");
+}
+
+// process-compose expands ${VAR} in the files as it loads them, before it parses them as YAML. A password with
+// a quote (Aurora generates them) once closed the overlay's single-quoted commands: "yaml: line 3: did not find
+// expected key", and nothing ran.
+Deno.test("the appliance overlay loads whatever the database password and electric's secret hold", async () => {
+  const rd = await releaseDocker(paymentProgram().replace("targets: []", 'targets: ["docker"]'));
+  const heredoc = rd.dockerfile.preamble.find((l) => l.includes("/.bayt/process-compose.appliance.yaml"))!;
+  const text = heredoc.slice(heredoc.indexOf("\n") + 1, heredoc.lastIndexOf("APPLIANCE"));
+  const hostile = `p'w"#1@x: }{`;
+  // The admin URL arrives percent-encoded from appliance-entrypoint.sh.
+  const env: Record<string, string> = { POSTGRES_USER: hostile, POSTGRES_PASSWORD: hostile, POSTGRES_DB: hostile, ELECTRIC_SECRET: hostile, PRONTO_ADMIN_DB_URL: `postgres://admin:${encodeURIComponent(hostile)}@db:5432/app` };
+  const overlay = parse(expandLikeProcessCompose(text, env)) as { processes: Record<string, { command?: string }> };
+  for (const name of ["airlock-upgrade", "electric"]) {
+    const command = overlay.processes[name]?.command ?? "";
+    assert(!command.includes(hostile), `${name} got a secret pasted in at load: ${command}`);
+    assertStringIncludes(command, "${PRONTO_ADMIN_DB_URL:?");
+  }
+  assertStringIncludes(overlay.processes.electric.command!, "${ELECTRIC_SECRET:-");
+});
+
+// The base file's environment entries get the same pasting, as plain scalars: a password ending in `:` made its
+// entry a mapping, and one with ` #` was cut at the comment.
+Deno.test("the appliance's base processes load whatever their environment holds", async () => {
+  const rd = await releaseDocker(paymentProgram().replace("targets: []", 'targets: ["docker"]'));
+  const heredoc = rd.dockerfile.epilogue.find((l) => l.includes("COPY <<'BLOCK_ENV'"))!;
+  const dir = await Deno.makeTempDir();
+  try {
+    await Deno.writeTextFile(`${dir}/block-env.nu`, heredoc.slice(heredoc.indexOf("\n") + 1, heredoc.lastIndexOf("BLOCK_ENV")));
+    const base = `version: "0.5"
+processes:
+  airlock:
+    command: exec airlock --port $\${PORT}
+    environment:
+    - >-
+      DATABASE_URL=postgres://\${POSTGRES_USER:-postgres}:\${POSTGRES_PASSWORD:-postgres}@127.0.0.1:5432/app
+    - PGPASSWORD=\${POSTGRES_PASSWORD:-postgres}
+    - MODE=plain
+  redis:
+    command: redis-server
+`;
+    await Deno.writeTextFile(`${dir}/pc.yaml`, base);
+    const env = { POSTGRES_PASSWORD: "p'w\"#x #y:" };
+    // As written, the entry refuses to parse or loses the password at its ` #`.
+    let plain = "";
+    try {
+      plain = JSON.stringify(parse(expandLikeProcessCompose(base, env)));
+    } catch (_) { /* refused to parse */ }
+    assert(!plain.includes(JSON.stringify(`PGPASSWORD=${env.POSTGRES_PASSWORD}`).slice(1, -1)), "the password is no hostile one");
+    const done = await new Deno.Command("nu", { args: [`${dir}/block-env.nu`, `${dir}/pc.yaml`] }).output();
+    assert(done.success, new TextDecoder().decode(done.stderr));
+    const loaded = parse(expandLikeProcessCompose(await Deno.readTextFile(`${dir}/pc.yaml`), env)) as { processes: Record<string, { command: string; environment?: string[] }> };
+    assertEquals(loaded.processes.airlock.environment, [`DATABASE_URL=postgres://postgres:${env.POSTGRES_PASSWORD}@127.0.0.1:5432/app`, `PGPASSWORD=${env.POSTGRES_PASSWORD}`, "MODE=plain"]);
+    assertEquals(loaded.processes.airlock.command, "exec airlock --port ${PORT}");
+    assertEquals(loaded.processes.redis.command, "redis-server");
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+// The overlay's own environment entries are pasted into as well: the lake writer's PGPASSWORD, with events on,
+// ending in `:` made its entry a mapping.
+Deno.test("the appliance overlay's environment loads whatever the lake's password holds", async () => {
+  const rd = await releaseDocker(paymentProgram().replace("targets: []", 'targets: ["docker"]').replace("capabilities: {hatches: {},", `capabilities: {
+  auth: {required: false, service: "/auth", providers: ["email"], provider: email: {issuer: "https://id.example.test", client: "origin", scope: "openid profile email"}}
+  hatches: {},`) + "\napp: meta: events: {}\n");
+  const overlayDoc = rd.dockerfile.preamble.find((l) => l.includes("/.bayt/process-compose.appliance.yaml"))!;
+  const script = rd.dockerfile.epilogue.find((l) => l.includes("COPY <<'BLOCK_ENV'"))!;
+  assert(rd.dockerfile.epilogue.some((l) => l.includes("block-env.nu /.bayt/process-compose.appliance.yaml")), "the overlay is not rewritten");
+  const dir = await Deno.makeTempDir();
+  try {
+    await Deno.writeTextFile(`${dir}/block-env.nu`, script.slice(script.indexOf("\n") + 1, script.lastIndexOf("BLOCK_ENV")));
+    await Deno.writeTextFile(`${dir}/overlay.yaml`, overlayDoc.slice(overlayDoc.indexOf("\n") + 1, overlayDoc.lastIndexOf("APPLIANCE")));
+    const done = await new Deno.Command("nu", { args: [`${dir}/block-env.nu`, `${dir}/overlay.yaml`] }).output();
+    assert(done.success, new TextDecoder().decode(done.stderr));
+    const env = { LAKE_PASSWORD: "p'w\"#x #y:", PRONTO_LAKE_CATALOG: "postgresql://lake@db:5432/lake" };
+    const overlay = parse(expandLikeProcessCompose(await Deno.readTextFile(`${dir}/overlay.yaml`), env)) as { processes: Record<string, { environment?: string[] }> };
+    const entries = Object.values(overlay.processes).flatMap((p) => p.environment ?? []);
+    assert(entries.includes(`PGPASSWORD=${env.LAKE_PASSWORD}`), entries.join("\n"));
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
 });
 
 Deno.test("a bridge on docker runs in the appliance as a process its daprd dials by the container's name", async () => {
@@ -521,7 +613,7 @@ Deno.test("a bridge's command reaches the shell as written, quotes and dollars i
   const rd = await releaseDocker(bridged(`{container: "transport", targets: ["docker"], appliance: {srcs: ["/usr/local/bin/fetch"], command: ["sh", "-c", "exec fetch --name 'x' --port $PORT"], port: 8091}}`));
   assertEquals(overlayOf(rd).processes.transport.command, `'sh' '-c' 'exec fetch --name '\\''x'\\'' --port $$PORT'`);
   // The appliance's own commands keep the expansion they rely on.
-  assertStringIncludes(overlayOf(rd).processes["airlock-upgrade"].command, "${POSTGRES_USER:-postgres}");
+  assertStringIncludes(overlayOf(rd).processes["airlock-upgrade"].command, "$${PRONTO_ADMIN_DB_URL:?");
 });
 
 // The base timer-check read .bayt/bayt.timer-check.json, which the appliance

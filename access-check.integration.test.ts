@@ -213,6 +213,37 @@ Deno.test("a delegated database owner can provision roles", async () => {
   });
 });
 
+// Amazon RDS and Aurora have no superuser, and their admin can set neither
+// REPLICATION nor, even unchanged, an attribute it lacks: provisioning and every
+// fix once named them, which that admin cannot run. rds_replication stands in.
+Deno.test("a managed Postgres's admin provisions and fixes replication through rds_replication", async () => {
+  const files = await emitFiles(checked(paymentProgram()).replace("  state: {\n", `  state: {\n    database: "managed"\n`));
+  const check = sql(files, "001_roles");
+  await withPostgres(async (execute) => {
+    await must(execute, "postgres", MIGRATOR);
+    await must(execute, "postgres", `CREATE ROLE rds_replication; CREATE ROLE rds_superuser;
+      CREATE ROLE master LOGIN CREATEROLE BYPASSRLS IN ROLE rds_superuser;
+      GRANT rds_replication TO rds_superuser WITH ADMIN OPTION; ALTER DATABASE postgres OWNER TO master;`);
+    await must(execute, "master", files["services/database/provision.sql"].text);
+    assert.equal(await must(execute, "postgres", "SELECT rolreplication FROM pg_roles WHERE rolname = 'electric'"), "f");
+    await must(execute, "migrator", check);
+
+    await must(execute, "master", "ALTER ROLE electric NOBYPASSRLS; REVOKE rds_replication FROM electric;");
+    const fixes = await refused(execute, "migrator", check);
+    assert.deepEqual(fixes, ["ALTER ROLE electric WITH BYPASSRLS; GRANT rds_replication TO electric;"]);
+    await must(execute, "master", fixes.join("\n"));
+    await must(execute, "migrator", check);
+
+    // An admin option on it is revoked alone: revoking the grant took electric's replication away.
+    await must(execute, "master", "REVOKE rds_replication FROM electric; GRANT rds_replication TO electric WITH ADMIN TRUE;");
+    const admin = await refused(execute, "migrator", check);
+    assert.equal(admin.length, 1, admin.join("\n"));
+    assert.match(admin[0], /^REVOKE ADMIN OPTION FOR rds_replication FROM electric GRANTED BY \w+;$/);
+    await must(execute, "master", admin.join("\n"));
+    await must(execute, "migrator", check);
+  });
+});
+
 Deno.test("a runtime role cannot own the application schema", async () => {
   const files = await emitFiles(checked(paymentProgram()));
   const check = sql(files, "001_roles");
