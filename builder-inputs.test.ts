@@ -71,9 +71,10 @@ const launchDo = () =>
   cachedLaunchDo ??= built("#installedWithTerminal.out.project.targets.launch.cmd.launch.do");
 
 // Regression: launch@host printed no URL, so agents hunted for Caddy with `ss`;
-// and a stack whose launch was skipped shut down with its socket while the wait
+// a stack whose launch was skipped shut down with its socket while the wait
 // polled for that socket for five minutes, then buried the process that died
-// under its siblings' restarts.
+// under its siblings' restarts; and stopping a stack meant copying a
+// process-compose line from the launch output.
 Deno.test("launch@host names the door it serves and the commands that reach its stack, and stops waiting on one that shut down", async () => {
   const got = await launchDo();
   if (!got.ok) throw new Error(got.out);
@@ -83,7 +84,8 @@ Deno.test("launch@host names the door it serves and the commands that reach its 
     `$"https://localhost:($door_port)"`,
     `print $"launch@host: serving ($o)/"`,
     `print $"launch@host: logs: ($pc_cmd) process logs <process> -n 100"`,
-    `print $"launch@host: stop: ($pc_cmd) down"`,
+    `print "launch@host: stop: sayt launch@host --down"`,
+    `if "--down" in $arguments { exit 0 }`,
     `} else if $listened or (ps -l | where (($it.command? | default "") | str contains $sock) | is-empty) {`,
     `$rows | where process? == $name`,
   ]) {

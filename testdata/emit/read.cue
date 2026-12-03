@@ -116,6 +116,7 @@ readAcrossScreens: (#readCase & {
 		reads: [#view & {route: "whole", clauses: []}]
 		writes: []
 		charts: []
+		controls: []
 		forms: []
 		states: []
 	}

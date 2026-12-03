@@ -66,12 +66,11 @@ what it derives from and run the writer. `.pronto/` is the compiler's own record
 and is committed: `manifest.json`, `identity.json` (see [Identity](#identity)),
 `cel.json`, `facts.json`, `seeds.json`.
 
-Generation also creates the app-root `AGENTS.md`, or appends Pronto’s two
-paragraphs once while preserving existing app-specific content: the
-file-discovery instruction, and where Pronto's reference `llms.txt` is. A
-reworded paragraph replaces its earlier wording in place. This file stays
-app-owned and outside the generated-file manifest; existing apps receive the
-paragraphs on their next generation after upgrading Pronto.
+Generation also bootstraps the app-root `AGENTS.md` when there is none, with
+Pronto's two paragraphs: the file-discovery instruction, and where Pronto's
+reference `llms.txt` is. From its first byte the file is the author's: it is
+outside the generated-file manifest and generation never reads or writes it
+again, so a reworded paragraph reaches only apps bootstrapped after it.
 
 ## Document splash
 
@@ -147,8 +146,12 @@ invents a verb or a script nobody runs.
 On the running shell, `?storybook` renders every screen × state against
 fixtures — the review surface, where the dark twin is one more frame — and
 `?clock=manual` stops the terminal's clock, which `__prontoClock.advance(ms)`
-steps, so a test asserts a timeout rather than sleeping through one; `?tempo=`
-and `?seed=` pin motion and randomness the same way.
+steps and `next()` jumps to the soonest wait, so a test asserts a timeout
+rather than sleeping through one; `?tempo=` and `?seed=` pin motion and
+randomness the same way.
+`__prontoBusy()` reports the refreshes, held waits and syncing tables still
+in flight, so a driver waits on `regions === 0` rather than on network idle,
+which Electric's open shape connections never reach.
 
 ## Data
 

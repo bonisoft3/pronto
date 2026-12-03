@@ -3457,7 +3457,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	// may name, the pk, unique field or declared unique that witnesses a slot's
 	// cardinality, the durability and type a machine region's writes are held to, the
 	// values a data-when may state (check-markup.ts), and the domain a generated row's
-	// column is drawn from (check-battery.ts). Scoped to the
+	// column is drawn from and the field a mecha machine moves (check-battery.ts). Scoped to the
 	// tables the terminal registers, and to the field attributes those checks
 	// read — shell.yaml carries one projection of the program per reader, and
 	// this is the terminal's.
@@ -3496,6 +3496,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				}
 				if S.code._machineColumns[e.name] != _|_ if S.code._machineColumns[e.name][f.name] != _|_ {
 					let column = S.code._machineColumns[e.name][f.name]
+					machine: true
 					if f.default == _|_ {defaulted: true, default: column.initial}
 					if f.cel == _|_ {enum: column.states}
 				}

@@ -9,7 +9,7 @@ _developmentApp: (#readCase & {reads: [], writes: []}).app & {
 	surface: {
 		screens: {
 			jogo: files: {handlers: *[] | [...string], adapters: *[] | [...string]}
-			"another-screen": {title: "Other", route: "/other", reads: [], writes: [], charts: [], forms: [], states: [], files: {handlers: *[] | [...string], adapters: *[] | [...string]}}
+			"another-screen": {title: "Other", route: "/other", reads: [], writes: [], charts: [], controls: [], forms: [], states: [], files: {handlers: *[] | [...string], adapters: *[] | [...string]}}
 		}
 		handlers: inspect: {of: "another-screen", src: "shell/handlers/inspect.js", note: "Inspect an existing row"}
 	}
@@ -52,7 +52,7 @@ developmentAdapterPrecedence: json.Marshal(_moduleRoute.files.adapters) & json.M
 developmentComposedHandler: json.Marshal(_moduleRoute.files.handlers) & json.Marshal(["shell/handlers/zebra.js", "shell/handlers/alpha.js", "shell/handlers/compose.js", "shell/handlers/inspect.js"])
 releaseModuleOrder: {handlers: json.Marshal(_releaseRoute.files.handlers), adapters: json.Marshal(_releaseRoute.files.adapters)} & {handlers: json.Marshal(_moduleApp.surface.screens.jogo.files.handlers), adapters: json.Marshal(_moduleApp.surface.screens.jogo.files.adapters)}
 
-_ambiguousApp: _moduleApp & {surface: screens: unbound: {title: "Unbound", route: "/unbound", reads: [], writes: [], charts: [], forms: [], states: [], files: {handlers: [], adapters: []}}}
+_ambiguousApp: _moduleApp & {surface: screens: unbound: {title: "Unbound", route: "/unbound", reads: [], writes: [], charts: [], controls: [], forms: [], states: [], files: {handlers: [], adapters: []}}}
 _ambiguousShell: (pronto.#shellConfig & {code: _ambiguousApp, development: true, migrations: [], floors: {}, hatch: {}, presenter: {policy: "", scripted: [], scripts: {}}, server: true, native: [], adapters: ["/omnishell/components/wallclock.js"]}).out
 // Another route's conflicting choice cannot silently choose a binding here.
 developmentAmbiguousAdapter: json.Marshal([for r in _ambiguousShell.routes if r.screen == "unbound" {r}][0].files.adapters) & json.Marshal(["shell/handlers/shared.js", "shell/handlers/zebra.js"])

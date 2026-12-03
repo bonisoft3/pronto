@@ -80,7 +80,8 @@ a rebuild, and nothing checks them until the next `lint` and `integrate`.
 To upgrade Pronto, run `./saytw --script tools.nu cue cmd generate ./pronto`
 after `cue mod get`: `generate` updates `.mise.toml` and `.mise.host.toml`, and
 refreshes `mise.lock` and `mise.host.lock` automatically for every roster file
-that still matches Pronto's defaults.
+that still matches Pronto's defaults. When the upgrade moves the sayt pin, the
+next `./saytw generate` also rewrites `saytw` and `saytw.ps1` to that release.
 
 When customizing a terminal, cluster, builder, or extra tool in
 `pronto/config.cue` (or split seat files, which unify the same way), run
@@ -115,8 +116,7 @@ it running. Launching again replaces the previous stack, so there is no need to
 stop one between launches; stop it when you are done, because a running stack
 holds its ports and its database.
 
-- Compose: `docker compose down -v --timeout 0 --remove-orphans` in the app's
-  directory.
+- Compose: `./saytw launch --down` in the app's directory.
 - Host tier: a ready `launch@host` prints the URL the door serves and the
   commands that reach its detached process-compose. Copy them; do not look for
   Caddy with `ss`:
@@ -125,7 +125,7 @@ holds its ports and its database.
   launch@host: serving https://localhost:<port>/
   launch@host: processes: MISE_ENV=host mise x -- process-compose -U -u <socket> process list
   launch@host: logs: MISE_ENV=host mise x -- process-compose -U -u <socket> process logs <process> -n 100
-  launch@host: stop: MISE_ENV=host mise x -- process-compose -U -u <socket> down
+  launch@host: stop: sayt launch@host --down
   ```
 
   The socket is `bayt-launch-<h>.sock` in the temporary directory (`TMPDIR`,
@@ -142,6 +142,6 @@ holds its ports and its database.
   stack is running there. process-compose's `Path not found for process compose
   config home` lines are debug noise.
 
-  `down` stops every process of the stack. The next `launch@host` removes the
-  work directory it leaves under the temporary directory. Do not hunt for and
+  `./saytw launch@host --down` stops every process of the stack and removes
+  the work directory it left under the temporary directory. Do not hunt for and
   kill the processes one by one.

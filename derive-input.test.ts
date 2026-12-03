@@ -8,7 +8,7 @@ function assert(ok: unknown, message: string): asserts ok {
 
 const source = `package sample
 _deriving: *false | bool @tag(derive,type=bool)
-#Screen: {reads!: [..._], writes!: [..._], charts!: [..._], paths: {save: accepts: ["saved"]}, files: {handlers!: [...string], shared: ["theme.css"]}}
+#Screen: {reads!: [..._], writes!: [..._], charts!: [..._], controls!: [..._], paths: {save: accepts: ["saved"]}, files: {handlers!: [...string], shared: ["theme.css"]}}
 code: {
   state: entities: Item: {table: "item", durability: "persistent", fields: []}
   surface: {screens: home: #Screen, design: colors: ink: "#123456"}

@@ -27,18 +27,19 @@ Deno.test("a browser tier has no read mode to state", async () => {
   expect("a tab entity", await goal('{table: "goal", durability: "tab", read: "eager"}'), false, /explicit error \(_\|_ literal\)/);
 });
 
-Deno.test("an assembly screen requires its chart projection; authored markup alone has a bootstrap default", async () => {
+Deno.test("an assembly screen requires its chart and control projections; authored markup alone has a bootstrap default", async () => {
   const screen = '{name: "board", title: "Board", route: "/", reads: [], writes: [], forms: [], states: [], files: {handlers: [], adapters: []}}';
   const results = await Promise.all(
-    ([["", false], [", charts: []", true], [', markup: "<main></main>"', true]] as const).map(async ([extra, success]) => {
-      const expr = `(#Screen & ${screen.slice(0, -1)}${extra}}).charts`;
-      const output = await new Deno.Command("cue", { args: ["export", ".", "-e", expr], stdout: "piped", stderr: "piped" }).output();
-      return [success, output] as const;
-    }),
+    ([["", false, "charts"], [", charts: []", false, "controls"], [", charts: [], controls: []", true, "controls"], [', markup: "<main></main>"', true, "charts"], [', markup: "<main></main>"', true, "controls"]] as const)
+      .map(async ([extra, success, field]) => {
+        const expr = `(#Screen & ${screen.slice(0, -1)}${extra}}).${field}`;
+        const output = await new Deno.Command("cue", { args: ["export", ".", "-e", expr], stdout: "piped", stderr: "piped" }).output();
+        return [success, field, output] as const;
+      }),
   );
-  for (const [success, output] of results) {
+  for (const [success, field, output] of results) {
     const message = new TextDecoder().decode(output.stderr);
-    if (output.success !== success || (!success && !message.includes("charts"))) throw new Error(message || "a missing projection was admitted");
+    if (output.success !== success || (!success && !message.includes(field))) throw new Error(message || "a missing projection was admitted");
   }
 });
 

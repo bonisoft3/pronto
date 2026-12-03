@@ -7,6 +7,7 @@ package pronto
 import (
 	"crypto/sha256"
 	"list"
+	"math"
 	"path"
 	"encoding/base64"
 	"encoding/json"
@@ -1614,6 +1615,23 @@ import (
 	writes: [...#Write]
 }
 
+// One named control of a screen's forms, as the terminal projects it
+// (read-markup.ts `controls`): the table its form writes, the column it
+// submits, and the native constraints the browser refuses on before any
+// rule's message shows. Numeric bounds come off number and range controls
+// alone. Derived, never authored.
+#Control: {
+	table:      string
+	name:       string
+	type:       string
+	required:   bool
+	minlength?: int
+	maxlength?: int
+	min?:       number
+	max?:       number
+	step?:      number | "any"
+}
+
 #Screen: {
 	let S = self
 	hatches: *[] | [...string]
@@ -1678,13 +1696,15 @@ import (
 	// before the first export, so the first derivation cannot see it —
 	// write.ts's fixpoint re-derives after writing and re-exports until the
 	// derived file holds what the emitted markup says.
-	reads!:  [...#Read]
-	writes!: [...#Write]
-	charts!: [...#Chart]
+	reads!:    [...#Read]
+	writes!:   [...#Write]
+	charts!:   [...#Chart]
+	controls!: [...#Control]
 	if S.markup != _|_ {
-		reads:  *[] | [...#Read]
-		writes: *[] | [...#Write]
-		charts: *[] | [...#Chart]
+		reads:    *[] | [...#Read]
+		writes:   *[] | [...#Write]
+		charts:   *[] | [...#Chart]
+		controls: *[] | [...#Control]
 	}
 
 	// A component-bearing screen is authored HERE, in CUE: `markup` is the
@@ -3908,6 +3928,47 @@ import (
 		}],
 	])
 	_behaviorRefusal: [if len(_behaviorViolations) == 0 {true}, _behaviorViolations[0]][0] & true
+
+	// A control's native constraint refuses a value before the rule's own
+	// message can show, so a control is never stricter than the field it
+	// submits: a number control over a fractional column steps by "any" or by
+	// the column's own resolution (the browser's default step of 1 refuses
+	// 1.5), and a bound a control states lies on or outside the one the
+	// field's cel admits. Laxer is the rule's to refuse, with its message.
+	_controlFields: [for sn, s in A.surface.screens for c in s.controls for en, e in A.state.entities if e.table == c.table
+		for f in e.fields if f.name == c.name {
+		screen: sn, entity: en, control: c, field: f
+		bounds: [if e.cel.bounds[c.name] != _|_ {e.cel.bounds[c.name]}, {}][0]
+	}]
+	_controlViolations: list.Concat([
+		[for x in _controlFields if x.control.type == "number" || x.control.type == "range"
+		let fractional = [if x.field.type == "double" {true}, if x.field.type == "decimal" {x.field.scale > 0}, false][0]
+		if fractional
+		let step = [if x.control.step == _|_ {1}, if x.control.step != _|_ if x.control.step == "any" {0}, if x.control.step != _|_ if x.control.step != "any" {x.control.step}][0]
+		let resolution = [if x.field.type == "decimal" {1.0 / math.Pow10(x.field.scale)}, 0][0]
+		// The browser admits min + n*step alone: a step that does not divide the
+		// column's resolution, or a min off its grid, refuses values on it.
+		let offGrid = [if step == 0 {false}, if step > resolution {true}, (resolution / step) != math.Round(resolution / step)][0]
+		let minOff = [if x.control.min == _|_ {false}, if x.field.type != "decimal" {false}, (x.control.min / resolution) != math.Round(x.control.min / resolution)][0]
+		if offGrid || minOff {
+			"screen \(x.screen) control \(x.entity).\(x.field.name) steps by \(step)\([if minOff {" from min=\(x.control.min)"}, ""][0]), a grid the \(x.field.type) it submits is not on: the browser refuses values the field admits before the rule's message shows; state step=\"any\", or a step dividing the column's resolution from a min on it"
+		}],
+		[for x in _controlFields if x.control.min != _|_ if x.bounds.intMin != _|_ if x.control.min > x.bounds.intMin {
+			"screen \(x.screen) control \(x.entity).\(x.field.name) states min=\(x.control.min), above the \(x.bounds.intMin) its cel admits: the browser refuses values the rule admits before the rule's message shows"
+		}],
+		[for x in _controlFields if x.control.max != _|_ if x.bounds.intMax != _|_ if x.control.max < x.bounds.intMax {
+			"screen \(x.screen) control \(x.entity).\(x.field.name) states max=\(x.control.max), below the \(x.bounds.intMax) its cel admits: the browser refuses values the rule admits before the rule's message shows"
+		}],
+		// A regex narrows a length the cel's size() admits, so a bound beside one
+		// is not the rule's whole answer and is not held against the control.
+		[for x in _controlFields if x.bounds.regex == _|_ if x.control.maxlength != _|_ if x.bounds.sizeMax != _|_ if x.control.maxlength < x.bounds.sizeMax {
+			"screen \(x.screen) control \(x.entity).\(x.field.name) states maxlength=\(x.control.maxlength), under the \(x.bounds.sizeMax) its cel admits: the browser refuses values the rule admits before the rule's message shows"
+		}],
+		[for x in _controlFields if x.bounds.regex == _|_ if x.control.minlength != _|_ if x.bounds.sizeMin != _|_ if x.control.minlength > x.bounds.sizeMin {
+			"screen \(x.screen) control \(x.entity).\(x.field.name) states minlength=\(x.control.minlength), above the \(x.bounds.sizeMin) its cel admits: the browser refuses values the rule admits before the rule's message shows"
+		}],
+	])
+	_controlRefusal: [if len(_controlViolations) == 0 {true}, _controlViolations[0]][0] & true
 
 	_declaredBridges: [if A.state.bridges != _|_ {A.state.bridges}, {}][0]
 	_bridgeViolations: list.Concat([

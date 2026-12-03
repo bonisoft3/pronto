@@ -293,3 +293,8 @@ say:
       types:
         cmds:
           - do: "deno check --config deno.json *.ts"
+      # The *_regression.cue files unify with the compiler's own package, which
+      # no app and no scan evaluates.
+      regressions:
+        cmds:
+          - do: "cue vet -c ./..."

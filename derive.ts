@@ -93,7 +93,8 @@ type Read = {
 };
 type Write = { table: string; op: string; filter?: string };
 type Chart = { table: string; field: string; writes: Write[] };
-type DerivedScreen = { name: string; reads: Read[]; writes: Write[]; charts: Chart[]; handlers: string[]; adapters: string[] };
+type Control = { table: string; name: string; type: string; required: boolean; minlength?: number; maxlength?: number; min?: number; max?: number; step?: number | "any" };
+type DerivedScreen = { name: string; reads: Read[]; writes: Write[]; charts: Chart[]; controls: Control[]; handlers: string[]; adapters: string[] };
 
 function uniqueNums(nums: number[]): number[] {
   const out: number[] = [];
@@ -142,10 +143,10 @@ export function dedupReads(reads: Read[]): Read[] {
   }
 }
 
-/** Deduplicates identical derived writes in first-seen order. */
-export function dedupWrites(writes: Write[]): Write[] {
+/** Deduplicates identical derived rows, writes or controls, in first-seen order. */
+export function dedupWrites<T>(writes: T[]): T[] {
   const seen = new Set<string>();
-  const out: Write[] = [];
+  const out: T[] = [];
   for (const w of writes) {
     const key = JSON.stringify(w);
     if (!seen.has(key)) {
@@ -175,7 +176,7 @@ type MachineProjection = {
   filterSpec: Spec;
   writes: Write[];
 };
-export type ScreenProjection = { handlers: string[]; adapters: string[]; reads: Read[]; writes: Write[]; machines: MachineProjection[] };
+export type ScreenProjection = { handlers: string[]; adapters: string[]; reads: Read[]; writes: Write[]; controls: Control[]; machines: MachineProjection[] };
 
 /** The slice of a program's entity this pass reads off its own export; every
  * module it hands the entities to declares the slice it reads for itself. */
@@ -271,7 +272,7 @@ export function renderDerived(
   tests: { id: string; accepts: string[] }[],
   ladder: string[] = [],
 ): string {
-  const blocks = screens.map(({ name, reads, writes, charts, handlers, adapters }) => {
+  const blocks = screens.map(({ name, reads, writes, charts, controls, handlers, adapters }) => {
     const mods = handlers.map((h) => `"shell/handlers/${h}.js"`).join(", ");
     // An adapter is listed apart from the reduces: the role decides the cage a
     // module loads in, and a checker cannot ask about a role it cannot see.
@@ -281,7 +282,7 @@ export function renderDerived(
       .map((a) => (available.has(a) ? `"shell/handlers/${a}.js"` : `"/omnishell/components/${a}.js"`))
       .join(", ");
     const list = (rows: object[]) => rows.length === 0 ? "[]" : `[\n${rows.map((r) => `\t\t\t${row(r)},`).join("\n")}\n\t\t]`;
-    return `\t${quoteKey(name)}: {\n\t\treads: ${list(reads)}\n\t\twrites: ${list(writes)}\n\t\tcharts: ${list(charts)}\n` +
+    return `\t${quoteKey(name)}: {\n\t\treads: ${list(reads)}\n\t\twrites: ${list(writes)}\n\t\tcharts: ${list(charts)}\n\t\tcontrols: ${list(controls)}\n` +
       `\t\tfiles: {handlers: [${mods}], adapters: [${adapterMods}]}\n\t}`;
   });
   // JSON escapes are CUE escapes, and CUE reads `\(` as interpolation only
@@ -453,7 +454,7 @@ export async function readDerivation(appDir: string, pkg: string, lifting: boole
       // Every field program_derived.cue holds is defaulted, so a first generate can read a program it has not derived.
       await Deno.writeTextFile(
         bootstrap,
-        `package ${pkg}\ncode: surface: screens: [string]: {reads: *[] | [..._], writes: *[] | [..._], charts: *[] | [..._], files: handlers: *[] | [..._]}\n${lifting ? "_deriving: true\n" : ""}`,
+        `package ${pkg}\ncode: surface: screens: [string]: {reads: *[] | [..._], writes: *[] | [..._], charts: *[] | [..._], controls: *[] | [..._], files: handlers: *[] | [..._]}\n${lifting ? "_deriving: true\n" : ""}`,
       );
       const expression =
         "{entities: app.code.state.entities, ir: app.code.meta.ir.source, " +
@@ -803,6 +804,7 @@ export async function derive(appDir: string): Promise<{
     for (const t of new Set([...screen.reads, ...screen.writes].map((r) => r.table))) {
       if (!byTable.has(t)) fail(`${name}.html names "${t}", the table of no declared entity`);
     }
+    if (screen.controls === undefined) fail(`${exp.markupReader} projects no controls: the pinned terminal predates them, pin an omnishell release that reads a form's controls`);
     // A machine's leaves are handler modules like any other: its references
     // (and the assign strings that resolve) join the screen's derived
     // files.handlers so the loader can fetch them.
@@ -817,6 +819,7 @@ export async function derive(appDir: string): Promise<{
       reads: dedupReads(screen.reads),
       writes: dedupWrites(screen.writes),
       charts: screen.machines.map((r) => ({ table: r.table, field: (JSON.parse(r.machine) as { field: string }).field, writes: dedupWrites(r.writes) })),
+      controls: dedupWrites(screen.controls),
       handlers: [...new Set([...screen.handlers, ...machineNames])].sort(),
       adapters: [...new Set(screen.adapters)].sort(),
     });
@@ -1453,6 +1456,7 @@ function selfTest(): void {
     ],
     writes: [{ table: "goal", op: "delete", filter: "game_id=eq.{id}" }],
     charts: [{ table: "game", field: "phase", writes: [{ table: "goal", op: "update" }] }],
+    controls: [{ table: "goal", name: "minute", type: "number", required: true, min: 0, step: "any" }],
     handlers: [],
     adapters: [],
   }], new Set(), [], []);
@@ -1460,7 +1464,8 @@ function selfTest(): void {
     '\t\t\t{table: "goal", kind: "live", nested: true, lists: [], route: "view", clauses: [{"col":"game_id","op":"eq"}], embeds: ["player"], limit: 5, orders: ["minute","id"]},\n' +
     '\t\t\t{table: "game", kind: "live", nested: false, lists: [], route: "server", orders: []},\n\t\t]\n' +
     '\t\twrites: [\n\t\t\t{table: "goal", op: "delete", filter: "game_id=eq.{id}"},\n\t\t]\n' +
-    '\t\tcharts: [\n\t\t\t{table: "game", field: "phase", writes: [{"table":"goal","op":"update"}]},\n\t\t]\n';
+    '\t\tcharts: [\n\t\t\t{table: "game", field: "phase", writes: [{"table":"goal","op":"update"}]},\n\t\t]\n' +
+    '\t\tcontrols: [\n\t\t\t{table: "goal", name: "minute", type: "number", required: true, min: 0, step: "any"},\n\t\t]\n';
   // The cel emitters are pinned here too: one self-test, wired to one rule.
   const celFindings = celFixtures();
   for (const f of celFindings) console.error(`FAIL ${f.message}`);

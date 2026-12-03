@@ -314,7 +314,7 @@ A **probe** is a nested one-row region with `data-empty=""` whose only job is to
 - A hidden input submits a string; a boolean column takes `<input type="checkbox" name="accepted" checked hidden aria-hidden="true">`. A hidden `data-value="{col}"` is read at submit, so the reset after a successful create does not blank it.
 - An undo that cannot be undone (unfriend, leave, delete) takes two taps with no script: a `<details>` whose `<summary>` is the arm ("apagar…") and whose body is the form with the red button; `details[open] summary { display: none }`. The armed state is ephemeral by construction.
 - A search box is a row: a `tab` entity, one row per browser tab, read as a slot (`data-live="community_search" data-filter="id=eq.the" data-empty-row='{"id":"the","q":""}'`, no `<template>`), written by an `upsert` form (hidden `id`, a text `q`) and read by a nested list `data-filter="name=ilike.*{q}*"`; an attribute bound on the slot itself (`data-q="{q}"`) lets CSS hide the results while `q` is blank. A `like`/`ilike` read is a snapshot through PostgREST, re-run when the row changes; the value is URL-encoded, so nothing injects, but `%`, `_` and `*` are wildcards.
-- `required` and `maxlength` on the control stop a request before it is made (and give it its own `.invalid` sentence); `required` lets spaces through, which the CEL `trim()` CHECK refuses with the `.store-error` sentence. `maxlength` counts UTF-16 units, `size()` code points: the control is only ever stricter.
+- `required` and `maxlength` on the control stop a request before it is made (and give it its own `.invalid` sentence); `required` lets spaces through, which the CEL `trim()` CHECK refuses with the `.store-error` sentence. `maxlength` counts UTF-16 units, `size()` code points: the control is only ever stricter. `generate` refuses a control stricter than its rule, because the browser would refuse a value the rule admits before the rule's own message shows: a `type="number"` over a `double` or a fractional `decimal` needs `step="any"`, or a step that divides the column's resolution from a `min` on its grid (the default step of 1 refuses 1.5, and so does `step="0.003"`), a `min`/`max` may not lie inside the range the field's CEL admits, and `maxlength`/`minlength` may not cut inside its `size()` bounds (a field whose CEL also states a regex is not held to them).
 
 ### B. Jessie Handler / Cortex Execution Contract
 
@@ -376,9 +376,9 @@ const indexOf = (r, c) => r * 9 + c;
     ```
   - **One spelling per column:** a column a machine writes takes the same form in every transition: a literal in one `assign` and a module in another is refused ("spell every write of a column the same way"). A reset to a constant is a module too (`() => 1500`).
   - **Machine ownership:** Only the `data-machine` may write its `"field"` column (`run`), and buttons wired via `click@<dom-id>` inside the `data-machine` region must NOT also carry `data-on-click`.
-  - **Deterministic Clock in Playwright (`?clock=manual` & `?tempo=50`):** Open `/?clock=manual` in Playwright to hold all `after` timers and step time deterministically via `await page.evaluate(() => (window as any).__prontoClock.advance(1000))` (or open `/?tempo=50` to speed up timers 50×).
+  - **Deterministic Clock in Playwright (`?clock=manual` & `?tempo=50`):** Open `/?clock=manual` in Playwright to hold all `after` timers and step time deterministically via `await page.evaluate(() => (window as any).__prontoClock.advance(1000))`, or `.next()` to jump to the soonest timer (or open `/?tempo=50` to speed up timers 50×).
 *Phases and Modes Belong to a Chart (`data-machine`), Never to a Handler `patch`:*
-- **The rule:** a column whose values name a phase or a mode (`status`, `state`, `run`, `mode`, `filter`, `difficulty`; ready/playing/paused/won) and that moves on a gesture or a timer is a `data-machine`'s `"field"`, and each move is an arrow. A handler that `patch`es such a column hides a state machine `omnishell check machines` cannot walk, and review counts every hidden move against the work. This holds for a new app and for a change: put a new phase on the chart that owns the nearby column (or add one), never a new patched value.
+- **The rule:** a column whose values name a phase or a mode (`status`, `state`, `run`, `mode`, `filter`, `difficulty`; ready/playing/paused/won) and that moves on a gesture or a timer is a `data-machine`'s `"field"`, and each move is an arrow. A handler that `patch`es such a column hides a state machine `omnishell check machines` cannot walk: `check battery` refuses a handler's patch of a chart's field and advises on a closed set no chart moves or reads. This holds for a new app and for a change: put a new phase on the chart that owns the nearby column (or add one), never a new patched value.
 - **One chart per singleton row, parallel when it owns several columns.** Each region names its own `field`; a region may also own a counter it `assign`s (a clock):
   ```html
   <div class="hud" data-live="game" data-filter="id=eq.game" data-reads="game,cell" data-on-mutation="reveal"
@@ -656,7 +656,8 @@ Sayt’s generated gates resolve the component roots internally. The direct comm
 #### Containerized `build: checks` (`tests/acceptance.ts`), Custom `verify.ts` Journeys & Runtime Seams:
 - **Containerized `build: checks` under `mise x -- ./saytw integrate`:** Inside the acceptance container, the target URL is supplied via `Deno.env.get("APP_URL") ?? "https://caddy:8443"`, and the pre-installed Chromium binary matches `import { chromium } from "npm:playwright@1.65.1"` (pass `args: ["--ignore-certificate-errors"]`).
 - `verify.ts` discovers `tests/verify.ts` and runs exported `journeys` under a zero-tolerance network error trap (`run` must call `page.goto(ctx.targetUrl)`).
-- **Deterministic PRNG Replay (`?seed=<n>`) & Manual Clock (`?clock=manual`):** Appending `?seed=36` pins Omnishell's PRNG draw stream (`then: { seed: true }`); appending `?clock=manual` holds `data-machine` `after` timers for `await page.evaluate(() => (globalThis as any).__prontoClock.advance(1000))`.
+- **Settled, never `networkidle` (`__prontoBusy`):** Electric holds its shape connections open, so `networkidle` never arrives and `load` races the rows' hydration. `globalThis.__prontoBusy()` answers `{ regions, waits, syncing }`: `regions` is refreshes, fold runs, form writes and gesture handlers in flight on the shown screen, `waits` the timers the clock holds (nonzero while an `after` is armed), `syncing` the tables still loading into the tab. After a `goto`, a click or a store write, `await page.waitForFunction(() => (globalThis as any).__prontoBusy().regions === 0)` is the one wait a walker needs; under `?clock=manual` add `waits === 0`.
+- **Deterministic PRNG Replay (`?seed=<n>`) & Manual Clock (`?clock=manual`):** Appending `?seed=36` pins Omnishell's PRNG draw stream (`then: { seed: true }`); appending `?clock=manual` holds `data-machine` `after` timers for `await page.evaluate(() => (globalThis as any).__prontoClock.advance(1000))` or `.next()`.
 - **In-Memory Store Inspection (`__prontoStore`):** In Playwright `page.evaluate()`, `await globalThis.__prontoStore.tabSnapshot()` returns `{ <table>: { schema, rows } }` for all live `tab`-durability tables. Inspect one table with `(await globalThis.__prontoStore.tabSnapshot())["<table>"]` inside an async evaluation callback.
 - **Local HTTPS & ServiceWorker (`--ignore-certificate-errors`):** When testing against `mise x -- ./saytw launch` (`https://localhost:<port>`), pass `args: ["--ignore-certificate-errors"]` to `chromium.launch()` so `offline-first-sw.js` does not abort on self-signed `mkcert` certificates.
 ```typescript
@@ -664,7 +665,8 @@ export const journeys = [{
   screen: "arena",
   path: "/",
   run: async (page: any, ctx: { targetUrl: string }) => {
-    await page.goto(ctx.targetUrl, { waitUntil: "networkidle" });
+    await page.goto(ctx.targetUrl);
+    await page.waitForFunction(() => (globalThis as any).__prontoBusy().regions === 0);
     await page.click("#cell-0");
   },
 }];
@@ -682,4 +684,4 @@ export const journeys = [{
 - **Omnishell:** The browser runtime interpreting declarative HTML data-attributes (`data-live`, `data-reads`, `data-on-mutation`) without React or virtual DOM overhead.
 - **PGlite:** PostgreSQL compiled to WebAssembly running directly inside the edge Worker or browser tab.
 - **Sync Shape:** A scoped query predicate defining the subset of server rows pushed to a client's local store.
-- **Virtual Time (`?clock=manual`):** Testing mode where timers do not run in wall-clock time; time is stepped deterministically via `__prontoClock.advance(ms)`.
+- **Virtual Time (`?clock=manual`):** Testing mode where timers do not run in wall-clock time; time is stepped deterministically via `__prontoClock.advance(ms)` or jumped to the soonest timer via `__prontoClock.next()`.

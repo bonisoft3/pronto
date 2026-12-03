@@ -110,3 +110,35 @@ Deno.test("a later entity's migration carries its field behaviour", async () => 
   assertStringIncludes(up, `CREATE TRIGGER "0_payment_field_behavior"`);
   assertEquals(up.indexOf(`CREATE TABLE`) < up.indexOf(`"0_payment_field_behavior"`), true);
 });
+
+// Regression: a type="number" control with the browser's default step of 1
+// refused the 1.5 a decimal column's CEL admitted, and the rule's own message
+// never showed.
+Deno.test("a control is never stricter than the field it submits", async () => {
+  const controls = (rows: string) => paymentProgram()
+    .replace('table: "payment"', 'table: "payment"\n        cel: bounds: {failure: {sizeMin: 2, sizeMax: 8}}')
+    .replace("forms: []", `forms: []\n      controls: [${rows}]`);
+  const total = (step: string) => controls(`{table: "payment", name: "total", type: "number", required: true${step}}`);
+  assertStringIncludes(await refusal(total("")), "screen board control Payment.total steps by 1, a grid the decimal it submits is not on");
+  assertStringIncludes(await refusal(total(", step: 0.1")), "screen board control Payment.total steps by 0.1, a grid the decimal");
+  // 0.003 is finer than 0.01 and still refuses it: the browser admits min + n*step alone.
+  assertStringIncludes(await refusal(total(", step: 0.003")), "screen board control Payment.total steps by 0.003, a grid the decimal");
+  assertStringIncludes(await refusal(total(", step: 0.01, min: 0.005")), "steps by 0.01 from min=0.005, a grid the decimal");
+  assertStringIncludes(await refusal(controls(`{table: "payment", name: "failure", type: "text", required: false, maxlength: 7}`)), "control Payment.failure states maxlength=7, under the 8 its cel admits");
+  assertStringIncludes(await refusal(controls(`{table: "payment", name: "failure", type: "text", required: false, minlength: 3}`)), "control Payment.failure states minlength=3, above the 2 its cel admits");
+  for (const admitted of [
+    total(', step: "any"'),
+    total(", step: 0.01"),
+    total(", step: 0.005, min: 0.5"),
+    // A regex narrows what size() admits, so its bounds are not held against the control.
+    paymentProgram()
+      .replace('table: "payment"', 'table: "payment"\n        cel: bounds: {failure: {sizeMax: 8, regex: "^[0-9]{5}$"}}')
+      .replace("forms: []", 'forms: []\n      controls: [{table: "payment", name: "failure", type: "text", required: false, maxlength: 5}]'),
+    controls(`{table: "payment", name: "failure", type: "text", required: true, minlength: 2, maxlength: 8}`),
+    // A control over a column no cel bounds, and one the entity does not declare, state nothing to compare.
+    controls(`{table: "payment", name: "status", type: "text", required: false, maxlength: 3}, {table: "payment", name: "elsewhere", type: "number", required: false, max: 1}`),
+  ]) {
+    const res = await cue(["vet", "-c", "-"], admitted);
+    assertEquals(res.success, true, `${admitted.slice(-200)}\n${res.stderr}`);
+  }
+});

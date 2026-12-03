@@ -69,7 +69,7 @@ export async function prepareTerminalCorpus(fixture: string): Promise<void> {
         throw new Error(`${name}.html: a machine region with no data-empty-row must pin its id with an eq filter`);
       }
     }
-    return { name, reads: screen.reads, writes: screen.writes, charts: screen.machines.map((region) => ({ table: region.table, field: (JSON.parse(region.machine) as { field: string }).field, writes: region.writes })), handlers: [...handlers].sort(), adapters: [...new Set(screen.adapters)].sort() };
+    return { name, reads: screen.reads, writes: screen.writes, charts: screen.machines.map((region) => ({ table: region.table, field: (JSON.parse(region.machine) as { field: string }).field, writes: region.writes })), controls: screen.controls, handlers: [...handlers].sort(), adapters: [...new Set(screen.adapters)].sort() };
   });
   if (charts.length) {
     await Deno.mkdir(join(fixture, ".pronto"), { recursive: true });

@@ -13,7 +13,7 @@ import pronto "github.com/bonisoft3/pronto"
 	// Signed out but known: the renderer mints its guest from the auth plane.
 	_app: (#readCase & {"reads": reads, "route": route}).app & {surface: screens: jogo: {ssr: "ssr", files: {handlers: [], adapters: []}}} & {capabilities: auth: {required: false, service: "/auth"}} & _appUser
 	if child {
-		_app: surface: screens: editor: {title: "Editor", route: S.route + "/edit", ssr: "spa", access: "private", reads: [], writes: [], charts: [], forms: [], states: [], files: {handlers: [], adapters: []}}
+		_app: surface: screens: editor: {title: "Editor", route: S.route + "/edit", ssr: "spa", access: "private", reads: [], writes: [], charts: [], controls: [], forms: [], states: [], files: {handlers: [], adapters: []}}
 	}
 	_terminal: (pronto.#DefaultTerminal & {code: _app}).out
 	_cluster:  (pronto.#DefaultCluster & {code: _app, statics: _terminal.surface.statics}).out

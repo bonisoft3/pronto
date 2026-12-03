@@ -284,7 +284,8 @@ import (
 	// its socket with it, so a socket that vanished, or never came, ends the
 	// wait. A failure dumps each process's own tail, so one that exits at start
 	// is not buried under a sibling's restarts. A ready stack prints the door's
-	// origins and the commands that reach it.
+	// origins and the commands that reach it. Every launch first takes down the
+	// stack the previous one left, so `--down` is that step alone.
 	_localLaunchDo: """
 		if (($env.SAYT_TASK_VERB? | default "") != "launch") or (($env.SAYT_PLATFORM? | default "") != "host") { exit 0 }
 		def dump-logs [work: string] {
@@ -341,6 +342,7 @@ import (
 		  cleanup-work $prev_work
 		}
 		if ($state_file | path exists) { rm -f $state_file }
+		if "--down" in $arguments { exit 0 }
 		let work = ($nu.temp-dir | path join $"bayt-lw-(random chars -l 8)")
 		let work_fwd = ($work | str replace -a (char -u 5c) "/")
 		let wbin = ($work | path join "bin")
@@ -432,7 +434,7 @@ import (
 		  let pc_cmd = $"MISE_ENV=host mise x -- process-compose ($pc_conn | str join ' ')"
 		  print $"launch@host: processes: ($pc_cmd) process list"
 		  print $"launch@host: logs: ($pc_cmd) process logs <process> -n 100"
-		  print $"launch@host: stop: ($pc_cmd) down"
+		  print "launch@host: stop: sayt launch@host --down"
 		}
 		"""
 	_localIntegrateDo: """

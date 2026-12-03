@@ -10,6 +10,7 @@ _drainIdle: (#rpkDrain & {
 _drainIdle: input: broker: inputs: [
 	{redis_streams: consumer_group: "golaberto-team-profiles"},
 	{generate: {count: 1, interval: ""}},
+	{http_server: path: "/replay"},
 ]
 _drainIdle: pipeline: processors: [{mapping: """
 	let row = this.catch({})

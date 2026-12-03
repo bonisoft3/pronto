@@ -34,8 +34,8 @@ change whose only remaining question is mechanically decidable.
 [`llms.txt`](../../llms.txt) is Pronto's reference: `program.cue` and its
 types, screens and bindings, each gate and how to run it directly, and what the
 visual gate refuses. Where Pronto is an installed release it is at
-`$(mise where github:bonisoft3/pronto)/llms.txt`, and the app's `AGENTS.md`
-says so. Read it before writing `program.cue` or a screen. When a gate fails,
+`$(mise where github:bonisoft3/pronto)/llms.txt`, and the `AGENTS.md`
+Pronto bootstraps says so. Read it before writing `program.cue` or a screen. When a gate fails,
 search it for the message before opening Pronto's compiler or runtime source;
 the source is the last place to look, not the first.
 
