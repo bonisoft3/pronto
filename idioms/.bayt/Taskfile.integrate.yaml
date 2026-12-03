@@ -13,7 +13,7 @@ tasks:
       let pw_dir = (if ((\$env.PLAYWRIGHT_BROWSERS_PATH? | default \"\") != \"\") { \$env.PLAYWRIGHT_BROWSERS_PATH } else { \$default_pw })
       mkdir \$pw_dir
       let marker = (\$pw_dir | path join \".playwright-chromium-1.65.1\")
-      let has_chromium = ((glob (\$pw_dir | path join \"chromium-*\" | str replace -a (char -u 5c) \"/\") | length) > 0)
+      let has_chromium = ((do { cd \$pw_dir; glob \"chromium-*\" } | length) > 0)
       if (not (\$marker | path exists)) or (not \$has_chromium) {
         ^mise x -- deno run -A --node-modules-dir=none npm:playwright@1.65.1 install chromium
         \"\" | save -f \$marker
@@ -69,13 +69,13 @@ tasks:
         } | ignore
         for d in \$serving.attributes {
           mut matched = false
-          for f in (glob (\$tree_dir | path join \"**/*.html\" | str replace -a (char -u 5c) \"/\")) {
+          for f in (do { cd \$tree_dir; glob \"**/*.html\" }) {
             let raw = (open --raw \$f)
-            let pat = ('(\\s' + \$d.name + '=)\\x22[^\\x22]*\\x22')
-            let rep = ('\$1' + (char dquote) + \$d.value + (char dquote))
+            let pat = ('(\\s' + (\$d.name | str escape-regex) + '=)\\x22[^\\x22]*\\x22')
+            let rep = ('\$1' + (char dquote) + (\$d.value | str replace -a '\$' '\$\$') + (char dquote))
             let next = (\$raw | str replace -a -r \$pat \$rep)
             if \$next != \$raw { \$next | save --raw -f \$f }
-            if (\$next =~ ('[\\s]' + \$d.name + '=' + (char dquote) + \$d.value + (char dquote))) { \$matched = true }
+            if (\$next =~ ('[\\s]' + (\$d.name | str escape-regex) + '=' + (char dquote) + (\$d.value | str escape-regex) + (char dquote))) { \$matched = true }
           }
           if not \$matched { error make { msg: \$\"no document carries (\$d.name) for door hatch (\$d.hatch)\" } }
         }
@@ -83,11 +83,11 @@ tasks:
         let result = (\$served_dir | path join \"prepare-result.json\")
         {version: 1, operation: 'finalize', tree: \$tree_dir, scripts: \$scripts_out, binding: {frames: \$serving.frames}} | to json | save -f \$request
         ^mise x -- deno run --frozen --lock (\$omnishell | path join \"server/deno.lock\") --config (\$omnishell | path join \"server/deno.json\") --allow-read --allow-write (\$omnishell | path join \"server/prepare.ts\") --request \$request --result \$result
-        glob (\$tree_dir | path join \"*\" | str replace -a (char -u 5c) \"/\") | each {|item| cp -rf \$item \$srv_dir } | ignore
+        do { cd \$tree_dir; glob \"*\" } | each {|item| cp -rf \$item \$srv_dir } | ignore
         if ((\$tree_dir | path join \"omnishell\") | path exists) { cp -rf (\$tree_dir | path join \"omnishell\") \$omni_dir }
         for rdir in [\$srv_dir \$omni_dir] {
           if (\$rdir | path exists) {
-            glob (\$rdir | path join \"**/*\" | str replace -a (char -u 5c) \"/\") | where (\$it | path type) == \"file\" and (not (\$it | str ends-with \".etag\")) | each {|f|
+            do { cd \$rdir; glob \"**/*\" } | where (\$it | path type) == \"file\" and (not (\$it | str ends-with \".etag\")) | each {|f|
               let h = (open --raw \$f | hash sha256)
               ((char dquote) + \$h + (char dquote)) | save --raw -f \$\"(\$f).etag\"
             } | ignore
@@ -128,7 +128,7 @@ tasks:
           } catch {|err|
             \$err
           })
-          for pf in (glob \$\"(\$sdir_fwd)/pg-*/postmaster.pid\") {
+          for pf in (do { cd \$sdir; glob \"pg-*/postmaster.pid\" }) {
             try { ^mise x -- pg_ctl -D (\$pf | path dirname) -m immediate -w stop | ignore } catch { }
           }
           try {

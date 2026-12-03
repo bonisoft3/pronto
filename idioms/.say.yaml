@@ -67,17 +67,17 @@ say:
       pages:
         cmds:
           - do: 'use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); run-mise exec -- deno run -A --config ($pronto | path join bundle deno.json) ($pronto | path join bundle bundle.ts) . --omnishell (run-mise where github:bonisoft3/omnishell | str trim) --mecha (run-mise where github:bonisoft3/mecha | str trim) --out dist/browser --base ($env.SAY_RELEASE_ARGS_BASE? | default "")'
-          - do: 'if ($env.SAY_RELEASE_ARGS_SNAPSHOT? | is-empty) { release --skip=validate --clean } else { release --snapshot --skip=validate --clean }'
+          - do: 'if ($env.SAY_RELEASE_ARGS_SNAPSHOT? | default "") in ["" "false" "0"] { release --skip=validate --clean } else { release --snapshot --skip=validate --clean }'
             use: ./release.nu
-          - do: 'if ($env.SAY_RELEASE_ARGS_SNAPSHOT? | is-empty) { use semver.nu [tag-on-head]; let tag = (tag-on-head); if ($tag | is-empty) { error make {msg: "no release tag on HEAD to push"} }; git push origin $tag }'
+          - do: 'if ($env.SAY_RELEASE_ARGS_SNAPSHOT? | default "") in ["" "false" "0"] { use semver.nu [tag-on-head]; let tag = (tag-on-head); if ($tag | is-empty) { error make {msg: "no release tag on HEAD to push"} }; git push origin $tag }'
         platform: pages
       deployment-pages:
         platform: pages
         cmds:
           - do: 'load-env {"PRONTO_DEPLOYMENT":"pages","SAY_RELEASE_ARGS_NAME":"idioms"}; use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); run-mise exec -- deno run -A --config ($pronto | path join bundle deno.json) ($pronto | path join bundle bundle.ts) . --omnishell (run-mise where github:bonisoft3/omnishell | str trim) --mecha (run-mise where github:bonisoft3/mecha | str trim) --out dist/browser --base ($env.SAY_RELEASE_ARGS_BASE? | default "")'
-          - do: 'load-env {"PRONTO_DEPLOYMENT":"pages","SAY_RELEASE_ARGS_NAME":"idioms"}; if ($env.SAY_RELEASE_ARGS_SNAPSHOT? | is-empty) { release --skip=validate --clean } else { release --snapshot --skip=validate --clean }'
+          - do: 'load-env {"PRONTO_DEPLOYMENT":"pages","SAY_RELEASE_ARGS_NAME":"idioms"}; if ($env.SAY_RELEASE_ARGS_SNAPSHOT? | default "") in ["" "false" "0"] { release --skip=validate --clean } else { release --snapshot --skip=validate --clean }'
             use: ./release.nu
-          - do: 'load-env {"PRONTO_DEPLOYMENT":"pages","SAY_RELEASE_ARGS_NAME":"idioms"}; if ($env.SAY_RELEASE_ARGS_SNAPSHOT? | is-empty) { use semver.nu [tag-on-head]; let tag = (tag-on-head); if ($tag | is-empty) { error make {msg: "no release tag on HEAD to push"} }; git push origin $tag }'
+          - do: 'load-env {"PRONTO_DEPLOYMENT":"pages","SAY_RELEASE_ARGS_NAME":"idioms"}; if ($env.SAY_RELEASE_ARGS_SNAPSHOT? | default "") in ["" "false" "0"] { use semver.nu [tag-on-head]; let tag = (tag-on-head); if ($tag | is-empty) { error make {msg: "no release tag on HEAD to push"} }; git push origin $tag }'
         priority: -1
         stop: true
       omnishell-bundle-pages:
@@ -86,7 +86,7 @@ say:
         cmds:
           - do: 'use tools.nu [run-mise]; def --wrapped omnishell-bundle [...args] { let omnishell = (if ($env.OMNISHELL_DIR? | default '''') != '''' { $env.OMNISHELL_DIR } else { (run-mise where github:bonisoft3/omnishell | str trim) }); if (run-mise env --json | from json | get -o MONOREPO_COMPOSE_MODE | default '''') != '''' { run-mise tool-stub ((run-mise where github:bonisoft3/sayt | str trim) | path join task.toml) -t ($omnishell | path join .bayt Taskfile.yml) bayt:bundle } else if not ($omnishell | path join interpreter vendor mecha-client.js | path exists) { error make {msg: $"($omnishell) carries no interpreter/vendor/mecha-client.js, the terminal''s data-plane bundle an omnishell release ships"} } }; omnishell-bundle'
   self:
-    version: v0.49.4
+    version: v0.49.7
   doctor:
     do: 'use tools.nu [run-mise]; run-mise exec -- cue version; run-mise exec -- deno --version; run-mise where github:bonisoft3/pronto'
   build:

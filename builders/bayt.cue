@@ -48,7 +48,7 @@ import (
 
 #Toolchain: {
 	...
-	tools:     {"github:bonisoft3/bayt": "0.75.0", ...}
+	tools:     {"github:bonisoft3/bayt": "0.76.0", ...}
 	hostTools: {"github:F1bonacc1/process-compose": "v1.124.0", ...}
 	say: say: {
 		...
