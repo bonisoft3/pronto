@@ -397,7 +397,10 @@ def deploy [app_info: record, preview: string, dry_run: bool, snapshot: bool, fr
 	if not ($facts_path | path exists) { error make {msg: $"($facts_path) is missing: generate the app before releasing it"} }
 	let facts = (open $facts_path)
 	if not $facts.server { error make {msg: $"($facts_path): this app has no server tier to release to GCP"} }
-	let base = {GCP: ({database: {tokenRoles: $facts.tokenRoles, declaredRoles: ($facts.declaredRoles? | default [])}} | merge (if ($preview | is-empty) { {} } else { {preview: $preview} }))}
+	let inputs_path = ($app_info.cue_path | path dirname | path join .pronto check-inputs.json)
+	if not ($inputs_path | path exists) { error make {msg: $"($inputs_path) is missing: generate the app before releasing it"} }
+	let applied = (open $inputs_path | get -o rawMigrations | default [] | each {|r| $r.name })
+	let base = {GCP: ({database: {tokenRoles: $facts.tokenRoles, declaredRoles: ($facts.declaredRoles? | default []), applied: $applied}} | merge (if ($preview | is-empty) { {} } else { {preview: $preview} }))}
 	let plan0 = (plan-of $app_info.cue_path $preview)
 	let services = (do { cd $app_info.dir; ^docker compose --profile "*" config --services } | lines)
 	let refused = ($services | where {|s| $s in $unbuilt })

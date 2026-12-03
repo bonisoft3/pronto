@@ -211,6 +211,9 @@ say:
           # A signal and a blob claim through the door's own routes, whose
           # path headers no caller's request supplies.
           - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net --allow-run=docker,cue signals.integration.test.ts blob-claims.integration.test.ts telemetry.integration.test.ts"
+          # The k8s and gcp initdb Jobs' already-built branch over a database
+          # that predates the program's first signal.
+          - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net --allow-run=docker,cue initdb-rerun.integration.test.ts"
           # Events through the door, Vector and mecha's lake writer into lake.events, and Rill reading it.
           - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net --allow-run=docker,cue events.integration.test.ts"
           # An operator's Rill over Basin: the sink's Parquet in a local S3

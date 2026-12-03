@@ -65,7 +65,7 @@ package schema
 		// The initdb scripts the program holds as applied bytes
 		// (state.rawMigrations): history, which a built database never runs
 		// again, where its generated successor would be re-run.
-		applied: *[] | [...string]
+		applied: *[] | [...=~"^[0-9A-Za-z_.-]+$"]
 	}
 
 	// Set where the release trusts an issuer's keys (TRUSTED_JWKS): their
