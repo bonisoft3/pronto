@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { admitsReaderImages, verifyHttp, type EdgeHints, type EdgeRoute } from "./http-sweep.ts";
 import { verifyBrowser } from "./browser-sweep.ts";
-import { dispatcherSecrets, type ReachedDeployment, type References, requireSecrets, wranglerSecretNames } from "./secrets.ts";
+import { dispatcherSecrets, type References, requireSecrets, type SectionedDeployment, wranglerSecretNames } from "./secrets.ts";
 
 type ExpandString = (s: string, env: Record<string, string | undefined>, at?: string) => string;
 
@@ -214,10 +214,10 @@ async function appManifest(appDir: string): Promise<string | null> {
 
 /** The cloudflare deployment `--deployment` names, as its Workers join it
  * (mecha's services/airlock/config.ts). */
-export async function edgeDeployment(appDir: string, mecha: string, name: string | undefined): Promise<ReachedDeployment> {
+export async function edgeDeployment(appDir: string, mecha: string, name: string | undefined): Promise<SectionedDeployment> {
   const { deploymentNamed, parseConfig } = await import(pathToFileURL(path.join(mecha, "services/airlock/config.ts")).href) as {
     parseConfig: (text: string, at: string) => { deployments: Record<string, { target: string }> };
-    deploymentNamed: (config: unknown, name: string | undefined, target?: string) => ReachedDeployment;
+    deploymentNamed: (config: unknown, name: string | undefined, target?: string) => SectionedDeployment;
   };
   const file = path.join(appDir, "config.json");
   const config = parseConfig(await Deno.readTextFile(file), file);
@@ -246,8 +246,8 @@ async function verifyEdgeSecrets(appDir: string, mecha: string, name: string | u
   if (manifest === null) return;
   const { routedSettings } = await import(pathToFileURL(path.join(mecha, "services/airlock/ai-models.ts")).href);
   const { references } = await import(pathToFileURL(path.join(mecha, "services/airlock/expand.ts")).href) as { references: References };
-  const { ai } = JSON.parse(await Deno.readTextFile(path.join(appDir, "shell/shell.json")));
-  const declared = dispatcherSecrets(manifest, routedSettings(ai, "cloudflare"), await edgeDeployment(appDir, mecha, deploymentName), references).required;
+  const deployment = await edgeDeployment(appDir, mecha, deploymentName);
+  const declared = dispatcherSecrets(manifest, routedSettings(deployment.section.ai, "cloudflare"), deployment, references).required;
   if (declared.length === 0) return;
   if (name === undefined) throw new Error("--name names the deployment's Worker, whose airlock holds the effects' secrets");
   const workerd = path.join(mecha, "packages/pglite-workerd");

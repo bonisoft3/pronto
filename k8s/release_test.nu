@@ -13,6 +13,7 @@ use release.nu [
 	get-operator-cache-dir
 	fetch-verified
 	resolve-app
+	deployment-name
 	render-manifests
 	read-environment
 	auth-provider-environment
@@ -64,6 +65,8 @@ def run-tests [] {
 	test_events_rollouts
 	test_airlock_manifests
 	test_deployment_domain
+	test_two_deployments
+	test_deployment_name
 	test_airlock_wall
 	test_wall_probes
 	test_airlock_secrets
@@ -116,25 +119,24 @@ def test_operators_metadata [] {
 def test_resolve_app_by_path [] {
 	print "test resolve-app finds sample..."
 	let app = (resolve-app ($fixtures_dir | path join "sample"))
-	assert equal $app.name "sample"
+	assert equal $app.dir ($fixtures_dir | path join "sample")
 	assert ($app.cue_path | path exists)
 
 	print "test resolve-app finds minimal..."
 	let minimal = (resolve-app ($fixtures_dir | path join "minimal"))
-	assert equal $minimal.name "minimal"
 	assert ($minimal.cue_path | path exists)
+}
 
-	# A checkout or worktree whose directory basename differs from App.name (or GCP.name)
-	# resolves the declared release name rather than the checkout directory's basename.
-	let tmp = (mktemp -d)
-	let wt = ($tmp | path join "workspace-checkout")
-	let gcp_wt = ($tmp | path join "gcp-checkout")
-	mkdir $wt $gcp_wt
-	"package fixture\nApp: name: \"declared-k8s\"\n" | save -f ($wt | path join "release.cue")
-	"package fixture\nGCP: name: \"declared-gcp\"\n" | save -f ($gcp_wt | path join "release.cue")
-	assert equal (resolve-app $wt).name "declared-k8s"
-	assert equal (resolve-app $gcp_wt).name "declared-gcp"
-	rm -rf $tmp
+# The k8s and gcp releases named what they deployed by release.cue, so a
+# second deployment of either released over the first: the deployment's
+# name, which its generated rule sets, names it now.
+def test_deployment_name [] {
+	print "test a release takes its deployment's name from --name or its rule, and refuses none..."
+	assert equal (deployment-name "given") "given"
+	assert equal (with-env {SAY_RELEASE_ARGS_NAME: "ruled"} { deployment-name }) "ruled"
+	assert equal (with-env {SAY_VERIFY_ARGS_NAME: "checked"} { deployment-name --verb VERIFY }) "checked"
+	let refused = (try { with-env {SAY_RELEASE_ARGS_NAME: ""} { deployment-name }; "" } catch {|e| $e.msg })
+	assert ($refused | str contains "the deployment's name is not set: run release@<deployment>") $refused
 }
 
 def test_resolve_app_nonexistent_fails [] {
@@ -681,7 +683,7 @@ def test_fetch_verified_cache_hit [] {
 
 def test_release_k8s_dry_run_cli [] {
 	print "test release.nu --dry-run prints manifests without cluster mutation..."
-	let res = (do { nu ($k8s_dir | path join "release.nu") --dry-run --app ($fixtures_dir | path join "sample") } | complete)
+	let res = (do { nu ($k8s_dir | path join "release.nu") --dry-run --app ($fixtures_dir | path join "sample") --name sample } | complete)
 
 	assert equal $res.exit_code 0
 	assert ($res.stdout | str contains "kind: Service")
@@ -695,7 +697,7 @@ def test_release_nu_k8s_platform_cli [] {
 	print "test release.nu --dry-run -e eks renders EKS manifests..."
 	let res = (do {
 		cd ($fixtures_dir | path join "sample")
-		nu ($k8s_dir | path join "release.nu") --dry-run -e eks
+		nu ($k8s_dir | path join "release.nu") --dry-run -e eks --name sample
 	} | complete)
 
 	assert equal $res.exit_code 0
@@ -707,7 +709,7 @@ def test_cloud_release_refused [] {
 	print "test a cloud release that would deploy is refused before touching anything..."
 	# The Kind path alone provisions operators, observability and TLS; an EKS
 	# release once went ahead without them.
-	let res = (do { nu ($k8s_dir | path join "release.nu") --app ($fixtures_dir | path join "sample") -e eks } | complete)
+	let res = (do { nu ($k8s_dir | path join "release.nu") --app ($fixtures_dir | path join "sample") --name sample -e eks } | complete)
 	assert ($res.exit_code != 0)
 	assert ($res.stderr | str contains "release to eks is not implemented")
 }
@@ -783,7 +785,7 @@ def test_native_runtime [] {
 	assert equal ($redis.env | where name == REDIS_MAXMEMORY | first | get value) "256mb"
 	let refused = (try { runtime-services {services: {compute: {environment: {DUCKSTREAM_ENGINE: duckdb-snapshot}}}}; false } catch { true })
 	assert $refused
-	let gcp = (do { nu ($pronto_dir | path join gcp release.nu) --dry-run --app $app.dir } | complete)
+	let gcp = (do { nu ($pronto_dir | path join gcp release.nu) --dry-run --app $app.dir --name native } | complete)
 	assert equal $gcp.exit_code 0
 	assert ($gcp.stdout | str contains "us-central1-docker.pkg.dev/test-project/pronto/native-compute:latest")
 	assert ($gcp.stdout | str contains "storageClassName: standard-rwo")
@@ -898,6 +900,38 @@ def test_deployment_domain [] {
 	let app = (resolve-app ($fixtures_dir | path join effects))
 	let docs = (render-manifests $app.cue_path kind | from yaml)
 	assert equal ($docs | where kind == Gateway | first | get spec.listeners.0.hostname) "effects.example.test"
+	print "  ok"
+}
+
+# Both k8s deployments of one app released into App.namespace, App.name's:
+# the second over the first. Each runs as its own name now, its namespace and
+# every resource apart from the other's.
+def test_two_deployments [] {
+	print "test two k8s deployments render disjoint namespaces and resources..."
+	let cue_path = ($fixtures_dir | path join effects release.cue)
+	let render = {|deployment, name| with-env {PRONTO_DEPLOYMENT: $deployment} { render-manifests $cue_path kind --name $name } | from yaml }
+	let production = (do $render k8s effects)
+	let sandbox = (do $render hosted effects-hosted)
+	let placed = {|docs| $docs | each {|d| $"($d.metadata.namespace? | default '')/($d.kind)/($d.metadata.name)" } }
+	let namespaces = {|docs| $docs | where kind == Namespace | get metadata.name }
+	assert equal (do $namespaces $production) [effects]
+	assert equal (do $namespaces $sandbox) [effects-hosted]
+	let shared = (do $placed $production | where {|p| $p in (do $placed $sandbox) })
+	assert equal $shared [] $"both deployments render ($shared | str join ', ')"
+	assert ($sandbox | where kind == Deployment | all {|d| $d.metadata.name starts-with "effects-hosted-" and $d.metadata.namespace == "effects-hosted" })
+	assert equal ($sandbox | where kind == Gateway | first | get spec.listeners.0.hostname) "effects.example.test"
+	assert equal ($production | where kind == Gateway | first | get spec.listeners.0.hostname) "effects.localhost"
+	# Codex: a release.cue stating App.namespace put both in it, where each
+	# answered the other's fixed Dapr app ids.
+	let file = (mktemp -t effects.XXXXXX.json | str trim)
+	{App: {namespace: shop}} | to json | save -f $file
+	let stated = (try { with-env {PRONTO_DEPLOYMENT: hosted} { render-manifests $cue_path kind --name effects-hosted --data $file }; "" } catch {|e| $e.msg })
+	rm $file
+	assert ($stated | str contains "App.namespace: conflicting values") $stated
+	# Codex: told hosted by PRONTO_DEPLOYMENT and production's name, a release
+	# deployed into production's namespace what hosted's section configures.
+	let crossed = (try { with-env {PRONTO_DEPLOYMENT: hosted} { render-manifests $cue_path kind --name effects }; "" } catch {|e| $e.msg })
+	assert ($crossed | str contains "PRONTO_DEPLOYMENT names hosted, which runs as effects-hosted, and the release is told effects") $crossed
 	print "  ok"
 }
 
@@ -1370,7 +1404,9 @@ def test_stand_ins_release [] {
 	assert equal ($airlock.bridges | items {|c, b| [$c $b.port $b.build] }) [[ads-simulator 8080 ads-simulator] [checkout-simulator 8080 checkout-simulator] [mail-simulator 8080 mail-simulator] [tsbifrost 8090 tsbifrost] [mailpit 8025 mailpit]]
 	let secrets = (with-env {META_CAPI_TOKEN: ""} { airlock-secrets $compose $airlock })
 	assert equal $secrets.values {META_CAPI_TOKEN: simulator}
-	assert equal $secrets.bridges.tsbifrost.values {GEMINI_API_KEY: the-developers-own}
+	# The gateway compose runs as the local stack's deployment calls the
+	# released one's models, its section of the configuration its image holds.
+	assert equal $secrets.bridges.tsbifrost.values {GEMINI_API_KEY: the-developers-own, PRONTO_DEPLOYMENT: kind}
 	let docs = (with-env {PRONTO_DEPLOYMENT: kind} { render-manifests $app.cue_path kind } | from yaml)
 	for d in [stand-ins-airlock stand-ins-airlock-mesh] {
 		assert equal ($docs | where kind == Deployment and metadata.name == $d | first | get spec.template.spec.containers.0.env | where name == PRONTO_DEPLOYMENT | first | get value) kind
@@ -1495,7 +1531,7 @@ def test_airlock_refusals [] {
 	assert ($unwalled | str contains "the airlock's wall is its NetworkPolicies") $unwalled
 	# Nor an app in a namespace of the cluster's own, whose services admit
 	# every pod of theirs.
-	let shared = (try { effects-manifests --data {namespace: cnpg-system}; "" } catch {|e| $e.msg })
+	let shared = (try { effects-manifests --data {name: cnpg-system}; "" } catch {|e| $e.msg })
 	assert ($shared | str contains "would share namespace cnpg-system") $shared
 	# Nor one CloudNativePG's Services for the database hold.
 	let cnpg = (try { effects-manifests --data {airlock: {bridges: {effects-db-rw: {port: 8080, build: echo-appliance}}}}; "" } catch {|e| $e.msg })

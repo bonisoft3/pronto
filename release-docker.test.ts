@@ -279,7 +279,7 @@ Deno.test("launch reaches the dev tier's stand-in and release@docker its product
     'sink: {origin: "https://api.acquirer.example", idempotent: true}',
     "sink: {idempotent: false}\n      reentry: \"repeat\"",
   ) +
-    `\napp: capabilities: hatches: transport: {kind: "container", note: "the acquirer, played locally"}\napp: state: bridges: fetch: {container: "transport", simulator: {}}\n` +
+    `\napp: capabilities: hatches: transport: {kind: "container", note: "the acquirer, played locally"}\napp: state: bridges: fetch: {container: "transport", standIn: true}\n` +
     `_cluster: surface: targets: transport: {activate: "", dockerfile: {from: name: "alpine:3.22"}, compose: {}}\n` +
     `app: meta: tiers: {\n  dev: effects: charge: sink: bridge: "fetch"\n  production: effects: charge: sink: origin: "https://api.acquirer.example"\n}\n`;
   const config = (await emitFiles(code))["config.json"].data;
@@ -869,7 +869,7 @@ Deno.test("bridges sharing a container run it once in the appliance", async () =
 // A program with the AI capability and no effects released before the
 // gateway's refusal, which then fired on the capability alone.
 Deno.test("a program with the AI capability and no effects releases the appliance", async () => {
-  const code = paymentProgram().replace("targets: []", 'targets: ["docker"]').replace("capabilities: {hatches: {}", 'capabilities: {ai: {text: ["browser"]}, hatches: {}')
+  const code = paymentProgram().replace("targets: []", 'targets: ["docker"]').replace("capabilities: {hatches: {}", 'capabilities: {ai: {text: ["device"]}, hatches: {}')
     .replace(/effects: charge: \{[\s\S]*?\n    \}\n/, "").replace(/charging: invoke: \{[\s\S]*?\n        \}/, 'charging: on: settle: "settled"');
   const rd = await releaseDocker(code);
   assert(!rd.dockerfile.preamble.some((l) => l.includes("does not yet run the AI gateway")), "refused without an effect through the gateway");

@@ -4302,7 +4302,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 					for k in (#ProviderKeys & {code: D.code}).out {(k): true}
 					if D.code.capabilities.ai != _|_ {
 						for k in mecha.#AiProviderKeys {(k): true}
-						if D.code.capabilities.ai.targets != _|_ for _, t in D.code.capabilities.ai.targets for _, m in t for _, o in m if o.secret != _|_ {(o.secret): true}
+						for _, sec in D.code._deployments.config.deployments if sec.ai != _|_ if sec.ai.models != _|_ for _, m in sec.ai.models for _, o in m if o.secret != _|_ {(o.secret): true}
 					}
 					for _, h in D.code.capabilities.hatches if h.edge != _|_ for k in list.Concat([h.edge.environment, h.edge.secrets]) {(k): true}
 					AIRLOCK_SEAL_KEY:          true
@@ -4526,6 +4526,7 @@ _pgrollDir: "services/database/pgroll"
 				tickerCallMs:    resilience.resilience.timeouts.tickerCall * 1000
 			}
 			configEnv: D.code._deployments.references.dev
+			aiEnv:     D.code._deployments.aiReferences.dev
 			let broker = D.code._deployments.config.deployments.dev.identity.broker
 			identityEnv: [if broker != _|_ for r in (#References & {s: broker}).out {r}]
 			// The deployments' config.json, whose running section gives the
@@ -4554,7 +4555,7 @@ _pgrollDir: "services/database/pgroll"
 			issuers:    len([if D.code.state.tokenRoles != _|_ for n, _ in D.code.state.tokenRoles {n}]) > 0
 			tokenRoles: list.SortStrings([if D.code.state.tokenRoles != _|_ for n, _ in D.code.state.tokenRoles {n}])
 			if D.code.capabilities.ai != _|_ {
-				ai: D.code.capabilities.ai
+				ai: {for m in ["text", "image"] if D.code.capabilities.ai[m] != _|_ {(m): D.code.capabilities.ai[m]}}
 			}
 			server: _model._serverOn
 		}
@@ -6140,7 +6141,7 @@ _pgrollDir: "services/database/pgroll"
 	}
 	cluster: capabilities: blobs: E.code.capabilities.blobs
 	if E.code.capabilities.ai != _|_ {
-		cluster: capabilities: ai: E.code.capabilities.ai
+		cluster: capabilities: ai: {for m in ["text", "image"] if E.code.capabilities.ai[m] != _|_ {(m): E.code.capabilities.ai[m]}}
 	}
 	_serverOn: E._model._serverOn
 	// The derived effects whose handler is pronto's own (_frameworkHandlers).
@@ -6605,6 +6606,12 @@ _pgrollDir: "services/database/pgroll"
 				if E.code.state.effects != _|_ if len(E.code.state.effects) > 0 {
 					deploymentKeys: {for n, d in E.code._deployments.deployments if d.target == "k8s" || d.target == "gcp" {(n): E.code._deployments.keys[n]}}
 				}
+
+				// The name each k8s and gcp deployment runs as: what its release is
+				// told to deploy, and a gcp release keeps apart from another's
+				// resources and its previews'.
+				let releasedNames = {for n, d in E.code._deployments.deployments if d.target == "k8s" || d.target == "gcp" {(n): d.name}}
+				if len(releasedNames) > 0 {deploymentNames: releasedNames}
 
 				// The bridges a release lowers past the cluster: each container's
 				// port, release targets and the cluster target building its image,

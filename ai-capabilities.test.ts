@@ -2,7 +2,7 @@ import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.
 import { APP_USER, cue, emitFiles, renderedEndpoints } from "./effects-fixtures.ts";
 
 function aiProgram({
-  ai = `{text: ["browser", "cheap", "heavy"], image: ["browser", "cheap", "heavy"]}`,
+  ai = `{text: ["device", "cheap", "heavy"], image: ["device", "cheap", "heavy"]}`,
   sink = `{ai: "text", tier: "cheap", idempotent: true}`,
   vendored = "",
   targets = `["pages", "cloudflare"]`,
@@ -103,13 +103,15 @@ out: (pronto.#emit & {
 `;
 }
 
+type Sections = Record<string, { ai?: { text?: string[]; image?: string[]; models?: Record<string, Record<string, unknown>> } }>;
+const sections = async (code: string) => ((await emitFiles(code))["config.json"] as unknown as { data: { deployments: Sections } }).data.deployments;
+
 Deno.test("capabilities.ai with model overrides and agent browser unit compiles and emits tsbifrost Dapr binding", async () => {
   const code = aiProgram({
     ai: `{
-      text: ["browser", "cheap", "heavy"]
-      image: ["browser", "cheap", "heavy"]
+      text: ["device", "cheap", "heavy"]
+      image: ["device", "cheap", "heavy"]
       models: text: heavy: {model: "gemma4:26b-custom"}
-      targets: cloudflare: image: heavy: {model: "@cf/black-forest-labs/flux-2-klein-9b", size: "1024x1024", steps: 4}
     }`,
     vendored: `
       "ai-browser": {
@@ -126,27 +128,46 @@ Deno.test("capabilities.ai with model overrides and agent browser unit compiles 
   assert(vet.success, vet.stderr);
   const files = await emitFiles(code) as unknown as Record<string, { data: Record<string, unknown> }>;
   assertEquals((await renderedEndpoints(files)).draft, "http://tsbifrost:8090");
-  const shell = files["shell/shell.yaml"].data as { ai: { text: string[]; models: { text: { heavy: { model: string } } } } };
-  assertEquals(shell.ai.text, ["browser", "cheap", "heavy"]);
-  assertEquals(shell.ai.models.text.heavy.model, "gemma4:26b-custom");
+  const shell = files["shell/shell.yaml"].data as { ai: { text: string[] } };
+  assertEquals(shell.ai.text, ["device", "cheap", "heavy"]);
+});
+
+// ai.targets set a release target's models for every deployment of it, and
+// AI_MODELS handed the whole capability to every gateway: a sandbox and
+// production of one target could not differ. Each deployment's models are
+// its section's: the program's for every deployment, its layers' its own.
+Deno.test("each deployment's section carries its models: the program's and its layers'", async () => {
+  const code = aiProgram({ ai: `{text: ["cheap", "heavy"], image: ["cheap", "heavy"], models: text: heavy: "gemma4:26b-custom"}` }) +
+    `app: meta: deployments: staging: {target: "cloudflare", tier: "sandbox", with: ai: image: heavy: {model: "@cf/black-forest-labs/flux-2-klein-9b", steps: 4}}\n` +
+    `app: meta: tiers: dev: ai: text: cheap: "gemma3:4b"\n`;
+  const vet = await cue(["vet", "-c", "-"], code);
+  assert(vet.success, vet.stderr);
+  const got = await sections(code);
+  assertEquals(got.dev.ai, { text: ["cheap", "heavy"], image: ["cheap", "heavy"], models: { text: { cheap: "gemma3:4b", heavy: "gemma4:26b-custom" } } });
+  assertEquals(got.staging.ai, { text: ["cheap", "heavy"], image: ["cheap", "heavy"], models: { text: { heavy: "gemma4:26b-custom" }, image: { heavy: { model: "@cf/black-forest-labs/flux-2-klein-9b", steps: 4 } } } });
+  assertEquals(got.pages.ai?.models, { text: { heavy: "gemma4:26b-custom" } });
+  const restated = await cue(["vet", "-c", "-"], code + `app: meta: tiers: sandbox: ai: text: heavy: "gemma4:e4b"\n`);
+  assertEquals(restated.success, false);
+  assertStringIncludes(restated.stderr, "deployment staging: ai.text.heavy is capabilities.ai.models', which every deployment shares, and its layers state another");
+  const undeclared = await cue(["vet", "-c", "-"], code + `app: meta: tiers: sandbox: ai: text: device: "SmolLM2"\n`);
+  assertEquals(undeclared.success, false);
+  assertStringIncludes(undeclared.stderr, "tiers.sandbox: ai.text.device is not declared in capabilities.ai.text");
 });
 
 // Only the edge's dispatcher reads its environment per call, so a routed tier
-// is a cloudflare override alone: a stack's would be fixed at its start, and
-// a local target keeps its compiled model.
-Deno.test("a routed AI tier is a cloudflare override, emitted as declared, and refused elsewhere", async () => {
+// is a cloudflare deployment's alone: a stack's would be fixed at its start.
+Deno.test("a routed AI tier is a cloudflare deployment's, emitted as declared, and refused elsewhere", async () => {
   const routed = `{secret: "AI_IMAGE_HEAVY", routes: {google: {provider: "google", model: "gemini-3.1-flash-lite-image"}, cloudflare: "@cf/black-forest-labs/flux-1-schnell"}}`;
-  const code = aiProgram({ ai: `{text: ["cheap"], image: ["cheap", "heavy"], targets: cloudflare: image: heavy: ${routed}}` });
+  const code = aiProgram({ ai: `{text: ["cheap"], image: ["cheap", "heavy"]}` }) + `app: meta: deployments: live: {target: "cloudflare", tier: "production", with: ai: image: heavy: ${routed}}\n`;
   const vet = await cue(["vet", "-c", "-"], code);
   assert(vet.success, vet.stderr);
-  const shell = (await emitFiles(code))["shell/shell.yaml"].data as { ai: { targets: { cloudflare: { image: { heavy: unknown } } } } };
-  assertEquals(shell.ai.targets.cloudflare.image.heavy, {
+  assertEquals((await sections(code)).live.ai?.models?.image.heavy, {
     secret: "AI_IMAGE_HEAVY",
     routes: { google: { provider: "google", model: "gemini-3.1-flash-lite-image" }, cloudflare: "@cf/black-forest-labs/flux-1-schnell" },
   });
-  const docker = await cue(["vet", "-c", "-"], aiProgram({ ai: `{text: ["cheap"], image: ["cheap", "heavy"], targets: docker: image: heavy: ${routed}}` }));
-  assertEquals(docker.success, false);
-  assertStringIncludes(docker.stderr, "targets.docker.image.heavy");
+  const pages = await cue(["vet", "-c", "-"], aiProgram({ ai: `{text: ["cheap"], image: ["cheap", "heavy"]}` }) + `app: meta: tiers: production: ai: image: heavy: ${routed}\n`);
+  assertEquals(pages.success, false);
+  assertStringIncludes(pages.stderr, "deployment pages routes ai.image.heavy by AI_IMAGE_HEAVY, and only a cloudflare deployment's dispatcher reads a setting per call");
 });
 
 Deno.test("an AI effect without capabilities.ai or with an undeclared tier is refused", async () => {
@@ -156,7 +177,7 @@ Deno.test("an AI effect without capabilities.ai or with an undeclared tier is re
 
   const missingTier = await cue(
     ["vet", "-c", "-"],
-    aiProgram({ ai: `{text: ["browser", "cheap"]}`, sink: `{ai: "text", tier: "heavy", idempotent: true}` }),
+    aiProgram({ ai: `{text: ["device", "cheap"]}`, sink: `{ai: "text", tier: "heavy", idempotent: true}` }),
   );
   assertEquals(missingTier.success, false);
   assertStringIncludes(missingTier.stderr, "effect draft reaches AI text tier heavy, which is not declared in capabilities.ai.text");

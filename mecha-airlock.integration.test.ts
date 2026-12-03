@@ -93,7 +93,7 @@ _cluster: cluster.#Cluster & {
 		]
 		effectInterpreters: ${JSON.stringify(interpreters.join("\n\n"))}
 		// The runner itself is the local stand-in: the test points its SMTP inside the stack.
-		bridges: [{name: "mail", container: "bridge-mail", action: "sendMail", simulator: {}}]
+		bridges: [{name: "mail", container: "bridge-mail", action: "sendMail", standIn: true}]
 	}
 	capabilities: auth: true
 	surface: targets: "bridge-mail": (cluster.#ActivepiecesContainer & {

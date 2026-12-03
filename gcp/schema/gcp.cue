@@ -23,6 +23,13 @@ import (
 	// The Cloud Run service readers reach; the app's name unless it is known by
 	// another.
 	service: *name | =~"^[a-z]([-a-z0-9]{0,47}[a-z0-9])?$"
+	// The deployment released (docs/release-targets.md#deployments), filled
+	// by the release from its name: its service, database, jobs, secrets and
+	// account are named for it. The one running as the app is served as
+	// `service` at `domain`; another, by its own name at its run.app address
+	// alone. Its run account, `<deployment>-run`, is 6 to 30 characters, and
+	// it holds no `--`, which parts it from its previews'.
+	deployment: *name | =~"^[a-z][-a-z0-9]{0,24}[a-z0-9]$" & !~"--"
 	project: =~"^[a-z][a-z0-9-]{4,28}[a-z0-9]$"
 	region:  *"us-central1" | =~"^[a-z]+-[a-z]+[0-9]$"
 	// The Artifact Registry repository, in the region.
@@ -45,7 +52,9 @@ import (
 	// the preview, at the service's run.app address with no domain or alias
 	// mapped. The release sets it (`sayt release@gcp --preview=pr-32`), and
 	// `--delete` removes all of it when the pull request closes.
-	preview: *"" | =~"^[a-z0-9]([-a-z0-9]{0,14}[a-z0-9])?$"
+	// No `--`, which parts another deployment's name from its preview's, nor
+	// a tag of the release's own.
+	preview: *"" | =~"^[a-z0-9]([-a-z0-9]{0,14}[a-z0-9])?$" & !~"--" & !="release" & !="candidate"
 	// The project previews run in, apart from the release's: everything a
 	// preview makes, its images and its account are there, so whoever deploys
 	// previews holds no role in the released app's project. Absent, previews
@@ -102,7 +111,6 @@ import (
 		// The deployment it runs as (k8s/release.nu release-deployment).
 		deployment?: =~"^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
 		tsbifrost: *false | bool
-		aiModels:  *"" | string
 		// Provider API keys (e.g. GEMINI_API_KEY) mounted into tsbifrost/airlock
 		// from Secret Manager, keyed by environment variable name.
 		secrets: *{} | {[=~"^[A-Z][A-Z0-9_]*$"]: string}
@@ -242,11 +250,17 @@ import (
 	// Where this release's resources are: a preview's project when it has one.
 	_project:  [if R.preview != "" && R.previewProject != "" {R.previewProject}, R.project][0]
 	_registry: "\(R.region)-docker.pkg.dev/\(R._project)/\(R.repository)"
-	// What a preview's resources are named for: the app, and the preview.
-	_id:      [if R.preview != "" {"\(R.name)-\(R.preview)"}, R.name][0]
-	_service: [if R.preview != "" {"\(R.service)-\(R.preview)"}, R.service][0]
-	_domain:  [if R.domain != "" && R.preview == "" {R.domain}, ""][0]
-	_aliases: [if R.preview != "" {[]}, R.aliases][0]
+	// What a deployment's resources are named for, and a preview's: the
+	// deployment, and the preview, apart by `--` for another deployment than
+	// the app's own, so `app`'s preview staging-pr-32 is never app-staging's
+	// pr-32.
+	_own:     R.deployment == R.name
+	_sep:     [if _own {"-"}, "--"][0]
+	_id:      [if R.preview != "" {"\(R.deployment)\(_sep)\(R.preview)"}, R.deployment][0]
+	_named:   [if _own {R.service}, R.deployment][0]
+	_service: [if R.preview != "" {"\(_named)\(_sep)\(R.preview)"}, _named][0]
+	_domain:  [if R.domain != "" && R.preview == "" && _own {R.domain}, ""][0]
+	_aliases: [if R.preview != "" || !_own {[]}, R.aliases][0]
 	_iap:     R.iap && R.preview == ""
 	// Where readers are, which the door and a passkey's relying party are told
 	// (ORIGIN and WEBAUTHN_* in compose).
@@ -264,7 +278,7 @@ import (
 		// Previews share one, made once by the project's owner with only what
 		// a revision needs (docs/release-targets.md#previews), so the release
 		// that makes a preview needs no say over the project's IAM.
-		serviceAccount: [if R.preview != "" {"\(R.name)-preview"}, "\(R.name)-run"][0] + "@\(R._project).iam.gserviceaccount.com"
+		serviceAccount: [if R.preview != "" {"\(R.name)-preview"}, "\(R.deployment)-run"][0] + "@\(R._project).iam.gserviceaccount.com"
 		job:            "\(R._id)-initdb"
 		migrateJob:     "\(R._id)-migrate"
 		// The Cloud Scheduler job that pokes the ticker.
@@ -490,8 +504,10 @@ import (
 						image: (imageOf & {svc: "tsbifrost"}).out
 						env: list.Concat([[
 							{name: "TSBIFROST_PORT", value: "\(P.tsbifrost)"},
-							{name: "AI_TARGET", value: "gcp"},
-							if R.airlock.aiModels != "" {{name: "AI_MODELS", value: R.airlock.aiModels}},
+							// Its models are the deployment's section of the
+							// config.json its image holds.
+							{name: "PRONTO_CONFIG", value: "/airlock/config.json"},
+							{name: "PRONTO_DEPLOYMENT", value: R.airlock.deployment},
 						], [for k, v in R.airlock.secrets {(secretOf & {env: k, secret: v}).out}]])
 						startupProbe: {httpGet: {path: "/healthz", port: P.tsbifrost}, periodSeconds: 2, failureThreshold: 60}
 					}},
@@ -771,6 +787,11 @@ import (
 		registry:   R._registry
 		service:    R._service
 		if R.preview != "" {preview: R.preview}
+		// The tags its images take in the app's repositories, which another
+		// deployment's release, running at once, never moves.
+		let own = [if R._own {""}, "\(R.deployment)--"][0]
+		tag:          own + [if R.preview != "" {R.preview}, "release"][0]
+		candidateTag: own + "candidate"
 		names:    R.names
 		sqlTier:  R.sqlTier
 		sqlFlags: [if R.preview != "" {#PreviewSqlFlags}, #SqlFlags][0]

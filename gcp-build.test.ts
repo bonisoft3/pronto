@@ -67,7 +67,7 @@ Deno.test("Cloud Build archives monorepo app files and reuses only matching sour
     await run("git", ["init", "-q", `${root}/repo`]);
     await run("git", ["add", "."]);
     const build = fileURLToPath(new URL("./gcp/build.nu", import.meta.url));
-    const command = `use ${JSON.stringify(build)} [push-images]; push-images ${JSON.stringify(app)} {project: "fixture", registry: "us-central1-docker.pkg.dev/fixture/pronto"} example [database migrate schema] | to json`;
+    const command = `use ${JSON.stringify(build)} [push-images]; push-images ${JSON.stringify(app)} {project: "fixture", registry: "us-central1-docker.pkg.dev/fixture/pronto", tag: "release"} example [database migrate schema] | to json`;
     assertStringIncludes(await run("nu", ["-c", command]), digest);
     const archive = await run("tar", ["-tzf", `${state}/source.tgz`]);
     assertStringIncludes(archive, "input.txt");

@@ -56,7 +56,7 @@ app: meta: deployments: {
 // #Deployments alone, over a program of no effects, with pronto's tier
 // policies as #App gives them.
 const evaluated = async (fields: string) => {
-  const code = `package test\nimport "bonisoft.org/plugins/pronto"\n_d: pronto.#Deployments & {effects: {}, bridges: {}, ai: false, aiTiers: {}, ${fields}}\n_d: meta: name: "app"\n_d: meta: tiers: (pronto.#TierDefaults & {signIn: len(_d.providers) > 0, conversions: _d.conversions}).out\nout: _d\n`;
+  const code = `package test\nimport "bonisoft.org/plugins/pronto"\n_d: pronto.#Deployments & {effects: {}, bridges: {}, ai: false, aiTiers: {}, aiModels: {}, ${fields}}\n_d: meta: name: "app"\n_d: meta: tiers: (pronto.#TierDefaults & {signIn: len(_d.providers) > 0, conversions: _d.conversions}).out\nout: _d\n`;
   const res = await cue(["export", "-", "-e", "out", "--out", "json"], code);
   assert(res.success, res.stderr);
   return JSON.parse(res.stdout) as { config: Config; violations: string[]; deployments: Record<string, { name?: string }> };
@@ -339,14 +339,22 @@ Deno.test("a deployment runs as <app>-<deployment> unless named, and two of one 
 
 // Codex on stage 5: a sandbox and a production deployment of k8s were
 // accepted, and both releases deployed release.cue's App.name into its
-// namespace, the second over the first; `name` reached neither.
-Deno.test("an app has one k8s and one gcp deployment, which runs as release.cue names it", async () => {
-  const { violations } = await evaluated(`providers: [], conversions: false, meta: {targets: ["k8s", "gcp"], deployments: {
-    staging: {target: "k8s", tier: "sandbox"}, live: {target: "k8s", tier: "production"}, run: {target: "gcp", tier: "production", name: "app-run"}}}`);
-  assertEquals(violations, [
-    "deployments staging and live both release to k8s, which names what it deploys by release.cue alone: declare one k8s deployment",
-    "deployment run is named app-run, which a gcp release does not read: it runs as release.cue names it",
-  ]);
+// namespace, the second over the first. Each runs as its name now, which the
+// k8s and gcp releases take as App.name and GCP.deployment.
+Deno.test("k8s and gcp deployments run as their names, several of each", async () => {
+  const { deployments, violations } = await evaluated(`providers: [], conversions: false, meta: {targets: ["k8s", "gcp"], deployments: {
+    staging: {target: "k8s", tier: "sandbox"}, live: {target: "k8s", tier: "production", name: "app"},
+    run: {target: "gcp", tier: "sandbox"}, served: {target: "gcp", tier: "production", name: "app"}}}`);
+  assertEquals(violations, []);
+  assertEquals(Object.fromEntries(Object.entries(deployments).map(([n, d]) => [n, d.name ?? null])), { dev: null, staging: "app-staging", live: "app", run: "app-run", served: "app" });
+  // Codex: a 27-character name passed generate and failed creating its run
+  // account, `<name>-run`, past the 30 characters Google admits.
+  const { violations: long } = await evaluated(`providers: [], conversions: false, meta: {targets: ["gcp"], deployments: {
+    run: {target: "gcp", tier: "sandbox", name: "a-deployment-of-27-letterss"}, ok: {target: "gcp", tier: "sandbox", name: "a-deployment-of-26-letters"}}}`);
+  assertEquals(long, ["deployment run runs as a-deployment-of-27-letterss, whose gcp run account a-deployment-of-27-letterss-run is not 6 to 30 characters: name it with `name`"]);
+  const { violations: parted } = await evaluated(`providers: [], conversions: false, meta: {targets: ["gcp"], deployments: {
+    run: {target: "gcp", tier: "sandbox", name: "app--run"}}}`);
+  assertEquals(parted, ["deployment run runs as app--run, whose `--` a gcp release parts a deployment from its preview by: name it with `name`"]);
 });
 
 // The forms expand.ts reads, and only those, pass generate: a value a running
@@ -508,7 +516,7 @@ Deno.test("a layer reaches only the AI tiers capabilities.ai declares and the br
   await refused(perTarget + `app: capabilities: ai: text: ["cheap"]\napp: meta: tiers: dev: effects: charge: sink: {ai: "text", tier: "heavy"}\n`, "tiers.dev: effect charge reaches AI text tier heavy, which is not declared in capabilities.ai.text");
   await refused(
     perTarget + `app: capabilities: hatches: transport: {kind: "container", note: "the acquirer"}\napp: state: bridges: fetch: {container: "transport", port: 3000}\n_cluster: surface: targets: transport: {activate: "", dockerfile: {from: name: "alpine:3.22"}, compose: {}}\napp: meta: tiers: dev: effects: charge: sink: bridge: "fetch"\n`,
-    "deployment dev reaches bridge fetch for effect charge, which has no simulator for its stand-ins to run",
+    "deployment dev reaches bridge fetch for effect charge, which has no simulator and is not its own stand-in",
   );
 });
 

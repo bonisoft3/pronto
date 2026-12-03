@@ -60,7 +60,7 @@ Environments project a single application `#ReleaseSpec` into platform-specific 
 | **Image Pull Policy** | `Always` | `Always` | `Always` |
 | **Domain Suffix** | `localhost` (`<app>.localhost` resolves to loopback) | `eks.internal.net` | `aks.internal.net` |
 
-An environment says where a release runs; what it touches is the deployment it runs ([deployments](../docs/release-targets.md#deployments)), whose section of the app's `config.json` `PRONTO_DEPLOYMENT` names: the generated `release@<deployment>` rule sets it, and a release told none, or one on another target, refuses. The airlock and the auth service run as it, and the airlock's daprd renders that section's endpoints at its start (mecha's `services/airlock/render.ts`), each reference filled from the Secret `<app>-airlock`, which the release writes with the keys the deployment requires (`.pronto/cluster.json` `deploymentKeys`). A dev-tier deployment reaches the stand-ins, so its release runs the compose project's simulators and the AI gateway as bridges, on compose's keys; any other runs the bridges naming `k8s`, and `generate` refuses one reaching the AI gateway. kind is a dev-tier deployment like any:
+An environment says where a release runs; what it touches is the deployment it runs ([deployments](../docs/release-targets.md#deployments)), whose name is `App.name`, its namespace's and every resource's, and whose section of the app's `config.json` `PRONTO_DEPLOYMENT` names: the generated `release@<deployment>` rule sets it, and a release told none, or one on another target, refuses. The airlock and the auth service run as it, and the airlock's daprd renders that section's endpoints at its start (mecha's `services/airlock/render.ts`), each reference filled from the Secret `<app>-airlock`, which the release writes with the keys the deployment requires (`.pronto/cluster.json` `deploymentKeys`). A dev-tier deployment reaches the stand-ins, so its release runs the compose project's simulators and the AI gateway as bridges, on compose's keys; any other runs the bridges naming `k8s`, and `generate` refuses one reaching the AI gateway. kind is a dev-tier deployment like any:
 
 ```cue
 meta: deployments: kind: {target: "k8s", tier: "dev", domain: "snapcards.localhost"}
@@ -187,7 +187,7 @@ sayt -d /path/to/app release@k8s --skip-operators
 If invoking the Nushell release engine directly:
 
 ```bash
-PRONTO_DEPLOYMENT=k8s nu k8s/release.nu --app /path/to/app
+PRONTO_DEPLOYMENT=k8s nu k8s/release.nu --app /path/to/app --name <the deployment's name>
 ```
 
 ### HTTPS Verification

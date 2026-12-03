@@ -519,7 +519,7 @@ if (flags['--ssr-origin']) {
 }
 // Written last: the queue's producer is whichever script holds the object.
 if (withEffects) {
-  const airlock = await writeEdgeDispatcher(out, mecha, app, shell.ai, deployment)
+  const airlock = await writeEdgeDispatcher(out, mecha, app, deployment)
   console.error(`edge: dispatcher ${airlock.queue}`)
 }
 await writePublicManifest(out)

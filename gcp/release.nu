@@ -1,7 +1,7 @@
 # GCP releases use the native Kubernetes stack when GKE is declared;
 # otherwise they run Cloud Run beside Cloud SQL.
 
-use ../k8s/release.nu [resolve-app registered-clients migrate-env read-config release-deployment]
+use ../k8s/release.nu [resolve-app deployment-name named-as registered-clients migrate-env read-config release-deployment]
 use ../release-schema.nu [fresh-schema-runtime]
 use verify.nu [start-drivers go-drivers finish-drivers drivers-log cancel-drivers plan-of]
 use build.nu [builder stamp gc exists build-account push-images]
@@ -243,14 +243,14 @@ def start-copy [plan: record, name: string, services: list<string>, from: record
 	})
 	let work = (mktemp -d -t gcp-copy.XXXXXX | str trim)
 	{
-		steps: ($refs | each {|r| {name: $copier, args: ["cp" $r.src $"($r.repo):candidate"]} })
+		steps: ($refs | each {|r| {name: $copier, args: ["cp" $r.src $"($r.repo):($plan.candidateTag)"]} })
 		options: {logging: "CLOUD_LOGGING_ONLY"}
 		timeout: "1200s"
 	} | to yaml | save -f $"($work)/cloudbuild.yaml"
 	print $"gcp: (stamp) copying the tested ($services | str join ', ') from the preview"
 	let build = (gc builds submit --no-source --config $"($work)/cloudbuild.yaml" --project $p --async --format "value(id)" | str trim)
 	rm -rf $work
-	{build: $build, project: $p, registry: $from.registry, refs: $refs}
+	{build: $build, project: $p, registry: $from.registry, refs: $refs, tag: $plan.tag}
 }
 
 # The copy to its end, and each image tagged the release's once its digest is
@@ -268,10 +268,10 @@ def finish-copy [copy: record]: nothing -> record {
 		error make {msg: $"the preview's images were not copied \(($status); its repository may not let ($builds) read it: gcloud artifacts repositories add-iam-policy-binding ($copy.registry | split row '/' | last) --project ($copy.registry | split row '/' | get 1) --location ($copy.registry | split row '-docker' | first) --member serviceAccount:($builds) --role roles/artifactregistry.reader\):\n($log)"}
 	}
 	$copy.refs | par-each --keep-order {|r|
-		gc artifacts docker tags add $"($r.repo)@($r.digest)" $"($r.repo):release" | ignore
-		let digest = (gc artifacts docker images describe $"($r.repo):release" --format "value(image_summary.digest)" | str trim)
-		if $digest != $r.digest { error make {msg: $"($r.repo):release is ($digest), not the tested ($r.digest)"} }
-		{svc: $r.svc, ref: {tag: "release", digest: $digest}}
+		gc artifacts docker tags add $"($r.repo)@($r.digest)" $"($r.repo):($copy.tag)" | ignore
+		let digest = (gc artifacts docker images describe $"($r.repo):($copy.tag)" --format "value(image_summary.digest)" | str trim)
+		if $digest != $r.digest { error make {msg: $"($r.repo):($copy.tag) is ($digest), not the tested ($r.digest)"} }
+		{svc: $r.svc, ref: {tag: $copy.tag, digest: $digest}}
 	} | reduce -f {} {|it, acc| $acc | insert $it.svc $it.ref }
 }
 
@@ -388,6 +388,35 @@ def delete-preview [plan: record] {
 	print $"gcp: (stamp) preview ($plan.preview) removed"
 }
 
+# The Cloud Run services a plan deploys and the prefix its instance, jobs and
+# secrets are named by, in its project.
+def claims [plan: record]: nothing -> list<string> {
+	[$plan.service ($plan.names.job | str replace -r '-initdb$' '')] | append ($plan.names.sidecarServices? | default {} | values) | each {|n| $"($plan.project)/($n)" }
+}
+
+# What of `theirs`, another deployment's plan, `mine` would take.
+export def collisions [mine: record, theirs: record]: nothing -> list<string> {
+	let held = (claims $theirs)
+	claims $mine | where {|c| $c in $held } | uniq
+}
+
+# Refuses a release or preview whose service or resources another gcp
+# deployment of the app holds: app's preview rc is a deployment named
+# app-rc's, and a deployment named as release.cue's service is that service.
+# Another deployment's previews are parted from it by `--` (GCP.deployment).
+def refuse-shared [cue_path: string, plan: record, deployment: string] {
+	let facts_path = ($cue_path | path dirname | path join .pronto cluster.json)
+	if not ($facts_path | path exists) { error make {msg: $"($facts_path) is missing: generate the app before releasing it"} }
+	let on = (read-config ($cue_path | path dirname) | get deployments | items {|n, d| {n: $n, t: $d.target} } | where t == gcp | get n)
+	let others = (open $facts_path | get -o deploymentNames | default {} | items {|n, v| {n: $n, v: $v} } | where {|d| $d.n in $on and $d.v != $deployment } | get v)
+	for other in $others {
+		let shared = (collisions $plan (plan-of $cue_path "" $other))
+		if ($shared | is-not-empty) {
+			error make {msg: $"deployment ($deployment)(if ($plan.preview? | is-empty) { '' } else { $"'s preview ($plan.preview)" }) would take ($shared | str join ', '), which deployment ($other) holds: name them apart"}
+		}
+	}
+}
+
 # What a release or a preview deploys, from the plan release.cue renders for
 # it, ending once its address answers; the images it ran, by digest. A
 # release given a tested preview's (`from`) runs those, copied, not rebuilt.
@@ -400,8 +429,9 @@ def deploy [app_info: record, preview: string, dry_run: bool, snapshot: bool, fr
 	let inputs_path = ($app_info.cue_path | path dirname | path join .pronto check-inputs.json)
 	if not ($inputs_path | path exists) { error make {msg: $"($inputs_path) is missing: generate the app before releasing it"} }
 	let applied = (open $inputs_path | get -o rawMigrations | default [] | each {|r| $r.name })
-	let base = {GCP: ({database: {tokenRoles: $facts.tokenRoles, declaredRoles: ($facts.declaredRoles? | default []), applied: $applied}} | merge (if ($preview | is-empty) { {} } else { {preview: $preview} }))}
-	let plan0 = (plan-of $app_info.cue_path $preview)
+	let base = {GCP: ({deployment: $app_info.deployment, database: {tokenRoles: $facts.tokenRoles, declaredRoles: ($facts.declaredRoles? | default []), applied: $applied}} | merge (if ($preview | is-empty) { {} } else { {preview: $preview} }))}
+	let plan0 = (plan-of $app_info.cue_path $preview $app_info.deployment)
+	refuse-shared $app_info.cue_path $plan0 $app_info.deployment
 	let services = (do { cd $app_info.dir; ^docker compose --profile "*" config --services } | lines)
 	let refused = ($services | where {|s| $s in $unbuilt })
 	if ($refused | is-not-empty) {
@@ -482,7 +512,7 @@ def deploy [app_info: record, preview: string, dry_run: bool, snapshot: bool, fr
 	let render_cfg = if $has_render { {render: {enabled: true}} } else { {} }
 	# compose's airlock holds the seal key where an effect reads a secret field.
 	let has_seal = $has_airlock and ("AIRLOCK_SEAL_KEY" in ($compose.services.airlock.environment? | default {}))
-	let airlock_cfg = if $has_airlock { {airlock: {enabled: true, deployment: $deployment.name, tsbifrost: $has_bifrost, aiModels: ($compose.services.tsbifrost?.environment?.AI_MODELS? | default ""), seal: $has_seal}} } else { {} }
+	let airlock_cfg = if $has_airlock { {airlock: {enabled: true, deployment: $deployment.name, tsbifrost: $has_bifrost, seal: $has_seal}} } else { {} }
 	let ticker = if $has_ticker { {ticker: {env: ($compose.services.ticker.environment? | default {} | reject -o CRUD_URL SERVICE_JWT PORT)}} } else { {} }
 	# Each sidecar's compose environment, its peers where it finds them: at their
 	# loopback ports in the cluster's instance, through the door and at the
@@ -615,8 +645,8 @@ def deploy [app_info: record, preview: string, dry_run: bool, snapshot: bool, fr
 # The release's copy of a tested preview's images, started before its tests
 # end, where the release's repository is there already; null where it is not,
 # for the release to copy them once it made it.
-def start-early-copy [cue_path: string, from: record]: nothing -> any {
-	let plan = (plan-of $cue_path "")
+def start-early-copy [cue_path: string, deployment: string, from: record]: nothing -> any {
+	let plan = (plan-of $cue_path "" $deployment)
 	if not (exists artifacts repositories describe $plan.repository --location $plan.region --project $plan.project) { return null }
 	let name = (^cue export --expression GCP.name --out text $cue_path | str trim)
 	start-copy $plan $name ($from.pushed | columns) $from
@@ -626,12 +656,13 @@ export def main [
 	--snapshot      # Build and render only, change nothing in the project
 	--dry-run       # Print what would be applied and exit
 	--app: string   # Application name or path
+	--name: string  # The deployment's name, which names its service, database and secrets
 	--preview: string # A pull request's own copy beside the release, such as pr-32
 	--delete        # Remove the preview, when its pull request closes
 	--no-gate       # Release without testing a preview of it first
 ] {
 	$env.GCP_T0 = (date now)
-	let app_info = (resolve-app $app)
+	let app_info = (resolve-app $app | insert deployment (deployment-name $name))
 	# sayt hands a release's own flags over as SAY_RELEASE_ARGS_<FLAG>, and only
 	# so where the rule has more than one command: each is read from there too,
 	# as a dry run that missed it would release.
@@ -649,12 +680,19 @@ export def main [
 		if $delete or ($preview | is-not-empty) {
 			error make {msg: "GKE releases do not support Cloud Run preview lifecycle flags"}
 		}
-		release-gke --app $app_info.dir --cluster-env gke --snapshot=$snapshot --dry-run=$dry_run
+		release-gke --app $app_info.dir --name $app_info.deployment --cluster-env gke --snapshot=$snapshot --dry-run=$dry_run
 		return
 	}
+	# The deployment PRONTO_DEPLOYMENT names runs as the name the release is
+	# told, checked before any preview is stopped, emptied or deleted.
+	let facts_path = ($app_info.dir | path join .pronto cluster.json)
+	if not ($facts_path | path exists) { error make {msg: $"($facts_path) is missing: generate the app before releasing it"} }
+	named-as (open $facts_path) (release-deployment (read-config $app_info.dir) gcp).name $app_info.deployment
 	if $delete {
 		if ($preview | is-empty) { error make {msg: "--delete removes a preview: name it with --preview; a release is never deleted here"} }
-		delete-preview (plan-of $app_info.cue_path $preview)
+		let doomed = (plan-of $app_info.cue_path $preview $app_info.deployment)
+		refuse-shared $app_info.cue_path $doomed $app_info.deployment
+		delete-preview $doomed
 		return
 	}
 	# A release goes behind its integration tests, run against a preview of
@@ -670,12 +708,13 @@ export def main [
 	# one is most of ten minutes. Each release starts it on an empty database,
 	# so one release at a time; `--preview rc --delete` removes it all.
 	let rc = "rc"
-	let rc_plan = (plan-of $app_info.cue_path $rc)
+	let rc_plan = (plan-of $app_info.cue_path $rc $app_info.deployment)
 	print $"gcp: (stamp) testing a preview \(($rc)\) before the release"
 	#
 	# The tests' own images build in Cloud Build while the preview deploys, and
 	# run once it is up; while they run, the release's project copies the
 	# preview's images, which it tags the release's only once they passed.
+	refuse-shared $app_info.cue_path $rc_plan $app_info.deployment
 	let outcome = (try {
 		empty-preview $rc_plan
 		let drivers = (start-drivers $app_info.dir $rc_plan)
@@ -683,7 +722,7 @@ export def main [
 			let tested = (deploy $app_info $rc false false)
 			go-drivers $drivers
 			let from = {registry: $rc_plan.registry, pushed: $tested}
-			let copy = (start-early-copy $app_info.cue_path $from)
+			let copy = (start-early-copy $app_info.cue_path $app_info.deployment $from)
 			finish-drivers $drivers
 			try { deploy $app_info "" false false ($from | merge {copy: $copy}) | ignore } catch {|e|
 				drivers-log $drivers
@@ -700,6 +739,6 @@ export def main [
 	stop-preview $rc_plan
 	if "msg" in $outcome { error make {msg: $outcome.msg} }
 	# The tests' log, read once the release is live rather than before it.
-	print $"gcp: (stamp) ($app_info.name) is released; what the tests printed:"
+	print $"gcp: (stamp) ($app_info.deployment) is released; what the tests printed:"
 	drivers-log $outcome.drivers
 }

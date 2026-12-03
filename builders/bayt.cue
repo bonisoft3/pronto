@@ -706,7 +706,7 @@ import (
 		_nativeDistribution: distribution.#Project & {domain: B.meta.domain}
 		_bundleGates: {
 			build:     {default: true, platforms: [for p in B.meta.native if p == "android" || p == "ios" {p}]}
-			launch:    {default: true, platforms: ["host", "compose", "cloudflare"]}
+			launch:    {default: true, platforms: ["host", "compose"]}
 			integrate: {default: true, platforms: ["host"]}
 			release: {default: false, platforms: list.Concat([
 				[for t in B.meta.targets if t == "pages" || t == "cloudflare" || t == "k8s" {t}],
@@ -749,7 +749,7 @@ import (
 				build:     {default: true, platforms: []}
 				lint:      {default: true, platforms: []}
 				test:      {default: true, platforms: []}
-				launch:    {default: true, platforms: ["host", "compose", "cloudflare"]}
+				launch:    {default: true, platforms: ["host", "compose"]}
 				integrate: {default: true, platforms: ["host"]}
 				release: {default: false, platforms: list.Concat([
 					[for t in B.meta.targets if t == "cloudflare" || t == "docker" || t == "k8s" {t}],

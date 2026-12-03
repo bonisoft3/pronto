@@ -1,5 +1,6 @@
 {
   "server": true,
+  "deploymentNames": {"k8s": "effects", "gcp": "effects", "hosted": "effects-hosted"},
   "tokenRoles": ["anon", "app_user", "service"],
   "bridges": [
     {"name": "echo", "container": "echo", "port": 8080, "targets": ["docker", "cloudflare", "k8s"], "build": "echo-appliance", "isolate": {"entrypoint": "isolates/echo/main.ts", "files": ["isolates/echo/main.ts"], "memory": 64, "build": ""}},

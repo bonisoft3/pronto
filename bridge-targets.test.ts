@@ -160,7 +160,7 @@ Deno.test("an effect bridged on the dev tier alone is settled not deployed where
     );
   const bare = await stood('{container: "transport"}');
   assert(!bare.success, "a dev layer reaching a bridge with no stand-in was accepted");
-  assertStringIncludes(bare.stderr, "deployment dev reaches bridge fetch for effect charge, which has no simulator for its stand-ins to run");
+  assertStringIncludes(bare.stderr, "deployment dev reaches bridge fetch for effect charge, which has no simulator and is not its own stand-in");
   const simulated = await stood('{container: "transport", simulator: dockerfile: from: name: "alpine:3.22"}');
   assert(simulated.success, simulated.stderr);
   assertEquals((JSON.parse(simulated.stdout) as Emitted)["config.json"].data.deployments.dev.effects, { charge: { bridge: "fetch", url: "${BRIDGE_FETCH_URL:-http://transport:8080}" } });

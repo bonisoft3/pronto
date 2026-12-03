@@ -10,6 +10,9 @@ export type Sink = { [field: string]: string | boolean } | null;
 /** A deployment as mecha's config.ts `deploymentNamed` reads it. */
 export type ReachedDeployment = { name: string; effects: Record<string, Sink> };
 
+/** One with its section, whose `ai` names its models. */
+export type SectionedDeployment = ReachedDeployment & { section: { ai?: unknown } };
+
 /** mecha's expand.ts `references`. */
 export type References = (s: string) => { name: string; required: boolean }[];
 
@@ -23,13 +26,14 @@ export function declaredSecrets(manifest: string): string[] {
  * since the object settles any other not deployed and never dispatches it
  * (mecha's config.ts notDeployed); the variables their sinks' references
  * require; and the AI settings its routed tiers read (mecha's
- * routedSettings), each deployment's choice of route. `optional` are the
- * variables their references default, which the release carries where its
- * environment holds them and nothing requires. */
+ * routedSettings), each deployment's choice of route, and the variables its
+ * models' references require. `optional` are the variables their references
+ * default, which the release carries where its environment holds them and
+ * nothing requires. */
 export function dispatcherSecrets(
   manifest: string,
-  routed: Record<string, unknown>,
-  deployment: ReachedDeployment,
+  settings: Record<string, unknown>,
+  deployment: ReachedDeployment & { section?: { ai?: unknown } },
   references: References,
 ): { required: string[]; optional: string[] } {
   const { effects } = JSON.parse(manifest) as { effects: Record<string, unknown> };
@@ -38,9 +42,21 @@ export function dispatcherSecrets(
     const sink = deployment.effects[name];
     return sink !== null && !("deployed" in sink);
   });
-  const named = reached.flatMap((name) => Object.values(deployment.effects[name]!).flatMap((v) => typeof v === "string" ? references(v) : []));
+  // A model's references are its model's and endpoint's, which the gateway
+  // expands; a route's only where its setting selects it, so optional.
+  const expanded = (o: unknown): string[] =>
+    typeof o === "string" ? [o] : typeof o === "object" && o !== null ? [(o as { model?: unknown }).model, (o as { endpoint?: unknown }).endpoint].filter((x): x is string => typeof x === "string") : [];
+  const tiers = Object.values(((deployment.section?.ai as { models?: Record<string, Record<string, unknown>> } | undefined)?.models) ?? {}).flatMap((m) => Object.values(m));
+  const routed = (o: unknown): o is { routes: Record<string, unknown> } => typeof o === "object" && o !== null && "routes" in o;
+  const models = tiers.filter((o) => !routed(o)).flatMap(expanded).flatMap(references);
+  const routes = tiers.filter(routed).flatMap((o) => Object.values(o.routes).flatMap(expanded)).flatMap(references).map((r) => ({ ...r, required: false }));
+  const named = [
+    ...reached.flatMap((name) => Object.values(deployment.effects[name]!).flatMap((v) => typeof v === "string" ? references(v) : [])),
+    ...models,
+    ...routes,
+  ];
   const deployed = Object.fromEntries(reached.map((name) => [name, effects[name]]));
-  const required = new Set([...declaredSecrets(JSON.stringify({ effects: deployed })), ...named.filter((r) => r.required).map((r) => r.name), ...Object.keys(routed)]);
+  const required = new Set([...declaredSecrets(JSON.stringify({ effects: deployed })), ...named.filter((r) => r.required).map((r) => r.name), ...Object.keys(settings)]);
   return { required: [...required].sort(), optional: [...new Set(named.map((r) => r.name).filter((n) => !required.has(n)))].sort() };
 }
 

@@ -227,19 +227,15 @@ export def resolve-app [app_arg?: string]: nothing -> record {
 	if not ($cue_path | path exists) {
 		error make { msg: $"No release.cue for ($app_arg | default $env.PWD): run from an app directory or pass --app" }
 	}
-	let app_res = (do { cd $dir; ^cue export --expression App.name --out text ./release.cue } | complete)
-	let name = if $app_res.exit_code == 0 {
-		$app_res.stdout | str trim
-	} else if ($app_res.stderr | str contains 'reference "App" not found') {
-		let gcp_res = (do { cd $dir; ^cue export --expression GCP.name --out text ./release.cue } | complete)
-		if $gcp_res.exit_code != 0 {
-			error make { msg: $"($cue_path): ($gcp_res.stderr | str trim)" }
-		}
-		$gcp_res.stdout | str trim
-	} else {
-		error make { msg: $"($cue_path): ($app_res.stderr | str trim)" }
-	}
-	{ name: $name, cue_path: $cue_path, dir: $dir }
+	{ cue_path: $cue_path, dir: $dir }
+}
+
+# The name a release runs its deployment as, which names what it deploys:
+# `--name`, as the deployment's generated rule sets it (SAY_<VERB>_ARGS_NAME).
+export def deployment-name [given?: string, --verb: string = "RELEASE"]: nothing -> string {
+	let name = ($given | default ($env | get -o $"SAY_($verb)_ARGS_NAME" | default ""))
+	if $name == "" { error make {msg: $"the deployment's name is not set: run ($verb | str lowercase)@<deployment>, whose rule names it, or pass --name"} }
+	$name
 }
 
 # Ensure TLS secret for Ingress HTTPS support
@@ -350,6 +346,15 @@ export def read-config [app_dir: string]: nothing -> record {
 	let path = ($app_dir | path join config.json)
 	if not ($path | path exists) { error make {msg: $"($path) is missing: generate the app before releasing it"} }
 	open $path
+}
+
+# Refuses a release told a name its deployment does not run as: PRONTO_DEPLOYMENT
+# picks the section its services read, `--name` what it deploys, and the two
+# are one deployment's (.pronto/cluster.json's deploymentNames).
+export def named-as [facts: record, deployment: string, name: string] {
+	let stated = ($facts.deploymentNames? | default {} | get -o $deployment)
+	if $stated == null { error make {msg: $".pronto/cluster.json names no deployment ($deployment): generate the app before releasing it"} }
+	if $stated != $name { error make {msg: $"PRONTO_DEPLOYMENT names ($deployment), which runs as ($stated), and the release is told ($name): release it as release@($deployment)"} }
 }
 
 # The deployment a release on `target` runs as, and its section of
@@ -517,7 +522,10 @@ export def airlock-secrets [compose: record, airlock: record]: nothing -> record
 		# An exposed simulator's ORIGIN is the release's (airlock.cue), never
 		# the local stack's host port.
 		let given = ($compose.services | get $b.build | get -o environment | default {})
-		let values = if ($b.exposed? | default false) { $given | reject -o ORIGIN } else { $given }
+		let exposed = if ($b.exposed? | default false) { $given | reject -o ORIGIN } else { $given }
+		# The AI gateway calls the models of the deployment released, whose
+		# section its image holds, not the local stack's.
+		let values = if $container == tsbifrost { $exposed | upsert PRONTO_DEPLOYMENT $airlock.deployment } else { $exposed }
 		[$container {values: $values, digest: (do $digest $values)}]
 	} | into record)
 	{values: $secrets, digest: (do $digest $secrets), bridges: $bridges}
@@ -562,6 +570,7 @@ export def render-manifests [
 	cue_path: string
 	env_name: string
 	--data: string # JSON unified into the release package's root, e.g. the images it pushed
+	--name: string # The deployment's name, App.name: its namespace's and every resource's
 ]: nothing -> any {
 	let expr = $"($env_name)Manifests"
 	# The roles the app's schema grants PostgREST's login, as generate wrote them.
@@ -579,6 +588,7 @@ export def render-manifests [
 	let deployment = if ("airlock" in $compose.services) or ("auth" in $compose.services) {
 		release-deployment (read-config $app_dir) (if $env_name == "gke" { "gcp" } else { "k8s" })
 	} else { null }
+	if $deployment != null and $name != null { named-as $facts $deployment.name $name }
 	# auth reads the deployment's section from the configuration its image
 	# holds (mecha's services/auth/deployment.ts).
 	let auth = if "auth" not-in $compose.services { {} } else {
@@ -597,7 +607,7 @@ export def render-manifests [
 	let events = if "vector" in $compose.services { {events: {}} } else { {} }
 	# The deployment's domain is its gateway's host.
 	let host = if $deployment == null or ($deployment.section.domain? | is-empty) { {} } else { {gateway: {host: $deployment.section.domain}} }
-	{App: ({database: {tokenRoles: $facts.tokenRoles, declaredRoles: ($facts.declaredRoles? | default []), applied: $applied}, runtime: $runtime, replays: ($facts.replays? | default []), doors: ($facts.doors? | default []), realms: ($facts.realms? | default [])} | merge (if ($airlock | is-empty) { {} } else { {airlock: ($airlock | reject standIns meshSupplied)} }) | merge $auth | merge $events | merge $host)} | to json | save -f $roles_file
+	{App: ({database: {tokenRoles: $facts.tokenRoles, declaredRoles: ($facts.declaredRoles? | default []), applied: $applied}, runtime: $runtime, replays: ($facts.replays? | default []), doors: ($facts.doors? | default []), realms: ($facts.realms? | default [])} | merge (if ($airlock | is-empty) { {} } else { {airlock: ($airlock | reject standIns meshSupplied)} }) | merge $auth | merge $events | merge $host | merge (if $name == null { {} } else { {name: $name} }))} | to json | save -f $roles_file
 	let inputs = [$cue_file $roles_file] | append (if ($data | is-not-empty) { [($data | path expand)] } else { [] })
 	let res = (do { cd $app_dir; cue export --expression $expr --out text ...$inputs } | complete)
 	rm $roles_file
@@ -1166,12 +1176,14 @@ export def main [
 	--snapshot               # Build and render only, do not deploy
 	--dry-run                # Print rendered manifests to stdout and exit
 	--app: string            # Application name or path
+	--name: string           # The deployment's name, which names its namespace and resources
 	--cluster-env (-e): string = "kind"  # Target cluster environment (kind, eks, aks, gke)
 	--skip-operators = false # Skip operator bootstrap
 	--skip-observability = false # Skip VictoriaMetrics/Jaeger/Vector bootstrap
 ] {
 	let app_info = (resolve-app $app)
-	let manifests = (render-manifests $app_info.cue_path $cluster_env)
+	let name = (deployment-name $name)
+	let manifests = (render-manifests $app_info.cue_path $cluster_env --name $name)
 
 	if $dry_run {
 		print $manifests
@@ -1179,7 +1191,7 @@ export def main [
 	}
 
 	if $snapshot {
-		print $"Snapshot mode: manifests rendered for ($app_info.name) \(($cluster_env)\). No cluster mutations."
+		print $"Snapshot mode: manifests rendered for ($name) \(($cluster_env)\). No cluster mutations."
 		return
 	}
 
@@ -1197,7 +1209,10 @@ export def main [
 	} else {
 		"{app: {name: App.name, namespace: App.namespace, type: App.type, image: App.image, render: App.render}}"
 	}
-	let meta_res = (do { cd $app_source_dir; cue export --expression $meta_expr ./release.cue } | complete)
+	let named = (mktemp -t named.XXXXXX.json | str trim)
+	{App: {name: $name}} | to json | save -f $named
+	let meta_res = (do { cd $app_source_dir; cue export --expression $meta_expr ./release.cue $named } | complete)
+	rm $named
 	if $meta_res.exit_code != 0 {
 		error make { msg: $"Failed to read release metadata from ($app_info.cue_path): ($meta_res.stderr)" }
 	}
@@ -1326,7 +1341,7 @@ export def main [
 	} else { {} }
 	let pushed_file = (mktemp -t pushed.XXXXXX.json | str trim)
 	{App: ({image: {pushed: $pushed}, auth: ($oidc | reject secretValues)} | merge $migrate | merge (if $trusted == null { {} } else { {trustedKeysDigest: $trusted.digest, trustedAudience: $trusted.audience} }) | merge $airlock_digests)} | to json | save -f $pushed_file
-	let released = (render-manifests $app_info.cue_path $cluster_env --data $pushed_file)
+	let released = (render-manifests $app_info.cue_path $cluster_env --data $pushed_file --name $name)
 	rm $pushed_file
 
 	# Ingress / Gateway TLS secret for Kind HTTPS parity

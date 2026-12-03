@@ -1443,7 +1443,7 @@ import (
 // audience, PGRST_JWKS and TRUSTED_*), nor a bridge's: BRIDGE_<NAME> binds a
 // container on the dispatcher Worker and BRIDGE_<NAME>_URL addresses one on
 // the mesh.
-#SecretName: =~"^[A-Z][A-Z0-9_]*$" & !~"^(SERVICE_JWT|PGRST_JWT_SECRET|PGRST_JWKS|TRUSTED_JWKS|TRUSTED_AUDIENCE|POSTGRES_PASSWORD|POSTGRES_USER|POSTGRES_DB|ELECTRIC_SECRET|ELECTRIC_PASSWORD|AUTHENTICATOR_PASSWORD|WAKE_URLS|RCLONE_[A-Z0-9_]*|REDIS_URL|CRUD_URL|MESH_EVENTS_URL|POKE_INTERVAL|DUCKSTREAM_ENGINE|COMPUTE_STATE_DIR|CADDY_TLS_HOST_PORT|WEBAUTHN_ORIGIN|WEBAUTHN_RP_ID|ANDROID_APK_KEY_HASHES|NATIVE_SCHEMES|AI_TARGET|AI_LOCAL_[A-Z0-9_]*|OIDC_[A-Z0-9_]*)$" & !~mechaCluster.#ReservedSecretName & !~"^BRIDGE_"
+#SecretName: =~"^[A-Z][A-Z0-9_]*$" & !~"^(SERVICE_JWT|PGRST_JWT_SECRET|PGRST_JWKS|TRUSTED_JWKS|TRUSTED_AUDIENCE|POSTGRES_PASSWORD|POSTGRES_USER|POSTGRES_DB|ELECTRIC_SECRET|ELECTRIC_PASSWORD|AUTHENTICATOR_PASSWORD|WAKE_URLS|RCLONE_[A-Z0-9_]*|REDIS_URL|CRUD_URL|MESH_EVENTS_URL|POKE_INTERVAL|DUCKSTREAM_ENGINE|COMPUTE_STATE_DIR|CADDY_TLS_HOST_PORT|WEBAUTHN_ORIGIN|WEBAUTHN_RP_ID|ANDROID_APK_KEY_HASHES|NATIVE_SCHEMES|AI_HOST_[A-Z0-9_]*|AI_LOCAL_[A-Z0-9_]*|OIDC_[A-Z0-9_]*)$" & !~mechaCluster.#ReservedSecretName & !~"^BRIDGE_"
 
 #ActivepiecesAlias:      string & =~"^[a-zA-Z][a-zA-Z0-9_]*$"
 #ActivepiecesPath:       string & =~"^\\./pieces/[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$"
@@ -2160,7 +2160,7 @@ import (
 				note: "Meta de-duplicates event_id between its pixel and the server, not between two server sends: a duplicate costs one doubled count"
 			}
 		}
-		bridges: ads: {container: "ads-simulator", port: 8080, simulator: {}}
+		bridges: ads: {container: "ads-simulator", port: 8080, standIn: true}
 		// Each network's API from a deployment that sends, the ads simulator
 		// standing in for both on the dev tier.
 		let origins = {
@@ -2564,23 +2564,16 @@ import (
 		seedBlobs?: dir: string
 		if seedBlobs != _|_ {blobs: true}
 
-		// First-class 3-tier AI model architecture (`browser`, `cheap`, `heavy`)
-		// with per-tier and per-release-target model overrides. Backend tiers
-		// (`cheap`, `heavy`) route through mecha's tsbifrost AI gateway; the
-		// `browser` tier runs in an `agent` worker unit via `capabilities.vendored`.
-		// On cloudflare a backend tier may be `{secret: NAME, routes: {...}}`:
-		// each deployment's NAME selects a route at each call, so staging and
-		// production differ by a setting, not a build. NAME is a dispatcher
-		// secret the publish carries or finds held, and verify asks for; a
-		// route's provider key is required only where it is selected.
+		// Three AI tiers (`device`, `cheap`, `heavy`) per modality. Backend
+		// tiers (`cheap`, `heavy`) route through mecha's tsbifrost AI gateway;
+		// the `device` tier runs in an `agent` worker unit via
+		// `capabilities.vendored`. `models` are every deployment's overrides of
+		// its target's defaults; a deployment's own are its layers' `ai`
+		// (docs/release-targets.md#layers).
 		ai?: {
-			text?:   *["browser", "cheap", "heavy"] | ([...mechaCluster.#AiTier] & list.UniqueItems())
-			image?:  *["browser", "cheap", "heavy"] | ([...mechaCluster.#AiTier] & list.UniqueItems())
+			text?:   *["device", "cheap", "heavy"] | ([...mechaCluster.#AiTier] & list.UniqueItems())
+			image?:  *["device", "cheap", "heavy"] | ([...mechaCluster.#AiTier] & list.UniqueItems())
 			models?: mechaCluster.#AiTierOverrides
-			targets?: {
-				[("browser" | "pages" | "docker" | "local" | "gcp" | "k8s" | "aws")]: mechaCluster.#AiTierOverrides
-				cloudflare?:                                                          mechaCluster.#AiEdgeOverrides
-			}
 		}
 		// Escape hatches (ir kind "hatch"): what pronto is told not to look
 		// inside. A `container` hatch withholds a service, whose definition is
@@ -4007,6 +4000,7 @@ import (
 		providers:   [if A.capabilities.auth != _|_ if A.capabilities.auth.providers != _|_ for p in A.capabilities.auth.providers {p}]
 		ai:          A.capabilities.ai != _|_
 		aiTiers: {if A.capabilities.ai != _|_ for m in ["text", "image"] if A.capabilities.ai[m] != _|_ {(m): A.capabilities.ai[m]}}
+		aiModels: [if A.capabilities.ai != _|_ if A.capabilities.ai.models != _|_ {A.capabilities.ai.models}, {}][0]
 		conversions: A.meta.ads.buy.conversions != _|_
 		conversionEffects: [for n in #conversionEffects if _effects[n] != _|_ {n}]
 	}

@@ -63,6 +63,10 @@ import (
 	}
 	// Whether the conversions meta.ads.buy declares are sent (#TierDefaults).
 	conversions?: bool
+	// Its models over its target's defaults, per modality and tier (mecha's
+	// services/airlock/ai-models.ts); a backend tier routed by a setting
+	// only on cloudflare, whose dispatcher reads its environment per call.
+	ai?: mechaCluster.#AiEdgeOverrides
 }
 
 // A running instance of the app beside the dev deployment launch and integrate run.
@@ -71,8 +75,9 @@ import (
 	tier:       #DeploymentTier
 	domain?:    string
 	ssrOrigin?: string
-	// The infrastructure it runs as, its Worker's on cloudflare:
-	// `<meta.name>-<deployment>` unless stated.
+	// The infrastructure it runs as, its Workers' on cloudflare, its
+	// namespace's on k8s, its service's on gcp: `<meta.name>-<deployment>`
+	// unless stated.
 	name?: string
 	// The app-relative SOPS file its keys are decrypted from.
 	secrets?: =~"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$" & !~"(^|/)\\.\\.(/|$)"
@@ -105,6 +110,7 @@ import (
 		if layer.effects != _|_ for n, e in layer.effects if e.sink != _|_ for f, v in e.sink {"effects.\(n).sink.\(f)": v}
 		if layer.identity != _|_ for f, v in layer.identity {"identity.\(f)": v}
 		if layer.conversions != _|_ {conversions: layer.conversions}
+		if layer.ai != _|_ for m, ts in layer.ai for t, v in ts {"ai.\(m).\(t)": v}
 	}
 }
 
@@ -171,6 +177,9 @@ import (
 	ai: bool
 	// capabilities.ai's tiers per modality it declares.
 	aiTiers: [mechaCluster.#AiModality]: [...string]
+	// capabilities.ai.models: every deployment's, which a layer may restate
+	// and never change.
+	aiModels: _
 	// Whether meta.ads.buy declares conversions.
 	conversions: bool
 	// The effects that send them (#conversionEffects).
@@ -189,9 +198,9 @@ import (
 		for n, d in C._declared if n != "dev" {(n): d, (n): name: *"\(C.meta.name)-\(n)" | string}
 	}
 	// Whether a deployment runs a declared bridge: a dev-tier one, where the
-	// bridge has a simulator to stand in for it; any other, where its target
-	// is one of the bridge's.
-	_runs: {for cn, c in C.deployments {(cn): {for b, x in C.bridges {(b): [if c.tier == "dev" {x.simulator != _|_}, list.Contains(x.targets, c.target)][0]}}}}
+	// bridge has a simulator or is its own stand-in; any other, where its
+	// target is one of the bridge's.
+	_runs: {for cn, c in C.deployments {(cn): {for b, x in C.bridges {(b): [if c.tier == "dev" {x.simulator != _|_ || x.standIn != _|_}, list.Contains(x.targets, c.target)][0]}}}}
 
 	// Each layer once, by where it is written.
 	_layers: {
@@ -247,6 +256,13 @@ import (
 				if leaves["identity.broker"] != _|_ {broker: leaves["identity.broker"]}
 			}
 			if C.conversions {conversions: leaves.conversions}
+			ai: {for m in ["text", "image"] {
+				(m): {
+					for t in ["device", "cheap", "heavy"] if leaves["ai.\(m).\(t)"] != _|_ {(t): leaves["ai.\(m).\(t)"]}
+					if C.aiModels[m] != _|_ for t, v in C.aiModels[m] if leaves["ai.\(m).\(t)"] == _|_ {(t): v}
+				}
+			}}
+			aiRestated: [if C.aiModels != _|_ for m, ts in C.aiModels for t, v in ts if leaves["ai.\(m).\(t)"] != _|_ if json.Marshal(v) != json.Marshal(leaves["ai.\(m).\(t)"]) {"ai.\(m).\(t)"}]
 		}
 	}}
 
@@ -271,6 +287,15 @@ import (
 				if len(sinks) > 0 {effects: sinks}
 				if len(C.providers) > 0 if !list.Contains(C._authless, c.target) {identity: r.identity}
 				if C.conversions {conversions: r.conversions}
+				// Its models: the tiers capabilities.ai declares, and the
+				// program's and its layers' overrides of its defaults.
+				if C.ai {
+					ai: {
+						for m, ts in C.aiTiers {(m): ts}
+						let models = {for m, ts in r.ai if len(ts) > 0 {(m): ts}}
+						if len(models) > 0 {"models": models}
+					}
+				}
 			}
 		}}
 	}
@@ -280,6 +305,14 @@ import (
 	references: {for cn, s in C.config.deployments {
 		(cn): list.SortStrings([for v, _ in {
 			for x in C._strings if strings.HasPrefix(x.at, "deployments.\(cn).") for r in (#References & {s: x.value}).out {(r): true}
+		} {v}])
+	}}
+
+	// The variables each deployment's AI models reference, which its gateway
+	// expands.
+	aiReferences: {for cn, _ in C.config.deployments {
+		(cn): list.SortStrings([for v, _ in {
+			for x in C._strings if strings.HasPrefix(x.at, "deployments.\(cn).ai.") for r in (#References & {s: x.value}).out {(r): true}
 		} {v}])
 	}}
 
@@ -308,6 +341,10 @@ import (
 		[for cn, s in C.config.deployments for f in ["domain", "ssrOrigin", "secrets"] if s[f] != _|_ {deployment: cn, at: "deployments.\(cn).\(f)", value: s[f]}],
 		[for cn, s in C.config.deployments if s.effects != _|_ for n, e in s.effects if e != null for f, v in e if (v & string) != _|_ {deployment: cn, at: "deployments.\(cn).effects.\(n).\(f)", value: v}],
 		[for cn, s in C.config.deployments if s.identity.broker != _|_ {deployment: cn, at: "deployments.\(cn).identity.broker", value: s.identity.broker}],
+		[for cn, s in C.config.deployments if s.ai.models != _|_ for m, ts in s.ai.models for t, v in ts
+		for f, x in {if (v & string) != _|_ {model: v}, if (v & string) == _|_ for k, y in v if (y & string) != _|_ {(k): y}} {
+			deployment: cn, at: "deployments.\(cn).ai.models.\(m).\(t).\(f)", value: x
+		}],
 	])
 
 	violations: list.Concat([
@@ -334,14 +371,14 @@ import (
 		[for t, _ in C._targetSet for nm, ds in {for n, d in C.deployments if d.target == t {(d.name): (n): true}} if len(ds) > 1 {
 			"deployments \(strings.Join([for n, _ in ds {n}], " and ")) of \(t) are both named \(nm): name each its own with `name`"
 		}],
-		// The k8s and gcp releases name what they deploy by release.cue
-		// (App.name and App.namespace, GCP.name), never by the deployment:
-		// a second deployment of one would release over the first.
-		[for t in ["k8s", "gcp"] let ds = [for n, d in C.deployments if d.target == t {n}] if len(ds) > 1 {
-			"deployments \(strings.Join(ds, " and ")) both release to \(t), which names what it deploys by release.cue alone: declare one \(t) deployment"
+		// A gcp release names its run account `<name>-run`, which Google
+		// holds to 6 to 30 characters (GCP.deployment).
+		[for n, d in C.deployments if d.target == "gcp" if len(d.name) < 2 || len(d.name) > 26 {
+			"deployment \(n) runs as \(d.name), whose gcp run account \(d.name)-run is not 6 to 30 characters: name it with `name`"
 		}],
-		[for n, d in C._declared if d.target == "k8s" || d.target == "gcp" if d.name != _|_ {
-			"deployment \(n) is named \(d.name), which a \(d.target) release does not read: it runs as release.cue names it"
+		// `--` parts a gcp deployment's name from its previews'.
+		[for n, d in C.deployments if d.target == "gcp" if strings.Contains(d.name, "--") {
+			"deployment \(n) runs as \(d.name), whose `--` a gcp release parts a deployment from its preview by: name it with `name`"
 		}],
 		// The k8s and gcp releases register the broker's clients and route
 		// the domain before anything they run could expand a reference.
@@ -400,10 +437,11 @@ import (
 			"deployment \(cn): effect \(n) reaches undeclared bridge: \(e.at.bridge)"
 		}],
 		// A bridge a layer names is one the deployment runs: on the stand-ins,
-		// one with a simulator; elsewhere, one naming the deployment's target.
+		// one with a simulator or its own stand-in; elsewhere, one naming the
+		// deployment's target.
 		[for cn, r in C._resolved for n, e in r.effects if e.fromLayer if e.at.bridge != _|_ if C._runs[cn][e.at.bridge] != _|_ if !C._runs[cn][e.at.bridge] {
 			[
-				if C.deployments[cn].tier == "dev" {"deployment \(cn) reaches bridge \(e.at.bridge) for effect \(n), which has no simulator for its stand-ins to run"},
+				if C.deployments[cn].tier == "dev" {"deployment \(cn) reaches bridge \(e.at.bridge) for effect \(n), which has no simulator and is not its own stand-in"},
 				"deployment \(cn) reaches bridge \(e.at.bridge) for effect \(n) on \(C.deployments[cn].target), which \(e.at.bridge) does not name in its targets",
 			][0]
 		}],
@@ -414,6 +452,20 @@ import (
 		let tier = [if e.sink.tier != _|_ {e.sink.tier}, "cheap"][0]
 		if !list.Contains([if C.aiTiers[e.sink.ai] != _|_ {C.aiTiers[e.sink.ai]}, []][0], tier) {
 			"\(w): effect \(n) reaches AI \(e.sink.ai) tier \(tier), which is not declared in capabilities.ai.\(e.sink.ai)"
+		}],
+		[for w, l in C._layers if l.ai != _|_ if !C.ai {
+			"\(w) names ai, but capabilities.ai is not declared"
+		}],
+		[for w, l in C._layers if C.ai if l.ai != _|_ for m, ts in l.ai for t, _ in ts if !list.Contains([if C.aiTiers[m] != _|_ {C.aiTiers[m]}, []][0], t) {
+			"\(w): ai.\(m).\(t) is not declared in capabilities.ai.\(m)"
+		}],
+		[for cn, r in C._resolved for f in r.aiRestated {
+			"deployment \(cn): \(f) is capabilities.ai.models', which every deployment shares, and its layers state another"
+		}],
+		// Only the edge's dispatcher reads its environment per call; a
+		// stack's is fixed when it starts.
+		[for cn, r in C._resolved if C.deployments[cn].target != "cloudflare" for m, ts in r.ai for t, v in ts if (v & string) == _|_ if v.secret != _|_ {
+			"deployment \(cn) routes ai.\(m).\(t) by \(v.secret), and only a cloudflare deployment's dispatcher reads a setting per call: name one model"
 		}],
 		// A dev-tier deployment's keys are the program's: launch sets no
 		// variable.

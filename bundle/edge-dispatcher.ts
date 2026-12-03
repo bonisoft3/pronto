@@ -6,7 +6,7 @@
 import * as path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { bridgeBinding, bridgeBuild, bridgeDockerfile, bridgeNames, clusterBridges, isolateWorkerName, onCloudflare, writeIsolateWorker } from './edge-bridges.ts'
-import { dispatcherSecrets, type ReachedDeployment, type References } from '../verify/secrets.ts'
+import { dispatcherSecrets, type References, type SectionedDeployment } from '../verify/secrets.ts'
 import { PRONTO_RUNTIME_CLOUDFLARE_WORKER_COMPATIBILITY_DATE } from './cloudflare-runtime.ts'
 
 interface Config {
@@ -56,7 +56,7 @@ const read = async (file: string) => JSON.parse(await Deno.readTextFile(file)) a
 /** The dispatcher of the release `deployment` names: its Worker reads the
  * deployment's section of config.json by PRONTO_DEPLOYMENT, which the
  * release's front Worker holds as a var (edge.ts). */
-export async function writeEdgeDispatcher(out: string, mecha: string, app: string, ai: unknown, deployment: ReachedDeployment): Promise<AirlockRelease> {
+export async function writeEdgeDispatcher(out: string, mecha: string, app: string, deployment: SectionedDeployment): Promise<AirlockRelease> {
   const main = path.join(out, 'wrangler.jsonc')
   let hostFile = main
   try {
@@ -73,14 +73,14 @@ export async function writeEdgeDispatcher(out: string, mecha: string, app: strin
   await Deno.writeTextFile(hostFile, JSON.stringify(host, null, 2) + '\n')
 
   const front = await read(main)
-  // The keys are tsbifrost's own resolution of the release's models on
-  // cloudflare, global overrides and key aliases included.
+  // The keys are tsbifrost's own resolution of the deployment's models on
+  // cloudflare, its section's `ai`, key aliases included.
   const { providerKeyGroups, routedSettings } = await import(String(pathToFileURL(path.join(mecha, 'services/airlock/ai-models.ts')))) as {
     providerKeyGroups: (config: unknown, target: 'cloudflare') => string[][]
     routedSettings: (config: unknown, target: 'cloudflare') => Record<string, Record<string, string[][]>>
   }
-  const providers = providerKeyGroups(ai, 'cloudflare')
-  const routes = routedSettings(ai, 'cloudflare')
+  const providers = providerKeyGroups(deployment.section.ai, 'cloudflare')
+  const routes = routedSettings(deployment.section.ai, 'cloudflare')
   const effectsManifest = await Deno.readTextFile(path.join(app, 'services/airlock/effects.json'))
   const { references } = await import(String(pathToFileURL(path.join(mecha, 'services/airlock/expand.ts')))) as { references: References }
   const { required: secrets, optional } = dispatcherSecrets(effectsManifest, routes, deployment, references)
@@ -113,7 +113,7 @@ export class ${bridgeNames(b.name).className} extends Bridge {
 import { edgeDispatcher } from '${mechaEdge('dispatch.ts')}'
 ${bridges.length ? `import { Bridge } from '${mechaEdge('bridge.ts')}'\n` : ''}import effects, { bridges } from './effects.js'
 import config from './config.json'
-export default edgeDispatcher({ effects, bridges, config${ai ? `, ai: ${JSON.stringify(ai)}` : ''} })
+export default edgeDispatcher({ effects, bridges, config })
 ${classes.join('')}`)
   await Deno.mkdir(path.join(out, 'airlock'), { recursive: true })
   for (const b of bridges) await Deno.writeTextFile(path.join(out, 'airlock', `Dockerfile.${b.name}`), await bridgeDockerfile(app, b, builds.get(b.name)!))

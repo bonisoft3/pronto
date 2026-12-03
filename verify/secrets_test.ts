@@ -60,6 +60,21 @@ Deno.test("an effect the deployment does not reach asks the dispatcher for none 
   assertThrows(() => dispatcherSecrets(bridged, {}, { name: "staging", effects: {} }, references), Error, "deployment staging names no sink for effect sent");
 });
 
+// Codex: a cloudflare deployment's model naming its environment was carried
+// by no publish, and the dispatcher called the default, or no model.
+Deno.test("the variables a deployment's models name are the dispatcher's, as its sinks' are", () => {
+  const deployment = {
+    name: "live",
+    effects: {},
+    section: { ai: { text: ["cheap", "heavy"], image: ["heavy"], models: {
+      text: { cheap: "${TEXT_MODEL}", heavy: { model: "${HEAVY_MODEL:-gemini-2.5-flash}", provider: "google", params: { note: "$LITERAL" } } },
+      // A route's variable is read where its setting selects it alone.
+      image: { heavy: { secret: "AI_IMAGE_HEAVY", routes: { google: { model: "${GEMINI_IMAGE}" }, cloudflare: "@cf/flux" } } },
+    } } },
+  };
+  assertEquals(dispatcherSecrets(JSON.stringify({ effects: {} }), {}, deployment, references), { required: ["TEXT_MODEL"], optional: ["GEMINI_IMAGE", "HEAVY_MODEL"] });
+});
+
 // Regression: a missing key reached the edge's sink as a 401 on the first order.
 Deno.test("a declared secret the target lacks is named, and a value is never asked for", () => {
   requireSecrets(["A"], ["A", "B"]);

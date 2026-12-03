@@ -85,8 +85,8 @@ or `k8s` and is refused elsewhere: kind is `{target: "k8s", tier: "dev"}`.
 
 A deployment's configuration is the program's unified with two layers,
 `meta.tiers[<tier>]` and its own `with`. A layer is runtime configuration
-alone, effects' sinks, sign-in (`identity: {providers, broker}`) and
-`conversions`, never code, so every deployment of one target runs one asset
+alone, effects' sinks, sign-in (`identity: {providers, broker}`),
+`conversions` and its AI models (`ai`), never code, so every deployment of one target runs one asset
 and promoting one changes its configuration alone. Two layers stating one
 fact apart are refused at `generate`, naming both, so each fact has one owner.
 A sink the program states is every deployment's, which a layer may restate
@@ -104,9 +104,19 @@ meta: tiers: {
 
 Every deployment names one sink for every effect, a layer's naming exactly
 one of `origin`, `bridge` and `ai`. A bridge a layer names is one its
-deployment runs: one with a simulator on the dev tier, else one naming the
-deployment's target ([container bridges](container-bridges.md#targets)). A
+deployment runs: one with a simulator or its own stand-in on the dev tier,
+else one naming the deployment's target ([container bridges](container-bridges.md#targets)). A
 bridge the program names is settled not deployed where it does not run.
+
+A layer's `ai` sets the deployment's models over its target's defaults, in
+`capabilities.ai.models`' shape per modality and tier, which are every
+deployment's and a layer may restate and never change (mecha's
+[AI gateway](https://github.com/bonisoft3/mecha/blob/v0.44.0/docs/capabilities.md#the-ai-gateway)): iris
+states Gemma 3 for its compose stand-in on the dev tier and Gemini for its edge
+deployments. A tier routed by a setting is a cloudflare deployment's alone,
+whose dispatcher reads it per call. A dev-tier layer's models are both the
+compose stack's and the host's; the host's own defaults are its machine's
+settings (`AI_HOST_*`), never an app's.
 
 pronto's tier policies are defaults of `meta.tiers`, which an app reads and
 overrides there (`meta: tiers: sandbox: conversions: true`): the dev tier
@@ -131,7 +141,9 @@ service turns on its section's providers and broker (mecha's
 [`deployment.ts`](https://github.com/bonisoft3/mecha/blob/v0.44.0/services/auth/deployment.ts)), its
 only source of them: `OIDC_<NAME>_*` carry each provider's client alone. The
 edge's Workers embed it, and its object reads the same section's providers and
-broker, the release handing it the variables the broker references. A section's sink is `{origin}`, `{bridge, url}`
+broker, the release handing it the variables the broker references. The AI
+gateway, tsbifrost, and the edge's dispatcher call its section's `ai`: the
+tiers `capabilities.ai` declares and the program's and layers' models. A section's sink is `{origin}`, `{bridge, url}`
 or `{ai, tier, url}`, its `url` where the daprd dials the bridge or the AI
 gateway; `{bridge, deployed: false}` where the deployment does not run the
 bridge; and `null` for a conversion a deployment sends none of.
@@ -179,11 +191,21 @@ A deployment runs as its `name`, `<meta.name>-<deployment>` unless stated,
 and one of `meta.targets`' shorthand as the app; two deployments of one target
 never share one. On cloudflare the name is its Workers' and so its data's
 ([cloudflare](#cloudflare)), which is why snapcards.fun's states `name:
-"snapcards"`. A k8s or gcp release names what it deploys by release.cue
-(`App.name` and `App.namespace`, `GCP.name`), so an app declares at most one
-deployment of each, stating no `name`: a second would release over the first. Its `domain` is the edge's `--domain` and a k8s release's
-gateway host; a gcp deployment's is release.cue's `GCP.domain`, and one stating
-its own is refused.
+"snapcards"`. A k8s release takes it as `App.name`, which release.cue only
+defaults to the app's: its namespace's and every resource's in it. A gcp release takes it as
+`GCP.deployment`: its Cloud Run service's, Cloud SQL instance's, jobs',
+secrets' and account's (`<name>-run`, so the name is 2 to 26 characters), its images
+being the app's (`GCP.name`). So a sandbox and production of either run apart.
+Its `domain` is the edge's `--domain` and a k8s release's gateway host; on gcp
+the deployment running as `GCP.name` is served as `GCP.service` at release.cue's
+`GCP.domain` and its aliases, any other by its own name at its run.app address
+alone, and a gcp deployment stating a domain is refused. Another deployment's
+previews, image tags included, are parted from it by `--`
+(`app-staging--pr-32`), which no gcp deployment's name or preview holds. A gcp release or
+preview whose services or resources another gcp deployment holds in its project
+(`.pronto/cluster.json`'s `deploymentNames`), as `app`'s preview `rc` would
+`app-rc`'s, is refused before anything is touched; a k8s deployment's namespace
+is its name, never stated.
 
 ## What a release is
 

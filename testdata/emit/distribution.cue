@@ -83,7 +83,7 @@ _hostVerb: {for verb in ["launch", "integrate"] {(verb): "def --wrapped host-ver
 _bundleGate: {priority: -2, cmds: [{do: "\(_omnishellBundle); omnishell-bundle"}]}
 _bundleGates: {
 	build:     {default: true, platforms: []}
-	launch:    {default: true, platforms: ["host", "compose", "cloudflare"]}
+	launch:    {default: true, platforms: ["host", "compose"]}
 	integrate: {default: true, platforms: ["host"]}
 	release:   {default: false, platforms: ["pages", "cloudflare"]}
 }

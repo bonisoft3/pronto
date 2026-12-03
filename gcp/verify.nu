@@ -13,7 +13,7 @@
 # address wherever the machine verifying is, on 32 vCPUs: a driver's browser
 # renders in software, and a 2-CPU runner timed a 3D page out.
 
-use ../k8s/release.nu [resolve-app]
+use ../k8s/release.nu [resolve-app deployment-name]
 use build.nu [builder stamp save-app-files]
 
 # What uploads the drivers' screenshots: Google's own gsutil builder.
@@ -32,11 +32,10 @@ def render [cue_path: string, data?: string]: nothing -> record {
 	$res.stdout | from json
 }
 
-# The plan a release or a preview renders.
-export def plan-of [cue_path: string, preview: string]: nothing -> record {
-	if ($preview | is-empty) { return (render $cue_path) }
+# The plan a deployment's release or a preview of it renders.
+export def plan-of [cue_path: string, preview: string, deployment: string]: nothing -> record {
 	let base_file = (mktemp -t gcp.XXXXXX.json | str trim)
-	{GCP: {preview: $preview}} | to json | save -f $base_file
+	{GCP: ({deployment: $deployment} | merge (if ($preview | is-empty) { {} } else { {preview: $preview} }))} | to json | save -f $base_file
 	let plan = (render $cue_path $base_file)
 	rm $base_file
 	$plan
@@ -201,9 +200,10 @@ export def run-drivers [app_dir: string, plan: record] {
 
 export def main [
 	--app: string     # Application name or path
+	--name: string    # The deployment's name, which names its service
 	--preview: string # The preview to test, such as pr-32; the release when absent
 ] {
 	let app_info = (resolve-app $app)
 	let preview = ($preview | default ($env.SAY_VERIFY_ARGS_PREVIEW? | default ""))
-	run-drivers $app_info.dir (plan-of $app_info.cue_path $preview)
+	run-drivers $app_info.dir (plan-of $app_info.cue_path $preview (deployment-name $name --verb VERIFY))
 }

@@ -27,8 +27,13 @@ package schema
 
 // #ReleaseSpec defines a Pronto application workload intent independent of the target cluster.
 #ReleaseSpec: {
-	name:      =~"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
-	namespace: string | *name
+	// The deployment released (docs/release-targets.md#deployments), filled
+	// by the release from its name: its namespace's and every resource's. An
+	// app's release.cue defaults it to the app's, as a shorthand deployment runs.
+	name: =~"^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+	// Its own: the services dial one another by fixed Dapr app ids, which two
+	// deployments in one namespace would answer for each other.
+	namespace: name
 
 	type: "pronto" | *"pronto"
 

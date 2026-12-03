@@ -147,7 +147,7 @@ Deno.test("a read's sink may be a bridge, its own or the one a tier names, and e
   );
   // An isolate hatch's bridge is handed the request as its module is any.
   const isolate = readProgram({ rate: RATE.replace(/sink: \{.*\}\}/, `sink: {bridge: "rates"}`) }) +
-    `\napp: capabilities: hatches: quotes: {kind: "isolate", note: "answers rates from a table", entrypoint: "isolates/quotes/main.ts", files: ["isolates/quotes/main.ts"]}\napp: state: bridges: rates: {isolate: "quotes", simulator: {}}\n`;
+    `\napp: capabilities: hatches: quotes: {kind: "isolate", note: "answers rates from a table", entrypoint: "isolates/quotes/main.ts", files: ["isolates/quotes/main.ts"]}\napp: state: bridges: rates: {isolate: "quotes", standIn: true}\n`;
   assertEquals((await emitted(isolate)).compose, { bridge: "rates", url: "${BRIDGE_RATES_URL:-http://quotes:8080}" });
 });
 

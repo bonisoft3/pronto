@@ -184,8 +184,9 @@ export def push-images [
 ]: nothing -> record {
 	let p = $plan.project
 	let host = ($plan.registry | split row "/" | first)
-	# A preview's images are tagged for it, never as the release's.
-	let tag = ($plan.preview? | default "release")
+	# A preview's images are tagged for it, never as the release's, and a
+	# deployment's for it (the plan's tag).
+	let tag = $plan.tag
 	let refs = ($services | each {|svc| {svc: $svc, repo: $"($plan.registry)/($name)-($svc)", ref: $"($plan.registry)/($name)-($svc):($tag)"} })
 	let work = (mktemp -d -t gcp-build.XXXXXX | str trim)
 	# Never a certificate pair `sayt setup` issued for this machine: an image
