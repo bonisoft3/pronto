@@ -6,7 +6,7 @@ services:
         plugins_omnishell-build_srcs: service:plugins_omnishell-build_srcs
         plugins_omnishell-setup_srcs: service:plugins_omnishell-setup_srcs
         plugins_pronto-setup: service:plugins_pronto-setup
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.build
       target: build
       tags:
@@ -23,7 +23,7 @@ services:
         plugins_pronto-setup_bayt: service:plugins_pronto-setup_bayt
         plugins_omnishell-build_bayt: service:plugins_omnishell-build_bayt
         plugins_omnishell-setup_bayt: service:plugins_omnishell-setup_bayt
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.build
       target: build_bayt
       args:
@@ -35,7 +35,7 @@ services:
     build:
       additional_contexts:
         plugins_pronto-setup_srcs: service:plugins_pronto-setup_srcs
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.build
       target: build_srcs
       args:

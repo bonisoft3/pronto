@@ -43,6 +43,8 @@ use release.nu [
 	wall-verdict
 	wall_probe_program
 	unranged-pod-addresses
+	ip-bits
+	in-cidr
 	release-refusals
 ]
 
@@ -121,6 +123,18 @@ def test_resolve_app_by_path [] {
 	let minimal = (resolve-app ($fixtures_dir | path join "minimal"))
 	assert equal $minimal.name "minimal"
 	assert ($minimal.cue_path | path exists)
+
+	# A checkout or worktree whose directory basename differs from App.name (or GCP.name)
+	# resolves the declared release name rather than the checkout directory's basename.
+	let tmp = (mktemp -d)
+	let wt = ($tmp | path join "workspace-checkout")
+	let gcp_wt = ($tmp | path join "gcp-checkout")
+	mkdir $wt $gcp_wt
+	"package fixture\nApp: name: \"declared-k8s\"\n" | save -f ($wt | path join "release.cue")
+	"package fixture\nGCP: name: \"declared-gcp\"\n" | save -f ($gcp_wt | path join "release.cue")
+	assert equal (resolve-app $wt).name "declared-k8s"
+	assert equal (resolve-app $gcp_wt).name "declared-gcp"
+	rm -rf $tmp
 }
 
 def test_resolve_app_nonexistent_fails [] {
@@ -412,6 +426,13 @@ def test_render_manifests_kind [] {
 	assert ($yaml | str contains "image: localhost:5001/sample-auth:latest")
 	assert ($yaml | str contains "name: sample-auth-secrets")
 	assert ($yaml | str contains "name: sample-crud")
+
+	# A caller supplying a non-default CUE filename must render that file, not ./release.cue.
+	let alt_cue = (($app.cue_path | path dirname) | path join "alt-release.cue")
+	open --raw $app.cue_path | str replace 'name: "sample"' 'name: "sample-alt"' | save -f $alt_cue
+	let alt_yaml = (try { render-manifests $alt_cue "kind" } catch {|e| rm -f $alt_cue; error make {msg: $e.msg} })
+	rm -f $alt_cue
+	assert ($alt_yaml | str contains "name: sample-alt-crud")
 	assert ($yaml | str contains "name: sample-auth")
 	assert ($yaml | str contains "name: sample-caddy")
 	assert ($yaml | str contains "name: sample-electric")
@@ -1043,6 +1064,12 @@ def test_wall_probes [] {
 	]
 	let ranged = [{spec: {podCIDRs: [10.244.0.0/24 "2001:db8:1::/64"]}} {spec: {}}]
 	assert equal (unranged-pod-addresses $pods $ranged) [203.0.113.40 "2001:db8:2::9"]
+	# IPv4-mapped IPv6 and `%zone` suffixes parse to 128-bit IPv6 rather than failing hex conversion.
+	assert equal (ip-bits "::ffff:10.0.0.1") (ip-bits "0:0:0:0:0:ffff:0a00:0001")
+	assert equal (ip-bits "fe80::1%eth0") (ip-bits "fe80::1")
+	assert (in-cidr "fe80::1%eth0" "fe80::/10")
+	assert (in-cidr "::ffff:10.244.0.7" "::ffff:10.244.0.0/120")
+	assert equal (unranged-pod-addresses [{spec: {}, status: {podIPs: [{ip: "::ffff:10.244.0.7"} {ip: "fe80::1%eth0"}]}}] [{spec: {podCIDRs: ["::ffff:10.244.0.0/120"]}}]) []
 	# The cluster's addresses: each node's and the API server's, whole-host,
 	# and the nodes' pod ranges.
 	let nodes = [

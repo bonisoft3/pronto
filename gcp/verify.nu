@@ -14,7 +14,7 @@
 # renders in software, and a 2-CPU runner timed a 3D page out.
 
 use ../k8s/release.nu [resolve-app]
-use build.nu [builder stamp]
+use build.nu [builder stamp save-app-files]
 
 # What uploads the drivers' screenshots: Google's own gsutil builder.
 const uploader = "gcr.io/cloud-builders/gsutil@sha256:6aa906ae0de2bf3d8d232c51e628fec491c70d6144d6c71277a5e7e1e7d433e8"
@@ -58,8 +58,8 @@ export def start-drivers [app_dir: string, plan: record]: nothing -> record {
 	let registry_host = ($plan.registry | split row "/" | first)
 	let cache_repo = $"($plan.registry)/($plan.service)-verify"
 	# The app's own files, as git sees them, as its images are built from.
-	do { cd $app_dir; ^git ls-files -co --exclude-standard } | lines | where {|f| not ($f starts-with ".certs/") } | str join "\n" | save -f $"($work)/files"
-	with-env {COPYFILE_DISABLE: "1"} { ^tar -czf $"($work)/source.tgz" -C $app_dir -T $"($work)/files" }
+	save-app-files $app_dir $"($work)/files"
+	with-env {COPYFILE_DISABLE: "1"} { ^tar --no-recursion -czf $"($work)/source.tgz" --null -C $app_dir -T $"($work)/files" }
 	let script = ([
 		"set -eu"
 		"apk add --no-cache jq=1.8.2-r0 >/dev/null"

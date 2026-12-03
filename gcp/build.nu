@@ -43,25 +43,112 @@ export def build-account [project: string]: nothing -> string {
 	gc builds get-default-service-account --project $project --format "value(serviceAccountEmail)" | str trim | split row "/" | last
 }
 
+def collect-app-entries [dir: string, prefix: string = ""]: nothing -> list<string> {
+	let dir_no_sym = ($dir | path expand --no-symlink)
+	let entries = (do { cd $dir; ^git ls-files -z -co --exclude-standard }
+		| split row (char nul)
+		| each {|f| $f | str trim --right --char '/' }
+		| where {|f| $f != "" and not (($f | split row "/") | any {|seg| $seg == ".certs" }) }
+		| uniq)
+	mut dir_kinds = {}
+	for f in $entries {
+		let segs = ($f | split row "/")
+		let n = ($segs | length)
+		if $n > 1 {
+			mut rel_anc = ""
+			for i in 0..<($n - 1) {
+				let seg = ($segs | get $i)
+				$rel_anc = if $i == 0 { $seg } else { $"($rel_anc)/($seg)" }
+				if ($rel_anc not-in $dir_kinds) {
+					let k: any = (($dir_no_sym | path join $rel_anc | path expand --no-symlink | path type) | default "missing")
+					$dir_kinds = ($dir_kinds | insert $rel_anc $k)
+				}
+				if ($dir_kinds | get $rel_anc) != "dir" {
+					break
+				}
+			}
+		}
+	}
+	let kinds = $dir_kinds
+	$entries | each {|f|
+		let segs = ($f | split row "/")
+		let n = ($segs | length)
+		let blocked = if $n <= 1 {
+			false
+		} else {
+			mut rel_anc = ""
+			mut bad = false
+			for i in 0..<($n - 1) {
+				let seg = ($segs | get $i)
+				$rel_anc = if $i == 0 { $seg } else { $"($rel_anc)/($seg)" }
+				if ($kinds | get -o $rel_anc | default "missing") != "dir" {
+					$bad = true
+					break
+				}
+			}
+			$bad
+		}
+		if $blocked {
+			[]
+		} else {
+			let full = ($dir_no_sym | path join $f)
+			let kind: any = ($full | path expand --no-symlink | path type)
+			if $kind == null {
+				[]
+			} else if $kind == "dir" {
+				let sub = $"($prefix)($f)"
+				if (($full | path join ".git" | path expand --no-symlink | path type) != null) {
+					[$sub] | append (collect-app-entries $full $"($sub)/")
+				} else {
+					[$sub]
+				}
+			} else {
+				[$"($prefix)($f)"]
+			}
+		}
+	} | flatten
+}
+
+export def save-app-files [app_dir: string, out: string] {
+	let list = (collect-app-entries $app_dir)
+	($list | each {|f| $"($f)(char nul)" } | str join "") | save --raw -f $out
+}
+
 # What an image build reads, as one key: every file of the app's as git sees
 # it (its path and its content's hash, unsaved ones included), and what else
 # the build is told. Equal keys build equal images, the build being
 # reproducible: what was pushed for a key is what building again would push.
 export def source-key [app_dir: string, files: string, told: string]: nothing -> string {
-	# hash-object reads the paths it is given from the repository's top, and
-	# ls-files wrote them from the app's own directory: the app's prefix
-	# (apps/<name>/ in a monorepo) turns one into the other.
-	let hashes = (do {
-		cd $app_dir
-		let prefix = (^git rev-parse --show-prefix | str trim)
-		let top = (^git rev-parse --show-toplevel | str trim)
-		open --raw $files | lines | each {|f| $"($prefix)($f)" } | str join (char nl) | ^git -C $top hash-object --stdin-paths
-	} | str trim)
-	let metadata = (open --raw $files | lines | each {|f|
-		let entry = (ls -l ($app_dir | path join $f) | first)
-		[$f $entry.type $entry.mode? $entry.target?]
+	let raw = (open --raw $files)
+	let list = (if ($raw | str contains (char nul)) {
+		$raw | split row (char nul) | where $it != ""
+	} else {
+		$raw | lines | where $it != ""
+	})
+	let base = ($app_dir | path expand)
+	let regular = ($list | where {|f| ($base | path join $f | path expand --no-symlink | path type) == "file" })
+	let hashes = if ($regular | is-empty) { "" } else {
+		let bs = (char -u 5c)
+		let dq = (char dquote)
+		let c_quote = {|p: string|
+			let esc = ($p
+				| str replace -a $bs $"($bs)($bs)"
+				| str replace -a $dq $"($bs)($dq)"
+				| str replace -a (char nl) $"($bs)n"
+				| str replace -a (char cr) $"($bs)r"
+				| str replace -a (char tab) $"($bs)t")
+			$"($dq)($esc)($dq)"
+		}
+		($regular | each {|f| do $c_quote ($base | path join $f) } | str join (char nl))
+		| ^git -C $base hash-object --no-filters --stdin-paths
+		| str trim
+	}
+	let metadata = ($list | each {|f|
+		let entry = (ls -l -D ($app_dir | path join $f) | first)
+		let gitlink = if $entry.type == "dir" { (^git -C $app_dir ls-files -s -- $f | str trim) } else { null }
+		[$f $entry.type $entry.mode? $entry.target? $gitlink]
 	} | to json -r)
-	[(open --raw $files) $hashes $metadata $told] | str join (char nl) | hash sha256 | str substring 0..23
+	[$raw $hashes $metadata $told] | str join (char nl) | hash sha256 | str substring 0..23
 }
 
 # The tag an image's key leaves on it, which a later release finds it by.
@@ -103,7 +190,7 @@ export def push-images [
 	let work = (mktemp -d -t gcp-build.XXXXXX | str trim)
 	# Never a certificate pair `sayt setup` issued for this machine: an image
 	# carries none.
-	do { cd $app_dir; ^git ls-files -co --exclude-standard } | lines | where {|f| not ($f starts-with ".certs/") } | str join "\n" | save -f $"($work)/files"
+	save-app-files $app_dir $"($work)/files"
 	# What it was told before the override existed, so a gcp release keeps its key.
 	let key = (source-key $app_dir $"($work)/files" ([$builder (open --raw $build_script | hash sha256) ($services | str join " ") $platform] | append (if ($override | is-empty) { [] } else { [$override] }) | str join " "))
 	let before = (pushed-for $refs $key)
@@ -131,7 +218,7 @@ export def push-images [
 	# list only after every `-C`, so one `-C $app_dir -T … -C $work` call looks
 	# for the app's files in $work.
 	with-env {COPYFILE_DISABLE: "1"} {
-		^tar -cf $"($work)/source.tar" -C $app_dir -T $"($work)/files"
+		^tar --no-recursion -cf $"($work)/source.tar" --null -C $app_dir -T $"($work)/files"
 		if $schema { ^tar -rf $"($work)/source.tar" -C $work .pronto-schema.bake.json }
 		if ($override | is-not-empty) { ^tar -rf $"($work)/source.tar" -C $work .pronto-release.compose.yaml }
 	}

@@ -197,7 +197,7 @@ import (
 		let pw_dir = (if (($env.PLAYWRIGHT_BROWSERS_PATH? | default "") != "") { $env.PLAYWRIGHT_BROWSERS_PATH } else { $default_pw })
 		mkdir $pw_dir
 		let marker = ($pw_dir | path join "\#(#Playwright.marker)")
-		let has_chromium = ((glob ($pw_dir | path join "chromium-*" | str replace -a (char -u 5c) "/") | length) > 0)
+		let has_chromium = ((do { cd $pw_dir; glob "chromium-*" } | length) > 0)
 		if (not ($marker | path exists)) or (not $has_chromium) {
 		  ^mise x -- deno run -A --node-modules-dir=none npm:playwright@\#(#Playwright.version) install chromium
 		  "" | save -f $marker
@@ -254,13 +254,13 @@ import (
 		  } | ignore
 		  for d in $serving.attributes {
 		    mut matched = false
-		    for f in (glob ($tree_dir | path join "**/*.html" | str replace -a (char -u 5c) "/")) {
+		    for f in (do { cd $tree_dir; glob "**/*.html" }) {
 		      let raw = (open --raw $f)
-		      let pat = ('(\\s' + $d.name + '=)\\x22[^\\x22]*\\x22')
-		      let rep = ('$1' + (char dquote) + $d.value + (char dquote))
+		      let pat = ('(\\s' + ($d.name | str escape-regex) + '=)\\x22[^\\x22]*\\x22')
+		      let rep = ('$1' + (char dquote) + ($d.value | str replace -a '$' '$$') + (char dquote))
 		      let next = ($raw | str replace -a -r $pat $rep)
 		      if $next != $raw { $next | save --raw -f $f }
-		      if ($next =~ ('[\\s]' + $d.name + '=' + (char dquote) + $d.value + (char dquote))) { $matched = true }
+		      if ($next =~ ('[\\s]' + ($d.name | str escape-regex) + '=' + (char dquote) + ($d.value | str escape-regex) + (char dquote))) { $matched = true }
 		    }
 		    if not $matched { error make { msg: $"no document carries ($d.name) for door hatch ($d.hatch)" } }
 		  }
@@ -268,11 +268,11 @@ import (
 		  let result = ($served_dir | path join "prepare-result.json")
 		  {version: 1, operation: 'finalize', tree: $tree_dir, scripts: $scripts_out, binding: {frames: $serving.frames}} | to json | save -f $request
 		  ^mise x -- deno run --frozen --lock ($omnishell | path join "server/deno.lock") --config ($omnishell | path join "server/deno.json") --allow-read --allow-write ($omnishell | path join "server/prepare.ts") --request $request --result $result
-		  glob ($tree_dir | path join "*" | str replace -a (char -u 5c) "/") | each {|item| cp -rf $item $srv_dir } | ignore
+		  do { cd $tree_dir; glob "*" } | each {|item| cp -rf $item $srv_dir } | ignore
 		  if (($tree_dir | path join "omnishell") | path exists) { cp -rf ($tree_dir | path join "omnishell") $omni_dir }
 		  for rdir in [$srv_dir $omni_dir] {
 		    if ($rdir | path exists) {
-		      glob ($rdir | path join "**/*" | str replace -a (char -u 5c) "/") | where ($it | path type) == "file" and (not ($it | str ends-with ".etag")) | each {|f|
+		      do { cd $rdir; glob "**/*" } | where ($it | path type) == "file" and (not ($it | str ends-with ".etag")) | each {|f|
 		        let h = (open --raw $f | hash sha256)
 		        ((char dquote) + $h + (char dquote)) | save --raw -f $"($f).etag"
 		      } | ignore
@@ -302,7 +302,7 @@ import (
 		def cleanup-work [w: string] {
 		  if ($w | is-empty) or (not ($w | path exists)) { return }
 		  let w_fwd = ($w | str replace -a (char -u 5c) "/")
-		  for pf in (glob $"($w_fwd)/pg-*/postmaster.pid") {
+		  for pf in (do { cd $w; glob "pg-*/postmaster.pid" }) {
 		    try { ^mise x -- pg_ctl -D ($pf | path dirname) -m immediate -w stop | ignore } catch { }
 		  }
 		  try {
@@ -316,8 +316,9 @@ import (
 		if ("--watch" in $arguments) or ("-w" in $arguments) { error make {msg: "Native watch is disabled; use sayt launch --watch for Docker"} }
 		let os = (match $nu.os-info.name { "macos" => "macos", "windows" => "windows", _ => "linux" })
 		let h = (pwd | hash sha256)
+		let h_int = ($"0x($h | str substring 0..6)" | into int)
 		let sock = ($nu.temp-dir | path join $"bayt-launch-($h | str substring 0..12).sock")
-		let def_port = (28000 + (($h | str substring 0..6 | into int -r 16) mod 9000) | into string)
+		let def_port = (28000 + ($h_int mod 9000) | into string)
 		let state_file = ($nu.temp-dir | path join $"bayt-launch-($h | str substring 0..12).work")
 		mut prev_work = ""
 		mut prev_port = $def_port
@@ -353,7 +354,7 @@ import (
 		\(B._prepareHostWork)
 		$"log_location: ($work_fwd)/proc.log\n" | save -f ($work | path join "pc-logs.yaml")
 		let pvars = (open --raw .bayt/process-compose.yaml | lines | parse -r '(?<var>[A-Z0-9_]+_PORT):-(?<def>[0-9]+)' | where (($it.def | into int) >= 10000) and ($it.var != "\(B.cluster.meta.door.env)") | get var | uniq | sort | append (if $os == "windows" { ["_PC_PORT"] } else { [] }))
-		let start_p = (20000 + (($h | str substring 0..6 | into int -r 16) mod 7000))
+		let start_p = (20000 + ($h_int mod 7000))
 		let alloc = (^mise x -- deno eval --no-config 'const vars = JSON.parse(Deno.args[0]); let p = Number(Deno.args[1]); const out = {}; for (const k of vars) { while (true) { try { const l = Deno.listen({ hostname: "127.0.0.1", port: p }); l.close(); break; } catch { p++; } } out[k] = String(p++); } console.log(JSON.stringify(out));' ($pvars | to json -r) ($start_p | into string) | from json)
 		let port = ($alloc._PC_PORT? | default $def_port)
 		let pc_conn = (if $os == "windows" { ["-p" $port] } else { ["-U" "-u" $sock] })
@@ -480,7 +481,7 @@ import (
 		    } catch {|err|
 		      $err
 		    })
-		    for pf in (glob $"($sdir_fwd)/pg-*/postmaster.pid") {
+		    for pf in (do { cd $sdir; glob "pg-*/postmaster.pid" }) {
 		      try { ^mise x -- pg_ctl -D ($pf | path dirname) -m immediate -w stop | ignore } catch { }
 		    }
 		    try {

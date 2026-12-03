@@ -227,7 +227,19 @@ export def resolve-app [app_arg?: string]: nothing -> record {
 	if not ($cue_path | path exists) {
 		error make { msg: $"No release.cue for ($app_arg | default $env.PWD): run from an app directory or pass --app" }
 	}
-	{ name: ($dir | path basename), cue_path: $cue_path, dir: $dir }
+	let app_res = (do { cd $dir; ^cue export --expression App.name --out text ./release.cue } | complete)
+	let name = if $app_res.exit_code == 0 {
+		$app_res.stdout | str trim
+	} else if ($app_res.stderr | str contains 'reference "App" not found') {
+		let gcp_res = (do { cd $dir; ^cue export --expression GCP.name --out text ./release.cue } | complete)
+		if $gcp_res.exit_code != 0 {
+			error make { msg: $"($cue_path): ($gcp_res.stderr | str trim)" }
+		}
+		$gcp_res.stdout | str trim
+	} else {
+		error make { msg: $"($cue_path): ($app_res.stderr | str trim)" }
+	}
+	{ name: $name, cue_path: $cue_path, dir: $dir }
 }
 
 # Ensure TLS secret for Ingress HTTPS support
@@ -559,6 +571,7 @@ export def render-manifests [
 	let facts = (open $facts_path)
 	if not $facts.server { error make { msg: $"($facts_path): this app has no server tier to release to Kubernetes" } }
 	let app_dir = ($cue_path | path dirname)
+	let cue_file = $"./($cue_path | path basename)"
 	let compose = if ($app_dir | path join compose.yaml | path exists) {
 		do { hide-env -i AIRLOCK_SEAL_KEY AIRLOCK_SEAL_KEY_PREVIOUS; cd $app_dir; docker compose --profile "*" config --format json } | from json
 	} else { {services: {}} }
@@ -585,8 +598,8 @@ export def render-manifests [
 	# The deployment's domain is its gateway's host.
 	let host = if $deployment == null or ($deployment.section.domain? | is-empty) { {} } else { {gateway: {host: $deployment.section.domain}} }
 	{App: ({database: {tokenRoles: $facts.tokenRoles, declaredRoles: ($facts.declaredRoles? | default []), applied: $applied}, runtime: $runtime, replays: ($facts.replays? | default []), doors: ($facts.doors? | default []), realms: ($facts.realms? | default [])} | merge (if ($airlock | is-empty) { {} } else { {airlock: ($airlock | reject standIns meshSupplied)} }) | merge $auth | merge $events | merge $host)} | to json | save -f $roles_file
-	let inputs = [$cue_path $roles_file] | append (if ($data | is-not-empty) { [$data] } else { [] })
-	let res = (do { cue export --expression $expr --out text ...$inputs } | complete)
+	let inputs = [$cue_file $roles_file] | append (if ($data | is-not-empty) { [($data | path expand)] } else { [] })
+	let res = (do { cd $app_dir; cue export --expression $expr --out text ...$inputs } | complete)
 	rm $roles_file
 	if $res.exit_code != 0 {
 		error make { msg: $"Failed to render CUE manifests: ($res.stderr)" }
@@ -767,15 +780,28 @@ export def cluster-resolvers [stated?: list<string>]: nothing -> list<string> {
 }
 
 # An address as its bits, IPv4's 32 or IPv6's 128.
-def ip-bits [ip: string]: nothing -> string {
+export def ip-bits [ip: string]: nothing -> string {
+	let ip = ($ip | split row "%" | first)
 	let bits = {|n, w| 0..<$w | each {|i| ($n bit-shr ($w - 1 - $i)) bit-and 1 } | str join }
 	if ($ip | str contains ":") {
 		let halves = ($ip | split row "::")
-		let groups = {|h| if ($h | is-empty) { [] } else { $h | split row ":" } }
+		let groups = {|h|
+			if ($h | is-empty) { [] } else {
+				$h | split row ":" | each {|g|
+					if ($g | str contains ".") {
+						let o = ($g | split row "." | each { into int })
+						[(($o.0 bit-shl 8) bit-or $o.1) (($o.2 bit-shl 8) bit-or $o.3)]
+					} else {
+						[($"0x($g)" | into int)]
+					}
+				} | flatten
+			}
+		}
 		let head = (do $groups $halves.0)
 		let tail = (if ($halves | length) > 1 { do $groups $halves.1 } else { [] })
-		let middle = (if ($halves | length) > 1 { 0..<(8 - ($head | length) - ($tail | length)) | each { "0" } } else { [] })
-		$head | append $middle | append $tail | each {|g| do $bits ($"0x($g)" | into int) 16 } | str join
+		let fill = 8 - ($head | length) - ($tail | length)
+		let middle = (if ($halves | length) > 1 and $fill > 0 { 0..<$fill | each { 0 } } else { [] })
+		$head | append $middle | append $tail | each {|g| do $bits $g 16 } | str join
 	} else {
 		$ip | split row "." | each {|o| do $bits ($o | into int) 8 } | str join
 	}
@@ -1163,15 +1189,15 @@ export def main [
 		error make { msg: $"release to ($cluster_env) is not implemented: only --dry-run and --snapshot render its manifests" }
 	}
 
-	let root = (git rev-parse --show-toplevel | str trim)
 	let app_source_dir = $app_info.dir
+	let root = (do { cd $app_source_dir; git rev-parse --show-toplevel } | str trim)
 
 	let meta_expr = if $cluster_env == "gke" {
 		"{app: {name: App.name, namespace: App.namespace, type: App.type, image: App.image, render: App.render}, gke: GKE}"
 	} else {
 		"{app: {name: App.name, namespace: App.namespace, type: App.type, image: App.image, render: App.render}}"
 	}
-	let meta_res = (do { cue export --expression $meta_expr $app_info.cue_path } | complete)
+	let meta_res = (do { cd $app_source_dir; cue export --expression $meta_expr ./release.cue } | complete)
 	if $meta_res.exit_code != 0 {
 		error make { msg: $"Failed to read release metadata from ($app_info.cue_path): ($meta_res.stderr)" }
 	}
@@ -1181,6 +1207,7 @@ export def main [
 	let target_ns = $app_meta.namespace
 	let gateway_host = ($manifests | from yaml | where kind == "Gateway" | get 0.spec.listeners.0.hostname)
 	let workload_name = $app_meta.name
+	let workload_re = ($workload_name | str escape-regex)
 	let is_pronto = ($app_meta.type == "pronto")
 	let has_render = $app_meta.render.enabled
 
@@ -1230,7 +1257,7 @@ export def main [
 	kubectl create namespace $target_ns --dry-run=client -o yaml | kubectl apply -f -
 
 	if not $is_pronto {
-		error make { msg: $"Only Pronto applications are supported for k8s release: ($app_info.name)" }
+		error make { msg: $"Only Pronto applications are supported for k8s release: ($workload_name)" }
 	}
 
 	# migrate runs where the app has ledger migrations or permissions to reconcile, as in compose.
@@ -1246,7 +1273,7 @@ export def main [
 	let airlock_svcs = if $has_airlock { ["airlock" "airlock-mesh" "airlock-upgrade"] | append ($airlock.bridges | values | get build | uniq) } else { [] }
 	let events_svcs = if "vector" in $compose.services { ["vector" "lake"] } else { [] }
 	let build_svcs = ($runtime | columns) | append ["database" "crud" "electric" "auth" "caddy"] | append (if $has_migrate { ["migrate"] } else { [] }) | append (if $has_render { ["render"] } else { [] }) | append $airlock_svcs | append $events_svcs
-	print $"Building native Pronto services \(($build_svcs | str join ', ')\) for ($app_info.name)..."
+	print $"Building native Pronto services \(($build_svcs | str join ', ')\) for ($workload_name)..."
 	let bake_targets = (bake-images $app_source_dir (do { cd $app_source_dir; docker compose --profile "*" config }) $build_svcs --platform ($target_env.platform? | default ""))
 	let pushed = ($build_svcs | each {|svc|
 		let local = ($bake_targets | get $svc | get tags | where {|t| $t ends-with ":latest" } | first)
@@ -1255,7 +1282,7 @@ export def main [
 		let tag = if $svc == "database" {
 			docker image inspect --format '{{json .Config.Env}}' $local | from json | where {|e| $e starts-with "PG_MAJOR=" } | first | split row "=" | last
 		} else { $app_meta.image.tag }
-		let repo = if ($registry | is-not-empty) { $"($registry)/($app_info.name)-($svc)" } else { $"($app_info.name)-($svc)" }
+		let repo = if ($registry | is-not-empty) { $"($registry)/($workload_name)-($svc)" } else { $"($workload_name)-($svc)" }
 		docker tag $local $"($repo):($tag)"
 		if ($registry | is-not-empty) {
 			print $"Pushing ($repo):($tag)..."
@@ -1279,7 +1306,7 @@ export def main [
 	let declared = (open ($app_info.cue_path | path dirname | path join .pronto cluster.json) | get -o declaredRoles | default [])
 	let jwks = ($env.TRUSTED_JWKS? | default "")
 	if ($declared | is-empty) and ($jwks | is-not-empty) {
-		error make { msg: $"TRUSTED_JWKS is set, but ($app_info.name) declares no token role an issuer's token could name" }
+		error make { msg: $"TRUSTED_JWKS is set, but ($workload_name) declares no token role an issuer's token could name" }
 	}
 	let trusted = if ($jwks | is-empty) { null } else {
 		let checked = (with-env {PGRST_JWT_SECRET: ("x" | fill -c "x" -w 32), TRUSTED_JWKS: $jwks} { deno run --no-config --allow-env ($k8s_dir | path join .. trusted-keys.ts) | complete })
@@ -1330,25 +1357,26 @@ export def main [
 	let of_kind = {|kind| $docs | where {|d| $d =~ $"\(?m\)^kind:\\s*($kind)\\s*$" } }
 	let deployments_yaml = (do $of_kind "Deployment")
 	let jobs_yaml = (do $of_kind "Job")
-	print $"Applying manifests for ($app_info.name)..."
+	print $"Applying manifests for ($workload_name)..."
 	$docs | where {|d| not ($d in $deployments_yaml or $d in $jobs_yaml) } | str join "\n---\n" | kubectl apply -f -
 
 	# The cluster's status names a new image as soon as it starts rolling onto it,
 	# and Ready stays true through the restart: the database is there once its
 	# primary runs that image and is ready itself.
 	let db_image = ($released | from yaml | where kind == "Cluster" | first | get spec.imageName)
-	print $"Waiting for CloudNativePG cluster ($app_info.name)-db in ($target_ns) on ($db_image)..."
+	print $"Waiting for CloudNativePG cluster ($workload_name)-db in ($target_ns) on ($db_image)..."
 	let deadline = (date now) + 300sec
 	loop {
-		let primary = (kubectl get pods -n $target_ns -l $"cnpg.io/cluster=($app_info.name)-db,cnpg.io/instanceRole=primary" -o json | from json | get items
+		let primary = (kubectl get pods -n $target_ns -l $"cnpg.io/cluster=($workload_name)-db,cnpg.io/instanceRole=primary" -o json | from json | get items
 			| where {|p| $p.metadata.deletionTimestamp? == null and ($p.spec.containers | where name == "postgres" | first | get image) == $db_image and ($p.status.conditions? | default [] | any {|c| $c.type == "Ready" and $c.status == "True" }) })
 		if ($primary | is-not-empty) { break }
-		if (date now) > $deadline { error make { msg: $"cluster/($app_info.name)-db has no ready primary on ($db_image)" } }
+		if (date now) > $deadline { error make { msg: $"cluster/($workload_name)-db has no ready primary on ($db_image)" } }
 		sleep 3sec
 	}
 
 	for job in (["initdb"] | append (if $has_airlock { ["airlock-upgrade"] } else { [] }) | append (if $has_migrate { ["migrate"] } else { [] })) {
-		run-job ($jobs_yaml | where {|d| $d =~ $"\(?m\)^  name: ($app_info.name)-($job)\\s*$" } | first) $"($app_info.name)-($job)" $target_ns
+		let job_re = ($job | str escape-regex)
+		run-job ($jobs_yaml | where {|d| $d =~ $"\(?m\)^  name: ($workload_re)-($job_re)\\s*$" } | first) $"($workload_name)-($job)" $target_ns
 	}
 
 	# crud logs in as authenticator, so the operator has reconciled it,
@@ -1358,7 +1386,7 @@ export def main [
 	# declared one among them: an attempt the operator made before they stood
 	# gave up, and it tries again only when the Cluster changes, so the release
 	# changes it.
-	let cluster = $"cluster.postgresql.cnpg.io/($app_info.name)-db"
+	let cluster = $"cluster.postgresql.cnpg.io/($workload_name)-db"
 	kubectl annotate $cluster -n $target_ns --overwrite $"pronto.dev/roles-restated=(date now | into int)"
 	print $"Waiting for ($cluster) to reconcile its managed roles..."
 	let deadline = (date now) + 300sec
@@ -1371,7 +1399,7 @@ export def main [
 
 	if ($runtime | values | any {|r| $r.serviceToken }) {
 		kubectl wait --for=condition=Ready $"externalSecret/($workload_name)-auth-secrets" -n $target_ns --timeout=120s
-		let secret = (kubectl get secret $"($workload_name)-auth-secrets" -n $target_ns -o json | from json | get data.PGRST_JWT_SECRET | decode base64)
+		let secret = (kubectl get secret $"($workload_name)-auth-secrets" -n $target_ns -o json | from json | get data.PGRST_JWT_SECRET | decode base64 | decode utf-8)
 		let token = ($secret | deno run --no-config ($k8s_dir | path join service-token.ts) | str trim)
 		{apiVersion: "v1", kind: "Secret", metadata: {name: $"($workload_name)-service-token", namespace: $target_ns}, data: {SERVICE_JWT: ($token | encode base64)}} | to json | kubectl apply --server-side --field-manager=pronto-runtime -f -
 	}
@@ -1381,7 +1409,7 @@ export def main [
 	# The schema rollout below also picks up a rotated stack secret.
 	if $trusted != null {
 		kubectl wait --for=condition=Ready $"externalSecret/($workload_name)-auth-secrets" -n $target_ns --timeout=120s
-		let secret = (kubectl get secret $"($workload_name)-auth-secrets" -n $target_ns -o json | from json | get data.PGRST_JWT_SECRET | decode base64)
+		let secret = (kubectl get secret $"($workload_name)-auth-secrets" -n $target_ns -o json | from json | get data.PGRST_JWT_SECRET | decode base64 | decode utf-8)
 		let composed = (with-env {PGRST_JWT_SECRET: $secret, TRUSTED_JWKS: $trusted.jwks} { deno run --no-config --allow-env ($k8s_dir | path join .. trusted-keys.ts) | complete })
 		if $composed.exit_code != 0 { error make { msg: "crud's key set could not be composed from the cluster's secret and TRUSTED_JWKS" } }
 		let keys = ($composed.stdout | str trim)
@@ -1394,7 +1422,7 @@ export def main [
 	# endpoints name them, then the airlock, so
 	# neither the airlock that runs nor its successor spends an effect's
 	# attempts on a call nothing answers yet.
-	let named = {|name| $deployments_yaml | where {|d| $d =~ $"\(?m\)^  name: ($app_info.name)-($name)\\s*$" } }
+	let named = {|name| let name_re = ($name | str escape-regex); $deployments_yaml | where {|d| $d =~ $"\(?m\)^  name: ($workload_re)-($name_re)\\s*$" } }
 	let own_policies = ($released | from yaml | where kind == NetworkPolicy | get metadata.name)
 	let walled = if $has_airlock { $airlock.bridges | items {|c, b| $b | insert container $c } } else { [] }
 	let mesh_yaml = if $has_airlock { do $named airlock-mesh } else { [] }
@@ -1408,23 +1436,23 @@ export def main [
 			# code runs: its policies are applied, and none of its pods is
 			# started until a plugin is seen enforcing them.
 			let image = ($airlock_yaml | first | from yaml | get spec.template.spec.containers.0)
-			verify-wall $app_info.name $target_ns $walled --before --image $image --own $own_policies --late=($target_env.policiesLate? | default false)
+			verify-wall $workload_name $target_ns $walled --before --image $image --own $own_policies --late=($target_env.policiesLate? | default false)
 		}
 		$deployments_yaml | where {|d| $d not-in $mesh_yaml and $d not-in $airlock_yaml }
-			| each {|d| if ($d | from yaml | get metadata.name) == $"($app_info.name)-crud" { fresh-schema-runtime $d } else { $d } }
+			| each {|d| if ($d | from yaml | get metadata.name) == $"($workload_name)-crud" { fresh-schema-runtime $d } else { $d } }
 			| str join "\n---\n" | kubectl-ok apply -f -
 		for name in $runtime_names {
-			kubectl-ok rollout status $"deployment/($app_info.name)-($name)" -n $target_ns --timeout=900s
+			kubectl-ok rollout status $"deployment/($workload_name)-($name)" -n $target_ns --timeout=900s
 		}
 		if $has_airlock {
 			for name in ($airlock.bridges | columns | each { $"bridge-($in)" }) {
-				kubectl-ok rollout status $"deployment/($app_info.name)-($name)" -n $target_ns --timeout=300s
+				kubectl-ok rollout status $"deployment/($workload_name)-($name)" -n $target_ns --timeout=300s
 			}
 			$mesh_yaml | str join "\n---\n" | kubectl-ok apply -f -
-			kubectl-ok rollout status $"deployment/($app_info.name)-airlock-mesh" -n $target_ns --timeout=300s
+			kubectl-ok rollout status $"deployment/($workload_name)-airlock-mesh" -n $target_ns --timeout=300s
 			$airlock_yaml | str join "\n---\n" | kubectl-ok apply -f -
-			kubectl-ok rollout status $"deployment/($app_info.name)-airlock" -n $target_ns --timeout=300s
-			verify-wall $app_info.name $target_ns $walled --own $own_policies --late=($target_env.policiesLate? | default false)
+			kubectl-ok rollout status $"deployment/($workload_name)-airlock" -n $target_ns --timeout=300s
+			verify-wall $workload_name $target_ns $walled --own $own_policies --late=($target_env.policiesLate? | default false)
 		}
 	}
 	if not $has_airlock { do $roll } else {
@@ -1466,13 +1494,13 @@ export def main [
 	}
 	let rolled = (rollouts $runtime_names $has_render ("vector" in $compose.services))
 	let components = $rolled.meshed
-	for d in ($components | append $rolled.bare | each { $"deployment/($app_info.name)-($in)" }) {
+	for d in ($components | append $rolled.bare | each { $"deployment/($workload_name)-($in)" }) {
 		print $"Waiting for ($d) rollout..."
 		kubectl-ok rollout status $d -n $target_ns --timeout=180s
 	}
 
 	# The mesh is intrinsic to a k8s release: a pod the injector let through bare is a failed release.
-	let bare = (kubectl get pods -n $target_ns -l $"app.kubernetes.io/name=($app_info.name),app.kubernetes.io/component in \(($components | str join ',')\)" --field-selector=status.phase=Running -o json
+	let bare = (kubectl get pods -n $target_ns -l $"app.kubernetes.io/name=($workload_name),app.kubernetes.io/component in \(($components | str join ',')\)" --field-selector=status.phase=Running -o json
 		| from json | get items
 		| where {|p| $p.metadata.deletionTimestamp? == null and not ($p.spec.containers.name | any {|c| $c == "daprd" }) }
 		| get metadata.name)
@@ -1480,6 +1508,6 @@ export def main [
 		error make { msg: $"Pods running without their Dapr sidecar: ($bare | str join ', ')" }
 	}
 
-	print $"\n[SUCCESS] Released ($app_info.name) natively to ($cluster_env): https://($gateway_host)/"
+	print $"\n[SUCCESS] Released ($workload_name) natively to ($cluster_env): https://($gateway_host)/"
 }
 

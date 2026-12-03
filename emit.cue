@@ -4774,7 +4774,7 @@ _pgrollDir: "services/database/pgroll"
 						srcs: globs:                 ["\(dir)/*"]
 						entrypoint: {
 							shell: "nu"
-							do:    "for f in (glob '\(dir)/*') { let ext = ($f | path parse | get extension); let t = (match $ext { 'webp' => 'image/webp', 'png' => 'image/png', 'jpg' => 'image/jpeg', _ => { print -e $'no type for ($f)'; exit 1 } }); let name = ($f | path basename); http put --content-type $t $'($env.SEED_BLOBS_URL)/mecha-objects/seed/($name)' (open --raw $f | into binary) | ignore }"
+							do:    "for f in (do { cd \(json.Marshal(dir)); glob '*' }) { let ext = ($f | path parse | get extension); let t = (match $ext { 'webp' => 'image/webp', 'png' => 'image/png', 'jpg' => 'image/jpeg', _ => { print -e $'no type for ($f)'; exit 1 } }); let name = ($f | path basename); http put --content-type $t $'($env.SEED_BLOBS_URL)/mecha-objects/seed/($name)' (open --raw $f | into binary) | ignore }"
 							env: SEED_BLOBS_URL: {peer: "rclone-s3", port: "http", prefix: "http://"}
 							after: "rclone-s3":  "healthy"
 						}

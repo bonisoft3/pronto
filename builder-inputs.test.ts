@@ -66,12 +66,16 @@ Deno.test("automated host and replay commands explicitly disable the process-com
   }
 });
 
+let cachedLaunchDo: Promise<{ ok: boolean; out: string }> | undefined;
+const launchDo = () =>
+  cachedLaunchDo ??= built("#installedWithTerminal.out.project.targets.launch.cmd.launch.do");
+
 // Regression: launch@host printed no URL, so agents hunted for Caddy with `ss`;
 // and a stack whose launch was skipped shut down with its socket while the wait
 // polled for that socket for five minutes, then buried the process that died
 // under its siblings' restarts.
 Deno.test("launch@host names the door it serves and the commands that reach its stack, and stops waiting on one that shut down", async () => {
-  const got = await built("#installedWithTerminal.out.project.targets.launch.cmd.launch.do");
+  const got = await launchDo();
   if (!got.ok) throw new Error(got.out);
   const command: string = JSON.parse(got.out);
   for (const part of [
@@ -84,5 +88,73 @@ Deno.test("launch@host names the door it serves and the commands that reach its 
     `$rows | where process? == $name`,
   ]) {
     if (!command.includes(part)) throw new Error(`launch@host lacks ${part}`);
+  }
+});
+
+// Regression: nushell's `into int -r 16` still honors a leading `0b` as a
+// binary radix prefix, so ~1 path in 256 (any sha256 starting with `0b`)
+// either failed `Can't convert to int` or misparsed binary digits.
+Deno.test("launch@host parses 0b-prefixed path hashes as hexadecimal ports", async () => {
+  const got = await launchDo();
+  if (!got.ok) throw new Error(got.out);
+  const command: string = JSON.parse(got.out);
+  if (command.includes("into int -r 16")) {
+    throw new Error("launch@host uses `into int -r 16`, which treats `0b` prefixes as binary");
+  }
+  const lines = command.split("\n");
+  const bindings = ["let h_int = ", "let def_port = ", "let start_p = "].map((prefix) => {
+    const line = lines.find((l) => l.startsWith(prefix));
+    if (!line) throw new Error(`launch@host lacks \`${prefix}...\``);
+    return line;
+  });
+  for (const prefix of ["0b1a2f3", "0b01010"]) {
+    const h = prefix.padEnd(64, "0");
+    const script = [`let h = "${h}"`, ...bindings, `{ def_port: $def_port, start_p: $start_p } | to json -r`].join("\n");
+    const run = await new Deno.Command("nu", { args: ["-c", script], stdout: "piped", stderr: "piped" }).output();
+    if (!run.success) {
+      throw new Error(`nu failed for ${prefix}: ${new TextDecoder().decode(run.stderr)}`);
+    }
+    const parsed = JSON.parse(new TextDecoder().decode(run.stdout)) as { def_port: string; start_p: number };
+    const n = parseInt(prefix, 16);
+    const wantDef = String(28000 + (n % 9000));
+    const wantStart = 20000 + (n % 7000);
+    if (parsed.def_port !== wantDef || parsed.start_p !== wantStart) {
+      throw new Error(`ports for ${prefix}: got ${JSON.stringify(parsed)}, want def_port=${wantDef} start_p=${wantStart}`);
+    }
+  }
+});
+
+// Regression: host work preparation interpolated unescaped directories into
+// Nushell `glob` (failing on paths containing `(` or `[`), and treated door
+// attribute names/values as raw regex and `$` capture replacements.
+Deno.test("launch@host escapes serving attribute regex/$ metacharacters and globs inside bracketed work paths", async () => {
+  const got = await launchDo();
+  if (!got.ok) throw new Error(got.out);
+  const command: string = JSON.parse(got.out);
+  if (/glob \(\$|glob \$"/.test(command)) {
+    throw new Error("launch@host interpolates a directory path directly into `glob`");
+  }
+  const start = command.indexOf("for d in $serving.attributes {");
+  const end = command.indexOf("let request = ($served_dir");
+  if (start < 0 || end < 0) throw new Error("launch@host lacks serving.attributes block");
+  const block = command.slice(start, end);
+  const root = await Deno.makeTempDir({ prefix: "pronto-host-(1)-[a]-" });
+  try {
+    const tree = `${root}/tree`;
+    await Deno.mkdir(tree, { recursive: true });
+    await Deno.writeTextFile(`${tree}/index.html`, `<div data-x.y="old" data-xay="untouched"></div>\n`);
+    const script = [
+      `let tree_dir = ${JSON.stringify(tree)}`,
+      `let serving = { attributes: [{ name: "data-x.y", value: "a$1+b?c.d", hatch: "door" }] }`,
+      block,
+    ].join("\n");
+    const run = await new Deno.Command("nu", { args: ["-c", script], stdout: "piped", stderr: "piped" }).output();
+    if (!run.success) throw new Error(new TextDecoder().decode(run.stderr));
+    const html = await Deno.readTextFile(`${tree}/index.html`);
+    if (html !== `<div data-x.y="a$1+b?c.d" data-xay="untouched"></div>\n`) {
+      throw new Error(`unexpected rewritten html: ${html}`);
+    }
+  } finally {
+    await Deno.remove(root, { recursive: true });
   }
 });

@@ -121,7 +121,7 @@ export def main [
 		}}
 	}
 	let file = (mktemp -t --suffix .yaml)
-	$spec | to yaml | save -f $file
+	$spec | to json | save -f $file
 	gc run services replace $file --region $region --project $p | ignore
 	rm $file
 	gc run services add-iam-policy-binding $service --region $region --project $p --member allUsers --role roles/run.invoker | ignore

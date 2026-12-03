@@ -91,6 +91,85 @@ Deno.test("Cloud Build archives monorepo app files and reuses only matching sour
     assertStringIncludes(script, "waiting for the service");
     await Deno.writeTextFile(`${state}/drivers.sh`, script);
     await run("sh", ["-n", `${state}/drivers.sh`]);
+
+    // Non-ASCII paths (`git ls-files -z`), unstaged deletions, and empty gitlink
+    // directories (`ls -l -D`) archive cleanly instead of C-quoting or crashing.
+    const sub = `${root}/sub`;
+    await Deno.mkdir(sub);
+    await run("git", ["init", "-q", sub], sub);
+    await Deno.writeTextFile(`${sub}/s.txt`, "sub\n");
+    await Deno.mkdir(`${sub}/.certs`);
+    await Deno.writeTextFile(`${sub}/.certs/localhost-key.pem`, "private-key\n");
+    await run("git", ["add", "."], sub);
+    await run("git", ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "init"], sub);
+    await Deno.writeTextFile(`${app}/.gitignore`, "*.local\n");
+    await Deno.writeTextFile(`${app}/old`, "was-a-file\n");
+    await Deno.writeTextFile(`${app}/café.txt`, "utf8\n");
+    if (Deno.build.os !== "windows") {
+      await Deno.writeTextFile(`${app}/line1\nline2.txt`, "nl\n");
+    }
+    await Deno.writeTextFile(`${app}/deleted.txt`, "gone\n");
+    await run("git", ["-c", "protocol.file.allow=always", "submodule", "-q", "add", sub, "submod"]);
+    await Deno.remove(`${app}/submod`, { recursive: true });
+    await Deno.mkdir(`${app}/submod`);
+    await run("git", ["add", ".gitignore", "old", "café.txt", "deleted.txt"]);
+    await run("git", ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "-m", "track-old"]);
+    await Deno.remove(`${app}/old`);
+    await Deno.mkdir(`${app}/old`);
+    await Deno.writeTextFile(`${app}/old/keep.txt`, "kept\n");
+    await Deno.writeTextFile(`${app}/old/keys.local`, "secret\n");
+    await Deno.mkdir(`${app}/services/api/.certs`, { recursive: true });
+    await Deno.writeTextFile(`${app}/services/api/.certs/localhost-key.pem`, "nested-private-key\n");
+    await Deno.remove(`${app}/deleted.txt`);
+    const beforeSub = (await Deno.readTextFile(`${state}/builds`)).split("\n").filter(Boolean).length;
+    await run("nu", ["-c", command]);
+    const specialArchive = await run("tar", ["-tzf", `${state}/source.tgz`]);
+    assertStringIncludes(specialArchive.normalize("NFC"), "café.txt");
+    assertStringIncludes(specialArchive, "old/keep.txt");
+    assertEquals(specialArchive.includes("keys.local"), false);
+    assertEquals(specialArchive.includes(".certs"), false);
+    assertStringIncludes(specialArchive, "submod/");
+    // Populating or editing files inside a submodule must invalidate source-key.
+    await run("git", ["clone", "-q", sub, `${app}/submod/tmp`]);
+    for (const entry of [".git", ".certs", "s.txt"]) {
+      await Deno.rename(`${app}/submod/tmp/${entry}`, `${app}/submod/${entry}`);
+    }
+    await Deno.remove(`${app}/submod/tmp`, { recursive: true });
+    await run("nu", ["-c", command]);
+    const afterPopulate = (await Deno.readTextFile(`${state}/builds`)).split("\n").filter(Boolean).length;
+    assertEquals(afterPopulate, beforeSub + 2);
+    await Deno.writeTextFile(`${app}/submod/s.txt`, "sub-edited\n");
+    await run("nu", ["-c", command]);
+    const afterSubEdit = (await Deno.readTextFile(`${state}/builds`)).split("\n").filter(Boolean).length;
+    assertEquals(afterSubEdit, beforeSub + 3);
+    const subArchive = await run("tar", ["-tzf", `${state}/source.tgz`]);
+    assertStringIncludes(subArchive, "submod/s.txt");
+    assertEquals(subArchive.includes("submod/.git"), false);
+    assertEquals(subArchive.includes(".certs"), false);
+    if (Deno.build.os !== "windows") {
+      await Deno.mkdir(`${app}/linked_dir`);
+      await Deno.writeTextFile(`${app}/linked_dir/leaked.txt`, "tracked-in-index\n");
+      await run("git", ["add", "linked_dir/leaked.txt"]);
+      await Deno.remove(`${app}/linked_dir`, { recursive: true });
+      const outside = `${root}/outside`;
+      await Deno.mkdir(outside);
+      await Deno.writeTextFile(`${outside}/leaked.txt`, "outside-secret\n");
+      await Deno.symlink(outside, `${app}/linked_dir`);
+      await run("nu", ["-c", command]);
+      const symArchive = await run("tar", ["-tzf", `${state}/source.tgz`]);
+      assertStringIncludes(symArchive, "linked_dir");
+      assertEquals(symArchive.includes("linked_dir/leaked.txt"), false);
+    }
+    await run("nu", ["-c", `use ${JSON.stringify(verify)} [start-drivers]; start-drivers ${JSON.stringify(app)} {project: "fixture", region: "us-central1", service: "example-rc", registry: "us-central1-docker.pkg.dev/fixture/pronto"}`]);
+    const verifyArchive = await run("tar", ["-tzf", `${state}/source.tgz`]);
+    assertStringIncludes(verifyArchive.normalize("NFC"), "café.txt");
+    assertStringIncludes(verifyArchive, "old/keep.txt");
+    assertEquals(verifyArchive.includes("keys.local"), false);
+    assertEquals(verifyArchive.includes(".certs"), false);
+    assertStringIncludes(verifyArchive, "submod/s.txt");
+    if (Deno.build.os !== "windows") {
+      assertEquals(verifyArchive.includes("linked_dir/leaked.txt"), false);
+    }
   } finally {
     await Deno.remove(root, { recursive: true });
   }

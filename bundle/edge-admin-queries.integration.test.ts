@@ -18,7 +18,17 @@ async function run(cmd: string, args: string[], stdin?: string): Promise<string>
   if (!result.success) throw new Error(`${cmd} ${args.join(' ')}: ${new TextDecoder().decode(result.stderr)}`)
   return new TextDecoder().decode(result.stdout)
 }
-const model = (name: string) => run('cue', ['export', './testdata/emit', '-e', `_funnelFiles["rill/models/${name}.sql"].text`, '--out', 'text'])
+const funnelModels = async (): Promise<{ dedup: string; funnel: string }> =>
+  JSON.parse(
+    await run('cue', [
+      'export',
+      './testdata/emit',
+      '-e',
+      '{dedup: _funnelFiles["rill/models/events_dedup.sql"].text, funnel: _funnelFiles["rill/models/funnel_signup.sql"].text}',
+      '--out',
+      'json',
+    ]),
+  )
 
 const FROM = '2026-11-24T00:00:00.000Z'
 const TO = '2026-11-30T18:00:00.000Z'
@@ -73,7 +83,7 @@ Deno.test('the query Worker answers Admin over 600 Parquet objects as native Duc
   const root = await Deno.makeTempDir({ prefix: 'edge-admin-queries-' })
   const mecha = new URL('../../../libraries/mecha/', import.meta.url).pathname
   const omnishell = new URL('../../omnishell/', import.meta.url).pathname
-  const [dedup, funnel] = await Promise.all([model('events_dedup'), model('funnel_signup')])
+  const { dedup, funnel } = await funnelModels()
   const fixture = path.join(root, 'fixture')
   await Deno.mkdir(fixture)
   await run('duckdb', [':memory:'], FIXTURE(path.join(fixture, 'hive')))

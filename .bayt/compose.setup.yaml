@@ -2,7 +2,7 @@
 services:
   plugins_pronto-setup:
     build:
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.setup
       target: setup
       tags:
@@ -15,7 +15,7 @@ services:
     scale: 0
   plugins_pronto-setup_bayt:
     build:
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.setup
       target: setup_bayt
       args:
@@ -25,7 +25,7 @@ services:
     scale: 0
   plugins_pronto-setup_srcs:
     build:
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.setup
       target: setup_srcs
       args:
