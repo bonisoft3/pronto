@@ -17,12 +17,16 @@ export function start(p: Start): (req: Request) => Promise<Response> {
     const url = new URL(req.url);
     const challenge = url.searchParams.get("login_challenge");
     if (!challenge) return new Response("login_challenge required", { status: 400 });
-    const flow = `${p.kratos}/self-service/login/browser?login_challenge=${encodeURIComponent(challenge)}`;
     const res = await fetcher(`${p.hydra}/admin/oauth2/auth/requests/login?login_challenge=${encodeURIComponent(challenge)}`);
     // The path and status alone: the query carries the live challenge.
     if (!res.ok) throw new Error(`GET /admin/oauth2/auth/requests/login: ${res.status}`);
     const asked = await res.json() as LoginRequest;
-    const provider = new URL(asked.request_url).searchParams.get("provider");
+    const reqUrl = new URL(asked.request_url);
+    const provider = reqUrl.searchParams.get("provider");
+    const promptTokens = (reqUrl.searchParams.get("prompt") ?? "").trim().split(/\s+/).filter(Boolean);
+    const maxAge = reqUrl.searchParams.get("max_age");
+    const needsRefresh = !asked.skip && (promptTokens.includes("login") || (maxAge !== null && /^\d+$/.test(maxAge.trim())));
+    const flow = `${p.kratos}/self-service/login/browser?login_challenge=${encodeURIComponent(challenge)}${needsRefresh ? "&refresh=true" : ""}`;
     // Signed in already, or no provider of Kratos's named: Kratos's own flow.
     if (asked.skip || provider === null || !p.providers.includes(provider)) {
       return new Response(null, { status: 302, headers: { location: flow, "cache-control": "no-store", "referrer-policy": "no-referrer" } });

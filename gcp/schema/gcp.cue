@@ -670,7 +670,7 @@ import (
 			let pwVar = "EXTRA_DB_PASSWORD_\(strings.ToUpper(db))"
 			"""
 				psql -v ON_ERROR_STOP=1 -Xq --set=db="\(db)" --set=pw="${\(pwVar)}" <<'__EXTRA_DB__'
-				SELECT format($$DO $role$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = %L) THEN EXECUTE %L; ELSE EXECUTE %L; END IF; END $role$;$$, :'db', format('CREATE ROLE %I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION PASSWORD %L', :'db', :'pw'), format('ALTER ROLE %I WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION PASSWORD %L', :'db', :'pw'))
+				SELECT format($$DO $role$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = %L AND rolsuper) THEN RAISE EXCEPTION 'extra database role %% must not be superuser', %L; END IF; IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = %L) THEN EXECUTE %L; ELSE EXECUTE %L; END IF; END $role$;$$, :'db', :'db', :'db', format('CREATE ROLE %I WITH LOGIN NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION PASSWORD %L', :'db', :'pw'), format('ALTER ROLE %I WITH LOGIN NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION PASSWORD %L', :'db', :'pw'))
 				\\gexec
 				SELECT format('GRANT %I TO postgres', :'db') \\gexec
 				SELECT format('REVOKE CONNECT, TEMPORARY ON DATABASE %I FROM PUBLIC', :'db') \\gexec

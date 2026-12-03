@@ -88,18 +88,15 @@ does none of the above.
   code — which needs that flow designed and the registration method off; until
   then the method is off altogether. Kratos has no switch that keeps a method
   out of registration alone.
-- **No address change yet.** The address is what a code signs in by, and
-  Kratos keeps a changed one before it is proven, so its owner could later
-  sign in to the same identity; profile settings are off until a change
-  proves the new address before keeping it.
+- **Proven address changes in `/settings`.** The address is what a code signs in by, so Kratos `profile` settings stay off rather than accepting an unverified edit. Instead, `/broker-api/email-change/{start,confirm}` requires a privileged broker session (`privileged_session_max_age: 10m`, re-authenticated via `start.ts` appending `refresh=true` on `prompt=login` or `max_age`), verifies uniqueness in Kratos, mails a 6-digit confirmation code to the new address and a security alert to the old address, and atomically updates `traits.email` plus verified `verifiable_addresses` only after the code is confirmed.
 
 ## Built and live
 
-- **Local integration stack (`identity/ory/compose.yaml`) and tests (`identity/ory/broker.integration.test.ts`)**: Mailpit catching courier mail; mecha's auth service signing users in through Hydra + Kratos by emailed code with pairwise subjects and verified email claims.
-- **Pronto broker service (`plugins/broker`) on GCP Cloud Run**: `ory-broker` serving `https://id.bonisoft3.com` alongside Cloud SQL `broker-db` (`kratos` and `hydra` databases), mailing codes as `sign-in@id.bonisoft3.com` via Cloudflare Email Sending, and serving themed self-service UI screens (`/login`, `/registration`, `/recovery`, `/verification`, `/settings`, `/error`) with operator-vouched `AppBrand` customization.
+- **Local integration stack (`identity/ory/compose.yaml`) and tests (`identity/ory/broker.integration.test.ts`)**: Mailpit catching courier mail; mecha's auth service signing users in through Hydra + Kratos by emailed code with pairwise subjects, proven email rotation, and OIDC `reauth` claim sync.
+- **Pronto broker service (`plugins/broker`) on GCP Cloud Run**: `ory-broker` serving `https://id.bonisoft3.com` alongside Cloud SQL `broker-db` (`kratos` and `hydra` databases), mailing codes as `sign-in@id.bonisoft3.com` via Cloudflare Email Sending, and serving themed self-service UI screens (`/login`, `/registration`, `/recovery`, `/verification`, `/settings`, `/error`) with operator-vouched `AppBrand` customization and two-step proven email changes.
 - **App configuration (`identity.#Signin`)**: Apps declare `email` (and/or brokered social providers) in `identity_signin.cue`, registering per-release pairwise clients via `identity/register.ts`.
 
 ## Remaining
 
 - **Additional social providers through Kratos** (beyond Google and email codes) and SMS/WhatsApp once Twilio/Meta templates are ready.
-- **Password and email-change flows in `/settings`**, gated until re-verification before keeping a changed address is wired safely.
+- **Password settings flow in `/settings`** once registration stays off or proves ownership before adding a password.

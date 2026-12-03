@@ -23,5 +23,18 @@ Deno.test("a sign-in naming no provider of Kratos's, or one Kratos knows already
     await serve("https://id.test/oauth2/auth?client_id=a&provider=email")(at),
     await serve("https://id.test/oauth2/auth?client_id=a")(at),
     await serve("https://id.test/oauth2/auth?client_id=a&provider=google", true)(at),
+    await serve("https://id.test/oauth2/auth?client_id=a&prompt=login&max_age=0", true)(at),
   ]) assertEquals([res.status, res.headers.get("location")], [302, flow]);
+});
+
+Deno.test("OIDC prompt=login or max_age passes refresh=true to Kratos when skip is false", async () => {
+  for (const query of ["prompt=login", "max_age=0", "prompt=select_account+login&max_age=300"]) {
+    const res = await serve(`https://id.test/oauth2/auth?client_id=a&${query}`)(at);
+    assertEquals([res.status, res.headers.get("location")], [302, `${flow}&refresh=true`]);
+  }
+  const social = await serve("https://id.test/oauth2/auth?client_id=a&provider=google&prompt=login&max_age=0")(at);
+  assertEquals(social.status, 200);
+  const page = await social.text();
+  assertStringIncludes(page, JSON.stringify(`${flow}&refresh=true`));
+  assertStringIncludes(page, `provider: "google"`);
 });

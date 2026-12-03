@@ -33,6 +33,9 @@ selfservice:
         code:
           hooks:
             - hook: session
+    settings:
+      lifespan: 15m
+      privileged_session_max_age: 10m
     recovery:
       enabled: true
       use: code

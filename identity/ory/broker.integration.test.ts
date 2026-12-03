@@ -55,7 +55,11 @@ async function mailedCode(to: string, earlier = 0): Promise<string> {
  * `email` provider, and the profiles it linked. */
 /** An app the operator registered first-party, or (`registers`) one that
  * registered itself as its release does. */
-async function anApp(origin = ORIGIN, registers = false) {
+async function anApp(
+  origin = ORIGIN,
+  registers = false,
+  opts: { sessionOwner?: string } = {},
+) {
   const client = registers ? null : await (await fetch(`${HYDRA_ADMIN}/admin/clients`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -75,6 +79,7 @@ async function anApp(origin = ORIGIN, registers = false) {
   const { OIDC_PROVIDERS: named, ...settings } = env;
   const providers = providersFrom((name) => settings[name], { providers: named.split(",") });
   const linked: Profile[] = [];
+  const synced: Profile[] = [];
   const links: Links = {
     userFor(p) {
       linked.push(p);
@@ -82,6 +87,10 @@ async function anApp(origin = ORIGIN, registers = false) {
     },
     addTo: () => Promise.reject(new Error("no way is added in this test")),
     handleOf: (_p, _i, _s, id) => Promise.resolve(id === "u1" ? { handle: "ada-0001", name: null, email: null } : null),
+    syncFor: (p) => {
+      synced.push(p);
+      return Promise.resolve({ ok: true });
+    },
   };
   const stands = providerStill(providers, links);
   const device = deviceSession({
@@ -90,7 +99,19 @@ async function anApp(origin = ORIGIN, registers = false) {
     still: (way, sub) => way.kind === "provider" ? stands(way, sub) : Promise.resolve(null),
     issue: (u, proof) => signJwt(SECRET, sessionClaims(origin, u, proof, Math.floor(Date.now() / 1000) + 60)),
   });
-  return { origin, serve: oidc({ secret: SECRET, origin: () => origin, providers, links, device }), linked };
+  return {
+    origin,
+    serve: oidc({
+      secret: SECRET,
+      origin: () => origin,
+      providers,
+      links,
+      device,
+      ...(opts.sessionOwner ? { sessionOwner: () => Promise.resolve(opts.sessionOwner!) } : {}),
+    }),
+    linked,
+    synced,
+  };
 }
 
 /** The reader's way from the app to the broker's login challenge, and back
@@ -324,5 +345,234 @@ Deno.test({
       await refused.body?.cancel();
       assertEquals(refused.status, 400);
     }
+  },
+});
+
+async function mailedMessages(to: string, minCount = 1): Promise<{ Subject: string; Text: string }[]> {
+  for (let i = 0; i < 50; i++) {
+    const { messages } = await (await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:${to}`)}`)).json();
+    if (messages.length >= minCount) {
+      return await Promise.all(
+        messages.map((m: { ID: string }) => fetch(`${MAILPIT}/api/v1/message/${m.ID}`).then((r) => r.json())),
+      );
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`expected >=${minCount} messages for ${to}`);
+}
+
+Deno.test({
+  name: "proven email change rotates verified Kratos email, notifies both addresses, and retires the old email",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  async fn() {
+    await compose("up", "-d", "--force-recreate", "--wait");
+    const app = await anApp();
+    const oldEmail = `ada-old+${crypto.randomUUID()}@example.test`;
+    const newEmail = `ada-new+${crypto.randomUUID()}@example.test`;
+    const go = browser();
+    let identityId = "";
+
+    await through(app, go, async (challenge) => {
+      const submit = await flowOf(go, "registration", challenge);
+      await submit({ method: "code", traits: { email: oldEmail } });
+      const done = await submit({ method: "code", traits: { email: oldEmail }, code: await mailedCode(oldEmail) });
+      identityId = done.session.identity.id;
+      return done.continue_with.find((c: { action: string }) => c.action === "redirect_browser_to").redirect_browser_to;
+    });
+
+    const sessionRes = await go("http://localhost:4456/broker-api/session");
+    assertEquals(sessionRes.status, 200);
+    const sessionBody = await sessionRes.json();
+    assertEquals(sessionBody.identityId, identityId);
+    assertEquals(sessionBody.email, oldEmail);
+    assertEquals(sessionBody.emailVerified, true);
+    assertEquals(sessionBody.privileged, true);
+
+    const startRes = await go("http://localhost:4456/broker-api/email-change/start", {
+      method: "POST",
+      headers: { origin: "http://localhost:4456", "content-type": "application/json" },
+      body: JSON.stringify({ new_email: newEmail }),
+    });
+    assertEquals(startRes.status, 200);
+    const challengeCookie = (startRes.headers.get("set-cookie") ?? "").split(";")[0];
+    assert(challengeCookie.startsWith("broker_email_change="));
+    const payloadB64 = challengeCookie.slice("broker_email_change=".length).split(".")[0].replaceAll("-", "+").replaceAll("_", "/");
+    const cookiePayload = JSON.parse(atob(payloadB64 + "=".repeat((4 - (payloadB64.length % 4)) % 4)));
+    assertEquals(Object.keys(cookiePayload).sort(), ["exp", "id", "identityId", "purpose"]);
+    assertEquals(await startRes.json(), { pending_email: newEmail, expires_in: 600 });
+
+    const code = await mailedCode(newEmail);
+    const oldAlerts = await mailedMessages(oldEmail, 2);
+    assert(oldAlerts.some((m) => /email change requested/i.test(m.Subject)));
+
+    // Before confirmation, the old email remains active and wrong codes lock out atomically in Postgres.
+    const wrongCode = code === "000000" ? "111111" : "000000";
+    const parallelWrong = await Promise.all(
+      Array.from({ length: 6 }, () =>
+        go("http://localhost:4456/broker-api/email-change/confirm", {
+          method: "POST",
+          headers: { origin: "http://localhost:4456", "content-type": "application/json" },
+          body: JSON.stringify({ code: wrongCode }),
+        }).then(async (r) => ({ status: r.status, body: await r.json() }))
+      ),
+    );
+    assert(parallelWrong.some((r) => r.status === 429 && r.body.error === "too_many_attempts"));
+    const preIdentity = await (await fetch(`${KRATOS_ADMIN}/admin/identities/${identityId}`)).json();
+    assertEquals(preIdentity.traits.email, oldEmail);
+
+    // Start a clean challenge after lockout and confirm atomically.
+    const startRes2 = await go("http://localhost:4456/broker-api/email-change/start", {
+      method: "POST",
+      headers: { origin: "http://localhost:4456", "content-type": "application/json" },
+      body: JSON.stringify({ new_email: newEmail }),
+    });
+    assertEquals(startRes2.status, 200);
+    await startRes2.body?.cancel();
+    const code2 = await mailedCode(newEmail, 1);
+
+    const confirmRes = await go("http://localhost:4456/broker-api/email-change/confirm", {
+      method: "POST",
+      headers: { origin: "http://localhost:4456", "content-type": "application/json" },
+      body: JSON.stringify({ code: code2 }),
+    });
+    assertEquals(confirmRes.status, 200);
+    assertEquals(await confirmRes.json(), { email: newEmail, email_verified: true });
+
+    // Immediately after confirmation (before any fresh code login), Kratos stores verified=true
+    // and /broker-api/session reports the rotated verified address.
+    const postIdentity = await (await fetch(`${KRATOS_ADMIN}/admin/identities/${identityId}`)).json();
+    assertEquals(postIdentity.traits.email, newEmail);
+    assert(
+      (postIdentity.verifiable_addresses ?? []).some(
+        (a: { value: string; verified: boolean; status?: string }) =>
+          a.value === newEmail && a.verified === true && a.status === "completed",
+      ),
+    );
+    const postSessionRes = await go("http://localhost:4456/broker-api/session");
+    assertEquals(postSessionRes.status, 200);
+    const postSessionBody = await postSessionRes.json();
+    assertEquals(postSessionBody.email, newEmail);
+    assertEquals(postSessionBody.emailVerified, true);
+
+    const postOldMsgs = await mailedMessages(oldEmail, 4);
+    assert(postOldMsgs.some((m) => /email address was changed/i.test(m.Subject)));
+    const postNewMsgs = await mailedMessages(newEmail, 3);
+    assert(postNewMsgs.some((m) => /email address has been updated/i.test(m.Subject)));
+
+    // Old email no longer exists in Kratos credential lookup; new email signs in.
+    const oldLookup = await (await fetch(`${KRATOS_ADMIN}/admin/identities?credentials_identifier=${encodeURIComponent(oldEmail)}`)).json();
+    assertEquals(oldLookup.length, 0);
+
+    const app2 = await anApp();
+    const goNew = browser();
+    await through(app2, goNew, async (challenge) => {
+      const submit = await flowOf(goNew, "login", challenge);
+      assertEquals((await submit({ method: "code", identifier: newEmail })).state, "sent_email");
+      return (await submit({ method: "code", identifier: newEmail, code: await mailedCode(newEmail, 3) })).redirect_browser_to;
+    });
+    assertEquals(app2.linked.length, 1);
+    assertEquals(app2.linked[0].email, newEmail);
+    assertEquals(app2.linked[0].sub, app.linked[0].sub);
+  },
+});
+
+Deno.test({
+  name: "OIDC reauth via POST /auth/oidc/email/start forces Kratos refresh=true and syncs new email + fresh auth_time",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  async fn() {
+    await compose("up", "-d", "--force-recreate", "--wait");
+    const app = await anApp(ORIGIN, false, { sessionOwner: "u1" });
+    const oldEmail = `reauth-old+${crypto.randomUUID()}@example.test`;
+    const newEmail = `reauth-new+${crypto.randomUUID()}@example.test`;
+    const go = browser();
+
+    await through(app, go, async (challenge) => {
+      const submit = await flowOf(go, "registration", challenge);
+      await submit({ method: "code", traits: { email: oldEmail } });
+      const done = await submit({ method: "code", traits: { email: oldEmail }, code: await mailedCode(oldEmail) });
+      return done.continue_with.find((c: { action: string }) => c.action === "redirect_browser_to").redirect_browser_to;
+    });
+    assertEquals(app.linked.length, 1);
+    const firstSub = app.linked[0].sub;
+    const firstAuthTime = app.linked[0].proof.auth_time!;
+
+    const startChange = await go("http://localhost:4456/broker-api/email-change/start", {
+      method: "POST",
+      headers: { origin: "http://localhost:4456", "content-type": "application/json" },
+      body: JSON.stringify({ new_email: newEmail }),
+    });
+    assertEquals(startChange.status, 200);
+    await startChange.body?.cancel();
+    const confirmChange = await go("http://localhost:4456/broker-api/email-change/confirm", {
+      method: "POST",
+      headers: { origin: "http://localhost:4456", "content-type": "application/json" },
+      body: JSON.stringify({ code: await mailedCode(newEmail) }),
+    });
+    assertEquals(confirmChange.status, 200);
+    await confirmChange.body?.cancel();
+
+    // Passive sync (?sync=1) reuses existing Kratos SSO without a code login and delivers the verified new email.
+    let res = await app.serve(new Request(`${app.origin}/auth/oidc/email/start?sync=1&return=/account`))!;
+    assertEquals(res.status, 303);
+    const passiveCookies = res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+    let passiveNext = res.headers.get("location")!;
+    for (let hop = 0; hop < 8 && !passiveNext.startsWith(app.origin); hop++) {
+      res = await go(passiveNext);
+      passiveNext = new URL(res.headers.get("location")!, passiveNext).toString();
+    }
+    assert(passiveNext.startsWith(`${app.origin}/auth/oidc/email/callback?`), passiveNext);
+    res = await app.serve(new Request(passiveNext, { headers: { cookie: passiveCookies } }))!;
+    assertEquals([res.status, res.headers.get("location")], [303, "/account#ways=synced"]);
+    assertEquals(app.synced.length, 1);
+    assertEquals(app.synced[0].sub, firstSub);
+    assertEquals(app.synced[0].email, newEmail);
+
+    // Start OIDC reauth from the app -> Hydra (prompt=login&max_age=0) -> /start -> Kratos refresh=true.
+    res = await app.serve(new Request(`${app.origin}/auth/oidc/email/start`, {
+      method: "POST",
+      headers: { origin: app.origin },
+      body: new URLSearchParams({ reauth: "1", return: "/account" }),
+    }))!;
+    assertEquals(res.status, 303);
+    const appCookies = res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+
+    res = await go(res.headers.get("location")!);
+    const startUrl = res.headers.get("location")!;
+    assertMatch(startUrl, /\/start\?login_challenge=/);
+
+    res = await go(startUrl);
+    assertEquals(res.status, 302);
+    const kratosFlowUrl = new URL(res.headers.get("location")!);
+    assertEquals(kratosFlowUrl.pathname, "/self-service/login/browser");
+    assertEquals(kratosFlowUrl.searchParams.get("refresh"), "true");
+
+    const flow = await (await go(kratosFlowUrl.toString(), { headers: { accept: "application/json" } })).json();
+    const csrf = flow.ui.nodes.find((n: { attributes: { name?: string } }) => n.attributes.name === "csrf_token").attributes.value;
+    const sendCode = await (await go(`${KRATOS}/self-service/login?flow=${flow.id}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ method: "code", identifier: newEmail, csrf_token: csrf }),
+    })).json();
+    assertEquals(sendCode.state, "sent_email");
+    const done = await (await go(`${KRATOS}/self-service/login?flow=${flow.id}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ method: "code", identifier: newEmail, code: await mailedCode(newEmail, 2), csrf_token: csrf }),
+    })).json();
+
+    let next = done.redirect_browser_to as string;
+    for (let hop = 0; hop < 6 && !next.startsWith(app.origin); hop++) {
+      res = await go(next);
+      next = new URL(res.headers.get("location")!, next).toString();
+    }
+    assert(next.startsWith(`${app.origin}/auth/oidc/email/callback?`), next);
+    res = await app.serve(new Request(next, { headers: { cookie: appCookies } }))!;
+    assertEquals([res.status, res.headers.get("location")], [303, "/account#ways=synced"]);
+    assertEquals(app.synced.length, 2);
+    assertEquals(app.synced[1].sub, firstSub);
+    assertEquals(app.synced[1].email, newEmail);
+    assert((app.synced[1].proof.auth_time ?? 0) >= firstAuthTime);
   },
 });

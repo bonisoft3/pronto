@@ -775,7 +775,9 @@ Deno.test("extra databases and sidecars with secrets, dependencies, extra ports 
   const jobContainer = job.value.spec.template.spec.template.spec.containers[0];
   assertEquals(jobContainer.env.find((e: { name: string }) => e.name === "EXTRA_DB_PASSWORD_KRATOS").valueFrom.secretKeyRef.name, "broker-kratos-password");
   assertEquals(jobContainer.env.find((e: { name: string }) => e.name === "EXTRA_DB_PASSWORD_HYDRA").valueFrom.secretKeyRef.name, "broker-hydra-password");
-  assertStringIncludes(jobContainer.command[2], "NOSUPERUSER NOCREATEDB NOCREATEROLE");
+  assertStringIncludes(jobContainer.command[2], "LOGIN NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION");
+  assertStringIncludes(jobContainer.command[2], "must not be superuser");
+  assert(!jobContainer.command[2].includes("NOSUPERUSER"));
   assertStringIncludes(jobContainer.command[2], 'REVOKE CONNECT ON DATABASE');
 
   const svc = await built(broker, "service");

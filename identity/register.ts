@@ -37,6 +37,8 @@ export async function registerClients(
       throw new Error(`${issuer} publishes no registration_endpoint in its discovery document`)
     }
     if (origin === undefined) throw new Error(`${issuer} registers its clients, so a release signing in through it names its --domain`)
+    const isProntoBroker = URL.parse(registration_endpoint)?.origin === URL.parse(issuer)?.origin &&
+      URL.parse(registration_endpoint)?.pathname === '/broker-api/register'
     for (const p of providers) {
       const { client_id } = await json(registration_endpoint, {
         method: 'POST',
@@ -54,6 +56,7 @@ export async function registerClients(
       })
       if (typeof client_id !== 'string') throw new Error(`${registration_endpoint} registered no client_id`)
       out[`OIDC_${p.toUpperCase()}_CLIENT_ID`] = client_id
+      if (isProntoBroker) out[`OIDC_${p.toUpperCase()}_BROKERED`] = 'true'
     }
   }
   return out
@@ -73,7 +76,13 @@ export function brokeredSettings(vars: Record<string, string>, broker: string): 
     // What spoke for the replaced broker, its internal address among them,
     // is nothing of the new one's, as providersFrom reads a brokered provider.
     for (const k of ['INTERNAL', 'CLIENT_SECRET', 'CREDENTIAL']) delete out[key(k)]
-    Object.assign(out, { [key('ISSUER')]: broker, [key('CLIENT_ID')]: 'origin', [key('SCOPE')]: 'openid profile email', [key('AUTHORIZE_PARAMS')]: `provider=${p}` })
+    Object.assign(out, {
+      [key('ISSUER')]: broker,
+      [key('CLIENT_ID')]: 'origin',
+      [key('SCOPE')]: 'openid profile email',
+      [key('AUTHORIZE_PARAMS')]: `provider=${p}`,
+      [key('BROKERED')]: 'true',
+    })
   }
   return out
 }

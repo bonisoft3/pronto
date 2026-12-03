@@ -19,6 +19,22 @@ services:
       test: ["CMD", "pg_isready", "-U", "broker", "-d", "hydra"]
       interval: 1s
       retries: 60
+  postgres-init:
+    image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    environment:
+      PGPASSWORD: broker
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        psql -h postgres -U broker -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+        SELECT 'CREATE DATABASE kratos' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'kratos')\gexec
+        SELECT 'CREATE DATABASE hydra' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'hydra')\gexec
+        SELECT 'CREATE DATABASE consent' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'consent')\gexec
+        SQL
+    depends_on:
+      postgres:
+        condition: service_healthy
   mailpit:
     image: axllent/mailpit:v1.27.0@sha256:fb84cfb1c3a33007cfdee8ba5a77b8c6c894de5b1a368372ddc5c965cf5c0b6d
     ports:
@@ -29,8 +45,8 @@ services:
     environment:
       DSN: "postgres://broker:broker@postgres:5432/kratos?sslmode=disable"
     depends_on:
-      postgres:
-        condition: service_healthy
+      postgres-init:
+        condition: service_completed_successfully
   kratos:
     image: oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
     command: serve --config /etc/ory/kratos.yml --watch-courier
@@ -72,8 +88,8 @@ services:
     environment:
       DSN: "postgres://broker:broker@postgres:5432/hydra?sslmode=disable"
     depends_on:
-      postgres:
-        condition: service_healthy
+      postgres-init:
+        condition: service_completed_successfully
   hydra:
     image: oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9
     command: serve all --config /etc/ory/hydra.yml --dev
@@ -102,9 +118,10 @@ services:
   consent:
     image: denoland/deno:distroless-2.9.7@sha256:16583ef81ce73d6fdf806174fbda68bf4c57e914659ffe6b1c2b600ac2327962
     # Unscoped net: Deno asks no narrower grant of a TXT lookup.
-    command: ["run", "--allow-net", "--allow-env=HYDRA_ADMIN,KRATOS_ADMIN,KRATOS_BROWSER,KRATOS_PROVIDERS,TRUST_ISSUER,PUBLIC_ORIGIN,BROKER_SECRET,PORT", "/app/ory/consent.ts"]
+    command: ["run", "--allow-net", "--allow-env=HYDRA_ADMIN,KRATOS_ADMIN,KRATOS_PUBLIC,KRATOS_BROWSER,KRATOS_PROVIDERS,TRUST_ISSUER,PUBLIC_ORIGIN,BROKER_SECRET,DATABASE_URL,MAIL_API_URL,MAIL_API_AUTH,MAIL_FROM,MAIL_SMTP_HOST,MAIL_SMTP_PORT,PORT", "/app/ory/consent.ts"]
     volumes:
       - ./consent.ts:/app/ory/consent.ts:ro
+      - ./pg.ts:/app/ory/pg.ts:ro
       - ./start.ts:/app/ory/start.ts:ro
       - ../broker:/app/broker:ro
       - ../brand.ts:/app/brand.ts:ro
@@ -112,13 +129,20 @@ services:
     environment:
       HYDRA_ADMIN: http://hydra:4445
       KRATOS_ADMIN: http://kratos:4434
+      KRATOS_PUBLIC: http://kratos:4433
       KRATOS_BROWSER: http://localhost:4433
       TRUST_ISSUER: http://localhost:4444
       BROKER_SECRET: a-local-broker-secret-of-at-least-32-chars
+      DATABASE_URL: "postgres://broker:broker@postgres:5432/consent?sslmode=disable"
+      MAIL_SMTP_HOST: mailpit
+      MAIL_SMTP_PORT: "1025"
+      MAIL_FROM: broker@localhost
       PORT: "4456"
     ports:
       - "127.0.0.1:4456:4456"
     depends_on:
+      postgres-init:
+        condition: service_completed_successfully
       kratos:
         condition: service_healthy
       hydra:

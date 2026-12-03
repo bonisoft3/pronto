@@ -189,9 +189,11 @@ it when the panel opens:
   admits nothing of Google's.
 - **Top-right FedCM + active button.** Opening the panel starts FedCM passive
   mode (the browser's top-right chooser) when the browser supports it, and
-  clicking the Google option switches cleanly to FedCM active mode. Where FedCM
-  is unavailable, disabled, or errors out, it falls back to the OIDC redirect
-  flow (`/auth/oidc/google/start`).
+  clicking the Google option switches cleanly to FedCM active mode, passing
+  `params: {response_type: "id_token", scope: "email profile openid", ss_domain, nonce}`
+  so Google's IdP endpoint accepts the credential request and returns `{id_token}`.
+  Where FedCM is unavailable, disabled, or errors out, it falls back to the
+  OIDC redirect flow (`/auth/oidc/google/start`).
 - **The prompt** ("One Tap"), the browser's own account chooser on page
   interaction, remains opt-in (`prompt: true` on `identity.#Signin` /
   `capabilities.auth`, off by default).
@@ -334,23 +336,23 @@ before moving to the next; the sections below carry its contract.
    Facebook remains an unresolved operator choice, not a prerequisite.
 
 Email code sign-in, saved single-use recovery codes, delayed recovery with
-cancellation, CAEP/RISC security notifications, and `{op: "identity", recovery: {}}`
-already exist. Unified management of the broker's credentials in Kratos remains in Slice 4.
+cancellation, CAEP/RISC security notifications, `{op: "identity", recovery: {}}`,
+and broker method management + proven email rotation (Slice 4) are built.
 The initial Admin flow admits a verified email declared by the app, then
 asks the operator to enroll a passkey. The app determines which operations
 require step-up; the operator chooses a credential, not a weaker policy.
 
 ## Recovery and step-up
 
-*Built*: Opt-in account recovery (`capabilities.auth.recovery: {delay, codes}`, emitting `AUTH_RECOVERY_DELAY_S` and `AUTH_RECOVERY_CODES`): saved single-use recovery codes (stored under HKDF-SHA256 from `RECOVERY_CODE_SECRET ?? PGRST_JWT_SECRET`) added, rotated, or revoked while signed in; delayed recovery requests with single-use token or session cancellation (requiring a configured webhook notifier `SECURITY_NOTIFY_URL` + dedicated `SECURITY_NOTIFY_SECRET` and at least one independent contactable recipient, delivering CAEP/RISC security notifications synchronously and failing with `503` without starting the timer if delivery fails); `{op: "identity", recovery: {}}` (including modal dialog support when `nav: "none"`); asking to set up recovery; and browser passkey step-up for credential management, declared external effects, and machine identity requests.
+*Built*: Opt-in account recovery (`capabilities.auth.recovery: {delay, codes}`, emitting `AUTH_RECOVERY_DELAY_S` and `AUTH_RECOVERY_CODES`): saved single-use recovery codes (stored under HKDF-SHA256 from `RECOVERY_CODE_SECRET ?? PGRST_JWT_SECRET`) added, rotated, or revoked while signed in; delayed recovery requests with single-use token or session cancellation (requiring a configured webhook notifier `SECURITY_NOTIFY_URL` + dedicated `SECURITY_NOTIFY_SECRET` and at least one independent contactable recipient, delivering CAEP/RISC security notifications synchronously and failing with `503` without starting the timer if delivery fails); `{op: "identity", recovery: {}}` (including modal dialog support when `nav: "none"`); asking to set up recovery; browser passkey step-up for credential management, declared external effects, and machine identity requests; and unified broker method management (signed-in minimal popover + `Account & security` modal dialog with bottom `Danger zone` for account deletion, app-to-broker `/auth/oidc/:provider/manage`, `POST /auth/oidc/:provider/start` `reauth` with `prompt=login`/`max_age` -> Kratos `refresh=true`, `GET /auth/oidc/:provider/start?sync=1`, two-step proven email rotation at `/broker-api/email-change/{start,confirm}`, and `email_changed` CAEP notification).
 Admin asks for no step-up and refuses `recovery_code` sessions ([[admin#Authorization and enrollment|Admin]]). Delayed recovery only opens credential-recovery operations (`ways`, passkeys, provider linking, recovery codes) after its waiting period elapses, using either a recent session or the standing initiating session.
 The same-account ceremony, single-use proof, recovery code, delayed recovery,
 and enrollment race checks are
 mecha's [auth contract](https://github.com/bonisoft3/mecha/blob/v0.44.0/services/auth/README.md#ways-in).
 The terminal resumes the refused credential change after confirmation.
 
-*Planned*: broker reauthentication, transaction proofs and native parity;
-and unified broker-method management (Slices 4 and 5). The policy and defaults
+*Planned*: passwords and phone channels, transaction proofs, and native step-up
+parity (Slice 5). The policy and defaults
 below describe that target, not enforcement already enabled on every external effect.
 
 ### Recovery
