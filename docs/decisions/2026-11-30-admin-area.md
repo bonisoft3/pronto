@@ -1,7 +1,7 @@
 ---
 type: decision
 title: Admin inside the app
-description: One generated operator area using the app's identity and groups, with browser analytics over authorized event reads; replacement for hosted Rill on Cloudflare.
+description: One generated operator area using the app's identity and groups, with analytics over authorized event reads; replacement for hosted Rill on Cloudflare. Its browser DuckDB-WASM reads and its enrollment and step-up ceremony are replaced by 2026-12-02-admin-server-queries.
 status: accepted
 ---
 
@@ -12,6 +12,9 @@ The [[2026-11-30-telemetry-handover|handover]] asks for one operator area at
 collection and conversion delivery retain their contracts.
 
 ## One entrance and one identity
+
+The enrollment, issuer and passkey rules below are replaced by
+[[2026-12-02-admin-server-queries#Operators|Admin queries on the server]].
 
 Pronto generates `/admin` inside the app. Operators use its existing sign-in.
 A subdomain may be declared later but is not needed to operate the app.
@@ -47,6 +50,9 @@ revokes access on the next request. Provisioning must not silently recreate
 a revoked membership during a read. An unconfigured app admits nobody.
 
 ## Analytics reads
+
+Replaced by [[2026-12-02-admin-server-queries|Admin queries on the server]]:
+the browser reads below measured minutes on Snapcards' first week.
 
 For Cloudflare, use DuckDB-WASM loaded only by Analytics. The app Worker
 lists the selected date partitions and proxies Parquet reads from its bound

@@ -11,7 +11,7 @@ Deno.test('Admin compiles one service-written membership list and a private auth
   const program = adminProgram()
   const result = await cue(['export', '-', '-e', '_cluster.capabilities.admin', '--out', 'json'], program)
   assertEquals(result.success, true, result.stderr)
-  assertEquals(JSON.parse(result.stdout), { emails: ['operator@example.test'], membership: { table: 'pronto_admin_member', group: 'group_id', user: 'user_id' } })
+  assertEquals(JSON.parse(result.stdout), { emails: ['operator@example.test'], membership: { table: 'pronto_admin_member', group: 'group_id', user: 'user_id' }, conversions: false })
   const files = await emitFiles(program)
   const db = await PGlite.create()
   try {
@@ -28,8 +28,32 @@ Deno.test('Admin compiles one service-written membership list and a private auth
   const auth = await cue(['export', '-', '-e', '_cluster.surface.targets.auth.entrypoint.env.ADMIN_POLICY', '--out', 'text'], program)
   assertEquals(auth.success, true, auth.stderr)
   assertStringIncludes(auth.stdout, 'operator@example.test')
-  for (const bad of [program.replace('providers: ["email"]', 'providers: ["google"]'), program.replace('app: meta: events: {}', ''), program.replace('operator@example.test', 'not-an-email')]) {
+  for (const bad of [program.replace('app: meta: events: {}', ''), program.replace('operator@example.test', 'not-an-email')]) {
     assertEquals((await cue(['vet', '-'], bad)).success, false)
+  }
+})
+
+Deno.test('Admin operators verify their address by the email broker or by whoever signs Google in', async () => {
+  const signIn = (provider: string, settings: string) => adminProgram().replace('providers: ["email"], provider: email: {issuer: "https://id.example.test", client: "origin", scope: "openid profile email"}', `providers: ["${provider}"], provider: ${provider}: {${settings}}`)
+  for (const settings of [
+    'client: "origin"',
+    // identity.#Signin's broker in Google's place.
+    'issuer: "https://id.example.test", client: "origin", scope: "openid profile email", params: "provider=google"',
+  ]) {
+    const result = await cue(['vet', '-'], signIn('google', settings))
+    assertEquals(result.success, true, result.stderr)
+  }
+  // Each leaves no issuer that hands the auth service a verified address, so
+  // no operator could ever be eligible.
+  for (const [provider, settings] of [
+    ['apple', 'client: "origin"'],
+    ['google', 'client: "origin", scope: "openid profile"'],
+    // No preset names the email provider's scope: the auth service asks for openid alone.
+    ['email', 'issuer: "https://id.example.test", client: "origin"'],
+  ]) {
+    const refused = await cue(['vet', '-'], signIn(provider, settings))
+    assertEquals(refused.success, false, `${provider} {${settings}}`)
+    assertStringIncludes(refused.stderr, 'Admin needs email-code or Google sign-in whose scope asks for email')
   }
 })
 

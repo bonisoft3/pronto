@@ -11,5 +11,6 @@ package pronto
 	out: {
 		emails: code.capabilities.admin.emails
 		membership: {table: member.table, group: member.access.group, user: member.access.user}
+		conversions: code.meta.ads.buy.conversions != _|_
 	}
 }

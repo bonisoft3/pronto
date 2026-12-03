@@ -42,7 +42,7 @@ import { type MechaReducerMachine, timed } from '../mecha-reducer.ts'
 import { computationPackages } from './compute.ts'
 import { writeEdgeCompute } from './edge-compute.ts'
 import { writeEdgeReader } from './edge-reader.ts'
-import { writeEdgeAdmin } from './edge-admin.ts'
+import { adminQueries, writeEdgeAdmin } from './edge-admin.ts'
 import { type Functions, renderFunctions } from './edge-functions.ts'
 import { renderEffects } from './edge-effects.ts'
 import { appManifest, conversionsFlag, NO_CONVERSIONS } from './edge-conversions.ts'
@@ -164,7 +164,7 @@ if (conversions === 'off') {
 // Asked before anything is cleared: a refused release leaves the last one's output standing.
 const seedOut = await new Deno.Command('cue', { args: ['export', '.', '-e', EDGE_CAPABILITIES_CUE, '--out', 'json'], cwd: app, stdout: 'piped', stderr: 'inherit' }).output()
 if (!seedOut.success) fail('cue export of code.capabilities failed')
-const { assets, seedBlobs, blobs, images, signIn, admin, recovery, events } = JSON.parse(new TextDecoder().decode(seedOut.stdout)) as { assets: { manifest: string; origin: string } | null; seedBlobs: { dir: string } | null; blobs: boolean; images: { sourceBucket?: string; plan: 'free' | 'paid' } | null; signIn: Record<string, { client?: string; issuer?: string; scope?: string; params?: string; credential?: true }>; admin: {emails: string[]; membership: {table: string; group: string; user: string}} | null; recovery: { delaySeconds: number; codes?: boolean } | null; events: boolean }
+const { assets, seedBlobs, blobs, images, signIn, admin, recovery, events } = JSON.parse(new TextDecoder().decode(seedOut.stdout)) as { assets: { manifest: string; origin: string } | null; seedBlobs: { dir: string } | null; blobs: boolean; images: { sourceBucket?: string; plan: 'free' | 'paid' } | null; signIn: Record<string, { client?: string; issuer?: string; scope?: string; params?: string; credential?: true }>; admin: {emails: string[]; membership: {table: string; group: string; user: string}; conversions?: boolean} | null; recovery: { delaySeconds: number; codes?: boolean } | null; events: boolean }
 const routeScreens: Record<string, string> = {}
 for (const { files } of shell.routes ?? []) routeScreens[files.html] = await Deno.readTextFile(path.join(app, files.html))
 const imagePlan = imagePlanRefusal(routeScreens, images)
@@ -195,7 +195,10 @@ await Deno.remove(out, { recursive: true }).catch((e) => { if (!(e instanceof De
 await Deno.mkdir(path.join(out, 'src'), { recursive: true })
 out = await Deno.realPath(out)
 if (eventsOf) await Deno.writeTextFile(path.join(out, 'src/events.json'), JSON.stringify(eventsOf))
-const compute = clustered ? await writeEdgeCompute(out, mecha, omnishell, await computationPackages(app, mecha), name) : undefined
+// The app's DuckDB query Worker, for its computations and its Admin.
+const { compute, queries } = clustered
+  ? await writeEdgeCompute(out, mecha, omnishell, await computationPackages(app, mecha), name, admin ? { bucket: eventsOf!.bucket, ...await adminQueries(app, eventColumns!) } : undefined)
+  : {}
 await Deno.writeTextFile(path.join(out, 'edge-environment.json'), JSON.stringify([...new Set(hatches.flatMap(h => h.edge.environment ?? []))]))
 await Deno.writeTextFile(path.join(out, 'edge-secrets.json'), JSON.stringify([...new Set(hatches.flatMap(h => h.edge.secrets ?? []))]))
 
@@ -283,7 +286,7 @@ async function assetlinksApkKeyHashes(publicDir: string): Promise<string> {
   return [...hashes].join(',')
 }
 
-if (admin) await writeEdgeAdmin(publicDir, app, omnishell, eventColumns!)
+if (admin) await writeEdgeAdmin(publicDir)
 
 const androidApkKeyHashes = Deno.env.get('ANDROID_APK_KEY_HASHES') ?? await assetlinksApkKeyHashes(publicDir)
 const nativeSchemes = Deno.env.get('NATIVE_SCHEMES') ?? ((shell.native || androidApkKeyHashes !== '') && shell.app ? shell.app : '')
@@ -446,7 +449,7 @@ await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({
   compatibility_date: PRONTO_RUNTIME_CLOUDFLARE_WORKER_COMPATIBILITY_DATE,
   // The object's airlock runs Graphile Worker, which needs Node's built-ins.
   compatibility_flags: ['nodejs_compat'],
-  ...(compute ? { services: compute.services } : {}),
+  ...(compute || admin ? { services: [...(admin ? [{ binding: queries!.binding, service: queries!.service }] : []), ...(compute?.services ?? [])] } : {}),
   // run_worker_first routes /* to the Worker so immutable assets attach
   // Cache-Control: public, max-age=31536000, immutable strictly on 200 responses,
   // while 404 responses are served with Cache-Control: no-store.
@@ -460,7 +463,6 @@ await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({
   observability: { enabled: true },
   ...blobBindings,
   ...eventsCode.wrangler,
-  ...(admin ? { r2_buckets: [...(blobs ? [{ binding: 'BLOB_OBJECTS', bucket_name: `${name}-mecha-objects` }] : []), { binding: 'ADMIN_EVENTS', bucket_name: eventsOf!.bucket }] } : {}),
   // A handler's sink.origin: the release's domain, never the host a request came by.
   ...(Object.keys(workerVars).length ? { vars: workerVars } : {}),
   ...(pokes ? { triggers: { crons: [POKE_CRON] } } : {}),

@@ -223,13 +223,13 @@ say:
           # door and PostgREST; Hydra is identity/hydra's tool, as signin's.
           - do: "mise -C identity/hydra x -- sh -c 'export HYDRA_BIN=$(command -v hydra); cd ../.. && deno test --no-config --allow-read --allow-write --allow-env --allow-net --allow-run=docker,cue,hydra token-roles.integration.test.ts'"
       # Needs libraries/mecha/packages/pglite-workerd/dist for the reader/SSR
-      # tests; edge-compute_test.ts and edge-compute.integration.test.ts run in
+      # tests; edge-compute_test.ts and the two integration tests run in
       # CI's duckdb-workerd job.
       edge-compute:
         platform: cloudflare
         priority: -1
         cmds:
-          - do: "mise exec -- deno test -A --config bundle/deno.json bundle/edge-compute_test.ts bundle/edge-reader_test.ts bundle/edge-compute.integration.test.ts bundle/edge-ssr-rpc_test.ts bundle/publish-edge-state_test.ts bundle/publish-edge-secrets_test.ts bundle/publish-edge-storage.test.ts"
+          - do: "mise exec -- deno test -A --config bundle/deno.json bundle/edge-compute_test.ts bundle/edge-reader_test.ts bundle/edge-compute.integration.test.ts bundle/edge-admin-queries.integration.test.ts bundle/edge-ssr-rpc_test.ts bundle/publish-edge-state_test.ts bundle/publish-edge-secrets_test.ts bundle/publish-edge-storage.test.ts"
       # The rendered machines computing in mecha's edge object, over the same
       # dist; CI's pglite-workerd job builds it and runs this platform.
       edge-object:
@@ -246,7 +246,7 @@ say:
       bundle:
         priority: -1
         cmds:
-          - do: "mise exec -- deno test --parallel --config bundle/deno.json --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 --allow-sys=uid bundle/bundle_test.ts bundle/edge-scripts_test.ts bundle/edge-addresses_test.ts bundle/edge-deployment_test.ts bundle/edge-jwt_test.ts bundle/edge-seal_test.ts bundle/edge-hatches_test.ts bundle/edge-ssr_test.ts bundle/edge-machines_test.ts bundle/edge-static_test.ts bundle/edge-functions_test.ts mecha-reducer.test.ts database-functions.test.ts bundle/edge-dispatcher_test.ts bundle/edge-bridges_test.ts bundle/edge-events_test.ts bundle/rill-cloudflare_test.ts bundle/deno_test.ts"
+          - do: "mise exec -- deno test --parallel --config bundle/deno.json --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 --allow-sys=uid bundle/bundle_test.ts bundle/edge-scripts_test.ts bundle/edge-addresses_test.ts bundle/edge-deployment_test.ts bundle/edge-jwt_test.ts bundle/edge-seal_test.ts bundle/edge-hatches_test.ts bundle/edge-ssr_test.ts bundle/edge-machines_test.ts bundle/edge-static_test.ts bundle/edge-functions_test.ts mecha-reducer.test.ts database-functions.test.ts bundle/edge-dispatcher_test.ts bundle/edge-bridges_test.ts bundle/edge-events_test.ts bundle/rill-cloudflare_test.ts bundle/deno_test.ts bundle/edge-admin-events_test.ts bundle/edge-admin-queries_test.ts"
       # The door's language rule against the terminal's, over an emitted
       # Caddyfile: two runtimes that cannot share code and must not disagree.
       negotiation:

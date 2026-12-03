@@ -15,7 +15,7 @@ Writing an app needs these entries; the rest of this index is for when a gate or
 
 # Reference
 
-* [[admin|Admin]] — operator enrollment, authorization and browser analytics on Cloudflare.
+* [[admin|Admin]] — operator enrollment, authorization and analytics queried in the app's DuckDB Worker on Cloudflare.
 
 Open one when a gate or a lint names it; the idioms already show what each describes.
 
@@ -93,7 +93,8 @@ How pronto works inside, what it decided and what it superseded.
 * [Secret fields](decisions/2026-11-16-secret-fields.md) - decision, accepted: A value a reader types once for an external effect, a Pix PIN, sealed by the page to the airlock's public key: a field flag whose column is always NULL, ciphertext alone in the request, the database and its logs, opened in memory just before the handler's call, and kept out of what the handler records by the handler's contract.
 * [The Ory broker](decisions/2026-11-24-ory-broker.md) - decision, built: Why email codes, recovery, social providers and consent live in Ory Hydra + Kratos instead of hand-written protocol code; deployment contract lives in [Identity](identity.md).
 * [The Ory broker — handover](decisions/2026-11-24-ory-broker-handover.md) - handover, live: `plugins/broker` is live at `id.bonisoft3.com` on Cloud SQL `broker-db`; staging apps need re-releasing for new pairwise Hydra clients, then Facebook and merge #2536.
-* [[decisions/2026-11-30-admin-area|Admin inside the app]] — decision, accepted: One generated operator area using the app’s identity and groups, with browser analytics over authorized event reads; replacement for hosted Rill on Cloudflare.
+* [[decisions/2026-11-30-admin-area|Admin inside the app]] — decision, accepted: One generated operator area using the app’s identity and groups, with analytics over authorized event reads; replacement for hosted Rill on Cloudflare. Its browser reads are replaced by the next record.
+* [[decisions/2026-12-02-admin-server-queries|Admin queries on the server]] — decision, accepted: Analytics and Conversions run their SQL in the app's DuckDB query Worker and send the browser results, not files; operators are signed-in, allowlisted addresses verified by the broker or Google, enrolled on first visit, with no passkey step-up.
 * [Telemetry — handover](decisions/2026-11-30-telemetry-handover.md) - handover, live: Where events, the lake, conversions, Rill and Basin stand on 2026-11-30, and the open direction for a generated /admin area inside each app, for the agent picking it up.
 * [Telemetry, tags and consent](decisions/2026-11-22-telemetry-tags-and-consent.md) - decision, accepted, building in slices: One first-party collection path routed by Vector to stores that differ in retention, DuckLake for product events read by Rill and VictoriaMetrics and Jaeger for operations, dashboarded by Perses; tags are server-side destinations or run in an isolated tag frame, never in the app's document, and consent is a framework screen and a row checked at every send, failing closed; built: the tag frame, the consent bar, the click and consent rows, the declared conversions, events at `/e` into the lake and the Rill project with its funnels.
 * [Jessie in the database](decisions/2026-11-05-database-jessie.md) - decision, partially built: Where app Jessie runs inside a transaction — validations, Mecha reducer steps and `state.functions`, pure fuel-bounded transformations a commit needs on plv8 and `pgl_step` — and the validation trigger's guarantees; asynchronous derivations stay computations.

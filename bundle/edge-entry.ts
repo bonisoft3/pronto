@@ -22,7 +22,7 @@ export function clusterEntry({ out, name, mecha, omnishell, app, blobs, eventsCo
   app: string
   blobs: boolean
   eventsCode: { imports: string; route: string }
-  admin?: { emails: string[]; membership: {table: string; group: string; user: string} }
+  admin?: { emails: string[]; membership: {table: string; group: string; user: string}; conversions?: boolean }
   recovery?: { delaySeconds: number }
   compute?: { paged?: unknown[]; services: { service: string }[]; definitions: unknown }
   reader?: { script_name: string }
@@ -49,7 +49,7 @@ ${needsBridge ? `import { Bridge } from '${from(path.join(mecha, 'packages/mecha
 import { faviconFallback, originAssets } from '${from(path.join(here, 'edge-templates.ts'))}'
 ${blobs ? `import { edgeImage } from '${from(path.join(here, 'edge-images.ts'))}'\n` : ''}import { acceptedLanguages, IMAGE_WIDTHS, routeAt } from '${from(path.join(omnishell, 'interpreter/fragment.js'))}'
 import hints from './hints.json'
-${admin ? `import { adminEventReads, adminEventAuthorization } from '${from(path.join(here, "edge-admin-events.ts"))}'\n` : ''}${eventsCode.imports}${compute ? `import { computeCoordinator } from '${from(path.join(mecha, "packages/mecha-edge/src/compute-coordinator.ts"))}'\nexport class ComputeCoordinator extends computeCoordinator(undefined, ${JSON.stringify(compute.paged ?? [])}, ${JSON.stringify(compute.services[0].service)}) {}\n` : ''}
+${admin ? `import { adminAnalyticsRoute, adminEventAuthorization } from '${from(path.join(here, "edge-admin-events.ts"))}'\n` : ''}${eventsCode.imports}${compute ? `import { computeCoordinator } from '${from(path.join(mecha, "packages/mecha-edge/src/compute-coordinator.ts"))}'\nexport class ComputeCoordinator extends computeCoordinator(undefined, ${JSON.stringify(compute.paged ?? [])}, ${JSON.stringify(compute.services[0].service)}) {}\n` : ''}
 ${compute ? "import computeMachines from './compute-machine.js'\n" : ''}
 ${workerHatches.map((h, i) => `import { createHatch as hatch${i} } from '${from(path.join(app, h.edge.src))}'`).join('\n')}
 ${machines ? "import machines from './machines.js'\n" : ''}${functions ? "import functions from './functions.js'\n" : ''}${effects ? "import effects from './effect-declarations.js'\n" : ''}import pgliteWasm from '../pglite/pglite.wasm'
@@ -97,9 +97,9 @@ ${shell.presenter ? `    // A presenter's module import of this origin is answer
       return new Response(null, { status: 403 })
     }
 ` : ''}    const url = new URL(req.url)
-${admin ? `    if (url.pathname === '/admin/events' || url.pathname === '/admin/events/object') {
+${admin ? `    if (url.pathname === '/admin/analytics') {
       const cluster = env.CLUSTER.get(env.CLUSTER.idFromName('cluster'))
-      return adminEventReads(env.ADMIN_EVENTS, 'events', adminEventAuthorization(request => cluster.fetch(request)))(req)
+      return adminAnalyticsRoute(env.QUERIES, adminEventAuthorization(request => cluster.fetch(request)))(req)
     }
 ` : ''}${eventsCode.route}    if (req.method === 'GET' && url.pathname === '/rtc-ice') {
       const baseIce = ${JSON.stringify(iceServers)}

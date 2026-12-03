@@ -31,7 +31,7 @@ export const finish=inputs=>({sink:inputs.rows.map(row=>row.id==='missing'?{id:r
     ...['typed', 'bad'].map(name=>({ name, file: `${name}.js`, wasm: [], to: ['sink'], types, queryTypes: {rows:fields}, sinkTypes: {sink:fields} })),
   ] }))
   const packages = await computationPackages(`${root}/app`, mecha)
-  const config = await writeEdgeCompute(`${root}/release`, mecha, omnishell, packages, 'integration')
+  const { compute: config } = await writeEdgeCompute(`${root}/release`, mecha, omnishell, packages, 'integration')
   const worker = await startWorker(pathToFileURL(`${root}/release/compute/execution/wrangler.jsonc`), `${root}/state`, [pathToFileURL(`${root}/release/compute/queries/wrangler.jsonc`)])
   const version = config!.definitions[0].version
   const typedCapture = (id: string, name='typed') => ({ ...capture(id, '9007199254740993'), name, version: config!.definitions.find(d=>d.name===name)!.version })

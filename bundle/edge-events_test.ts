@@ -182,11 +182,11 @@ Deno.test('a clustered Worker refuses an invalid event at /e and sends a valid o
       CLUSTER: { idFromName: () => 'cluster', get: () => ({ fetch: (req: Request) => {
         assert.equal(new URL(req.url).pathname, '/auth/admin')
         assert.equal(req.headers.get('cookie'), 'session=operator')
-        return Promise.resolve(allowed ? Response.json({ user: { id: 'operator' } }) : new Response(null, { status: 403 }))
+        return Promise.resolve(allowed ? Response.json({ user: { id: 'operator' }, asOf: '2026-11-30T12:00:00.000Z' }) : new Response(null, { status: 403 }))
       } }) },
-      ADMIN_EVENTS: { list: () => Promise.resolve({ objects: [], truncated: false }) },
+      QUERIES: { fetch: () => Promise.resolve(Response.json({})) },
     }
-    const request = () => new Request('https://app.test/admin/events?partition=2026-11-30', { headers: { cookie: 'session=operator' } })
+    const request = () => new Request('https://app.test/admin/analytics', { method: 'POST', headers: { cookie: 'session=operator', 'content-type': 'application/json' }, body: '{}' })
     assert.equal((await worker.fetch(request(), adminEnv, {})).status, 200)
     allowed = false
     assert.equal((await worker.fetch(request(), adminEnv, {})).status, 403)

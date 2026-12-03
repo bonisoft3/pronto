@@ -443,7 +443,8 @@ The snapshot stays open until rendering reads finish, independently of response
 consumption. The publisher deploys the renderer before the database and entry.
 
 For declared computations, [[../bundle/edge-compute.ts|the build]] also emits
-`compute/queries/` and `compute/execution/`. These private Workers have no public
+`compute/queries/` and `compute/execution/`; an app with [[admin|Admin]] gets
+`compute/queries/` too, named by `src/queries.json`. These private Workers have no public
 routes: the Query Durable Object runs statically packaged DuckDB, and the
 Compute Durable Object runs the admitted computation in a static SES cage with
 the same numerical WASM modules. Their content-derived names bind a release to

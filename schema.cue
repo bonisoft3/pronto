@@ -2417,12 +2417,24 @@ import (
 			access: {group: =~"^[a-z_][a-z0-9_]*$", user: =~"^[a-z_][a-z0-9_]*$"}
 		}
 		let _adminMember = A.state.entities[A.capabilities.admin.membership]
+		// The providers whose issuer the auth service trusts for an operator's
+		// address (services/auth/core.ts), each asking for it: Google's preset
+		// scope does, and no preset names the email provider's.
+		let _adminVerifiers = [
+			if A.capabilities.auth != _|_ if A.capabilities.auth.providers != _|_
+			for p in A.capabilities.auth.providers if p == "email" || p == "google"
+			let scope = [
+				if A.capabilities.auth.provider != _|_ if A.capabilities.auth.provider[p] != _|_ if A.capabilities.auth.provider[p].scope != _|_ {A.capabilities.auth.provider[p].scope},
+				if p == "google" {"email"},
+				"",
+			][0]
+			if list.Contains(strings.Fields(scope), "email") {p},
+		]
 		_adminRefusal: [
 			for f in _adminMember.fields
 			if f.name == _adminMember.access.user if f.type != "uuid" {"Admin membership user must be uuid"},
 			if A.capabilities.auth == _|_ {"Admin needs the app's auth declaration"},
-			if A.capabilities.auth != _|_ if A.capabilities.auth.providers == _|_ {"Admin needs email-code sign-in"},
-			if A.capabilities.auth != _|_ if A.capabilities.auth.providers != _|_ if !list.Contains(A.capabilities.auth.providers, "email") {"Admin needs email-code sign-in"},
+			if A.capabilities.auth != _|_ if len(_adminVerifiers) == 0 {"Admin needs email-code or Google sign-in whose scope asks for email: no other issuer verifies an operator's address"},
 			if A.meta.events == _|_ {"Admin Analytics needs meta.events"},
 			for f in _adminMember.fields
 			if f.name != _adminMember.access.group if f.name != _adminMember.access.user

@@ -326,10 +326,14 @@ const secretsFile = path.join(secretsDir, 'secrets.json')
 let deployedText: string
 try {
   await Deno.writeTextFile(secretsFile, JSON.stringify(secrets), { mode: 0o600 })
-  let compute
+  let queries, compute
+  try { queries = JSON.parse(await Deno.readTextFile(path.join(out, 'src/queries.json'))) }
+  catch (error) { if (!(error instanceof Deno.errors.NotFound)) throw error }
   try { compute = JSON.parse(await Deno.readTextFile(path.join(out, 'src/compute.json'))) }
   catch (error) { if (!(error instanceof Deno.errors.NotFound)) throw error }
-  for (const companion of compute?.deployments ?? []) {
+  if (compute && !queries) throw new Error('computations require the query Worker (src/queries.json)')
+  // The query Worker first: the execution Worker and the app bind it.
+  for (const companion of [...(queries ? [queries.deployment] : []), ...compute?.deployments ?? []]) {
     if (!/^compute\/(queries|execution|reader)\/wrangler\.jsonc$/.test(companion)) throw new Error(`invalid computation deployment: ${companion}`)
     console.log(await deploy(path.join(out, companion), '--durable-objects-code-update-mode', 'immediate'))
   }

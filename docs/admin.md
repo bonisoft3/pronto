@@ -12,22 +12,33 @@ capabilities: admin: emails: ["operator@example.com"]
 meta: events: {}
 ```
 
-Use the provider declaration in [[identity]]. Admin requires email-code
-sign-in and events. The Cloudflare bundle generates Analytics, binds the
-app's events bucket and ships its query runtime separately from reader
-assets. Both static and SSR Cloudflare deployments are supported. Container
+Use the provider declaration in [[identity]]. Admin requires events and
+email-code or Google sign-in whose scope asks for `email`; the compiler
+refuses a program under which no operator's address could be verified.
+Google's preset scope asks for it, and identity's `#Signin` asks for it
+wherever it names an issuer. The Cloudflare bundle generates the Analytics page
+and gives the app's DuckDB query Worker the events bucket and the declared
+queries. Both static and SSR Cloudflare deployments are supported. Container
 Analytics is not implemented. Visit `/admin` on the app's HTTPS origin.
 
 ## Authorization and enrollment
 
-The declared emails are an allowlist, checked against verified links in the
-sealed auth schema for the currently configured email provider and issuer. Display emails and request-supplied identities confer no
-authority. Provider labels are broker method aliases: links from the same
-configured email issuer qualify even when first stored under another method.
-A direct Google issuer or a retired email issuer does not qualify. The operator signs in, explicitly enrolls, creates a passkey if
-needed, and confirms it. Event reads require a user-verified passkey proof
-from the last ten minutes, current membership in `pronto/app/admin`, and a
-verified linked email still on the allowlist.
+An operator is the app's own signed-in account. The declared emails are an
+allowlist, matched case-insensitively against the account's links in the
+sealed auth schema whose address was verified (`email_verified`) by the
+configured email broker or, where the program signs in with Google, by the
+issuer that signs Google in: Google (`https://accounts.google.com`) or the
+identity broker in its place. Links from the same broker issuer qualify even
+when first stored under another method label. Display
+emails, request-supplied identities, unverified addresses and any other issuer
+confer nothing. The [[decisions/2026-12-02-admin-server-queries#Operators|decision]]
+argues the trust given to Google.
+
+The first visit enrolls: an allowlisted, verified account becomes a
+`pronto/app/admin` member in the same transaction that writes its sealed
+enrollment record, serialized with the account's credential changes. No
+passkey, step-up or explicit setup is asked. A `recovery_code` session reaches
+no Admin, enrolled or not.
 
 By default, the compiler creates the service-written `AdminMember` group
 entity, table `pronto_admin_member`. An app with an existing group-membership
@@ -35,53 +46,111 @@ entity sets `capabilities.admin.membership` to its entity name. Fields other
 than its group and user columns must be optional, generated, or have defaults.
 An entity-scoped `admins` group grants no app-wide access. See [[access]].
 
-Enrollment is serialized with credential changes and leaves a sealed record.
-Deleting membership denies the next request; later enrollment cannot restore
-it. An operator may explicitly restore membership through the service writer.
-Removing an email from the declaration denies accounts linked to that address
-and prevents new enrollment. Revoking one account's membership does not ban
-that email from enrolling a different account: remove its declaration for
-that purpose. Already downloaded data cannot be recalled.
+Every request checks current membership, a verified link and the allowlist;
+nothing is cached. Deleting membership denies the next request, and a later
+visit does not restore it; an operator may restore it explicitly through the
+service writer. Removing an email from the declaration or unlinking the
+address denies accounts linked to it and prevents new enrollment. Revoking one
+account's membership does not ban that email from enrolling a different
+account: remove its declaration for that purpose. Already downloaded data
+cannot be recalled.
 
-`POST /auth/admin/status` reports enrollment, passkey availability and proof
-freshness, including whether email sign-in is recent enough for first setup. `POST /auth/admin/enter` performs the explicit enrollment.
-`POST /auth/admin` checks access without writing membership. All use the
-HttpOnly device session and reject guests. Credential changes use [[identity#Recovery and step-up|step-up]].
+Both endpoints use the HttpOnly device session and answer private,
+uncacheable JSON; no session or a guest is 401, an account that is not an
+operator 403, an app without Admin 404.
 
-## Analytics window and cost
+- `POST /auth/admin` enrolls on the first visit and answers
+  `{user: {id}, asOf}`, `asOf` being the server's UTC time.
+- `POST /auth/admin/conversions {from, to}` takes UTC calendar days
+  (`YYYY-MM-DD`, inclusive, `from` first, at most 90 days; otherwise 400) and
+  answers `{from, to, rows: [{day, name, destination, status, count}]}`:
+  per UTC day of the conversion, name and destination (`google`, `meta`), how
+  many reports stand in each status: `sending`, `sent`, `failed`, or
+  `skipped:<reason>` for a send the airlock skipped (`consent`,
+  `no match key`, `no website context`). It reads the `Conversion` table and
+  the airlock's ledger read-only and returns no person's row, key, address or
+  amount; an app declaring no conversions answers no rows. The Admin page
+  draws it for the days Analytics shows: totals per conversion, destination
+  and outcome, then each day.
 
-The initial window starts at midnight UTC six days before today and ends at
-the authorization response’s server time. Both event time and received time must lie in it; every funnel
-step must occur within it. Files are selected by the writer's UTC storage
-partition. Late events received in the window are included when their event
-time also lies in it. Delivery lag can delay visibility until a refresh.
-There is no arbitrary date selector or all-time count.
+## Analytics
+
+The browser draws; the app's DuckDB query Worker reads and queries, next to
+the files. The [[decisions/2026-12-02-admin-server-queries|decision]] argues
+the alternatives and records the measurement that moved the reads there.
+
+### The window
+
+`POST /admin/analytics` takes `{days}`, an integer from 1 to 90, seven by
+default; the page offers 1, 3, 7, 30 and 90, so an operator whose
+week is over the read budget still has a window. The window starts at midnight UTC
+`days − 1` days before the authorization's server time and ends at that time.
+Both event time and received time must lie in it; every funnel step must
+occur within it. Files are selected by the writer's UTC storage partition.
+Late events received in the window are included when their event time also
+lies in it. Delivery lag can delay visibility until a refresh. There is no
+arbitrary date selector or all-time count.
 
 The compiler's `events_dedup` SQL keeps the earliest received delivery for
-each message ID within the selected event and received-time window.
-The bounded result is materialized once per refresh; summaries and funnels
-query that local table without rescanning remote objects. Distinct message IDs stay distinct,
-even if older instrumentation emitted duplicate clicks. The compiler's funnel
-SQL then runs unchanged over the bounded relation. Visitor counts are distinct
-anonymous identifiers, not people.
+each message ID within the window, materialized once per request; summaries
+and funnels query that table. Distinct message IDs stay distinct, even if
+older instrumentation emitted duplicate clicks. The compiler's funnel SQL runs
+unchanged over it. Visitor counts are distinct anonymous identifiers, not
+people.
 
-Each scan refuses more than 2,000 files or 256 MiB of listed objects. The page
-shows listed file count, total object size and elapsed query time. Listed
-size is not measured network transfer. Empty results, denied access and query
-failures have distinct states; failed refreshes hide the previous results.
+### One authorization
 
-Every listing, HEAD and range request checks authorization through the bound
-app cluster. The Worker accepts only event Parquet keys under its bucket's
-`events/year=…/month=…/day=…/` prefix and returns private, non-cacheable
-responses. No signed URL outlives membership checks. Replacement during an
-individual read fails its ETag condition.
+The app Worker ([[../bundle/edge-admin-events.ts]]) checks the operator once
+per request through the bound cluster's `POST /auth/admin`, forwarding only
+the device cookie and origin; a guest's 401 and a non-operator's 403 come
+back unchanged and nothing reaches the query Worker. The body must be JSON,
+which no cross-site form sends without a preflight. Only then does the Worker
+forward `{from, to}` over its `QUERIES` service binding. Responses are
+private and `no-store`.
 
-The pinned DuckDB-WASM engine and verified JSON, ICU and Parquet extensions
-ship with Admin. The engine is gzip-packed to fit the static-asset size limit,
-then expanded into a local blob for instantiation. The page allows only
-same-origin code and requests plus this local blob; ordinary readers do not
-import the analytics module. See the [[decisions/2026-11-30-admin-area|decision]]
-for the alternatives and outstanding release evidence.
+### The query Worker
+
+One DuckDB per app: the private Worker under `compute/queries/`
+([[../bundle/edge-compute.ts]]), running mecha's
+[duckdb-workerd](https://github.com/bonisoft3/mecha/blob/v0.42.0/packages/duckdb-workerd/docs/index.md),
+answers computations and Admin alike. An app with Admin and no computations
+deploys it alone; `src/queries.json` names it for the publisher, which deploys
+it before the Workers that bind it, and the app does not look like one with
+computations. It binds the events bucket as `EVENTS` and holds the declared
+`columns`, `dedup` and `funnels` from the build; it takes a window, never
+SQL.
+
+`POST /admin/analytics {from, to}` (a UTC midnight and an instant under 90
+days later; [[../bundle/edge-admin-queries.ts]]) lists the window's daily
+`events/year=…/month=…/day=…/` partitions through R2, 16 at a time, and
+accepts only Parquet keys directly under them. A window over 9,000 objects or
+24 MiB is refused with 413 before any object is read: the buffers are copied
+into the engine's WASM memory beside its 64 MB limit, inside a 128 MB
+isolate, and each R2 call is a subrequest. The objects are read 16 at a time,
+registered under the engine's one readable directory, and read by
+`read_parquet(…, union_by_name=true)` cast to the lake's columns. Once
+`events_dedup` is materialized the files and view are dropped. Admin queries
+run one at a time on their own Durable Object, apart from the computations'.
+Each object is read only while its etag is the listing's (R2's
+`onlyIf: {etagMatches}`), so a replaced object fails the request before its
+body is read, as a vanished one does.
+
+The answer is `{window, totals, timeline, pages, funnels: {<name>: {columns,
+rows}}, scanned: {objects, bytes, milliseconds}, heapBytes}`; `milliseconds`
+is the listing and reading. Over a fixture of 630 objects (1.0 MB) across
+seven days, local `workerd` answered in 1.2 s cold and 0.67 s warm, with a
+35 MB engine heap, and its rows equal native DuckDB's on the same files
+([[../bundle/edge-admin-queries.integration.test.ts]]).
+
+### The page
+
+`/admin` fetches the results as JSON and renders the tables and sandboxed
+charts. It loads no engine, extension or event file; its CSP allows only
+same-origin scripts, frames and requests. It shows the files and bytes the
+server read and the request's elapsed time. Empty results, refusals, denied
+access and query failures have distinct states; a failed refresh hides the
+previous results.
+
 
 ## Charts and customization
 
@@ -96,7 +165,7 @@ credentials, database access or permission to fetch telemetry. Hover and zoom
 stay inside the frame. The packaged distribution includes its license.
 
 App authors control the operator declaration, membership entity, event
-instrumentation and funnel declarations. The page layout and query window
+instrumentation and funnel declarations. The page layout and window choices
 are currently framework-owned; a custom Admin entry point is not implemented.
 An application can independently package Plotly in an isolated iframe without
 a Plotly-specific framework capability. Custom UI does not itself grant data

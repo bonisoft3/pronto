@@ -124,3 +124,27 @@ Deno.test("the docker release's appliance refuses to build with a placeholder", 
   assertStringIncludes(await preambleOf(program().replace(`google: action: "123456"`, `google: action: "0"`)),
     `RUN echo 'conversion purchase'\\''s google.action is "0", a placeholder: a release would report it once, to no conversion action, and never again; give it the action'\\''s id' >&2 && exit 1`);
 });
+
+// Admin's Conversions (mecha's services/auth/core.ts) joins the ledger on its
+// primary key spelled `'<effect>:' || c.id`: a key of another shape joins no
+// row, and every sent report would read as sent, its skip lost.
+Deno.test("each destination claims its ledger key as '<effect>:' and the Conversion row's id", async () => {
+  const files = await emitFiles(program());
+  const claims = Object.values(files).flatMap((file) =>
+    [...((file as { text?: string }).text ?? "").matchAll(/INSERT INTO "airlock"\."external_effect_ledger" \("key", "effect", "row", "input"\)\s*VALUES \(([^,]+), '(conversion-[a-z-]+)'/g)]
+      .map((m) => [m[2], m[1]]));
+  assertEquals(Object.fromEntries(claims), {
+    "conversion-google-ads": `'conversion-google-ads:' || NEW."id"::text`,
+    "conversion-meta": `'conversion-meta:' || NEW."id"::text`,
+  });
+});
+
+Deno.test("Admin's auth policy says the program declares conversions, so its Conversions reads the conversion table", async () => {
+  const admin = program().replace("capabilities: {hatches: {},", `capabilities: {
+  admin: {emails: ["operator@example.test"]}
+  auth: {required: false, service: "/auth", providers: ["google"], provider: google: client: "origin"}
+  hatches: {},`) + "\napp: meta: events: {}\n";
+  const res = await cue(["export", "-", "-e", "_cluster.capabilities.admin.conversions"], admin);
+  assertEquals(res.success, true, res.stderr);
+  assertEquals(res.stdout.trim(), "true");
+});
