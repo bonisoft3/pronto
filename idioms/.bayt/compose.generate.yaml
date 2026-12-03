@@ -4,7 +4,7 @@ services:
     build:
       additional_contexts:
         idioms-setup: service:idioms-setup
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.generate
       target: generate
       tags:
@@ -20,7 +20,7 @@ services:
     build:
       additional_contexts:
         idioms-setup_bayt: service:idioms-setup_bayt
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.generate
       target: generate_bayt
       args:
@@ -33,7 +33,7 @@ services:
     build:
       additional_contexts:
         idioms-setup_srcs: service:idioms-setup_srcs
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.generate
       target: generate_srcs
       args:

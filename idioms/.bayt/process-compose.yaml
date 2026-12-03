@@ -70,7 +70,7 @@ processes:
     readiness_probe:
       http_get:
         scheme: http
-        host: 127.0.0.1
+        host: "127.0.0.1"
         port: ${CADDY_HTTP_PORT:-28125}
         path: /health
         status_code: 200

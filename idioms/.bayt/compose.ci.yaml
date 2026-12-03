@@ -96,7 +96,7 @@ services:
           ${MONOREPO_COMPOSE_MODE:-docker-image://busybox:musl@sha256:03db190ed4c1ceb1c55d179a0940e2d71d42130636a780272629735893292223}${MONOREPO_COMPOSE_MODE:+:plugins_omnishell-runtime-image_bayt}
         workspaceroot-pronto-sources_bayt: >-
           ${MONOREPO_COMPOSE_MODE:-docker-image://busybox:musl@sha256:03db190ed4c1ceb1c55d179a0940e2d71d42130636a780272629735893292223}${MONOREPO_COMPOSE_MODE:+:workspaceroot-pronto-sources_bayt}
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.ci
       secrets:
       - docker_host
@@ -158,7 +158,7 @@ services:
         idioms-integrate_bayt: service:idioms-integrate_bayt
         idioms-caddy_bayt: service:idioms-caddy_bayt
         idioms-served-source_bayt: service:idioms-served-source_bayt
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.ci
       target: ci_bayt
       args:
@@ -169,7 +169,7 @@ services:
     scale: 0
   idioms-ci_srcs:
     build:
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.ci
       target: ci_srcs
       args:

@@ -4,8 +4,8 @@ services:
     build:
       additional_contexts:
         idioms-served: service:idioms-served
-        root: ..
-      context: ..
+        root: ".."
+      context: ".."
       dockerfile: .bayt/Dockerfile.caddy
       target: caddy
       tags:
@@ -208,7 +208,7 @@ services:
     build:
       additional_contexts:
         idioms-served_bayt: service:idioms-served_bayt
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.caddy
       target: caddy_bayt
       args:
@@ -219,7 +219,7 @@ services:
     scale: 0
   idioms-caddy_srcs:
     build:
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.caddy
       target: caddy_srcs
       args:

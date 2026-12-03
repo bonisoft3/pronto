@@ -5,7 +5,7 @@ services:
       additional_contexts:
         workspaceroot-pronto-sources_srcs: >-
           ${MONOREPO_COMPOSE_MODE:-docker-image://busybox:musl@sha256:03db190ed4c1ceb1c55d179a0940e2d71d42130636a780272629735893292223}${MONOREPO_COMPOSE_MODE:+:workspaceroot-pronto-sources_srcs}
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.setup
       target: setup
       tags:
@@ -18,7 +18,7 @@ services:
     image: bayt-idioms-setup:${BAYT_IMAGE_TAG:-${COMPOSE_PROJECT_NAME}}
   idioms-setup_bayt:
     build:
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.setup
       target: setup_bayt
       args:
@@ -29,7 +29,7 @@ services:
     scale: 0
   idioms-setup_srcs:
     build:
-      context: ..
+      context: ".."
       dockerfile: .bayt/Dockerfile.setup
       target: setup_srcs
       args:
