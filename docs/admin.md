@@ -122,36 +122,61 @@ SQL.
 
 `POST /admin/analytics {from, to}` (a UTC midnight and an instant under 90
 days later; [[../bundle/edge-admin-queries.ts]]) lists the window's daily
-`events/year=…/month=…/day=…/` partitions through R2, 16 at a time, and
-accepts only Parquet keys directly under them. A window over 9,000 objects or
-24 MiB is refused with 413 before any object is read: the buffers are copied
-into the engine's WASM memory beside its 64 MB limit, inside a 128 MB
-isolate, and each R2 call is a subrequest. The objects are read 16 at a time,
-registered under the engine's one readable directory, and read by
+`events/year=…/month=…/day=…/` partitions through R2 and accepts only Parquet
+keys directly under them. A window over 9,000 objects or 24 MiB is refused
+with 413 before any object is read: the buffers are copied into the engine's
+WASM memory beside its 64 MB limit, inside a 128 MB isolate. The objects are
+read, registered under the engine's one readable directory, and read by
 `read_parquet(…, union_by_name=true)` cast to the lake's columns. Once
 `events_dedup` is materialized the files and view are dropped. Admin queries
 run one at a time on their own Durable Object, apart from the computations'.
-Each object is read only while its etag is the listing's (R2's
+
+Listing and reading run six calls at a time, the
+[connections](https://developers.cloudflare.com/workers/platform/limits/#simultaneous-open-connections)
+an invocation may have waiting for headers, R2's and the Cache API's alike.
+The sink never rewrites an object, so its bytes are kept in the data center's
+cache (`caches.default`) under the bucket, key and etag; R2 is read only on a
+miss, and only while the object's etag is the listing's (R2's
 `onlyIf: {etagMatches}`), so a replaced object fails the request before its
-body is read, as a vanished one does.
+body is read, as a vanished one does. A cache that fails, or answers other
+bytes than listed, fails the request. Each listing page, cache match, R2 get
+and cache put is a subrequest, and the query Worker's `limits.subrequests`
+covers a whole budget of misses.
+
+The Admin object reads the bucket from where it was created, so
+[[../bundle/publish-edge.ts]] hints it to the bucket's location as
+`wrangler r2 bucket info` reports it (`vars.EVENTS_LOCATION`, R2's and
+Durable Objects' hints sharing names), and the query Worker refuses Admin
+without it. Worker placement (`placement.region`, smart placement) would
+move only the Worker's fetch handler, which forwards to the object; an object
+never moves after its first `get()`, and each release is a new Worker, so a
+new object.
 
 The answer is `{window, totals, timeline, pages, pagesTotal, funnels:
-{<name>: {columns, rows}}, scanned: {objects, bytes, milliseconds},
-heapBytes}`; `milliseconds` is the listing and reading. Every list in it is
+{<name>: {columns, rows}}, scanned: {objects, cached, bytes,
+listMilliseconds, fetchMilliseconds, queryMilliseconds}, heapBytes}`, with
+`cached` the objects the cache answered, and a `Server-Timing` of `list`,
+`fetch` and `query`. A deployed Worker's clock advances only at I/O, so
+`queryMilliseconds` counts the engine's synchronous queries only under local
+`workerd`. Every list in it is
 bounded whatever the traffic: `timeline` by the window's days, `funnels` by
 the declared funnels and their stages, and `pages` by its SQL's `LIMIT` to
 the 20 most viewed (ties by path), with `pagesTotal` the window's distinct
-pages. Over a fixture of 630 objects (1.0 MB) across
-seven days, local `workerd` answered in 1.2 s cold and 0.67 s warm, with a
-35 MB engine heap, and its rows equal native DuckDB's on the same files
-([[../bundle/edge-admin-queries.integration.test.ts]]).
+pages. Over a fixture of 630 objects (1.0 MB) across seven days, local
+`workerd` answered in 1.45 s cold (0.62 s fetching from R2) and 0.52 s warm
+(0.12 s fetching from the cache), with a 35 MB engine heap, and its rows equal
+native DuckDB's on the same files
+([[../bundle/edge-admin-queries.integration.test.ts]]). Deployed, before the
+cache and the hint, Snapcards' week of 364 objects (1.8 MiB) took 5.9 s from
+Brazil, 5.1 s of it listing and reading.
 
 ### The page
 
 `/admin` fetches the results as JSON and renders the tables and sandboxed
 charts. It loads no engine, extension or event file; its CSP allows only
-same-origin scripts, frames and requests. It shows the files and bytes the
-server read and the request's elapsed time. Empty results, refusals, denied
+same-origin scripts, frames and requests. It shows the files, how many the
+cache answered, the bytes the server read, its listing and fetching time, and
+the rest of the elapsed time, which holds the query. Empty results, refusals, denied
 access and query failures have distinct states; a failed refresh hides the
 previous results.
 

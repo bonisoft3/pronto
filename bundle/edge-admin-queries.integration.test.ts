@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { EVENTS_COLUMNS } from '../../../libraries/mecha/services/lake/event.ts'
 import { startWorker } from '../../../libraries/mecha/packages/pglite-workerd/wrangler-dev.ts'
 import { PRONTO_RUNTIME_CLOUDFLARE_WORKER_COMPATIBILITY_DATE } from './cloudflare-runtime.ts'
-import { writeEdgeCompute } from './edge-compute.ts'
+import { placeQueries, writeEdgeCompute } from './edge-compute.ts'
 
 const here = new URL('../', import.meta.url)
 async function run(cmd: string, args: string[], stdin?: string): Promise<string> {
@@ -111,6 +111,8 @@ Deno.test('the query Worker answers Admin over 600 Parquet objects as native Duc
   assert.ok(expected.raw[0].late > 0, 'late arrivals')
 
   const { queries } = await writeEdgeCompute(path.join(root, 'release'), mecha, omnishell, [], 'fixture', { bucket: 'fixture-events', columns: EVENTS_COLUMNS, dedup, funnels: { signup: funnel } })
+  // As publish-edge.ts places it, from what `wrangler r2 bucket info` reports.
+  await placeQueries(path.join(root, 'release', queries!.deployment), () => Promise.resolve(JSON.stringify({ name: 'fixture-events', location: 'ENAM' })))
   // A Worker beside it fills the same local bucket and reaches the query Worker by its service binding, as the app Worker does.
   await Deno.mkdir(path.join(root, 'seed'))
   await Deno.writeTextFile(path.join(root, 'seed/seed.js'), `export default { async fetch(request, env) {
@@ -136,15 +138,21 @@ Deno.test('the query Worker answers Admin over 600 Parquet objects as native Duc
       const started = performance.now()
       const response = await fetch(`${worker.origin}/admin/analytics`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
       const text = await response.text()
-      return { status: response.status, text, milliseconds: performance.now() - started }
+      return { status: response.status, text, timing: response.headers.get('server-timing'), milliseconds: performance.now() - started }
     }
     const timings: number[] = []
+    const splits = []
     let answer
     for (let i = 0; i < 3; i++) {
-      const { status, text, milliseconds } = await ask({ from: FROM, to: TO })
+      const { status, text, timing, milliseconds } = await ask({ from: FROM, to: TO })
       assert.equal(status, 200, text)
       answer = JSON.parse(text)
+      const { listMilliseconds: list, fetchMilliseconds: fetch, queryMilliseconds: query } = answer.scanned
+      assert.equal(timing, `list;dur=${list}, fetch;dur=${fetch}, query;dur=${query}`)
+      // The first request reads every object from R2, the next from the cache.
+      assert.equal(answer.scanned.cached, i === 0 ? 0 : inWindow.length)
       timings.push(milliseconds)
+      splits.push({ list, fetch, query })
     }
     const bytes = await Promise.all(inWindow.map(async ({ file }) => (await Deno.stat(file)).size))
     assert.deepEqual(answer.scanned.objects, inWindow.length)
@@ -161,7 +169,7 @@ Deno.test('the query Worker answers Admin over 600 Parquet objects as native Duc
     assert.deepEqual(answer.funnels.signup.columns, Object.keys(expected.funnel[0]))
     assert.deepEqual(answer.funnels.signup.rows, expected.funnel.map((row: Record<string, unknown>) => Object.values(row)))
     assert.ok(answer.heapBytes < 128 * 1024 * 1024, `engine heap ${answer.heapBytes}`)
-    console.log(JSON.stringify({ objects: answer.scanned.objects, bytes: answer.scanned.bytes, readMilliseconds: answer.scanned.milliseconds, requestMilliseconds: timings.map(Math.round), heapBytes: answer.heapBytes, funnel: answer.funnels.signup.rows }))
+    console.log(JSON.stringify({ objects: answer.scanned.objects, bytes: answer.scanned.bytes, splits, requestMilliseconds: timings.map(Math.round), heapBytes: answer.heapBytes, funnel: answer.funnels.signup.rows }))
     const widest = await ask({ from: '2026-09-02T00:00:00.000Z', to: TO })
     assert.equal(widest.status, 200, widest.text)
     assert.ok(JSON.parse(widest.text).scanned.objects > inWindow.length)

@@ -1,7 +1,7 @@
 // Admin's analytics in the app's DuckDB query Worker (edge-compute.ts): the
-// window's event objects read through the events bucket's R2 binding, handed
-// to duckdb-workerd as buffers, and the compiler's dedup and funnel SQL run
-// over them unchanged (docs/admin.md).
+// window's event objects read through the events bucket's R2 binding, or the
+// data center's cache of them, handed to duckdb-workerd as buffers, and the
+// compiler's dedup and funnel SQL run over them unchanged (docs/admin.md).
 
 /** The one directory the engine may read: buffers registered under it. */
 export const ADMIN_READABLE = '/reads/'
@@ -10,10 +10,12 @@ export const ADMIN_MAX_DAYS = 90
 /** Pages answered: the most viewed, so the response never grows with the paths seen. */
 export const ADMIN_TOP_PAGES = 20
 /** Registered buffers are copied into the engine's WASM memory, beside its
- * 64 MB limit, inside a 128 MB isolate; R2 calls count toward the 10,000
- * subrequests of one invocation. */
+ * 64 MB limit, inside a 128 MB isolate. */
 export const ADMIN_BUDGET = { objects: 9_000, bytes: 24 * 1024 * 1024 }
-const CONCURRENCY = 16
+/** The query Worker's `limits.subrequests`: every listing page, and a cache
+ * match, an R2 get and a cache put per object. */
+export const ADMIN_SUBREQUESTS = ADMIN_MAX_DAYS + Math.ceil(ADMIN_BUDGET.objects / 1000) + 3 * ADMIN_BUDGET.objects
+export const ADMIN_CONCURRENCY = 6
 const DAY = 86_400_000
 
 export type AdminQueries = { columns: string; dedup: string; funnels: Record<string, string> }
@@ -25,6 +27,13 @@ export interface EventsBucket {
     { size: number; etag: string } | { size: number; etag: string; body: ReadableStream; arrayBuffer(): Promise<ArrayBuffer> } | null
   >
 }
+/** The Cache API (`caches.default`), local to the data center it runs in. */
+export interface EventsCache {
+  match(key: string): Promise<Response | undefined>
+  put(key: string, response: Response): Promise<void>
+}
+/** The events bucket's binding and name, which keys its cached objects. */
+export type Events = { bucket: EventsBucket; name: string; cache: EventsCache }
 type Table = { toArray(): { toJSON(): Record<string, unknown> }[]; schema: { fields: { name: string }[] } }
 export interface AdminEngine {
   registerFileBuffer(name: string, bytes: Uint8Array): void
@@ -40,7 +49,7 @@ export type AdminAnalytics = {
   pages: { path: string; pageviews: number; visitors: number }[]
   pagesTotal: number
   funnels: Record<string, Rows>
-  scanned: { objects: number; bytes: number; milliseconds: number }
+  scanned: { objects: number; cached: number; bytes: number; listMilliseconds: number; fetchMilliseconds: number; queryMilliseconds: number }
   heapBytes: number
 }
 
@@ -79,7 +88,7 @@ export function eventProjection(columns: string): string {
 async function pool<T, R>(items: T[], work: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = new Array(items.length)
   let next = 0
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, async () => {
+  await Promise.all(Array.from({ length: Math.min(ADMIN_CONCURRENCY, items.length) }, async () => {
     while (next < items.length) {
       const index = next++
       results[index] = await work(items[index])
@@ -102,6 +111,28 @@ async function listPartition(bucket: EventsBucket, day: string): Promise<EventOb
     cursor = page.truncated ? page.cursor : undefined
   } while (cursor)
   return objects
+}
+
+/** A sink never rewrites an object, so its key and etag name its bytes. */
+export const cacheKey = (bucket: string, key: string, etag: string) =>
+  `https://${encodeURIComponent(bucket)}.events.cache/${key}?etag=${encodeURIComponent(etag)}`
+
+/** The listed object's bytes from the cache, or from R2 into the cache. */
+async function read(events: Events, { key, size, etag }: EventObject): Promise<{ bytes: Uint8Array; cached: boolean }> {
+  const address = cacheKey(events.name, key, etag)
+  const held = await events.cache.match(address)
+  if (held) {
+    const bytes = new Uint8Array(await held.arrayBuffer())
+    if (bytes.byteLength !== size) throw new Error(`cached event object ${key} holds ${bytes.byteLength} bytes, not the ${size} listed`)
+    return { bytes, cached: true }
+  }
+  // Only the listed object is read, so the budget bounds every body.
+  const object = await events.bucket.get(key, { onlyIf: { etagMatches: etag } })
+  if (!object) throw new Error(`event object ${key} vanished during the read`)
+  if (!('body' in object)) throw new Error(`event object ${key} changed during the read`)
+  const bytes = new Uint8Array(await object.arrayBuffer())
+  await events.cache.put(address, new Response(bytes.slice(), { headers: { 'cache-control': 'public, max-age=31536000, immutable' } }))
+  return { bytes, cached: false }
 }
 
 const plain = (value: unknown) => typeof value === 'bigint' ? (Number.isSafeInteger(Number(value)) ? Number(value) : String(value)) : value
@@ -144,7 +175,7 @@ export function analyticsOf(db: AdminEngine, queries: AdminQueries, from: Date, 
 }
 
 /** POST {from, to}: the window's analytics, or a refusal naming why. */
-export async function adminAnalytics(request: Request, bucket: EventsBucket, engine: () => Promise<AdminEngine>, queries: AdminQueries): Promise<Response> {
+export async function adminAnalytics(request: Request, events: Events, engine: () => Promise<AdminEngine>, queries: AdminQueries): Promise<Response> {
   let body: unknown
   try { body = await request.json() } catch (error) {
     if (error instanceof SyntaxError) return refuse(400, 'the body is not JSON')
@@ -153,25 +184,20 @@ export async function adminAnalytics(request: Request, bucket: EventsBucket, eng
   const window = adminWindow(body)
   if (typeof window === 'string') return refuse(400, window)
   const started = Date.now()
-  const objects = (await pool(windowDays(window.from, window.to), (day) => listPartition(bucket, day))).flat()
+  const objects = (await pool(windowDays(window.from, window.to), (day) => listPartition(events.bucket, day))).flat()
   const listed = objects.reduce((sum, object) => sum + object.size, 0)
   if (objects.length > ADMIN_BUDGET.objects || listed > ADMIN_BUDGET.bytes) {
     return refuse(413, `the window holds ${objects.length} event objects of ${listed} bytes, over the query Worker's budget of ${ADMIN_BUDGET.objects} objects and ${ADMIN_BUDGET.bytes} bytes: choose a shorter window`)
   }
-  // Only the listed object is read, so the budget bounds every body.
-  const buffers = await pool(objects, async ({ key, etag }) => {
-    const object = await bucket.get(key, { onlyIf: { etagMatches: etag } })
-    if (!object) throw new Error(`event object ${key} vanished during the read`)
-    if (!('body' in object)) throw new Error(`event object ${key} changed during the read`)
-    return new Uint8Array(await object.arrayBuffer())
-  })
-  const milliseconds = Date.now() - started
+  const fetching = Date.now()
+  const reads = await pool(objects, (object) => read(events, object))
+  const querying = Date.now()
   const db = await engine()
-  const result: AdminAnalytics = {
-    window: { from: window.from.toISOString(), to: window.to.toISOString() },
-    ...analyticsOf(db, queries, window.from, window.to, buffers),
-    scanned: { objects: objects.length, bytes: listed, milliseconds },
-    heapBytes: db.memoryBytes,
+  const analytics = analyticsOf(db, queries, window.from, window.to, reads.map(({ bytes }) => bytes))
+  const scanned = {
+    objects: objects.length, cached: reads.filter(({ cached }) => cached).length, bytes: listed,
+    listMilliseconds: fetching - started, fetchMilliseconds: querying - fetching, queryMilliseconds: Date.now() - querying,
   }
-  return Response.json(result)
+  const result: AdminAnalytics = { window: { from: window.from.toISOString(), to: window.to.toISOString() }, ...analytics, scanned, heapBytes: db.memoryBytes }
+  return Response.json(result, { headers: { 'server-timing': `list;dur=${scanned.listMilliseconds}, fetch;dur=${scanned.fetchMilliseconds}, query;dur=${scanned.queryMilliseconds}` } })
 }

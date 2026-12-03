@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { computationDefinitions, computationPackages, type PackagedComputation } from './compute.ts'
-import { writeEdgeCompute } from './edge-compute.ts'
+import { ADMIN_SUBREQUESTS } from './edge-admin-queries.ts'
+import { placeQueries, writeEdgeCompute } from './edge-compute.ts'
 
 Deno.test('edge computations package private immutable Workers, static WASM and no database authority', async () => {
   const temporary = await Deno.makeTempDir({ prefix: 'edge-compute-' })
@@ -84,9 +85,12 @@ Deno.test('Admin shares the query Worker, which an app without computations depl
     assert.match(config.name, /^fixture-queries-[a-f0-9]{12}$/)
     assert.deepEqual(config.r2_buckets, [{ binding: 'EVENTS', bucket_name: 'fixture-events' }])
     assert.equal(config.workers_dev, false)
-    assert.deepEqual(JSON.parse(await Deno.readTextFile(`${temporary}/alone/compute/queries/admin.json`)), { columns: admin.columns, dedup: admin.dedup, funnels: admin.funnels })
+    assert.deepEqual(config.limits, { cpu_ms: 300000, subrequests: ADMIN_SUBREQUESTS })
+    assert.deepEqual(JSON.parse(await Deno.readTextFile(`${temporary}/alone/compute/queries/admin.json`)), admin)
     const worker = await Deno.readTextFile(`${temporary}/alone/compute/queries/worker.js`)
     assert.match(worker, /\/admin\/analytics/)
+    assert.match(worker, /locationHint:\w+\.EVENTS_LOCATION/)
+    assert.match(worker, /caches\.default/)
     assert.doesNotMatch(worker, /\/paged/)
     await Deno.mkdir(`${temporary}/app/.pronto`, { recursive: true })
     await Deno.writeTextFile(`${temporary}/app/program.js`, `export const reads=['source']; export const queries={source:'SELECT * FROM source'}; export const plan=()=>[]; export const finish=inputs=>({sink:inputs.source});`)
@@ -99,6 +103,26 @@ Deno.test('Admin shares the query Worker, which an app without computations depl
     assert.deepEqual(execution.services, [{ binding: 'QUERIES', service: shared.queries!.service }])
     assert.deepEqual(shared.compute!.deployments, ['compute/execution/wrangler.jsonc'])
     assert.deepEqual(await writeEdgeCompute(`${temporary}/none`, mecha, omnishell, [], 'fixture'), {})
+  } finally { await Deno.remove(temporary, { recursive: true }) }
+})
+
+// The Admin object read Snapcards' ENAM bucket from wherever its first
+// request created it, 364 objects for a week in 5.1 s; Worker placement
+// (`placement.region`, smart) moves only fetch handlers, never that object.
+Deno.test('publishing hints the Admin object to the events bucket\'s location', async () => {
+  const temporary = await Deno.makeTempDir({ prefix: 'edge-place-' })
+  try {
+    const config = `${temporary}/wrangler.jsonc`
+    const asked: string[][] = []
+    const reporting = (location: unknown) => (args: string[]) => { asked.push(args); return Promise.resolve(JSON.stringify({ name: 'fixture-events', location })) }
+    await Deno.writeTextFile(config, JSON.stringify({ name: 'fixture-queries-0', r2_buckets: [{ binding: 'EVENTS', bucket_name: 'fixture-events' }] }))
+    assert.equal(await placeQueries(config, reporting('ENAM')), 'enam')
+    assert.deepEqual(asked, [['r2', 'bucket', 'info', 'fixture-events', '--json']])
+    assert.deepEqual(JSON.parse(await Deno.readTextFile(config)).vars, { EVENTS_LOCATION: 'enam' })
+    await assert.rejects(placeQueries(config, reporting('(unknown)')), /reports the events bucket fixture-events at "\(unknown\)"/)
+    await Deno.writeTextFile(config, JSON.stringify({ name: 'fixture-queries-0' }))
+    assert.equal(await placeQueries(config, () => Promise.reject(new Error('no bucket to ask about'))), undefined)
+    assert.equal(JSON.parse(await Deno.readTextFile(config)).vars, undefined)
   } finally { await Deno.remove(temporary, { recursive: true }) }
 })
 

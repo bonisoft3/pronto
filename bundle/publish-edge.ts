@@ -29,6 +29,7 @@ import * as path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { SEED_TYPES } from './edge-blobs.ts'
+import { placeQueries } from './edge-compute.ts'
 import { releaseEvents } from './edge-events.ts'
 import { builtRelease, deployedRelease, holdIceServers, releasedIceServers, settledRelease } from './edge-ice.ts'
 import { migrateKeptDirectory, previousDeployment, rollbackRefusedMigration } from './publish-edge-state.ts'
@@ -330,6 +331,9 @@ try {
   try { compute = JSON.parse(await Deno.readTextFile(path.join(out, 'src/compute.json'))) }
   catch (error) { if (!(error instanceof Deno.errors.NotFound)) throw error }
   if (compute && !queries) throw new Error('computations require the query Worker (src/queries.json)')
+  // After releaseEvents, which creates the bucket the query Worker reads.
+  const placed = queries ? await placeQueries(path.join(out, queries.deployment), runWrangler) : undefined
+  if (placed) console.log(`publish-edge: the query Worker's Admin object is hinted to ${placed}, beside its events bucket`)
   // The query Worker first: the execution Worker and the app bind it.
   for (const companion of [...(queries ? [queries.deployment] : []), ...compute?.deployments ?? []]) {
     if (!/^compute\/(queries|execution|reader)\/wrangler\.jsonc$/.test(companion)) throw new Error(`invalid computation deployment: ${companion}`)

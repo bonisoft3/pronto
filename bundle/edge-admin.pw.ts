@@ -28,12 +28,12 @@ function answer(window: { from: string; to: string }, fault: Fault) {
   if (fault === 'busy') {
     return { window, totals: { pageviews: 9000, visitors: 400, events: 9500 }, timeline: DAYS(window).map((day, i) => ({ day, pageviews: 50 + i })),
       pages: Array.from({ length: 20 }, (_, i) => ({ path: `/articles/${i}`, pageviews: 200 - i, visitors: 100 - i })), pagesTotal: 345,
-      funnels: { signup: SIGNUP }, scanned: { objects: 900, bytes: 4096, milliseconds: 3 }, heapBytes: 1 }
+      funnels: { signup: SIGNUP }, scanned: { objects: 900, cached: 0, bytes: 4096, listMilliseconds: 1, fetchMilliseconds: 2, queryMilliseconds: 3 }, heapBytes: 1 }
   }
   return fault === 'empty'
-    ? { window, totals: { pageviews: 0, visitors: 0, events: 0 }, timeline: [], pages: [], pagesTotal: 0, funnels: { signup: { columns: SIGNUP.columns, rows: SIGNUP.rows.map(row => [...row.slice(0, 3), 0]) } }, scanned: { objects: 0, bytes: 0, milliseconds: 0 }, heapBytes: 1 }
+    ? { window, totals: { pageviews: 0, visitors: 0, events: 0 }, timeline: [], pages: [], pagesTotal: 0, funnels: { signup: { columns: SIGNUP.columns, rows: SIGNUP.rows.map(row => [...row.slice(0, 3), 0]) } }, scanned: { objects: 0, cached: 0, bytes: 0, listMilliseconds: 0, fetchMilliseconds: 0, queryMilliseconds: 0 }, heapBytes: 1 }
     : { window, totals: { pageviews: 2, visitors: 1, events: 5 }, timeline: [{ day, pageviews: 2 }], pages: [{ path: '/', pageviews: 2, visitors: 1 }], pagesTotal: 1,
-      funnels: { signup: fault === 'chart' ? { columns: SIGNUP.columns, rows: [[1, '1. page:/', 'page:/', 1], [2, '2. broken', 'broken', -1]] } : SIGNUP }, scanned: { objects: 1, bytes: 2048, milliseconds: 3 }, heapBytes: 1 }
+      funnels: { signup: fault === 'chart' ? { columns: SIGNUP.columns, rows: [[1, '1. page:/', 'page:/', 1], [2, '2. broken', 'broken', -1]] } : SIGNUP }, scanned: { objects: 1, cached: 1, bytes: 2048, listMilliseconds: 40, fetchMilliseconds: 1250, queryMilliseconds: 600 }, heapBytes: 1 }
 }
 
 it('Admin draws server results under a CSP with no engine, and distinguishes refusals, revocation and empty data', async () => {
@@ -126,7 +126,7 @@ it('Admin draws server results under a CSP with no engine, and distinguishes ref
       assertEquals(await page.locator('#conversion-days tbody tr').count(), CONVERSIONS.length)
       assertStringIncludes(await page.locator('#totals').innerText(), '2\t1\t5')
       assertEquals(await page.locator('#funnels tbody tr').evaluateAll(rows => rows.map(row => [...row.querySelectorAll('td')].map(cell => cell.textContent))), SIGNUP.rows.map(row => row.map(String)))
-      assertStringIncludes(await page.locator('#measurement').innerText(), '1 files · 0.00 MiB read on the server')
+      assertStringIncludes(await page.locator('#measurement').innerText(), '1 files (1 cached) · 0.00 MiB read on the server · list 0.04 s · fetch 1.25 s · query, transfer and drawing ')
       assertEquals(await page.locator('iframe.chart').count(), 3)
       assertEquals(await page.locator('iframe.chart').first().getAttribute('sandbox'), 'allow-scripts')
       const chart = page.frameLocator('#timeline iframe')

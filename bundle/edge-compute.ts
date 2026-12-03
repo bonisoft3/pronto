@@ -2,7 +2,7 @@ import * as path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { computationDefinitions, computationMachine, type PackagedComputation } from './compute.ts'
 import { PRONTO_RUNTIME_CLOUDFLARE_WORKER_COMPATIBILITY_DATE } from './cloudflare-runtime.ts'
-import type { AdminQueries } from './edge-admin-queries.ts'
+import { ADMIN_SUBREQUESTS, type AdminQueries } from './edge-admin-queries.ts'
 
 const digest = async (bytes: Uint8Array<ArrayBuffer>) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('')
 const textDigest = (text: string) => digest(new TextEncoder().encode(text))
@@ -41,7 +41,7 @@ export async function writeEdgeCompute(out: string, mecha: string, omnishell: st
   const runtime = path.join(mecha, 'services/compute')
   const computed = programs.length ? await writeExecution(out, mecha, omnishell, programs, engine.fingerprint, directory, executionDirectory, edge, runtime) : undefined
   if (computed) await Deno.writeTextFile(path.join(queryDirectory, 'programs.json'), JSON.stringify(computed.queryPrograms))
-  if (admin) await Deno.writeTextFile(path.join(queryDirectory, 'admin.json'), JSON.stringify({ columns: admin.columns, dedup: admin.dedup, funnels: admin.funnels }))
+  if (admin) await Deno.writeTextFile(path.join(queryDirectory, 'admin.json'), JSON.stringify({ bucket: admin.bucket, columns: admin.columns, dedup: admin.dedup, funnels: admin.funnels }))
   await Deno.writeTextFile(path.join(queryDirectory, 'entry.ts'), queryEntry(queryDirectory, edge, !!computed, !!admin))
   const workers = computed ? [queryDirectory, executionDirectory] : [queryDirectory]
   for (const dir of workers) {
@@ -57,7 +57,7 @@ export async function writeEdgeCompute(out: string, mecha: string, omnishell: st
     ...common,
     durable_objects: { bindings: [{ name: 'QUERIES', class_name: 'Queries' }] },
     migrations: [{ tag: 'v1', new_sqlite_classes: ['Queries'] }],
-    ...(admin ? { r2_buckets: [{ binding: 'EVENTS', bucket_name: admin.bucket }] } : {}),
+    ...(admin ? { r2_buckets: [{ binding: 'EVENTS', bucket_name: admin.bucket }], limits: { ...common.limits, subrequests: ADMIN_SUBREQUESTS } } : {}),
   }
   const computeConfig = {
     ...common,
@@ -88,6 +88,24 @@ export async function writeEdgeCompute(out: string, mecha: string, omnishell: st
   return { queries, compute }
 }
 
+/** R2's location hints, each also a Durable Object's. */
+const BUCKET_LOCATIONS = ['wnam', 'enam', 'weur', 'eeur', 'apac', 'oc']
+
+/** Hints the query Worker's Admin object, which reads the events bucket, to
+ * the bucket's location as wrangler reports it: Worker placement moves only
+ * fetch handlers, and an object stays where its first `get()` creates it.
+ * Answers the hint, or nothing for a query Worker without Admin. */
+export async function placeQueries(config: string, wrangler: (args: string[]) => Promise<string>): Promise<string | undefined> {
+  const settings = JSON.parse(await Deno.readTextFile(config)) as { r2_buckets?: { binding: string; bucket_name: string }[]; vars?: Record<string, string> }
+  const bucket = settings.r2_buckets?.find(b => b.binding === 'EVENTS')?.bucket_name
+  if (!bucket) return undefined
+  const { location } = JSON.parse(await wrangler(['r2', 'bucket', 'info', bucket, '--json'])) as { location?: unknown }
+  const hint = typeof location === 'string' ? location.toLowerCase() : ''
+  if (!BUCKET_LOCATIONS.includes(hint)) throw new Error(`wrangler reports the events bucket ${bucket} at ${JSON.stringify(location)}, none of R2's locations (${BUCKET_LOCATIONS.join(', ')})`)
+  await Deno.writeTextFile(config, JSON.stringify({ ...settings, vars: { ...settings.vars, EVENTS_LOCATION: hint } }, null, 2))
+  return hint
+}
+
 /** /execute and /paged for computations and /admin/analytics for Admin, each
  * on its own object; Admin's queries run one at a time. */
 function queryEntry(queryDirectory: string, edge: string, computations: boolean, admin: boolean) {
@@ -104,7 +122,7 @@ function queryEntry(queryDirectory: string, edge: string, computations: boolean,
     ] : [],
   ]
   const adminRoute = `    if(path==='/admin/analytics'){
-      const run=()=>adminAnalytics(request,this.env.EVENTS,()=>this.admin??=this.ctx.blockConcurrencyWhile(()=>createDuckDB({readable:ADMIN_READABLE,memoryLimit:ADMIN_MEMORY})),adminQueries);
+      const run=()=>adminAnalytics(request,{bucket:this.env.EVENTS,name:adminQueries.bucket,cache:caches.default},()=>this.admin??=this.ctx.blockConcurrencyWhile(()=>createDuckDB({readable:ADMIN_READABLE,memoryLimit:ADMIN_MEMORY})),adminQueries);
       const result=this.pending.then(run,run);this.pending=result.then(()=>undefined,()=>undefined);
       try { return await result; } catch(error) { return new Response(error instanceof Error ? error.message : String(error),{status:500}); }
     }
@@ -142,7 +160,11 @@ ${admin ? adminRoute : ''}${computations ? computationRoutes : '    return new R
 }
 export default {fetch(request,env){
   const url=new URL(request.url);
-${admin ? "  if(url.pathname==='/admin/analytics')return env.QUERIES.get(env.QUERIES.idFromName('admin')).fetch(request);\n" : ''}${computations ? computationObjects : '  return new Response(null,{status:404});\n'}}};
+${admin ? `  if(url.pathname==='/admin/analytics'){
+    if(!env.EVENTS_LOCATION)throw new Error('the query Worker has no EVENTS_LOCATION: publish it with publish-edge.ts, which places it');
+    return env.QUERIES.get(env.QUERIES.idFromName('admin'),{locationHint:env.EVENTS_LOCATION}).fetch(request);
+  }
+` : ''}${computations ? computationObjects : '  return new Response(null,{status:404});\n'}}};
 `
 }
 

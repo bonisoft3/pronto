@@ -83,5 +83,10 @@ export async function showAnalytics(days, onReady) {
   for (const { name, target, stages } of funnelEntries) {
     if (stages.some(row => Number(row.entrants) > 0)) await chart(target, `${name} funnel entrants`, 'bars', stages.map(row => String(row.stage)), stages.map(row => Number(row.entrants)));
   }
-  document.getElementById('measurement').textContent = `${result.scanned.objects} files · ${(result.scanned.bytes / 1048576).toFixed(2)} MiB read on the server · ${((performance.now() - started) / 1000).toFixed(2)} seconds. Counts deduplicate deliveries within these storage partitions.`;
+  const { objects, cached, bytes, listMilliseconds, fetchMilliseconds } = result.scanned;
+  const total = performance.now() - started;
+  const seconds = milliseconds => (milliseconds / 1000).toFixed(2);
+  // A deployed Worker's clock stands still while the engine computes, so the
+  // query's time is what the server's I/O leaves of the whole.
+  document.getElementById('measurement').textContent = `${objects} files (${cached} cached) · ${(bytes / 1048576).toFixed(2)} MiB read on the server · list ${seconds(listMilliseconds)} s · fetch ${seconds(fetchMilliseconds)} s · query, transfer and drawing ${seconds(total - listMilliseconds - fetchMilliseconds)} s · ${seconds(total)} seconds in all. Counts deduplicate deliveries within these storage partitions.`;
 }
