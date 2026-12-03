@@ -135,9 +135,13 @@ Each object is read only while its etag is the listing's (R2's
 `onlyIf: {etagMatches}`), so a replaced object fails the request before its
 body is read, as a vanished one does.
 
-The answer is `{window, totals, timeline, pages, funnels: {<name>: {columns,
-rows}}, scanned: {objects, bytes, milliseconds}, heapBytes}`; `milliseconds`
-is the listing and reading. Over a fixture of 630 objects (1.0 MB) across
+The answer is `{window, totals, timeline, pages, pagesTotal, funnels:
+{<name>: {columns, rows}}, scanned: {objects, bytes, milliseconds},
+heapBytes}`; `milliseconds` is the listing and reading. Every list in it is
+bounded whatever the traffic: `timeline` by the window's days, `funnels` by
+the declared funnels and their stages, and `pages` by its SQL's `LIMIT` to
+the 20 most viewed (ties by path), with `pagesTotal` the window's distinct
+pages. Over a fixture of 630 objects (1.0 MB) across
 seven days, local `workerd` answered in 1.2 s cold and 0.67 s warm, with a
 35 MB engine heap, and its rows equal native DuckDB's on the same files
 ([[../bundle/edge-admin-queries.integration.test.ts]]).
@@ -151,12 +155,19 @@ server read and the request's elapsed time. Empty results, refusals, denied
 access and query failures have distinct states; a failed refresh hides the
 previous results.
 
+No table grows with the data: pages show the answer's top 20, noting "Top 20
+of N pages" when there are more; the timeline table shows the 14 most recent
+days, noting "+N earlier days in the chart", whose chart keeps the whole
+window; conversions by day show only days with conversions and the 30 most
+recent rows, noting "+N more rows". Conversion totals are bounded by the
+declared conversions, destinations and outcomes.
+
 
 ## Charts and customization
 
-The generated page adds interactive daily pageviews, the ten most-viewed
-pages, and declared funnel entrants using pinned Plotly.js 4.3.1 (MIT).
-Exact values remain in tables. Each chart runs in an iframe with only
+The generated page adds interactive daily pageviews, the top pages, and
+declared funnel entrants using pinned Plotly.js 4.3.1 (MIT). Exact values
+remain in the bounded tables. Each chart runs in an iframe with only
 `allow-scripts`, enforced by an HTTP sandbox policy even when opened directly.
 The bundled script is embedded with a CSP hash, so opaque-origin frames work
 in Chromium and WebKit without granting same-origin access. Each chart

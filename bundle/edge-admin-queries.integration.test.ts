@@ -38,13 +38,15 @@ const TO = '2026-11-30T18:00:00.000Z'
  * it; every sixth page view is delivered twice, 400 s apart, so the copies
  * land in different files; every eleventh visitor's events arrive 30 hours
  * late, in a later partition or after the window's end; every seventh signs
- * up after the funnel's hour. */
+ * up after the funnel's hour. Every third reads one of 400 articles, each
+ * read two or three times, so the top pages end inside a tie. */
 const FIXTURE = (dir: string) => `
 SET TimeZone='UTC';
 CREATE TABLE visitors AS SELECT v, TIMESTAMPTZ '${FROM}' - INTERVAL 1 HOUR + to_seconds(((v * 487) % (7 * 86400 + 3600))::BIGINT) AS start FROM range(3000) t(v);
 CREATE TABLE steps AS
   SELECT v, 'page' AS type, '/' AS name, '{"path":"/"}' AS properties, start AS moment, 0 AS step FROM visitors
   UNION ALL SELECT v, 'page', '/kids', '{"path":"/kids"}', start + INTERVAL 30 SECOND, 1 FROM visitors WHERE v % 9 = 0
+  UNION ALL SELECT v, 'page', '/articles/' || (v % 400), '{"path":"/articles/' || (v % 400) || '"}', start + INTERVAL 90 SECOND, 4 FROM visitors WHERE v % 3 = 1
   UNION ALL SELECT v, 'track', 'cards.open', CASE WHEN v % 3 = 0 THEN '{"deck":"other"}' ELSE '{"deck":"starter"}' END, start + INTERVAL 60 SECOND, 2 FROM visitors WHERE v % 4 <> 3
   UNION ALL SELECT v, 'track', 'intent.signup', '{}', start + CASE WHEN v % 7 = 0 THEN INTERVAL 2 HOUR ELSE INTERVAL 120 SECOND END, 3 FROM visitors WHERE v % 5 IN (0, 1, 2);
 CREATE TABLE deliveries AS
@@ -150,7 +152,12 @@ Deno.test('the query Worker answers Admin over 600 Parquet objects as native Duc
     assert.deepEqual(answer.window, { from: FROM, to: TO })
     assert.deepEqual(answer.totals, expected.totals[0])
     assert.deepEqual(answer.timeline, expected.timeline)
-    assert.deepEqual(answer.pages, expected.pages)
+    // Native DuckDB's every page, of which the Worker answers the top rows.
+    assert.ok(expected.pages.length > 300, `${expected.pages.length} pages`)
+    assert.equal(expected.pages[19].pageviews, expected.pages[20].pageviews, 'the top rows end inside a tie')
+    assert.equal(answer.pages.length, 20)
+    assert.deepEqual(answer.pages, expected.pages.slice(0, 20))
+    assert.equal(answer.pagesTotal, expected.pages.length)
     assert.deepEqual(answer.funnels.signup.columns, Object.keys(expected.funnel[0]))
     assert.deepEqual(answer.funnels.signup.rows, expected.funnel.map((row: Record<string, unknown>) => Object.values(row)))
     assert.ok(answer.heapBytes < 128 * 1024 * 1024, `engine heap ${answer.heapBytes}`)

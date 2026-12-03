@@ -7,6 +7,8 @@
 export const ADMIN_READABLE = '/reads/'
 export const ADMIN_MEMORY = '64MB'
 export const ADMIN_MAX_DAYS = 90
+/** Pages answered: the most viewed, so the response never grows with the paths seen. */
+export const ADMIN_TOP_PAGES = 20
 /** Registered buffers are copied into the engine's WASM memory, beside its
  * 64 MB limit, inside a 128 MB isolate; R2 calls count toward the 10,000
  * subrequests of one invocation. */
@@ -36,6 +38,7 @@ export type AdminAnalytics = {
   totals: { pageviews: number; visitors: number; events: number }
   timeline: { day: string; pageviews: number }[]
   pages: { path: string; pageviews: number; visitors: number }[]
+  pagesTotal: number
   funnels: Record<string, Rows>
   scanned: { objects: number; bytes: number; milliseconds: number }
   heapBytes: number
@@ -129,10 +132,12 @@ export function analyticsOf(db: AdminEngine, queries: AdminQueries, from: Date, 
       for (const file of files) db.dropFile(file)
     }
     const [totals] = records(rows(connection, "SELECT count(*) FILTER (WHERE type='page') AS pageviews, count(DISTINCT anonymous_id) AS visitors, count(*) AS events FROM events_dedup"))
+    const [{ pagesTotal }] = records(rows(connection, "SELECT count(DISTINCT coalesce(properties->>'path', name)) AS \"pagesTotal\" FROM events_dedup WHERE type='page'"))
     return {
       totals: totals as AdminAnalytics['totals'],
       timeline: records(rows(connection, `SELECT strftime("at", '%Y-%m-%d') AS day, count(*) AS pageviews FROM events_dedup WHERE type='page' GROUP BY day ORDER BY day`)) as AdminAnalytics['timeline'],
-      pages: records(rows(connection, "SELECT coalesce(properties->>'path', name) AS path, count(*) AS pageviews, count(DISTINCT anonymous_id) AS visitors FROM events_dedup WHERE type='page' GROUP BY path ORDER BY pageviews DESC, path")) as AdminAnalytics['pages'],
+      pages: records(rows(connection, `SELECT coalesce(properties->>'path', name) AS path, count(*) AS pageviews, count(DISTINCT anonymous_id) AS visitors FROM events_dedup WHERE type='page' GROUP BY path ORDER BY pageviews DESC, path LIMIT ${ADMIN_TOP_PAGES}`)) as AdminAnalytics['pages'],
+      pagesTotal: pagesTotal as number,
       funnels: Object.fromEntries(Object.entries(queries.funnels).map(([name, sql]) => [name, rows(connection, sql)])),
     }
   } finally { connection.close() }

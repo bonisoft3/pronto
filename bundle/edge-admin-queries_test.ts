@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { EVENTS_COLUMNS } from '../../../libraries/mecha/services/lake/event.ts'
-import { ADMIN_BUDGET, adminAnalytics, adminWindow, eventProjection, type EventsBucket, windowDays } from './edge-admin-queries.ts'
+import { ADMIN_BUDGET, ADMIN_TOP_PAGES, adminAnalytics, type AdminEngine, adminWindow, analyticsOf, eventProjection, type EventsBucket, windowDays } from './edge-admin-queries.ts'
 
 const queries = { columns: EVENTS_COLUMNS, dedup: 'SELECT * FROM lake.events', funnels: {} }
 const unused = () => Promise.reject(new Error('the engine must not start'))
@@ -72,4 +72,34 @@ Deno.test('listing follows cursors and fails loudly on a foreign key, a vanished
   const invalid = await adminAnalytics(post({ from: one.from }), foreign, unused, queries)
   assert.equal(invalid.status, 400)
   await invalid.body?.cancel()
+})
+
+Deno.test('pages are the top rows by pageviews, limited in the SQL, beside the count of every page', () => {
+  // Every distinct path once reached the response and the page's table,
+  // growing with traffic: the engine itself stops at the top rows.
+  const asked: string[] = []
+  const table = (columns: string[], rows: unknown[][]) => ({
+    schema: { fields: columns.map((name) => ({ name })) },
+    toArray: () => rows.map((row) => ({ toJSON: () => Object.fromEntries(columns.map((name, i) => [name, row[i]])) })),
+  })
+  const engine: AdminEngine = {
+    registerFileBuffer() {},
+    dropFile() {},
+    memoryBytes: 0,
+    connect: () => ({
+      close() {},
+      query(sql) {
+        asked.push(sql)
+        if (sql.includes('AS "pagesTotal"')) return table(['pagesTotal'], [[345n]])
+        if (sql.includes('AS path')) return table(['path', 'pageviews', 'visitors'], [['/', 9n, 3n]])
+        if (sql.includes('AS events')) return table(['pageviews', 'visitors', 'events'], [[9n, 3n, 9n]])
+        return table([], [])
+      },
+    }),
+  }
+  const result = analyticsOf(engine, queries, new Date(window.from), new Date(window.to), [])
+  assert.equal(ADMIN_TOP_PAGES, 20)
+  assert.match(asked.find((sql) => sql.includes('AS path'))!, /ORDER BY pageviews DESC, path LIMIT 20$/)
+  assert.deepEqual(result.pages, [{ path: '/', pageviews: 9, visitors: 3 }])
+  assert.equal(result.pagesTotal, 345)
 })

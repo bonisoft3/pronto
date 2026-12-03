@@ -19,11 +19,20 @@ function assetHeaders(rules: string, pathname: string, mime: string): Headers {
 // The query Worker's answer (edge-admin-queries.integration.test.ts holds its
 // numbers to native DuckDB); the page only draws it.
 const SIGNUP = { columns: ['step', 'stage', 'event', 'entrants'], rows: [[1, '1. page:/', 'page:/', 1], [2, '2. cards.open', 'cards.open', 1], [3, '3. intent.signup', 'intent.signup', 1]] }
-function answer(window: { from: string; to: string }, fault: 'empty' | 'chart' | null) {
+type Fault = 'empty' | 'chart' | 'busy' | null
+const DAYS = (window: { from: string; to: string }) =>
+  Array.from({ length: Math.floor((Date.parse(window.to) - Date.parse(window.from)) / 86400000) + 1 }, (_, i) => new Date(Date.parse(window.from) + i * 86400000).toISOString().slice(0, 10))
+function answer(window: { from: string; to: string }, fault: Fault) {
   const day = window.to.slice(0, 10)
+  // A window whose every day has pageviews, over the query Worker's top 20 of 345 pages.
+  if (fault === 'busy') {
+    return { window, totals: { pageviews: 9000, visitors: 400, events: 9500 }, timeline: DAYS(window).map((day, i) => ({ day, pageviews: 50 + i })),
+      pages: Array.from({ length: 20 }, (_, i) => ({ path: `/articles/${i}`, pageviews: 200 - i, visitors: 100 - i })), pagesTotal: 345,
+      funnels: { signup: SIGNUP }, scanned: { objects: 900, bytes: 4096, milliseconds: 3 }, heapBytes: 1 }
+  }
   return fault === 'empty'
-    ? { window, totals: { pageviews: 0, visitors: 0, events: 0 }, timeline: [], pages: [], funnels: { signup: { columns: SIGNUP.columns, rows: SIGNUP.rows.map(row => [...row.slice(0, 3), 0]) } }, scanned: { objects: 0, bytes: 0, milliseconds: 0 }, heapBytes: 1 }
-    : { window, totals: { pageviews: 2, visitors: 1, events: 5 }, timeline: [{ day, pageviews: 2 }], pages: [{ path: '/', pageviews: 2, visitors: 1 }],
+    ? { window, totals: { pageviews: 0, visitors: 0, events: 0 }, timeline: [], pages: [], pagesTotal: 0, funnels: { signup: { columns: SIGNUP.columns, rows: SIGNUP.rows.map(row => [...row.slice(0, 3), 0]) } }, scanned: { objects: 0, bytes: 0, milliseconds: 0 }, heapBytes: 1 }
+    : { window, totals: { pageviews: 2, visitors: 1, events: 5 }, timeline: [{ day, pageviews: 2 }], pages: [{ path: '/', pageviews: 2, visitors: 1 }], pagesTotal: 1,
       funnels: { signup: fault === 'chart' ? { columns: SIGNUP.columns, rows: [[1, '1. page:/', 'page:/', 1], [2, '2. broken', 'broken', -1]] } : SIGNUP }, scanned: { objects: 1, bytes: 2048, milliseconds: 3 }, heapBytes: 1 }
 }
 
@@ -35,7 +44,7 @@ it('Admin draws server results under a CSP with no engine, and distinguishes ref
     const headerRules = await Deno.readTextFile(`${dir}/public/_headers`)
     for await (const file of Deno.readDir(`${dir}/public/admin`)) assertEquals(/duckdb|\.wasm|queries\.json/.test(file.name), false, file.name)
     let access: 'guest' | 'denied' | 'operator' = 'operator'
-    let fault: 'empty' | 'chart' | null = null
+    let fault: Fault = null
     let budgetDays = 31
     const asked: { from: string, to: string }[] = []
     const route = adminAnalyticsRoute({
@@ -57,6 +66,11 @@ it('Admin draws server results under a CSP with no engine, and distinguishes ref
       { day: '2026-12-02', name: 'deck_created', destination: 'google', status: 'skipped:consent', count: 3 },
       { day: '2026-12-02', name: 'print_paid', destination: 'meta', status: 'failed', count: 1 },
     ]
+    // Two outcomes on each of the window's days: 180 rows over 90 days.
+    const BUSY_CONVERSIONS = (window: { from: string; to: string }) => DAYS({ from: `${window.from}T00:00:00.000Z`, to: `${window.to}T00:00:00.000Z` }).flatMap(day => [
+      { day, name: 'deck_created', destination: 'google', status: 'sent', count: 4 },
+      { day, name: 'deck_created', destination: 'meta', status: 'skipped:consent', count: 1 },
+    ])
     const conversionsAsked: { from: string, to: string }[] = []
     server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, async req => {
       const url = new URL(req.url)
@@ -64,7 +78,7 @@ it('Admin draws server results under a CSP with no engine, and distinguishes ref
       if (url.pathname === '/auth/admin/conversions') {
         const window = await req.json()
         conversionsAsked.push(window)
-        return Response.json({ ...window, rows: fault === 'empty' ? [] : CONVERSIONS })
+        return Response.json({ ...window, rows: fault === 'empty' ? [] : fault === 'busy' ? BUSY_CONVERSIONS(window) : CONVERSIONS })
       }
       if (url.pathname === '/auth/oidc') return Response.json({ providers: ['google', 'email'], credential: { google: 'client.apps.googleusercontent.com' } })
       const file = url.pathname === '/admin' ? '/admin/index.html' : url.pathname === '/admin/chart' ? '/admin/chart.html' : url.pathname
@@ -223,6 +237,44 @@ it('Admin draws server results under a CSP with no engine, and distinguishes ref
       for (const h of headerHeights) assertEquals(h > 0 && h < 48, true, `expected single-line funnel header, got height ${h}`)
       assertEquals(errors, [])
     }, { viewport: { width: 390, height: 844 } })
+    // Production's 90 days drew a table row per page ever viewed, per day and
+    // per day's conversion outcome: every table stops at a fixed count, and
+    // says what it left to the chart or out.
+    fault = 'busy'
+    budgetDays = 90
+    await withPage(async page => {
+      const errors: string[] = []
+      page.on('pageerror', error => errors.push(error.message))
+      await page.context().addCookies([{ name: 'session', value: 'fixture', url: origin }])
+      await page.goto(`${origin}/admin`)
+      await page.waitForFunction(() => document.querySelector('#status')!.textContent === 'Analytics ready.', undefined, { timeout: 60000 })
+      assertEquals(await page.locator('#timeline tbody tr').count(), 7)
+      assertEquals(await page.locator('#conversion-days tbody tr').count(), 14)
+      assertEquals(await page.locator('#timeline .note, #conversion-days .note').count(), 0)
+      await page.locator('#window').selectOption('90')
+      await page.getByText('Analytics ready.', { exact: true }).waitFor()
+      const days = DAYS(asked.at(-1)!)
+      assertEquals(days.length, 90)
+      const cells = (selector: string) => page.locator(`${selector} tbody tr`).evaluateAll(rows => rows.map(row => [...row.querySelectorAll('td')].map(cell => cell.textContent)))
+      assertEquals((await cells('#timeline')).map(row => row[0]), days.slice(-14))
+      assertEquals(await page.locator('#timeline .note').innerText(), '+76 earlier days in the chart')
+      const timeline = page.frameLocator('#timeline iframe')
+      await timeline.locator('.scatterlayer .point').first().waitFor()
+      assertEquals(await timeline.locator('.scatterlayer .point').count(), 90)
+      assertEquals(await page.locator('#pages tbody tr').count(), 20)
+      assertEquals(await page.locator('#pages .note').innerText(), 'Top 20 of 345 pages')
+      await page.locator('#pages iframe').scrollIntoViewIfNeeded()
+      const pages = page.frameLocator('#pages iframe')
+      await pages.locator('.barlayer .point').first().waitFor()
+      assertEquals(await pages.locator('.barlayer .point').count(), 20)
+      const conversionDays = await cells('#conversion-days')
+      assertEquals(conversionDays.length, 30)
+      assertEquals(conversionDays[0][0], days[75])
+      assertEquals(conversionDays.at(-1)![0], days[89])
+      assertEquals(await page.locator('#conversion-days .note').innerText(), '+150 more rows')
+      assertEquals(await cells('#conversion-totals'), [['deck_created', 'google', 'sent', '360'], ['deck_created', 'meta', 'skipped:consent', '90']])
+      assertEquals(errors, [])
+    })
   } finally {
     if (server) await server.shutdown()
     await Deno.remove(dir, { recursive: true })
