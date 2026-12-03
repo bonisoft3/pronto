@@ -11,8 +11,9 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { admitsReaderImages, verifyHttp, type EdgeHints, type EdgeRoute } from "./http-sweep.ts";
 import { verifyBrowser } from "./browser-sweep.ts";
-import { expandString } from "@bonisoft3/mecha/services/airlock/expand.ts";
 import { dispatcherSecrets, type ReachedDeployment, type References, requireSecrets, wranglerSecretNames } from "./secrets.ts";
+
+type ExpandString = (s: string, env: Record<string, string | undefined>, at?: string) => string;
 
 function parseArgs(args: string[]) {
   const flags: Record<string, string> = {};
@@ -111,15 +112,22 @@ async function resolveTargetUrl(
   // A deployment's domain may reference the environment (its config.json
   // section's, pronto's #Expandable), expanded as its runtime expands the rest
   // and only where it is read: a release-only variable is absent at verify.
-  const defaultDomain = () => {
-    const domain = expandString(flags["default-domain"], Deno.env.toObject(), "--default-domain");
+  const defaultDomain = async () => {
+    const raw = flags["default-domain"];
+    let domain = raw;
+    if (raw.includes("$")) {
+      const { expandString } = await import(pathToFileURL(path.join(mechaRoot(flags), "services/airlock/expand.ts")).href) as {
+        expandString: ExpandString;
+      };
+      domain = expandString(raw, Deno.env.toObject(), "--default-domain");
+    }
     if (!/^(https?:\/\/)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:\d+)?$/.test(domain)) {
       throw new Error(`--default-domain ${JSON.stringify(domain)} is no host name`);
     }
     return domain;
   };
   // A literal domain empty or malformed is refused even where it is not read.
-  if ("default-domain" in flags && !flags["default-domain"].includes("$")) defaultDomain();
+  if ("default-domain" in flags && !flags["default-domain"].includes("$")) await defaultDomain();
   // 1. Explicit --target flag
   if (flags.target) {
     return flags.target;
@@ -140,7 +148,7 @@ async function resolveTargetUrl(
   // 4. --default-domain: the verb's `--domain`, else the app's meta.domain
   // (distribution/config.cue's #DeploymentFlag)
   if ("default-domain" in flags) {
-    const domain = defaultDomain();
+    const domain = await defaultDomain();
     return domain.startsWith("http://") || domain.startsWith("https://")
       ? domain
       : `https://${domain}`;

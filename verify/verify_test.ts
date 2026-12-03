@@ -59,11 +59,13 @@ Deno.test("verify CLI fails when shell metadata is missing for container platfor
 // Codex on stage 5: a deployment's domain referencing the environment
 // reached verify as written and was refused as no host name.
 Deno.test("verify expands the domain a deployment references from its environment", async () => {
+  const mecha = new URL("../../../libraries/mecha", import.meta.url).pathname;
   const tempDir = await Deno.makeTempDir();
   try {
-    await assertRejects(() => main([tempDir, "--platform=k8s", "--default-domain=${VERIFY_HOST}"]), Error, "VERIFY_HOST is not set (--default-domain)");
+    await assertRejects(() => main([tempDir, "--platform=k8s", "--default-domain=${VERIFY_HOST}"]), Error, "--mecha names");
+    await assertRejects(() => main([tempDir, "--platform=k8s", `--mecha=${mecha}`, "--default-domain=${VERIFY_HOST}"]), Error, "VERIFY_HOST is not set (--default-domain)");
     Deno.env.set("VERIFY_HOST", "shop.example");
-    await assertRejects(() => main([tempDir, "--platform=k8s", "--default-domain=${VERIFY_HOST}"]), Error, "Missing shell metadata");
+    await assertRejects(() => main([tempDir, "--platform=k8s", `--mecha=${mecha}`, "--default-domain=${VERIFY_HOST}"]), Error, "Missing shell metadata");
     Deno.env.delete("VERIFY_HOST");
     // Final review: the domain was expanded before --target was read, so a
     // domain referencing a release-only (SOPS) variable failed the verify CD

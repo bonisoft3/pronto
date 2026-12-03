@@ -1814,26 +1814,66 @@ import (
 								#"RUN nu -c 'let f = "/.bayt/process-compose.yaml"; open $f | upsert processes.compute.depends_on.risingwave {condition: "process_healthy"} | upsert processes.compute.availability.exit_on_end true | if ("transform" in $in.processes) { update processes.transform.entrypoint {|p| $p.processes.transform.entrypoint | each {|a| $a | str replace " ($$cdir | path join '\''events.yaml'\'')" "" } } } else { $in } | to yaml | save -f $f'"#
 							},
 							// Point base processes at PRONTO_* DB variables so external PGHOST
-							// rewires them without merging across process-compose -f files.
-							#"RUN nu -c 'let f = "/.bayt/process-compose.yaml"; let doc = (open $f); let procs = ($doc.processes | items {|k, v| let e = ($v | get -o environment); let next = (if $e == null { $v } else if $k in ["auth" "migrate" "conduit" "compute" "airlock" "rclone-s3"] { $v | upsert environment ($e | where {|x| not ($x | str starts-with "DATABASE_URL=") } | append "DATABASE_URL=${PRONTO_ADMIN_DB_URL}") } else if $k == "electric" { $v | upsert environment ($e | where {|x| not (($x | str starts-with "ADMIN_DATABASE_URL=") or ($x | str starts-with "DATABASE_URL=")) } | append ["ADMIN_DATABASE_URL=${PRONTO_ADMIN_DB_URL}" "DATABASE_URL=${PRONTO_ELECTRIC_DB_URL}"]) } else if $k == "crud" { $v | upsert environment ($e | where {|x| not ($x | str starts-with "PGRST_DB_URI=") } | append "PGRST_DB_URI=${PRONTO_CRUD_DB_URI}") } else if $k in ["timer-check" "airlock-upgrade"] { $v | upsert environment ($e | where {|x| not (($x | str starts-with "PGHOST=") or ($x | str starts-with "PGPORT=") or ($x | str starts-with "PGDATABASE=") or ($x | str starts-with "PGUSER=") or ($x | str starts-with "PGPASSWORD=")) } | append ["PGHOST=${PRONTO_PGHOST}" "PGPORT=${PRONTO_PGPORT}" "PGDATABASE=${POSTGRES_DB}" "PGUSER=${POSTGRES_USER}" "PGPASSWORD=${POSTGRES_PASSWORD}"]) } else { $v }); {key: $k, val: $next} } | reduce -f {} {|it, acc| $acc | insert $it.key $it.val }); $doc | upsert processes $procs | to yaml | save -f $f'"#,
+							// rewires them without merging across process-compose -f files, and drop
+							// base airlock-mesh dependencies so process-compose's map-merge across
+							// -f files leaves only the overlay's docker-targeted bridge containers
+							// (never dev-only simulators such as providers).
+							#"RUN nu -c 'let f = "/.bayt/process-compose.yaml"; let doc = (open $f); let procs = ($doc.processes | items {|k, v| let e = ($v | get -o environment); let next = (if $e == null { $v } else if $k in ["auth" "migrate" "conduit" "compute" "airlock" "rclone-s3"] { $v | upsert environment ($e | where {|x| not ($x | str starts-with "DATABASE_URL=") } | append "DATABASE_URL=${PRONTO_ADMIN_DB_URL}") } else if $k == "electric" { $v | upsert environment ($e | where {|x| not (($x | str starts-with "ADMIN_DATABASE_URL=") or ($x | str starts-with "DATABASE_URL=")) } | append ["ADMIN_DATABASE_URL=${PRONTO_ADMIN_DB_URL}" "DATABASE_URL=${PRONTO_ELECTRIC_DB_URL}"]) } else if $k == "crud" { $v | upsert environment ($e | where {|x| not ($x | str starts-with "PGRST_DB_URI=") } | append "PGRST_DB_URI=${PRONTO_CRUD_DB_URI}") } else if $k in ["timer-check" "airlock-upgrade"] { $v | upsert environment ($e | where {|x| not (($x | str starts-with "PGHOST=") or ($x | str starts-with "PGPORT=") or ($x | str starts-with "PGDATABASE=") or ($x | str starts-with "PGUSER=") or ($x | str starts-with "PGPASSWORD=")) } | append ["PGHOST=${PRONTO_PGHOST}" "PGPORT=${PRONTO_PGPORT}" "PGDATABASE=${POSTGRES_DB}" "PGUSER=${POSTGRES_USER}" "PGPASSWORD=${POSTGRES_PASSWORD}"]) } else { $v }); {key: $k, val: $next} } | reduce -f {} {|it, acc| $acc | insert $it.key $it.val }); $doc | upsert processes $procs | reject -o processes.airlock-mesh.depends_on | to yaml | save -f $f'"#,
 							// A bridge's port is no port an appliance process takes, the ones bayt
 							// assigns the app included, and no other bridge's.
 							if len(_bridges) > 0 {
 								#"RUN ports="\#(strings.Join([for _, a in _containers {"\(a.port)"}], " "))"; for p in $ports; do if grep -Eq ":-$p\}" /.bayt/process-compose.yaml; then echo "appliance: bridge port $p is one an appliance process takes; name another" >&2; exit 1; fi; done; dup="$(printf '%s\n' $ports | sort | uniq -d)"; if [ -n "$dup" ]; then echo "appliance: bridges share port $dup" >&2; exit 1; fi"#
 							},
-							// process-compose pastes ${VAR} into a file's text before it parses
-							// the YAML, and never expands an environment entry later: each entry
-							// that names one becomes a literal block, which takes any value but a
-							// newline (a password ending in `:` made its entry a mapping).
+							// process-compose runs envsubst over the file text before YAML parsing:
+							// ${VAR} pastes secrets directly (a trailing `:` or ` #` corrupts plain
+							// scalars) and `\\` collapses to `\`, breaking double-quoted scalars
+							// that hold `\'` or `\n` (`to yaml`'s encoding of shell commands).
+							// Literal blocks avoid both YAML escaping and plain-scalar splitting.
 							#"""
 								COPY <<'BLOCK_ENV' /usr/local/lib/block-env.nu
+								def collect [v: any]: nothing -> list<string> {
+								  match ($v | describe -d | get type) {
+								    "string" => (if (($v | str contains '${') or ($v | str contains '\')) and (not ($v | str ends-with "\n")) { [$v] } else { [] })
+								    "list" | "table" => ($v | each {|x| collect $x } | flatten)
+								    "record" => ($v | values | each {|x| collect $x } | flatten)
+								    _ => []
+								  }
+								}
+
+								def mark [v: any, vals: list<string>]: nothing -> any {
+								  match ($v | describe -d | get type) {
+								    "string" => {
+								      let i = ($vals | enumerate | where item == $v | get -o 0.index)
+								      if $i == null { $v } else { $"PC_LITERAL_BLOCK_($i)" }
+								    }
+								    "list" | "table" => ($v | each {|x| mark $x $vals })
+								    "record" => ($v | items {|k, x| {key: $k, val: (mark $x $vals)} } | reduce -f {} {|it, acc| $acc | insert $it.key $it.val })
+								    _ => $v
+								  }
+								}
+
+								def render-block [ind: string, val: string]: nothing -> string {
+								  let hdr = (if ($val | str starts-with " ") { "|2-" } else { "|-" })
+								  let body = ($val | split row "\n" | each {|vl| $"($ind)  ($vl)" } | str join "\n")
+								  $"($hdr)\n($body)"
+								}
+
 								def main [f: string] {
 								  let doc = (open $f)
-								  let pasted = ($doc.processes | values | each {|v| $v | get -o environment | default [] } | flatten | where {|e| $e | str contains '${' } | uniq)
-								  let procs = ($doc.processes | items {|k, v| {key: $k, val: (if ($v | get -o environment) == null { $v } else { $v | update environment {|p| $p.environment | each {|e| let i = ($pasted | enumerate | where item == $e | get -o 0.index); if $i == null { $e } else { $"PC_ENV_BLOCK_($i)" } } } })} } | reduce -f {} {|it, acc| $acc | insert $it.key $it.val })
+								  let vals = (collect $doc.processes | uniq)
+								  let procs = (mark $doc.processes $vals)
 								  $doc | upsert processes $procs | to yaml | lines | each {|l|
-								    let m = ($l | parse -r '^(?<ind> *)- PC_ENV_BLOCK_(?<i>[0-9]+)$')
-								    if ($m | is-empty) { $l } else { $"($m.0.ind)- |-\n($m.0.ind)  ($pasted | get ($m.0.i | into int))" }
+								    let m = ($l | parse -r '^(?<ind> *)- PC_LITERAL_BLOCK_(?<i>[0-9]+)$')
+								    if ($m | is-not-empty) {
+								      $"($m.0.ind)- (render-block $m.0.ind ($vals | get ($m.0.i | into int)))"
+								    } else {
+								      let k = ($l | parse -r '^(?<ind> *)(?<key>.+): PC_LITERAL_BLOCK_(?<i>[0-9]+)$')
+								      if ($k | is-not-empty) {
+								        $"($k.0.ind)($k.0.key): (render-block $k.0.ind ($vals | get ($k.0.i | into int)))"
+								      } else {
+								        $l
+								      }
+								    }
 								  } | str join "\n" | $in + "\n" | save -f $f
 								}
 								BLOCK_ENV

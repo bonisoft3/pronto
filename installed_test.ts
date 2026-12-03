@@ -15,7 +15,7 @@ const classification = new Deno.Command("cue", {
 assert.ok(classification.success, `cue export of test modules failed: ${new TextDecoder().decode(classification.stderr).trim()}`);
 const testModules = new Set<string>(JSON.parse(new TextDecoder().decode(classification.stdout)));
 
-const shipped = ["", "scales", "bundle"].flatMap((dir) =>
+const shipped = ["", "scales", "bundle", "verify"].flatMap((dir) =>
   readdirSync(join(ROOT, dir))
     .filter((name) => name.endsWith(".ts") && !/(?:_test|\.test|\.pw)\.ts$/.test(name))
     .map((name) => join(dir, name))

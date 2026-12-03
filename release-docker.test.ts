@@ -131,12 +131,13 @@ Deno.test("a server out of restarts ends the appliance, and a one-off does not",
   assert(!ending.includes("airlock-upgrade"), "a one-off ends the appliance");
 });
 
-// process-compose's expansion of a file's text, before the YAML: $$ is a literal $, ${VAR:-default} and ${VAR}
-// take the environment.
+// process-compose runs envsubst over the file text before YAML parsing:
+// $$ is a literal $, ${VAR:-default} and ${VAR} take the environment, and \\ collapses to \.
 function expandLikeProcessCompose(text: string, env: Record<string, string>) {
   const literal = "\u0000";
   return text
     .replaceAll("$$", literal)
+    .replaceAll("\\\\", "\\")
     .replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (_m, name: string, dflt?: string) => env[name] ?? dflt ?? "")
     .replaceAll(literal, "$");
 }
@@ -215,9 +216,27 @@ Deno.test("the appliance overlay's environment loads whatever the lake's passwor
     const done = await new Deno.Command("nu", { args: [`${dir}/block-env.nu`, `${dir}/overlay.yaml`] }).output();
     assert(done.success, new TextDecoder().decode(done.stderr));
     const env = { LAKE_PASSWORD: "p'w\"#x #y:", PRONTO_LAKE_CATALOG: "postgresql://lake@db:5432/lake" };
-    const overlay = parse(expandLikeProcessCompose(await Deno.readTextFile(`${dir}/overlay.yaml`), env)) as { processes: Record<string, { environment?: string[] }> };
+    const overlay = parse(expandLikeProcessCompose(await Deno.readTextFile(`${dir}/overlay.yaml`), env)) as { processes: Record<string, { environment?: string[]; command?: string }> };
     const entries = Object.values(overlay.processes).flatMap((p) => p.environment ?? []);
     assert(entries.includes(`PGPASSWORD=${env.LAKE_PASSWORD}`), entries.join("\n"));
+    // Commands holding escaped single quotes must survive both `to yaml` and
+    // process-compose's pre-YAML `\\` collapsing (electric's lost-slot echo
+    // previously failed with `dropping: command not found`).
+    const wantElectric = overlayOf(rd).processes.electric.command;
+    const expandedWant = expandLikeProcessCompose(wantElectric, env);
+    const rewrittenElectric = overlay.processes.electric.command ?? "";
+    assertEquals(rewrittenElectric, expandedWant);
+    const parsedCmd = await new Deno.Command("sh", { args: ["-n", "-c", rewrittenElectric] }).output();
+    assert(parsedCmd.success, new TextDecoder().decode(parsedCmd.stderr));
+    await Deno.mkdir(`${dir}/bin`, { recursive: true });
+    await Deno.writeTextFile(`${dir}/bin/psql`, '#!/bin/sh\ncase " $* " in *" -XAt "*) echo 1;; esac\n');
+    await Deno.chmod(`${dir}/bin/psql`, 0o755);
+    const ran = await new Deno.Command("sh", {
+      args: ["-c", `PATH=${JSON.stringify(`${dir}/bin`)}:"$PATH"; ${rewrittenElectric.replace("/electric-app/bin/entrypoint start", "true")}`],
+      env: { PRONTO_ADMIN_DB_URL: "postgres://u@h/d", PRONTO_ELECTRIC_STORAGE_DIR: `${dir}/el`, ELECTRIC_SECRET: "s" },
+    }).output();
+    assert(ran.success, `electric wrapper failed: ${new TextDecoder().decode(ran.stderr)}`);
+    assertStringIncludes(new TextDecoder().decode(ran.stderr), "electric: slot electric_slot_default was lost; dropping it and clearing shape storage to rebuild");
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
@@ -1068,6 +1087,12 @@ Deno.test("epilogue rewrites base process-compose.yaml DB vars without dropping 
         "    - PGDATABASE=old",
         "    - PGUSER=postgres",
         "    - PGPASSWORD=postgres",
+        "  airlock-mesh:",
+        "    depends_on:",
+        "      providers:",
+        "        condition: process_started",
+        "      tsbifrost:",
+        "        condition: process_started",
         "  airlock-upgrade:",
         "    environment:",
         "    - PGHOST=127.0.0.1",
@@ -1082,8 +1107,9 @@ Deno.test("epilogue rewrites base process-compose.yaml DB vars without dropping 
     const ran = await new Deno.Command("sh", { args: ["-c", cmd] }).output();
     assert(ran.success, new TextDecoder().decode(ran.stderr));
     const parsed = parse(await Deno.readTextFile(pc)) as {
-      processes: Record<string, { environment: string[] }>;
+      processes: Record<string, { environment?: string[]; depends_on?: Record<string, unknown> }>;
     };
+    assertEquals(parsed.processes["airlock-mesh"].depends_on, undefined);
     assertEquals(parsed.processes.auth.environment, [
       "OIDC_GOOGLE_AUTHORIZE_PARAMS=${OIDC_GOOGLE_AUTHORIZE_PARAMS:-provider=google}",
       "DATABASE_URL=${PRONTO_ADMIN_DB_URL}",

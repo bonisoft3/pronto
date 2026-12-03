@@ -133,6 +133,13 @@ gcpVerifyLiveTarget: strings.Contains(_project.verifyGcp, "SAY_VERIFY_ARGS_TARGE
 gcpVerifyDomain:     strings.Contains(_project.verifyGcp, "'SAY_VERIFY_ARGS_DOMAIN' in $env") & true
 gcpVerifyHttp:       strings.Contains(_project.verifyGcp, "verify verify.ts") & true
 gcpVerifyDrivers:    strings.Contains(_project.verifyGcp, "gcp verify.nu") & true
+verifyPassesMecha: [
+	strings.Contains(_project.verifyPages, "--mecha "),
+	strings.Contains(_project.verifyEdge, "--mecha "),
+	strings.Contains(_project.verifyK8s, "--mecha "),
+	strings.Contains(_project.verifyGcp, "--mecha "),
+	strings.Contains(_project.checks.types, "'verify/*.ts'"),
+] & [true, true, true, true, true]
 
 _nativeApp: pronto.#App & {
 	for k, v in _code if k != "capabilities" {(k): v}
