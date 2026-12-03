@@ -9,8 +9,8 @@
 //
 // The world outside is a compose file beside it, standing on the networks the
 // cluster goes out on, each on a documentation range: the declared sink (the
-// fixture pair testdata/mecha-airlock/sink.pem, which the effect's endpoint
-// trusts) and an undeclared one on the daprd's `airlock-egress`, and Mailpit,
+// fixture pair testdata/mecha-airlock/sink.pem, which the daprd trusts as its
+// one root) and an undeclared one on the daprd's `airlock-egress`, and Mailpit,
 // as smtp.mailpit.test, on the bridge's `bridge-mail-egress`. The second
 // effect reaches Mailpit through the cluster's mail bridge, and signs its body
 // with the key its effect declares, which only the compose environment holds.
@@ -79,6 +79,7 @@ _cluster: cluster.#Cluster & {
 		app: "airlock"
 		images: {${["database", "mesh", "conduit", "auth", "ticker", "clock", "compute", "airlock"].map((k) => `"${k}": ref: "libraries_mecha:${k}-image"`).join(", ")}}
 		airlock:   "effects.json"
+		config:    "config.json"
 		caddyfile: "Caddyfile"
 		bounds: {authStatementMs: 5000, tickerCallMs: 35000}
 	}
@@ -86,9 +87,9 @@ _cluster: cluster.#Cluster & {
 		migrations: [${[...MIGRATIONS.map((m) => m.split("/").pop()), STASH].map((m) => `"migrations/${m}"`).join(", ")}]
 		pipelines: [], schedules: []
 		effects: [
-			{name: "probe", origin: "https://sink.mecha.test:8443", handler: "effects/probe.js", endpoint: "dapr/probe.yaml"},
-			{name: "confirm", bridge: "mail", handler: "effects/confirm.js", endpoint: "dapr/confirm.yaml", secrets: ["CONFIRM_SIGNING_KEY"]},
-			{name: "pinned", origin: "https://sink.mecha.test:8443", handler: "effects/pinned.js", endpoint: "dapr/pinned.yaml", secrets: ["PIX_KEY"], secretFields: true},
+			{name: "probe", origin: "https://sink.mecha.test:8443", handler: "effects/probe.js"},
+			{name: "confirm", bridge: "mail", handler: "effects/confirm.js", secrets: ["CONFIRM_SIGNING_KEY"]},
+			{name: "pinned", origin: "https://sink.mecha.test:8443", handler: "effects/pinned.js", secrets: ["PIX_KEY"], secretFields: true},
 		]
 		effectInterpreters: ${JSON.stringify(interpreters.join("\n\n"))}
 		// The runner itself is the local stand-in: the test points its SMTP inside the stack.
@@ -152,19 +153,17 @@ async function generate(dir: string) {
   await Deno.copyFile(`${FIXTURE}/pieces/mail.lock`, `${dir}/pieces/mail.lock`);
   const declaration = JSON.parse(await Deno.readTextFile(`${FIXTURE}/activepieces.json`));
   await writePackage(`${dir}/activepieces/integrations`, await packageHatch(dir, declaration));
-  for (const sub of ["effects", "dapr", "migrations"]) await Deno.mkdir(`${dir}/${sub}`, { recursive: true });
+  for (const sub of ["effects", "migrations"]) await Deno.mkdir(`${dir}/${sub}`, { recursive: true });
   const copies: [string, string][] = [
     [`${FIXTURE}/effects.json`, "effects.json"],
+    [`${FIXTURE}/config.json`, "config.json"],
     [`${FIXTURE}/effects/probe.js`, "effects/probe.js"],
     [`${FIXTURE}/effects/confirm.js`, "effects/confirm.js"],
     [`${FIXTURE}/effects/pinned.js`, "effects/pinned.js"],
-    [`${FIXTURE}/dapr/confirm.yaml`, "dapr/confirm.yaml"],
-    [`${FIXTURE}/dapr/probe.yaml`, "dapr/probe.yaml"],
     [`${MECHA}/services/proxy/Caddyfile`, "Caddyfile"],
     ...MIGRATIONS.map((m): [string, string] => [m, `migrations/${m.split("/").pop()}`]),
   ];
   for (const [from, to] of copies) await Deno.copyFile(from, `${dir}/${to}`);
-  await Deno.writeTextFile(`${dir}/dapr/pinned.yaml`, (await Deno.readTextFile(`${FIXTURE}/dapr/probe.yaml`)).replace("name: probe", "name: pinned"));
   const stash = await must(run("cue", ["export", "-", "-e", "stash", "--out", "text"], {
     stdin: `package fixture\nimport "bonisoft.org/plugins/pronto"\nstash: (pronto.#secretStashSql & {table: "airlock_smoke_pin", pk: ["id"], field: {name: "pin", type: "string", secret: true}}).out\n`,
   }), "emit the stash");
@@ -191,12 +190,21 @@ Deno.test("the airlock plane bayt lowers reaches its declared sink, and nothing 
   const logs = async (service: string) => await must(compose(["logs", "--no-log-prefix", service]), `logs ${service}`);
   const hits = async (service: string, needle = '"path"') => (await logs(service)).split("\n").filter((l) => l.includes(needle)).length;
   const sql = (query: string) => must(exec("database", ["psql", "-U", "postgres", "-d", "airlock", "-X", "-v", "ON_ERROR_STOP=1", "-qtA", "-c", query]), query);
-  const wget = (args: string[]) => exec("airlock-mesh", ["/busybox", "wget", "-q", "-T", "8", "-O", "-", ...args]);
+  // A POST from inside the daprd's container, failing on a status past 2xx.
+  const post = (url: string, headers: Record<string, string> = {}) =>
+    exec("airlock-mesh", ["deno", "eval", `const r = await fetch(${JSON.stringify(url)}, {method: "POST", headers: ${JSON.stringify(headers)}, body: "{}", signal: AbortSignal.timeout(8000)}); const t = await r.text(); if (!r.ok) { console.error(r.status, t); Deno.exit(1); } console.log(t);`]);
 
   try {
     await generate(dir);
+    // The sink's self-signed root, the daprd's only one: written at its start
+    // from the environment, ahead of the image's own entrypoint.
+    const meshStart = JSON.parse(await must(run("cue", ["export", ".", "-e", `project.targets["airlock-mesh"].dockerfile.entrypoint`, "--out", "json"], { cwd: dir }), "the daprd's entrypoint"));
     await Deno.writeTextFile(world, JSON.stringify({
       services: {
+        [`${P}-airlock-mesh`]: {
+          environment: { SINK_CA: await Deno.readTextFile(`${FIXTURE}/sink.pem`), SSL_CERT_FILE: "/tmp/sink.pem" },
+          entrypoint: ["sh", "-c", `printf '%s\n' "$$SINK_CA" > /tmp/sink.pem && exec "$$0" "$$@"`, ...meshStart],
+        },
         sink: sink("airlock-egress", "sink.mecha.test"),
         other: sink("airlock-egress", "other.mecha.test"),
         mailpit: { image: MAILPIT, ports: ["127.0.0.1::8025"], networks: { "bridge-mail-egress": { aliases: ["smtp.mailpit.test"] } } },
@@ -207,9 +215,9 @@ Deno.test("the airlock plane bayt lowers reaches its declared sink, and nothing 
     const sinkAddress = await must(run("docker", ["inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", `${PROJECT}-sink-1`]), "inspect sink");
 
     const call = (endpoint: string, path: string, key: string) =>
-      wget(["--header", "Content-Type: application/json", "--header", `Idempotency-Key: ${key}`, "--post-data", "{}", `http://127.0.0.1:3500/v1.0/invoke/${endpoint}/method${path}`]);
+      post(`http://127.0.0.1:3500/v1.0/invoke/${endpoint}/method${path}`, { "Content-Type": "application/json", "Idempotency-Key": key });
 
-    await t.step("a call of the declared endpoint reaches its sink, verified by the endpoint's root", async () => {
+    await t.step("a call of the declared endpoint reaches its sink, verified by the daprd's root", async () => {
       const before = await hits("sink");
       const got = await call("probe", "/v1/a", "smoke:a");
       assert.equal(got.ok, true, got.stderr);
@@ -219,7 +227,7 @@ Deno.test("the airlock plane bayt lowers reaches its declared sink, and nothing 
 
     await t.step("the wall keeps a mistaken target from leaving", async () => {
       for (const path of ["/v1.0/invoke/https://other.mecha.test:8443/method/x", "/v1.0/invoke/other/method/x", "/v1.0/bindings/other", "/x"]) {
-        const got = await wget(["--post-data", "{}", `http://127.0.0.1:3500${path}`]);
+        const got = await post(`http://127.0.0.1:3500${path}`);
         assert.equal(got.ok, false, path);
         assert.match(got.stderr, /400/, path);
       }

@@ -6,12 +6,9 @@
     {"name": "fetch", "container": "transport", "port": 8080, "targets": ["k8s"], "build": "transport-appliance"},
     {"name": "pdf", "container": "pdf", "port": 8080, "targets": ["docker"], "build": "pdf-appliance"}
   ],
-  "endpoints": {
-    "k8s": {
-      "charge": "https://api.acquirer.example",
-      "echo": "http://echo:8080",
-      "fetch": "http://transport:8080",
-      "render": "http://pdf:8080"
-    }
+  "deploymentKeys": {
+    "k8s": {"airlock": ["ACQUIRER_KEY"], "mesh": ["PRINTER_ORIGIN"], "meshDefaulted": ["BRIDGE_ECHO_URL", "BRIDGE_FETCH_URL"]},
+    "gcp": {"airlock": ["ACQUIRER_KEY"], "mesh": [], "meshDefaulted": []},
+    "hosted": {"airlock": ["ACQUIRER_KEY"], "mesh": ["PRINTER_ORIGIN"], "meshDefaulted": ["BRIDGE_ECHO_URL", "BRIDGE_FETCH_URL"]}
   }
 }

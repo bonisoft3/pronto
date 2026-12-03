@@ -35,11 +35,12 @@ const DRIVER = `
   import pg from "pg";
   import { performRead } from "${new URL("airlock.ts", AIRLOCK).href}";
   import { journalIndexes, parseReads, READ_JOURNAL_SQL } from "${new URL("read.ts", AIRLOCK).href}";
-  const [connectionString, mesh, manifest, jobs] = Deno.args;
+  import { deploymentNamed, parseConfig } from "${new URL("config.ts", AIRLOCK).href}";
+  const [connectionString, mesh, manifest, config, jobs] = Deno.args;
   const db = new pg.Pool({ connectionString, max: 2 });
   await db.query(READ_JOURNAL_SQL);
   await journalIndexes(db);
-  const a = { db, reads: parseReads(manifest), headers: {}, mesh };
+  const a = { db, reads: parseReads(manifest), headers: {}, mesh, deployment: deploymentNamed(parseConfig(config, "config.json"), "dev") };
   const out = [];
   for (const job of JSON.parse(jobs)) out.push(await performRead(a, job, false) ?? null);
   await db.end();
@@ -48,6 +49,7 @@ const DRIVER = `
 Deno.test({ name: "a signal moves a row into a read's state, whose answer is delivered and journaled; an anonymous client's own write there is refused", sanitizeOps: false, sanitizeResources: false, fn: async (t) => {
   const files = await emitFiles(signalledReadProgram());
   const manifest = JSON.stringify(files["services/airlock/effects.json"].data);
+  const config = JSON.stringify(files["config.json"].data);
   const tag = crypto.randomUUID().slice(0, 8);
   const network = `signals-read-${tag}`, db = `signals-read-pg-${tag}`, rest = `signals-read-rest-${tag}`, door = `signals-read-door-${tag}`;
   const dir = await Deno.makeTempDir();
@@ -116,7 +118,7 @@ Deno.test({ name: "a signal moves a row into a read's state, whose answer is del
 
     await t.step("the airlock asks the sink, moves the row and journals the answer", async () => {
       const r = await run(Deno.execPath(), ["run", "--config", new URL("deno.json", AIRLOCK).pathname, "--frozen", "--allow-net", "--allow-read", "--allow-env", "--allow-sys", `${dir}/driver.ts`,
-        `postgres://postgres:pw@127.0.0.1:${pgPort}/postgres`, `http://127.0.0.1:${sink.addr.port}`, manifest, JSON.stringify(await jobs(one))]);
+        `postgres://postgres:pw@127.0.0.1:${pgPort}/postgres`, `http://127.0.0.1:${sink.addr.port}`, manifest, config, JSON.stringify(await jobs(one))]);
       if (!r.ok) throw new Error(r.err);
       assertEquals(asked, ["/rates/USD?day=2026-11-16"]);
       assertEquals(await row(one), "settled 5.3 1 1");

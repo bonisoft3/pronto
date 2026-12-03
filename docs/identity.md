@@ -129,9 +129,9 @@ broker's settings. Adding it is the
   `broker-db` (PostgreSQL 18, `kratos` + `hydra` + `broker` DBs), deployed via
   `./plugins/sayt/sayt.sh -d ./plugins/broker release@gcp --no-gate`.
 - **Local stacks sign in by what needs no one else.** An app's `launch` and
-  `integrate` run no broker and turn on no provider (`OIDC_PROVIDERS` is
-  the deployment's, empty there): a person comes in as a guest or with a
-  passkey. A release turns on the providers its program offers, and the
+  `integrate` run no broker and turn on no provider (the `dev` section of
+  `config.json` names none): a person comes in as a guest or with a
+  passkey. A release turns on the providers its deployment's section names, and the
   terminal draws only those the auth service names (`GET /auth/oidc`), so a
   way in shows where it works and nowhere else. Provider sign-in is tested
   against the broker in the auth service's and `plugins/pronto/identity/ory/compose.yaml`'s

@@ -99,7 +99,7 @@ Deno.test('SSR database generation preserves the clock policy in both database m
         await writeEdgeSsr(out, omnishell, mecha, 'app', 'https://app.example', [], mode, clock)
         const source = await Deno.readTextFile(path.join(out, 'src/database.ts'))
         const options = source.slice(source.indexOf('const Base = edgeObject('), source.indexOf('export class Cluster'))
-        const captured = new Function('edgeObject', 'pgliteWasm', 'initdbWasm', 'pgliteData', 'icu', options + '\nreturn Base')(Object, null, null, null, null)
+        const captured = new Function('edgeObject', 'pgliteWasm', 'initdbWasm', 'pgliteData', 'icu', 'config', options + '\nreturn Base')(Object, null, null, null, null, null)
         assert.equal(captured.clock, clock)
       }
     }

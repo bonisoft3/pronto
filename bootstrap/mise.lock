@@ -452,6 +452,51 @@ checksum = "sha256:a0c3101b4158d1dfb7d6a78a7bf0f3de80c96bb423c152beec8beb22786f2
 url = "https://github.com/denoland/deno/releases/download/v2.9.7/deno-x86_64-pc-windows-msvc.zip"
 url_api = "https://api.github.com/repos/denoland/deno/releases/assets/568431369"
 
+[[tools."github:getsops/sops"]]
+version = "3.12.2"
+backend = "github:getsops/sops"
+specifiers = ["3.12.2"]
+
+[tools."github:getsops/sops"."platforms.linux-arm64"]
+checksum = "sha256:f66de6f528dca946e910d74fa36a62a7714c11d0db16bd3c9bd8acf73b66704b"
+url = "https://github.com/getsops/sops/releases/download/v3.12.2/sops-v3.12.2.linux.arm64"
+url_api = "https://api.github.com/repos/getsops/sops/releases/assets/376249985"
+
+[tools."github:getsops/sops"."platforms.linux-arm64-musl"]
+checksum = "sha256:f66de6f528dca946e910d74fa36a62a7714c11d0db16bd3c9bd8acf73b66704b"
+url = "https://github.com/getsops/sops/releases/download/v3.12.2/sops-v3.12.2.linux.arm64"
+url_api = "https://api.github.com/repos/getsops/sops/releases/assets/376249985"
+
+[tools."github:getsops/sops"."platforms.linux-x64"]
+checksum = "sha256:14e2e1ba3bef31e74b70cf0b674f6443c80f6c5f3df15d05ffc57c34851b4998"
+url = "https://github.com/getsops/sops/releases/download/v3.12.2/sops-v3.12.2.linux.amd64"
+url_api = "https://api.github.com/repos/getsops/sops/releases/assets/376249998"
+
+[tools."github:getsops/sops"."platforms.linux-x64-musl"]
+checksum = "sha256:14e2e1ba3bef31e74b70cf0b674f6443c80f6c5f3df15d05ffc57c34851b4998"
+url = "https://github.com/getsops/sops/releases/download/v3.12.2/sops-v3.12.2.linux.amd64"
+url_api = "https://api.github.com/repos/getsops/sops/releases/assets/376249998"
+
+[tools."github:getsops/sops"."platforms.macos-arm64"]
+checksum = "sha256:284edc64acf91ca249f227ffa2b444632656e4e1ac02baa26bed7051a7d51ce5"
+url = "https://github.com/getsops/sops/releases/download/v3.12.2/sops-v3.12.2.darwin.arm64"
+url_api = "https://api.github.com/repos/getsops/sops/releases/assets/376249982"
+
+[tools."github:getsops/sops"."platforms.macos-x64"]
+checksum = "sha256:767c0dcb42e052fd6f2ac17d4473eca6f5fc4910e2b70127f1308d86c606c022"
+url = "https://github.com/getsops/sops/releases/download/v3.12.2/sops-v3.12.2.darwin.amd64"
+url_api = "https://api.github.com/repos/getsops/sops/releases/assets/376249984"
+
+[tools."github:getsops/sops"."platforms.windows-arm64"]
+checksum = "sha256:bfc95ce0426e78a9dd13a8ef32db61b0587f45660530cb00adcdd374ba84fd9e"
+url = "https://github.com/getsops/sops/releases/download/v3.12.2/sops-v3.12.2.arm64.exe"
+url_api = "https://api.github.com/repos/getsops/sops/releases/assets/376249983"
+
+[tools."github:getsops/sops"."platforms.windows-x64"]
+checksum = "sha256:5e777b1854ab2a6271d8f66375970e1fe3eea838251c309de151d16a2bdf13a2"
+url = "https://github.com/getsops/sops/releases/download/v3.12.2/sops-v3.12.2.amd64.exe"
+url_api = "https://api.github.com/repos/getsops/sops/releases/assets/376250000"
+
 [[tools."github:go-task/task"]]
 version = "3.54.0"
 backend = "github:go-task/task"

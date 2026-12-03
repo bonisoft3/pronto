@@ -65,10 +65,23 @@ effectWakeUrls: _effectingTargets.ticker.compose.environment.WAKE_URLS & "http:/
 // The cluster reads what the emitter writes, where the emitter writes it.
 effectManifest: _effectingTargets.airlock.dockerfile.copy[0] & {srcs: ["services/airlock/effects.json"], dst: "/airlock/effects.json"}
 effectManifestEmitted: (_effectingFiles["services/airlock/effects.json"].data.effects.charge.handler) & "effects/charge.js"
-effectHandler: _effectingTargets.airlock.dockerfile.copy[1] & {srcs: ["effects/charge.js"], dst: "/airlock/effects/charge.js"}
-effectBinding: _effectingTargets["airlock-mesh"].dockerfile.copy[1] & {srcs: ["services/airlock/dapr/charge.yaml"], dst: "/dapr/airlock/charge.yaml"}
-effectBindingEmitted: _effectingFiles["services/airlock/dapr/charge.yaml"].data.spec.baseUrl & "https://api.acquirer.example"
-effectAllowlist: _effectingTargets["airlock-mesh"].dockerfile.copy[0] & {srcs: ["/app/airlock/dapr.yaml"], dst: "/dapr/config.yaml"}
+effectConfigured: _effectingTargets.airlock.dockerfile.copy[1] & {srcs: ["config.json"], dst: "/airlock/config.json"}
+effectHandler: _effectingTargets.airlock.dockerfile.copy[2] & {srcs: ["effects/charge.js"], dst: "/airlock/effects/charge.js"}
+// The daprd's endpoints are rendered from config.json at its start, never
+// emitted.
+effectBinding: _effectingTargets["airlock-mesh"].dockerfile.copy[2] & {srcs: ["config.json"], dst: "/airlock/config.json"}
+effectBindingUnemitted: [for f, _ in _effectingFiles if f =~ "^services/airlock/dapr/" {f}] & []
+// The program's sink is every deployment's, in each one's whole
+// section: the dev deployment and the one production deployment of the
+// default target.
+effectConfig: _effectingFiles["config.json"].data & {
+	deployments: {
+		dev: {tier: "dev", target: "compose", effects: charge: origin: "https://api.acquirer.example"}
+		docker: {tier: "production", target: "docker", effects: charge: origin: "https://api.acquirer.example"}
+	}
+}
+effectConfigWhole: [for k, _ in _effectingFiles["config.json"].data {k}] & ["deployments"]
+effectAllowlist: _effectingTargets["airlock-mesh"].dockerfile.copy[1] & {srcs: ["/app/airlock/dapr.yaml"], dst: "/dapr/config.yaml"}
 effectImage: _effectingTargets.airlock.dockerfile.from.name & "libraries_mecha-airlock-image"
 effectSteps: [for c in _effectingTargets.database.dockerfile.copy if c.from.name != _|_ {c.dst}] & ["/docker-entrypoint-initdb.d/899_role_passwords.sh", "/docker-entrypoint-initdb.d/011_graphile_worker.sql", "/docker-entrypoint-initdb.d/012_airlock.sql", "/docker-entrypoint-initdb.d/013_airlock_job_key.sql"]
 // Neither the airlock nor its daprd stands on the default network, where

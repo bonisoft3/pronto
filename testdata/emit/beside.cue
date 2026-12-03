@@ -34,7 +34,9 @@ besideEscaped: _besideTargets["check-plain"].compose.command & ["mise", "x", "--
 besideHostShell: _besideTargets["check-plain"].entrypoint.shell & "nu"
 besidePlainBase: _besideTargets["check-plain"].dockerfile.from.ref & ":setup"
 besideBrowser:   _besideTargets["check-painted"].dockerfile.from.ref & ":browser"
-besideSources: _besideTargets["check-painted"].srcs.globs & ["tests/**", "fixtures/**"]
+// A check's tests read the cluster they grade (.pronto/cluster.json): golaberto's
+// acceptance imported visual-ready.ts, which reads it, and died in the image.
+besideSources: _besideTargets["check-painted"].srcs.globs & ["tests/**", ".pronto/cluster.json", "fixtures/**"]
 besideNoBrowser: ((pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _cluster, terminal: _terminal}).out.project.targets.browser == _|_) & true
 // The tests import omnishell from /omnishell, its runtime image, whichever
 // repository the app is built in; the browser base installs the toolchain as

@@ -59,6 +59,16 @@ export function selectedRouteKeys(routes: Record<string, Record<string, string[]
   })
 }
 
+/** The names the dispatcher's secrets file carries, each where `carried`
+ * holds it: the required, the references' defaulted ones, the providers'
+ * keys and those of the routes the deployment selects. */
+export function dispatcherUploads(
+  airlock: { secrets: string[]; optional: string[]; providers: string[][]; routes: Record<string, Record<string, string[][]>> },
+  carried: (name: string) => string | undefined,
+): string[] {
+  return [...airlock.secrets, ...airlock.optional, ...airlock.providers.flat(), ...selectedRouteKeys(airlock.routes, carried).flat()]
+}
+
 /** The dispatcher's secrets (edge-dispatcher.ts's airlock.json) neither this
  * publish carries nor the deployed dispatcher holds, a provider's as the
  * names any one of which serves; `held` is asked only when one is absent. */

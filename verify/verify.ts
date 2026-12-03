@@ -11,8 +11,8 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { admitsReaderImages, verifyHttp, type EdgeHints, type EdgeRoute } from "./http-sweep.ts";
 import { verifyBrowser } from "./browser-sweep.ts";
-import { dispatcherSecrets, requireSecrets, wranglerSecretNames } from "./secrets.ts";
-import { appManifest, conversionsFlag } from "../bundle/edge-conversions.ts";
+import { expandString } from "@bonisoft3/mecha/services/airlock/expand.ts";
+import { dispatcherSecrets, type ReachedDeployment, type References, requireSecrets, wranglerSecretNames } from "./secrets.ts";
 
 function parseArgs(args: string[]) {
   const flags: Record<string, string> = {};
@@ -108,10 +108,18 @@ async function resolveTargetUrl(
   platform: string,
   flags: Record<string, string>
 ): Promise<string> {
-  // A domain named empty or malformed is refused even where it is not read.
-  if ("default-domain" in flags && !/^(https?:\/\/)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:\d+)?$/.test(flags["default-domain"])) {
-    throw new Error(`--default-domain ${JSON.stringify(flags["default-domain"])} is no host name`);
-  }
+  // A deployment's domain may reference the environment (its config.json
+  // section's, pronto's #Expandable), expanded as its runtime expands the rest
+  // and only where it is read: a release-only variable is absent at verify.
+  const defaultDomain = () => {
+    const domain = expandString(flags["default-domain"], Deno.env.toObject(), "--default-domain");
+    if (!/^(https?:\/\/)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:\d+)?$/.test(domain)) {
+      throw new Error(`--default-domain ${JSON.stringify(domain)} is no host name`);
+    }
+    return domain;
+  };
+  // A literal domain empty or malformed is refused even where it is not read.
+  if ("default-domain" in flags && !flags["default-domain"].includes("$")) defaultDomain();
   // 1. Explicit --target flag
   if (flags.target) {
     return flags.target;
@@ -132,7 +140,7 @@ async function resolveTargetUrl(
   // 4. --default-domain: the verb's `--domain`, else the app's meta.domain
   // (distribution/config.cue's #DeploymentFlag)
   if ("default-domain" in flags) {
-    const domain = flags["default-domain"];
+    const domain = defaultDomain();
     return domain.startsWith("http://") || domain.startsWith("https://")
       ? domain
       : `https://${domain}`;
@@ -188,13 +196,50 @@ export function airlockTarget(name: string, configPath: string, built: string | 
     : ["--name", `${name}-airlock`];
 }
 
-/** The dispatcher Worker's secret names against those its effects declare; compose refuses
- * to start without them and the GCP release checks Secret Manager. */
-async function verifyEdgeSecrets(appDir: string, mecha: string, name: string | undefined, manifest: string | null) {
+/** The app's effects.json, or null where it declares no effects. */
+async function appManifest(appDir: string): Promise<string | null> {
+  return await Deno.readTextFile(path.join(appDir, "services/airlock/effects.json")).catch((e) => {
+    if (e instanceof Deno.errors.NotFound) return null;
+    throw e;
+  });
+}
+
+/** The cloudflare deployment `--deployment` names, as its Workers join it
+ * (mecha's services/airlock/config.ts). */
+export async function edgeDeployment(appDir: string, mecha: string, name: string | undefined): Promise<ReachedDeployment> {
+  const { deploymentNamed, parseConfig } = await import(pathToFileURL(path.join(mecha, "services/airlock/config.ts")).href) as {
+    parseConfig: (text: string, at: string) => { deployments: Record<string, { target: string }> };
+    deploymentNamed: (config: unknown, name: string | undefined, target?: string) => ReachedDeployment;
+  };
+  const file = path.join(appDir, "config.json");
+  const config = parseConfig(await Deno.readTextFile(file), file);
+  if (name === undefined) {
+    const onEdge = Object.entries(config.deployments).filter(([, d]) => d.target === "cloudflare").map(([n]) => n);
+    throw new Error(`--deployment names the deployment verified, whose effects' secrets its airlock holds: one of ${onEdge.join(", ")}`);
+  }
+  return deploymentNamed(config, name, "cloudflare");
+}
+
+/** The section of config.json a journey checks its deployment against, its
+ * sign-in among it, as `ctx.deployment`: the deployment PRONTO_DEPLOYMENT
+ * names, as each generated verify rule sets it. */
+export async function verifiedDeployment(appDir: string, name: string): Promise<Record<string, unknown>> {
+  const file = path.join(appDir, "config.json");
+  const deployments = JSON.parse(await Deno.readTextFile(file)).deployments as Record<string, Record<string, unknown>>;
+  const section = deployments[name];
+  if (section === undefined) throw new Error(`${file} names no deployment ${name}: one of ${Object.keys(deployments).join(", ")}`);
+  return section;
+}
+
+/** The dispatcher Worker's secret names against those its deployment's effects
+ * need; compose refuses to start without them and the GCP release checks
+ * Secret Manager. */
+async function verifyEdgeSecrets(appDir: string, mecha: string, name: string | undefined, manifest: string | null, deploymentName: string | undefined) {
   if (manifest === null) return;
   const { routedSettings } = await import(pathToFileURL(path.join(mecha, "services/airlock/ai-models.ts")).href);
+  const { references } = await import(pathToFileURL(path.join(mecha, "services/airlock/expand.ts")).href) as { references: References };
   const { ai } = JSON.parse(await Deno.readTextFile(path.join(appDir, "shell/shell.json")));
-  const declared = dispatcherSecrets(manifest, routedSettings(ai, "cloudflare"));
+  const declared = dispatcherSecrets(manifest, routedSettings(ai, "cloudflare"), await edgeDeployment(appDir, mecha, deploymentName), references).required;
   if (declared.length === 0) return;
   if (name === undefined) throw new Error("--name names the deployment's Worker, whose airlock holds the effects' secrets");
   const workerd = path.join(mecha, "packages/pglite-workerd");
@@ -232,16 +277,15 @@ export async function main(argv = Deno.args) {
   }
   // A name given empty or malformed is refused before anything is asked.
   if ("name" in flags && !WORKER_NAME.test(flags.name)) throw new Error(`--name ${JSON.stringify(flags.name)} is no Worker name`);
-  const conversions = conversionsFlag(flags.conversions ?? Deno.env.get("SAY_VERIFY_ARGS_CONVERSIONS"));
-  if (conversions === "off" && platform !== "cloudflare") throw new Error(`--conversions off is a cloudflare deployment's, not ${platform}'s`);
-  const manifest = platform === "cloudflare" ? await appManifest(appDir, conversions) : null;
+  if ("deployment" in flags && platform !== "cloudflare") throw new Error(`--deployment names a cloudflare deployment, and ${platform} reads none yet`);
+  const manifest = platform === "cloudflare" ? await appManifest(appDir) : null;
   const targetUrl = await resolveTargetUrl(appDir, platform, flags);
 
   console.log(`Verifying deployment at ${targetUrl} (platform: ${platform})`);
   const startTime = Date.now();
 
   if (platform === "cloudflare") {
-    await verifyEdgeSecrets(appDir, mechaRoot(flags), flags.name, manifest);
+    await verifyEdgeSecrets(appDir, mechaRoot(flags), flags.name, manifest, flags.deployment);
   }
 
   const hints = await loadHints(appDir, platform);
@@ -353,8 +397,10 @@ export async function main(argv = Deno.args) {
 
     const screenTimeoutMs = flags.timeout ? Number(flags.timeout) : 45000;
 
+    const deploymentName = flags.deployment ?? Deno.env.get("PRONTO_DEPLOYMENT");
     const browserResult = await verifyBrowser({
       targetUrl,
+      ...(deploymentName ? { ctx: { deployment: await verifiedDeployment(appDir, deploymentName) } } : {}),
       hints,
       screenRoutes,
       journeys: customJourneys,

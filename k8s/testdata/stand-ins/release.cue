@@ -5,5 +5,5 @@ import (
 	"github.com/bonisoft3/pronto/k8s/envs"
 )
 
-App: schema.#ReleaseSpec & {name: "simulated"}
+App: schema.#ReleaseSpec & {name: "stand-ins"}
 kindManifests: (schema.#BuildManifests & {release: App, env: envs.Kind}).manifests

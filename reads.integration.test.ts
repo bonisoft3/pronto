@@ -26,11 +26,12 @@ const DRIVER = `
   import pg from "pg";
   import { deliverRead, performRead, pruneJournal } from "${new URL("airlock.ts", AIRLOCK).href}";
   import { journalIndexes, parseReads, READ_JOURNAL_SQL } from "${new URL("read.ts", AIRLOCK).href}";
-  const [connectionString, mesh, manifest, replay, steps] = Deno.args;
+  import { deploymentNamed, parseConfig } from "${new URL("config.ts", AIRLOCK).href}";
+  const [connectionString, mesh, manifest, config, replay, steps] = Deno.args;
   const db = new pg.Pool({ connectionString, max: 2 });
   await db.query(READ_JOURNAL_SQL);
   await journalIndexes(db);
-  const a = { db, reads: parseReads(manifest), headers: {}, mesh, replay: replay === "replay" };
+  const a = { db, reads: parseReads(manifest), headers: {}, mesh, deployment: deploymentNamed(parseConfig(config, "config.json"), "dev"), replay: replay === "replay" };
   const out = [];
   for (const s of JSON.parse(steps)) {
     try {
@@ -47,6 +48,7 @@ const DRIVER = `
 Deno.test({ name: "a read enqueues with no claim, and the airlock's answer to the entry the row waits on moves it and is journaled; replay answers from the journal", sanitizeOps: false, sanitizeResources: false, fn: async (t) => {
   const files = await emitFiles(readProgram());
   const manifest = JSON.stringify(files["services/airlock/effects.json"].data);
+  const config = JSON.stringify(files["config.json"].data);
   const container = `pronto-reads-${crypto.randomUUID().slice(0, 8)}`;
   const dir = await Deno.makeTempDir();
   await Deno.writeTextFile(`${dir}/driver.ts`, DRIVER);
@@ -69,7 +71,7 @@ Deno.test({ name: "a read enqueues with no claim, and the airlock's answer to th
     const psql = (sql: string, user = "postgres") => run("docker", ["exec", "-i", container, "psql", "-qtAX", "-v", "ON_ERROR_STOP=1", "-U", user, "-d", "postgres"], sql);
     const airlock = async (steps: unknown[], mode = "live") => {
       const r = await run(Deno.execPath(), ["run", "--config", new URL("deno.json", AIRLOCK).pathname, "--frozen", "--allow-net", "--allow-read", "--allow-env", "--allow-sys", `${dir}/driver.ts`,
-        `postgres://postgres:pw@127.0.0.1:${port}/postgres`, `http://127.0.0.1:${sink.addr.port}`, manifest, mode, JSON.stringify(steps)]);
+        `postgres://postgres:pw@127.0.0.1:${port}/postgres`, `http://127.0.0.1:${sink.addr.port}`, manifest, config, mode, JSON.stringify(steps)]);
       if (!r.ok) throw new Error(r.err);
       return JSON.parse(r.out) as { ok?: unknown; error?: string; message?: string }[];
     };

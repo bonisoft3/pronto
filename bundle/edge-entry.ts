@@ -52,7 +52,8 @@ import hints from './hints.json'
 ${admin ? `import { adminAnalyticsRoute, adminEventAuthorization } from '${from(path.join(here, "edge-admin-events.ts"))}'\n` : ''}${eventsCode.imports}${compute ? `import { computeCoordinator } from '${from(path.join(mecha, "packages/mecha-edge/src/compute-coordinator.ts"))}'\nexport class ComputeCoordinator extends computeCoordinator(undefined, ${JSON.stringify(compute.paged ?? [])}, ${JSON.stringify(compute.services[0].service)}) {}\n` : ''}
 ${compute ? "import computeMachines from './compute-machine.js'\n" : ''}
 ${workerHatches.map((h, i) => `import { createHatch as hatch${i} } from '${from(path.join(app, h.edge.src))}'`).join('\n')}
-${machines ? "import machines from './machines.js'\n" : ''}${functions ? "import functions from './functions.js'\n" : ''}${effects ? "import effects from './effect-declarations.js'\n" : ''}import pgliteWasm from '../pglite/pglite.wasm'
+${machines ? "import machines from './machines.js'\n" : ''}${functions ? "import functions from './functions.js'\n" : ''}${effects ? "import effects from './effect-declarations.js'\n" : ''}import config from './config.json'
+import pgliteWasm from '../pglite/pglite.wasm'
 import initdbWasm from '../pglite/initdb.wasm'
 import pgliteData from '../pglite/pglite.data'
 import icu from '../pglite/icu-root.tgz'
@@ -67,6 +68,7 @@ export const Cluster = edgeObject({
   schema: ${JSON.stringify(shell.schema ?? {})},
   ${compute ? 'compute: { computations: ' + JSON.stringify(compute.definitions) + ', machine: computeMachines.compute_batch, physicalSnapshots: true, reader: ' + JSON.stringify(reader!.script_name) + ' },' : ''}
   drains: ${JSON.stringify(drains)},${machines ? '\n  machines,' : ''}${functions ? '\n  functions,' : ''}${effects ? '\n  effects,' : ''}
+  config,
 })
 export default {
   scheduled: edgeWorker.scheduled,

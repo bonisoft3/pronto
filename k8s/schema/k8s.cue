@@ -776,6 +776,10 @@ import (
 							},
 							{name: "WEBAUTHN_RP_ID", value: authRpId},
 							{name: "WEBAUTHN_ORIGIN", value: authOrigin},
+							// The providers on: the deployment's section's
+							// (mecha's services/auth/deployment.ts).
+							if release.auth.deployment != _|_ {{name: "PRONTO_CONFIG", value: release.auth.deployment.config}},
+							if release.auth.deployment != _|_ {{name: "PRONTO_DEPLOYMENT", value: release.auth.deployment.name}},
 							for k, v in release.auth.env {{name: k, value: v}},
 							for k, v in release.auth.oidc {{name: k, value: v}},
 								for k in release.auth.secrets {{

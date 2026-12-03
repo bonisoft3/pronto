@@ -1,6 +1,6 @@
 // deno test --no-config identity/register_test.ts
 import assert from 'node:assert/strict'
-import { registerClients } from './register.ts'
+import { brokeredSettings, registerClients } from './register.ts'
 
 const broker = (registers: boolean, seen: unknown[]) => (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input)
@@ -69,4 +69,31 @@ Deno.test('registerClients attaches sanitized client_name and logo_uri and omits
   assert.equal(seen[0].logo_uri, 'https://app.test/shell/favicon.svg')
   // Regression: Hydra open DCR rejects client-supplied `metadata`.
   assert.equal('metadata' in seen[0], false)
+})
+
+// Codex on stage 4: the k8s and gcp releases registered against compose's
+// settings, before the deployment's broker stood in, so a brokered provider
+// kept the origin as its client and auth signed in through no registered one.
+Deno.test('a deployment\'s broker stands in before its clients are registered', async () => {
+  const seen: Record<string, unknown>[] = []
+  const vars = brokeredSettings({ OIDC_PROVIDERS: 'google,bluesky', OIDC_GOOGLE_CLIENT_ID: 'own-google' }, 'https://id.test')
+  assert.deepEqual(vars, {
+    OIDC_PROVIDERS: 'google,bluesky',
+    OIDC_GOOGLE_ISSUER: 'https://id.test', OIDC_GOOGLE_CLIENT_ID: 'origin', OIDC_GOOGLE_SCOPE: 'openid profile email', OIDC_GOOGLE_AUTHORIZE_PARAMS: 'provider=google',
+  })
+  assert.equal((await registerClients(vars, 'https://app.test', broker(true, seen))).OIDC_GOOGLE_CLIENT_ID, 'c-1')
+  // Codex on stage 5: the replaced broker's internal address was kept, so
+  // the auth service discovered the old broker's endpoints for a client the
+  // new one registered.
+  const replaced = brokeredSettings({
+    OIDC_PROVIDERS: 'google', OIDC_GOOGLE_ISSUER: 'https://old.test', OIDC_GOOGLE_CLIENT_ID: 'origin', OIDC_GOOGLE_AUTHORIZE_PARAMS: 'provider=google',
+    OIDC_GOOGLE_INTERNAL: 'http://old-broker:4444', OIDC_GOOGLE_CLIENT_SECRET: 'old', OIDC_GOOGLE_CREDENTIAL: 'true',
+  }, 'https://id.test')
+  assert.deepEqual(replaced, {
+    OIDC_PROVIDERS: 'google',
+    OIDC_GOOGLE_ISSUER: 'https://id.test', OIDC_GOOGLE_CLIENT_ID: 'origin', OIDC_GOOGLE_SCOPE: 'openid profile email', OIDC_GOOGLE_AUTHORIZE_PARAMS: 'provider=google',
+  })
+  // A provider of an issuer and client of its own keeps them.
+  const own = { OIDC_PROVIDERS: 'email', OIDC_EMAIL_ISSUER: 'https://mail.test', OIDC_EMAIL_CLIENT_ID: 'registered' }
+  assert.deepEqual(brokeredSettings(own, 'https://id.test'), own)
 })

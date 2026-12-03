@@ -77,7 +77,7 @@ Deno.test({ name: "mecha commands step in the edge object, and its alarm wakes a
     import initdbWasm from '${dist}/initdb.wasm'
     import pgliteData from '${dist}/pglite.data'
     import icu from '${dist}/icu-root.tgz'
-    const Base = edgeObject({ assets: { pgliteWasm, initdbWasm, pgliteData, icu }, tables: [], machines })
+    const Base = edgeObject({ config: { deployments: { test: { target: "cloudflare" } } }, assets: { pgliteWasm, initdbWasm, pgliteData, icu }, tables: [], machines })
     export class Cluster extends Base {
       override async fetch(req) {
         const path = new URL(req.url).pathname
@@ -109,7 +109,7 @@ Deno.test({ name: "mecha commands step in the edge object, and its alarm wakes a
     durable_objects: { bindings: [{ name: "CLUSTER", class_name: "Cluster" }] },
     migrations: [{ tag: "v1", new_sqlite_classes: ["Cluster"] }],
     version_metadata: { binding: "CF_VERSION_METADATA" },
-    vars: { JWT_SECRET: "test-secret", IMPORT_TOKEN: "test-import" },
+    vars: { JWT_SECRET: "test-secret", IMPORT_TOKEN: "test-import", PRONTO_DEPLOYMENT: "test" },
     rules: [
       { type: "CompiledWasm", globs: ["**/*.wasm"], fallthrough: false },
       { type: "Data", globs: ["**/*.data", "**/*.tgz"], fallthrough: false },

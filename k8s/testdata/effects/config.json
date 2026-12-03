@@ -1,0 +1,49 @@
+{
+  "deployments": {
+    "dev": {
+      "tier": "dev",
+      "target": "compose",
+      "effects": {
+        "charge": {"origin": "https://api.acquirer.example"},
+        "echo": {"bridge": "echo", "url": "${BRIDGE_ECHO_URL:-http://echo:8080}"},
+        "fetch": {"bridge": "fetch", "url": "${BRIDGE_FETCH_URL:-http://transport:8080}"},
+        "print": {"origin": "https://printer.example"},
+        "render": {"bridge": "pdf", "deployed": false}
+      }
+    },
+    "k8s": {
+      "tier": "production",
+      "target": "k8s",
+      "effects": {
+        "charge": {"origin": "https://api.acquirer.example"},
+        "echo": {"bridge": "echo", "url": "${BRIDGE_ECHO_URL:-http://echo:8080}"},
+        "fetch": {"bridge": "fetch", "url": "${BRIDGE_FETCH_URL:-http://transport:8080}"},
+        "print": {"origin": "${PRINTER_ORIGIN}"},
+        "render": {"bridge": "pdf", "deployed": false}
+      }
+    },
+    "gcp": {
+      "tier": "production",
+      "target": "gcp",
+      "effects": {
+        "charge": {"origin": "https://api.acquirer.example"},
+        "echo": {"bridge": "echo", "deployed": false},
+        "fetch": {"bridge": "fetch", "deployed": false},
+        "print": {"origin": "https://printer.example"},
+        "render": {"bridge": "pdf", "deployed": false}
+      }
+    },
+    "hosted": {
+      "tier": "production",
+      "target": "k8s",
+      "effects": {
+        "charge": {"origin": "https://api.acquirer.example"},
+        "echo": {"bridge": "echo", "url": "${BRIDGE_ECHO_URL:-http://echo:8080}"},
+        "fetch": {"bridge": "fetch", "url": "${BRIDGE_FETCH_URL:-http://transport:8080}"},
+        "print": {"origin": "${PRINTER_ORIGIN}"},
+        "render": {"bridge": "pdf", "deployed": false}
+      },
+      "domain": "effects.example.test"
+    }
+  }
+}

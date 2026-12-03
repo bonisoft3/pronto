@@ -224,6 +224,7 @@ _postgresTool:    "postgres-" + strings.SliceRunes(hex.Encode(sha256.Sum256(_pos
 
 // Mecha's AI gateway (services/airlock/tsbifrost.ts) and the tiered AI model schema.
 #TsBifrostPort:   impl.#TsBifrostPort
+#AiProviderKeys:  impl.#AiProviderKeys
 #AiModality:      impl.#AiModality
 #AiTier:          impl.#AiTier
 #AiBackendTier:   impl.#AiBackendTier

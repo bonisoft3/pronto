@@ -85,6 +85,16 @@ import (
 		// What the program refuses to every release (#conversionPlan), which
 		// the appliance, built for a release alone, refuses at its build.
 		releaseRefusals: *[] | [...string]
+		// The deployments the appliance may run as, those whose target is
+		// docker: it runs as the one PRONTO_DEPLOYMENT names, at its build
+		// or its start.
+		dockerDeployments: *[] | [...string]
+		// The keys each of them requires of the environment: those of the
+		// effects it reaches.
+		dockerSecrets: *{} | {[string]: [...string]}
+		// The declared deployments released at a platform of their own
+		// (#DeploymentRules), each to its target, whose gates it takes.
+		deploymentTargets: *{} | {[string]: string}
 		// What a launch or integrate on the host sets where its environment
 		// does not, as compose's defaults do in containers: the local stack's
 		// fixtures, which process-compose's file, the appliance's too, never holds.
@@ -697,7 +707,10 @@ import (
 			build:     {default: true, platforms: [for p in B.meta.native if p == "android" || p == "ios" {p}]}
 			launch:    {default: true, platforms: ["host", "compose", "cloudflare"]}
 			integrate: {default: true, platforms: ["host"]}
-			release:   {default: false, platforms: [for t in B.meta.targets if t == "pages" || t == "cloudflare" || t == "k8s" {t}]}
+			release: {default: false, platforms: list.Concat([
+				[for t in B.meta.targets if t == "pages" || t == "cloudflare" || t == "k8s" {t}],
+				[for n, t in B.meta.deploymentTargets if t == "pages" || t == "cloudflare" || t == "k8s" {n}],
+			])}
 		}
 		_bundleGate: {priority: -2, cmds: [{do: "\(_omnishellBundle); omnishell-bundle"}]}
 		if len(B.meta.native) > 0 {
@@ -737,7 +750,10 @@ import (
 				test:      {default: true, platforms: []}
 				launch:    {default: true, platforms: ["host", "compose", "cloudflare"]}
 				integrate: {default: true, platforms: ["host"]}
-				release:   {default: false, platforms: [for t in B.meta.targets if t == "cloudflare" || t == "docker" || t == "k8s" {t}]}
+				release: {default: false, platforms: list.Concat([
+					[for t in B.meta.targets if t == "cloudflare" || t == "docker" || t == "k8s" {t}],
+					[for n, t in B.meta.deploymentTargets if t == "cloudflare" || t == "docker" || t == "k8s" {n}],
+				])}
 			}
 			files: "say.yaml": say: {for verb, g in _hatchGates if g.default || len(g.platforms) > 0 {
 				(verb): rulemap: {
@@ -1039,7 +1055,8 @@ import (
 				"check-\(name)": {
 					// The plane is an image-only dep, as visual lint's is.
 					deps: [base, ":launch:outs"]
-					srcs: globs:                 list.Concat([["tests/**"], c.srcs])
+					// The tests grade the cluster .pronto/cluster.json describes.
+					srcs: globs:                 list.Concat([["tests/**", ".pronto/cluster.json"], c.srcs])
 					"process-compose": activate: "mise x --"
 					entrypoint: {
 						shell: "nu"
@@ -1137,6 +1154,9 @@ import (
 				// address (127.0.0.1) under each service's compose name.
 				let _renders = B.cluster.surface.targets.render != _|_
 				let _effects = len(B.cluster.state.effects) > 0
+				// Whether a process reads the running deployment's section: the
+				// airlock, and auth for its providers.
+				let _deployed = _effects || B.cluster.capabilities.auth
 				let _ai = _effects && (len([for e in B.cluster.state.effects if e.ai != _|_ {e}]) > 0 || B.cluster.capabilities.ai != _|_)
 				let _bridges = [for b in B.cluster.state.bridges if list.Contains(b.targets, "docker") {b}]
 
@@ -1181,15 +1201,9 @@ import (
 				let _events = B.cluster.state.events != _|_
 				let _blobs = B.cluster.capabilities.blobs
 
-				// What an effect declares it reads, which compose refuses to start
-				// without (the airlock's environment there).
-				// A secret field's seal key among them: a released appliance holds a
-				// key of its own, never the repository's development one
-				// (mecha.#DevSealKey).
-				let _secrets = list.Concat([
-					[for e in B.cluster.state.effects if e.secrets != _|_ for k in e.secrets {k}],
-					[if len([for e in B.cluster.state.effects if e.secretFields != _|_ {e}]) > 0 {"AIRLOCK_SEAL_KEY"}],
-				])
+				// A secret field's seal key: a released appliance holds a key of its
+				// own, never the repository's development one (mecha.#DevSealKey).
+				let _secrets = [if len([for e in B.cluster.state.effects if e.secretFields != _|_ {e}]) > 0 {"AIRLOCK_SEAL_KEY"}]
 
 				// A computation's files, by the paths the processes' environment
 				// names them, relative to the app.
@@ -1264,15 +1278,16 @@ import (
 								}
 							}
 							"airlock-mesh": {
-								// As compose runs it: every listener on loopback, metrics and
-								// profiling off.
-								command:    (_command & {args: ["/daprd", "--app-id", "airlock", "--dapr-listen-addresses", "127.0.0.1", "--dapr-internal-grpc-listen-address", "127.0.0.1", "--resources-path", "/dapr/airlock", "--config", "/dapr/config.yaml", "--dapr-http-port", "\(mecha.#AppliancePort.meshHttp)", "--dapr-grpc-port", "\(mecha.#AppliancePort.meshGrpc)", "--dapr-internal-grpc-port", "\(mecha.#AppliancePort.meshInternal)", "--metrics-port", "0", "--profile-port", "0", "--log-level", "info"]}).out
+								// As compose runs it: its deployment's endpoints rendered, then
+								// every listener on loopback, metrics and profiling off.
+								command:    (_command & {args: ["sh", "-c", "airlock-deno run --no-config --allow-read --allow-env --allow-write=/dapr/airlock/effects /app/airlock/render.ts /airlock/config.json /dapr/airlock/effects docker && exec /daprd --app-id airlock --dapr-listen-addresses 127.0.0.1 --dapr-internal-grpc-listen-address 127.0.0.1 --resources-path /dapr/airlock --resources-path /dapr/airlock/effects --config /dapr/config.yaml --dapr-http-port \(mecha.#AppliancePort.meshHttp) --dapr-grpc-port \(mecha.#AppliancePort.meshGrpc) --dapr-internal-grpc-port \(mecha.#AppliancePort.meshInternal) --metrics-port 0 --profile-port 0 --log-level info"]}).out
 								depends_on: {for c, _ in _containers {(c): condition: "process_healthy"}}
-								// Each binding reads its bridge's address from the environment.
-								environment: [for b in _bridges {
+								// Each endpoint reads its bridge's address from the environment:
+								// the bridge's process, on its appliance port.
+								environment: list.Concat([["DENO_DIR=/airlock-deno-dir"], [for b in _bridges {
 									let _act = [if b.action != _|_ {"/actions/\(b.action)"}, ""][0]
 									"BRIDGE_\(strings.ToUpper(strings.Replace(b.name, "-", "_", -1)))_URL=http://\(b.container):\(b.appliance.port)\(_act)"
-								}]
+								}]])
 								readiness_probe: _ready & {exec: command: "portcheck --port \(mecha.#AppliancePort.meshHttp)"}
 								availability:    {restart: "on_failure", exit_on_end: true}
 							}
@@ -1282,10 +1297,7 @@ import (
 								// A release's airlock, which takes no development seal key
 								// whatever the base's environment says (seal.ts sealLocal):
 								// process-compose appends this list to the base's.
-								environment: list.Concat([
-									["DATABASE_URL=${PRONTO_ADMIN_DB_URL}", "MESH_URL=http://airlock-mesh:\(mecha.#AppliancePort.meshHttp)", "AIRLOCK_DIR=/airlock", "DENO_DIR=/airlock-deno-dir", "PORT=\(mecha.#AppliancePort.airlock)", "AIRLOCK_RELEASE=docker", "AIRLOCK_SEAL_DEV="],
-									[if len(B.cluster.state.bridges) > 0 {"AIRLOCK_TARGET=docker"}],
-								])
+								environment: ["DATABASE_URL=${PRONTO_ADMIN_DB_URL}", "MESH_URL=http://airlock-mesh:\(mecha.#AppliancePort.meshHttp)", "AIRLOCK_DIR=/airlock", "DENO_DIR=/airlock-deno-dir", "PORT=\(mecha.#AppliancePort.airlock)", "AIRLOCK_RELEASE=docker", "AIRLOCK_SEAL_DEV="]
 								depends_on: {
 									"airlock-upgrade": condition: "process_completed_successfully"
 									"airlock-mesh": condition:    "process_healthy"
@@ -1383,10 +1395,19 @@ import (
 					}
 				}
 
-				// The secrets an effect declares, which the airlock inherits from the
-				// container: the appliance does not start without one, as compose's
-				// airlock does not (process-compose substitutes no `:?` refusal).
-				let _secretCheck = [if len(_secrets) > 0 {"'for k in \(strings.Join(_secrets, " ")); do' '  eval \"v=\\${$k:-}\"' '  [ -n \"$v\" ] || { echo \"appliance: $k is required: an effect declares it\" >&2; exit 1; }' 'done' "}, ""][0]
+				// The deployment the airlock, its daprd and auth run as: the one
+				// the image was built for (its PRONTO_DEPLOYMENT), or another of
+				// docker's a start names, never none nor another target's. The
+				// secrets the airlock inherits from the container:
+				// the appliance does not start without one, as compose's airlock
+				// does not (process-compose substitutes no `:?` refusal). An
+				// effect's are required where that deployment reaches the effect.
+				let _keyed = [for n, ks in B.meta.dockerSecrets if len(ks) > 0 {"'  \(n)) keys=\"\(strings.Join(ks, " "))\";;' "}]
+				let _secretCheck = strings.Join([
+					if _deployed {"'case \"${PRONTO_DEPLOYMENT:-}\" in \(strings.Join(B.meta.dockerDeployments, "|"))) ;; *) echo \"appliance: PRONTO_DEPLOYMENT is ${PRONTO_DEPLOYMENT:-not set}, and the appliance runs as one of its docker deployments: \(strings.Join(B.meta.dockerDeployments, " "))\" >&2; exit 1;; esac' "},
+					if len(_keyed) > 0 {"'keys=' 'case \"$PRONTO_DEPLOYMENT\" in' \(strings.Join(_keyed, ""))'esac' 'for k in $keys; do' '  eval \"v=\\${$k:-}\"' '  [ -n \"$v\" ] || { echo \"appliance: $k is required: deployment $PRONTO_DEPLOYMENT reaches an effect that declares it\" >&2; exit 1; }' 'done' "},
+					if len(_secrets) > 0 {"'for k in \(strings.Join(_secrets, " ")); do' '  eval \"v=\\${$k:-}\"' '  [ -n \"$v\" ] || { echo \"appliance: $k is required: an effect declares it\" >&2; exit 1; }' 'done' "},
+				], "")
 
 				// The seal key is the deployment's own: the repository's development
 				// one is the local stack's alone. The airlock refuses it by its id at
@@ -1424,6 +1445,7 @@ import (
 						manual: true
 						// mecha's extensions image, which the runtime's targets are not.
 						build: additional_contexts: "libraries_mecha-extensions-image": B._mechaContexts["libraries_mecha-extensions-image"]
+						if _deployed {build: args: PRONTO_DEPLOYMENT: "${PRONTO_DEPLOYMENT:-}"}
 						ports: ["${PORT:-8080}:${PORT:-8080}"]
 						image: "${BAYT_DOCKER_REPOSITORY:-ghcr.io/bonisoft3/\(B.meta.app)}:${BAYT_IMAGE_TAG:-latest}"
 					}
@@ -1467,6 +1489,13 @@ import (
 								{from: {name: core.lock.images.deno_bin}, srcs: ["/deno"], dst: "/usr/local/bin/deno"},
 								{from: {ref: ":auth"}, srcs: ["/app"], dst: "/app"},
 								{from: {ref: ":auth"}, srcs: ["/deno-dir"], dst: "/deno-dir"},
+								// The base's auth reads config.json in its working directory,
+								// the appliance's, so the overlay names no auth
+								// (release-docker.test.ts).
+								{from: {ref: ":auth"}, srcs: ["/auth/config.json"], dst: B.cluster.meta.config},
+								// The siblings its deployment.ts imports, where it imports them.
+								{from: {ref: ":auth"}, srcs: ["/airlock/"], dst: "/airlock/"},
+								{from: {ref: ":auth"}, srcs: ["/compute/"], dst: "/compute/"},
 							]},
 							// pgroll, its runner and the program's forward migrations, from the
 							// image compose's migrate service runs.
@@ -1766,29 +1795,19 @@ import (
 								"""#,
 							"RUN chmod 755 /usr/local/bin/appliance-external-initdb.sh /usr/local/bin/appliance-initdb.sh",
 							#"RUN sed -Ei 's|http://127\.0\.0\.1:\$\{CADDY_HTTP_PORT:-[0-9]+\}/health|http://127.0.0.1:${PORT:-8080}/health|g' /.bayt/process-compose.yaml"#,
-							// The local stack's word that it is the local stack, which the
-							// base's airlock carries for launch@host, goes from the image.
-							if _effects {#"RUN grep -v AIRLOCK_SEAL_DEV /.bayt/process-compose.yaml > /tmp/process-compose.yaml && mv /tmp/process-compose.yaml /.bayt/process-compose.yaml"#},
-							for e in B.cluster.state.effects if e.bridge != _|_ for b in _bridges if e.bridge == b.name {
-								let act = [if b.action != _|_ {"/actions/\(b.action)"}, ""][0]
-								let old = "http://\(b.container):\(b.port)\(act)"
-								let new = "http://\(b.container):\(b.appliance.port)\(act)"
-								#"RUN nu -c 'let f = "/dapr/airlock/\#(e.name).yaml"; let b = (open $f); if $b.spec.baseUrl != "\#(old)" { error make {msg: "appliance: unexpected bridge endpoint in \#(e.name)"} }; $b | upsert spec.baseUrl "\#(new)" | to yaml | save -f $f'"#
-							},
+							// The local stack's word that it is the local stack, and its dev
+							// deployment, which the base's airlock, daprd and auth carry for
+							// launch@host, go from the image.
+							if _deployed {#"RUN grep -v -e AIRLOCK_SEAL_DEV -e PRONTO_DEPLOYMENT=dev /.bayt/process-compose.yaml > /tmp/process-compose.yaml && mv /tmp/process-compose.yaml /.bayt/process-compose.yaml"#},
+							// The deployment the release that builds the image names
+							// (release@docker's rule sets it), which a start may override.
+							if _deployed {"ARG PRONTO_DEPLOYMENT"},
+							if _deployed {"RUN case \"$PRONTO_DEPLOYMENT\" in \(strings.Join(B.meta.dockerDeployments, "|"))) ;; *) echo \"release-docker: PRONTO_DEPLOYMENT is '$PRONTO_DEPLOYMENT': release@docker names the deployment the appliance runs as, one of \(strings.Join(B.meta.dockerDeployments, " "))\" >&2; exit 1;; esac"},
+							if _deployed {"ENV PRONTO_DEPLOYMENT=$PRONTO_DEPLOYMENT"},
 							// The extensions came with compute's image: it installs none at start.
 							if _compute {"RUN --network=none deno check --cached-only --frozen --config /compute-app/deno.json /compute-app/main.ts /compute-app/cage.ts /compute-app/step-worker.ts && touch /compute-app/extensions/\(mecha.#DuckdbExtensionsMarker)"},
 							if _risingwave {
 								#"RUN nu -c 'let f = "/.bayt/process-compose.yaml"; open $f | upsert processes.compute.depends_on.risingwave {condition: "process_healthy"} | upsert processes.compute.availability.exit_on_end true | if ("transform" in $in.processes) { update processes.transform.entrypoint {|p| $p.processes.transform.entrypoint | each {|a| $a | str replace " ($$cdir | path join '\''events.yaml'\'')" "" } } } else { $in } | to yaml | save -f $f'"#
-							},
-							// A release turns on the providers the program offers, which the
-							// local stack leaves off (mecha's OIDC_PROVIDERS). Rewrite the
-							// base file instead of merging `auth` via the overlay:
-							// process-compose v1.122.0 drops base env entries whose value
-							// contains `=` (such as OIDC_GOOGLE_AUTHORIZE_PARAMS) when
-							// merging a process across `-f` files.
-							if len(B.cluster.capabilities.signIn) > 0 {
-								let _providers = strings.Join([for p, _ in B.cluster.capabilities.signIn {p}], ",")
-								#"RUN nu -c 'let f = "/.bayt/process-compose.yaml"; open $f | update processes.auth.environment {|p| $p.processes.auth.environment | where {|x| not ($x | str starts-with "OIDC_PROVIDERS=") } | append "OIDC_PROVIDERS=${OIDC_PROVIDERS:-\#(_providers)}" } | to yaml | save -f $f'"#
 							},
 							// Point base processes at PRONTO_* DB variables so external PGHOST
 							// rewires them without merging across process-compose -f files.

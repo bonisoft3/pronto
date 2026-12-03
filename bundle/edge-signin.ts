@@ -1,44 +1,49 @@
 // The auth service's provider settings an edge release gives its Worker
-// (OIDC_<NAME>_<SETTING>): the program's, a deployment's environment over
-// them, and a deployment's broker (OIDC_BROKER, a staging host whose origin no
-// client registers) in place of every provider the program's broker stood in
-// for — its client the origin — or that names no issuer. A provider of a
-// registered client of its own (the Ory broker's `email`) keeps it, and
-// Bluesky's client is the origin anyway.
+// (OIDC_<NAME>_<SETTING>): those of each provider its deployment offers
+// (config.json's identity, which the object reads itself), the program's
+// under the deployment's environment. The deployment's broker stands in where
+// the object reads it (mecha's providersFrom).
 export type SignInSetting = { issuer?: string; client?: string; scope?: string; params?: string; credential?: boolean };
+
+/** What a deployment's section says of sign-in, its broker expanded and held
+ * to an https origin (mecha's services/airlock/config.ts identityOf). */
+export type Identity = { providers: string[]; broker?: string };
 
 export function signInVars(
   signIn: Record<string, SignInSetting | undefined>,
+  identity: Identity | undefined,
   env: (name: string) => string | undefined,
 ): Record<string, string> {
   const declared = Object.keys(signIn)
   if (declared.length === 0) return {}
-  const requested = env('OIDC_PROVIDERS')
-  const providers = requested !== undefined && requested.trim() !== ''
-    ? requested.split(',').map((s) => s.trim()).filter(Boolean)
-    : declared
-  for (const p of providers) {
-    if (!declared.includes(p)) throw new Error(`OIDC_PROVIDERS names ${p}, which this app does not declare`)
+  if (identity === undefined) throw new Error('config.json gives this deployment no identity, and the program declares sign-in: generate the app')
+  for (const p of identity.providers) {
+    if (!declared.includes(p)) throw new Error(`the deployment offers sign-in through ${p}, which this app does not declare`)
   }
-  const broker = env('OIDC_BROKER')
-  if (broker !== undefined && !/^https:\/\/[^/]+$/.test(broker)) throw new Error(`OIDC_BROKER is ${JSON.stringify(broker)}, not an https origin`)
-  const vars: Record<string, string> = { OIDC_PROVIDERS: providers.join(',') }
-  for (const p of providers) {
+  const vars: Record<string, string> = {}
+  for (const p of identity.providers) {
     const upper = p.toUpperCase()
     const own = signIn[p] ?? {}
-    const cfg = broker !== undefined && p !== 'bluesky' && (own.issuer === undefined || (own.client === 'origin' && own.params === `provider=${p}`))
-      ? { issuer: broker, client: 'origin', scope: 'openid profile email', params: `provider=${p}` }
-      : own
     // Bluesky's client is the origin; a deployment may name its entryway and AppView.
     const settings = p === 'bluesky'
       ? [['ENTRYWAY', undefined], ['APPVIEW', undefined]] as const
-      : [['ISSUER', cfg.issuer], ['CLIENT_ID', cfg.client], ['SCOPE', cfg.scope], ['AUTHORIZE_PARAMS', cfg.params], ['CREDENTIAL', 'credential' in cfg && cfg.credential ? 'true' : undefined]] as const
+      : [['ISSUER', own.issuer], ['CLIENT_ID', own.client], ['SCOPE', own.scope], ['AUTHORIZE_PARAMS', own.params], ['CREDENTIAL', own.credential ? 'true' : undefined]] as const
     for (const [setting, value] of settings) {
       const set = env(`OIDC_${upper}_${setting}`) || value
       if (set) vars[`OIDC_${upper}_${setting}`] = set
     }
   }
   return vars
+}
+
+/** The release environment's OIDC_* settings the publish uploads as Worker
+ * secrets, which outrank the Worker's vars: providers and broker are the
+ * deployment's identity's, so the environment naming either is refused. */
+export function oidcSecrets(env: Record<string, string>): Record<string, string> {
+  for (const name of ['OIDC_PROVIDERS', 'OIDC_BROKER']) {
+    if (env[name]?.trim()) throw new Error(`${name} is set in the release environment; the deployment's identity decides it: unset it`)
+  }
+  return Object.fromEntries(Object.entries(env).filter(([k, v]) => /^OIDC_[A-Z0-9_]+$/.test(k) && v.trim()))
 }
 
 /** Validates and forwards the opt-in security notification webhook URL for edge bundles. */

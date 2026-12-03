@@ -1,0 +1,12 @@
+{
+  "deployments": {
+    "dev": {
+      "tier": "dev",
+      "target": "compose"
+    },
+    "pages": {
+      "tier": "production",
+      "target": "pages"
+    }
+  }
+}

@@ -147,11 +147,24 @@ Deno.test("a passkey's relying party is the domain, else the run.app host the re
 });
 
 Deno.test("a provider's settings are values and its client secret a reference", async () => {
-  const r = await built(release(`, auth: {oidc: {OIDC_PROVIDERS: "google", OIDC_GOOGLE_CLIENT_ID: "abc"}, oidcSecrets: {OIDC_GOOGLE_CLIENT_SECRET: "battlechess-google-client-secret"}}`), "service");
+  const r = await built(release(`, auth: {oidc: {OIDC_GOOGLE_CLIENT_ID: "abc"}, oidcSecrets: {OIDC_GOOGLE_CLIENT_SECRET: "battlechess-google-client-secret"}}`), "service");
   assertEquals(r.success, true, r.stderr);
   const env = r.value.spec.template.spec.containers[2].env;
   assertEquals(env.find((e: { name: string }) => e.name === "OIDC_GOOGLE_CLIENT_ID").value, "abc");
   assertEquals(env.find((e: { name: string }) => e.name === "OIDC_GOOGLE_CLIENT_SECRET").valueFrom.secretKeyRef.name, "battlechess-google-client-secret");
+});
+
+// Stage 3 refused an identity layer on gcp, whose auth read OIDC_PROVIDERS:
+// the service reads its deployment's section, as on every node runtime, so
+// the release names the deployment and never the providers.
+Deno.test("the auth service reads its deployment's providers from the configuration its image holds", async () => {
+  const r = await built(release(`, auth: {deployment: {name: "live", config: "/auth/config.json"}, providers: ["google"], oidc: {OIDC_GOOGLE_CLIENT_ID: "abc"}}`), "service");
+  assertEquals(r.success, true, r.stderr);
+  const env = Object.fromEntries(r.value.spec.template.spec.containers[2].env.map((e: { name: string; value?: string }) => [e.name, e.value]));
+  assertEquals([env.PRONTO_CONFIG, env.PRONTO_DEPLOYMENT], ["/auth/config.json", "live"]);
+  assert(!("OIDC_PROVIDERS" in env));
+  const named = await built(release(`, auth: {oidc: {OIDC_PROVIDERS: "google"}}`), "service");
+  assertEquals(named.success, false, "OIDC_PROVIDERS is the section's to say");
 });
 
 Deno.test("a name Cloud SQL or Cloud Run would refuse is refused here", async () => {
@@ -261,22 +274,22 @@ Deno.test("an app with migrations carries its schema forward in the schema job, 
 // their own localhost. One the program offers and the deployment leaves off is no fault: the
 // terminal draws what the auth service names (regression: a deployment serving a subset was refused).
 Deno.test("a release refuses a provider at a developer's address, and admits one the program offers left off", async () => {
-  const google = (issuer: string, internal = issuer) => `OIDC_PROVIDERS: "google", OIDC_GOOGLE_CLIENT_ID: "origin", OIDC_GOOGLE_ISSUER: "${issuer}", OIDC_GOOGLE_INTERNAL: "${internal}"`;
+  const google = (issuer: string, internal = issuer) => `providers: ["google"], oidc: {OIDC_GOOGLE_CLIENT_ID: "origin", OIDC_GOOGLE_ISSUER: "${issuer}", OIDC_GOOGLE_INTERNAL: "${internal}"}`;
   for (const [oidc, why] of [
     [google("http://localhost:28443", "http://host.docker.internal:28443"), "localhost"],
     [google("https://id.example.com", "http://host.docker.internal:28443"), "host.docker.internal"],
     [google("http://127.0.0.1:9000"), "127.0.0.1"],
   ]) {
-    const r = await built(release(`, auth: {oidc: {${oidc}}}`));
+    const r = await built(release(`, auth: {${oidc}}`));
     assertEquals(r.success, false, oidc);
     assertStringIncludes(r.stderr, why);
   }
-  const off = await built(release(`, auth: {oidc: {OIDC_PROVIDERS: ""}}`));
+  const off = await built(release(`, auth: {providers: [], oidc: {OIDC_GOOGLE_ISSUER: "http://localhost:28443"}}`));
   assertEquals(off.success, true, off.stderr);
-  const served = await built(release(`, auth: {oidc: {${google("https://id.example.com")}}}`));
+  const served = await built(release(`, auth: {${google("https://id.example.com")}}`));
   assertEquals(served.success, true, served.stderr);
   // Google's own issuer, the preset, named by leaving the issuer unset.
-  const preset = await built(release(`, auth: {oidc: {OIDC_PROVIDERS: "google", OIDC_GOOGLE_CLIENT_ID: "x.apps.googleusercontent.com", OIDC_GOOGLE_ISSUER: "", OIDC_GOOGLE_INTERNAL: ""}}`));
+  const preset = await built(release(`, auth: {providers: ["google"], oidc: {OIDC_GOOGLE_CLIENT_ID: "x.apps.googleusercontent.com", OIDC_GOOGLE_ISSUER: "", OIDC_GOOGLE_INTERNAL: ""}}`));
   assertEquals(preset.success, true, preset.stderr);
   const none = await built(release());
   assertEquals(none.success, true, none.stderr);
@@ -351,6 +364,7 @@ Deno.test("an app with SSR render and airlock+tsbifrost AI gateway wires localho
     render: enabled: true,
     airlock: {
       enabled: true,
+      deployment: "snapcards",
       tsbifrost: true,
       aiModels: "{\\"text\\":[\\"browser\\",\\"cheap\\",\\"heavy\\"]}",
       secrets: GEMINI_API_KEY: "snapcards-gemini-api-key"
@@ -378,8 +392,10 @@ Deno.test("an app with SSR render and airlock+tsbifrost AI gateway wires localho
   assertEquals(envOf(byName.airlock).DATABASE_URL, "snapcards-auth-database-url");
   // crud tells the floor the roles the program declares, none here.
   assertEquals(envOf(byName.crud).PGRST_APP_SETTINGS_TOKEN_ROLES, "");
-  // A release's airlock, which takes no development seal key (seal.ts sealLocal).
+  // A release's airlock, which takes no development seal key (seal.ts sealLocal),
+  // run as the deployment the release chose.
   assertEquals([envOf(byName.airlock).AIRLOCK_RELEASE, envOf(byName.airlock).AIRLOCK_SEAL_DEV], ["gcp", undefined]);
+  assertEquals(envOf(byName.airlock).PRONTO_DEPLOYMENT, "snapcards");
 
   const deps = JSON.parse(svcRes.value.spec.template.metadata.annotations["run.googleapis.com/container-dependencies"]);
   assertEquals(deps.caddy, ["crud", "auth", "electric", "render"]);
@@ -394,7 +410,7 @@ Deno.test("AI, SSR, the scheduler and a generic sidecar share the instance witho
   const services = ["caddy", "crud", "auth", "electric", "database", "render", "airlock", "tsbifrost", "ticker", "billing"];
   const images = `{${services.map((s, i) => `${s}: {tag: "latest", digest: "${digest(String(i))}"}`).join(", ")}}`;
   const spec = `{name: "snapcards", project: "trash-362115", image: pushed: ${images},
-    render: enabled: true, airlock: {enabled: true, tsbifrost: true},
+    render: enabled: true, airlock: {enabled: true, deployment: "gcp", tsbifrost: true},
     ticker: env: WAKE_URLS: "http://airlock:9997/healthz", sidecars: billing: {port: 8688}}`;
   const plan = await built(spec);
   assertEquals(plan.success, true, plan.stderr);

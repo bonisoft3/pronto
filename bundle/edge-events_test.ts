@@ -166,6 +166,7 @@ Deno.test('a clustered Worker refuses an invalid event at /e and sends a valid o
       .replace(/^import \{ edgeWorker \} from .+$/m, 'const edgeWorker = { fetch() { return new Response("cluster", { status: 418 }) } }')
       .replace(/^import (\w+) from '\.\.\/pglite\/.+$/gm, 'const $1 = null')
       .replace("import hints from './hints.json'", "import hints from './hints.json' with { type: 'json' }")
+      .replace("import config from './config.json'", 'const config = null')
     const entryPath = path.join(out, 'src/index-test.ts')
     await Deno.writeTextFile(entryPath, stubbed)
     const worker = (await import(pathToFileURL(entryPath).href)).default

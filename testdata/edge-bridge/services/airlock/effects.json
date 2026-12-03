@@ -12,7 +12,7 @@
       "reentry": "repeat",
       "attempts": 5,
       "handler": "effects/acquire.js",
-      "bridge": {"name": "fetch-pages", "targets": ["docker", "cloudflare"], "simulated": true}
+      "bridge": {"name": "fetch-pages", "targets": ["docker", "cloudflare"]}
     },
     "confirm": {
       "table": "fetch_request",
@@ -26,7 +26,7 @@
       "reentry": "repeat",
       "attempts": 3,
       "handler": "effects/confirm.js",
-      "bridge": {"name": "mail", "targets": ["docker"], "simulated": false}
+      "bridge": {"name": "mail", "targets": ["docker"]}
     },
     "notify": {
       "table": "fetch_request",
@@ -40,8 +40,7 @@
       "reentry": "repeat",
       "attempts": 3,
       "handler": "effects/notify.js",
-      "edgeOrigin": "https://api.mail.example",
-      "bridge": {"name": "mail", "targets": ["docker", "cloudflare"], "simulated": false}
+      "bridge": {"name": "mail", "targets": ["docker", "cloudflare"]}
     },
     "relay": {
       "table": "fetch_request",
@@ -55,8 +54,7 @@
       "reentry": "repeat",
       "attempts": 3,
       "handler": "effects/notify.js",
-      "edgeBridge": "fetch-pages",
-      "bridge": {"name": "mail", "targets": ["docker", "cloudflare"], "simulated": false}
+      "bridge": {"name": "mail", "targets": ["docker", "cloudflare"]}
     },
     "summarize": {
       "table": "fetch_request",
@@ -70,8 +68,7 @@
       "reentry": "repeat",
       "attempts": 3,
       "handler": "effects/notify.js",
-      "edgeAi": true,
-      "bridge": {"name": "mail", "targets": ["docker", "cloudflare"], "simulated": false}
+      "bridge": {"name": "mail", "targets": ["docker", "cloudflare"]}
     }
   }
 }

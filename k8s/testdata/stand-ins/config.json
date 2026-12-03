@@ -1,0 +1,34 @@
+{
+  "deployments": {
+    "dev": {
+      "tier": "dev",
+      "target": "compose",
+      "effects": {
+        "conversion-meta": {"bridge": "ads", "url": "${BRIDGE_ADS_URL:-http://ads-simulator:8080}"},
+        "charge": {"bridge": "stripe", "url": "${BRIDGE_STRIPE_URL:-http://checkout-simulator:8080}"},
+        "notify": {"bridge": "mail", "url": "${BRIDGE_MAIL_URL:-http://mail-simulator:8080}"},
+        "draft": {"ai": "text", "tier": "cheap", "url": "${TSBIFROST_URL:-http://tsbifrost:8090}"}
+      }
+    },
+    "kind": {
+      "tier": "dev",
+      "target": "k8s",
+      "effects": {
+        "conversion-meta": {"bridge": "ads", "url": "${BRIDGE_ADS_URL:-http://ads-simulator:8080}"},
+        "charge": {"bridge": "stripe", "url": "${BRIDGE_STRIPE_URL:-http://checkout-simulator:8080}"},
+        "notify": {"bridge": "mail", "url": "${BRIDGE_MAIL_URL:-http://mail-simulator:8080}"},
+        "draft": {"ai": "text", "tier": "cheap", "url": "${TSBIFROST_URL:-http://tsbifrost:8090}"}
+      }
+    },
+    "k8s": {
+      "tier": "production",
+      "target": "k8s",
+      "effects": {
+        "conversion-meta": {"origin": "https://graph.facebook.com"},
+        "charge": {"origin": "https://api.stripe.com"},
+        "notify": {"origin": "https://api.cloudflare.com"},
+        "draft": {"origin": "https://api.vendor.example"}
+      }
+    }
+  }
+}

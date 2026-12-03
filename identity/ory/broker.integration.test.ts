@@ -70,7 +70,10 @@ async function anApp(origin = ORIGIN, registers = false) {
   const env: Record<string, string> = registers
     ? await registerClients({ ...asked, OIDC_PROVIDERS: "email,google", OIDC_GOOGLE_ISSUER: HYDRA, OIDC_GOOGLE_CLIENT_ID: "origin" }, origin)
     : asked;
-  const providers = providersFrom((name) => env[name]);
+  // registerClients takes the providers as OIDC_PROVIDERS; the auth service
+  // takes them from its deployment's identity.
+  const { OIDC_PROVIDERS: named, ...settings } = env;
+  const providers = providersFrom((name) => settings[name], { providers: named.split(",") });
   const linked: Profile[] = [];
   const links: Links = {
     userFor(p) {

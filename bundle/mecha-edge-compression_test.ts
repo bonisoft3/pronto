@@ -32,11 +32,12 @@ import pgliteWasm from '${mecha}packages/pglite-workerd/dist/pglite.wasm'
 import initdbWasm from '${mecha}packages/pglite-workerd/dist/initdb.wasm'
 import pgliteData from '${mecha}packages/pglite-workerd/dist/pglite.data'
 import icu from '${mecha}packages/pglite-workerd/dist/icu-root.tgz'
+import { config } from '${mecha}packages/mecha-edge/test/deployment.ts'
 export class ComputeCoordinator extends DurableObject {
  async wake(){await this.ctx.storage.put('wakes',(await this.ctx.storage.get('wakes')??0)+1)}
  async count(){return await this.ctx.storage.get('wakes')??0}
 }
-const Base=edgeObject({clock:'disabled',assets:{pgliteWasm,initdbWasm,pgliteData,icu},tables:['note','board'],
+const Base=edgeObject({config,clock:'disabled',assets:{pgliteWasm,initdbWasm,pgliteData,icu},tables:['note','board'],
  storageFormat:{version:1,blockSize:8192,codec:'deflate'},
  compute:{computations:[{name:'copy',version:'v1',reads:['note'],to:['computed'],coalesceMs:0}],machine:machines.compute_batch}})
 export class Cluster extends Base {

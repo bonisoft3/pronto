@@ -59,7 +59,14 @@ Environments project a single application `#ReleaseSpec` into platform-specific 
 | **Storage Class** | `standard` (`rancher.io/local-path`) | `gp3` (EBS CSI) | `managed-csi` (Azure Disk CSI) |
 | **Image Pull Policy** | `Always` | `Always` | `Always` |
 | **Domain Suffix** | `localhost` (`<app>.localhost` resolves to loopback) | `eks.internal.net` | `aks.internal.net` |
-| **Effect Sinks** | the local stack's, simulators included (`simulated`) | each effect's k8s sink | each effect's k8s sink |
+
+An environment says where a release runs; what it touches is the deployment it runs ([deployments](../docs/release-targets.md#deployments)), whose section of the app's `config.json` `PRONTO_DEPLOYMENT` names: the generated `release@<deployment>` rule sets it, and a release told none, or one on another target, refuses. The airlock and the auth service run as it, and the airlock's daprd renders that section's endpoints at its start (mecha's `services/airlock/render.ts`), each reference filled from the Secret `<app>-airlock`, which the release writes with the keys the deployment requires (`.pronto/cluster.json` `deploymentKeys`). A dev-tier deployment reaches the stand-ins, so its release runs the compose project's simulators and the AI gateway as bridges, on compose's keys; any other runs the bridges naming `k8s`, and `generate` refuses one reaching the AI gateway. kind is a dev-tier deployment like any:
+
+```cue
+meta: deployments: kind: {target: "k8s", tier: "dev", domain: "snapcards.localhost"}
+```
+
+`release@kind` releases it to the Kind cluster, the default `--cluster-env`; `release@gcp` on an app whose `release.cue` declares `GKE` releases its gcp deployment through this engine.
 
 ---
 
@@ -146,7 +153,7 @@ Load is shed at the gateway, by Envoy's concurrency limits on caddy's pool: past
 
 ## 10. Secrets Management Architecture
 
-- **Authoring**: Flat key/value pairs encrypted with [SOPS](https://github.com/getsops/sops) under the Cloud KMS key its `.sops.yaml` names, in Git (`apps/<app>/secrets.enc.yaml`). Local runs read the same file through `sops exec-env`; a `kind` release decrypts it into the Secret `<app>-secrets`. It holds sandbox keys, so no other cluster gets it: production keys live in the cloud's own secret service ([keys](../docs/release-targets.md#keys)).
+- **Authoring**: Flat key/value pairs encrypted with [SOPS](https://github.com/getsops/sops) to the recipients its `.sops.yaml` names, in Git (`apps/<app>/secrets.enc.yaml`). Local runs read the same file through `sops exec-env`; a release of a deployment naming it as its `secrets` decrypts it into the release's own environment, whence the keys the deployment requires reach the Secret `<app>-airlock`. It holds sandbox keys, so no production deployment names it: production keys live in the cloud's own secret service ([keys](../docs/release-targets.md#keys)).
 - **Operator Bridge**: External Secrets Operator (ESO) bridges encrypted or external secrets into native Kubernetes `v1/Secret` objects. Without a `ClusterSecretStore`, ESO `Password` generators make each secret once in-cluster; no secret is a literal in a spec.
 - **Database roles**: CloudNativePG sets `postgres`'s, `electric`'s and `authenticator`'s passwords from basic-auth secrets (`<app>-db-postgres`, `<app>-electric-db`, `<app>-authenticator-db`); the schema never sets a password. Compose sets both from `ELECTRIC_PASSWORD` and `AUTHENTICATOR_PASSWORD`, through mecha's initdb step.
 - **Runtime Access**: Workloads and Dapr sidecars consume native Kubernetes secrets (`type: secretstores.kubernetes`).
@@ -158,8 +165,10 @@ Load is shed at the gateway, by Envoy's concurrency limits on caddy's pool: past
 The entire lifecycle—cluster reconciliation, verified operator bootstrapping, container building, local registry push, TLS secret provisioning, and manifest deployment—is automated via the Sayt `release@k8s` verb dispatched through the application's rulemap:
 
 ```bash
-# 1. Full release to Kind (targeted via -d or from inside the app directory)
+# 1. Full release to Kind of the deployment named k8s, or of any other by its
+#    name (targeted via -d or from inside the app directory)
 sayt -d /path/to/app release@k8s
+sayt -d /path/to/app release@kind
 
 # 2. Dry-run (render evaluated CUE manifests for inspection without side effects)
 sayt -d /path/to/app release@k8s --dry-run
@@ -178,7 +187,7 @@ sayt -d /path/to/app release@k8s --skip-operators
 If invoking the Nushell release engine directly:
 
 ```bash
-nu k8s/release.nu --app /path/to/app
+PRONTO_DEPLOYMENT=k8s nu k8s/release.nu --app /path/to/app
 ```
 
 ### HTTPS Verification

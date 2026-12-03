@@ -20,7 +20,6 @@ type Emitted = Record<string, { data: { effects?: Record<string, { bridge?: unkn
 
 Deno.test("an isolate bridge is a container bridge whose container pronto derives", async () => {
   const files = await emitFiles(program('{isolate: "pdf", targets: ["docker", "cloudflare"]}')) as unknown as Emitted;
-  assertEquals(files["services/airlock/effects.json"].data.effects!.charge.bridge, { name: "fetch", targets: ["docker", "cloudflare"], simulated: false });
   // The edge builds the isolate by the script every release runs.
   const [listed] = files[".pronto/cluster.json"].data.bridges as { isolate: { build: string } }[];
   assertStringIncludes(listed.isolate.build, '"bundle", "--platform=browser", "--packages=bundle"');
@@ -127,12 +126,19 @@ Deno.test("an isolate hatch and its bridge are refused where they disagree", asy
 // Ports and bundles belong to the hatch: two isolates in one directory keep
 // their own bundles, two bridges on one isolate are one process, and a port a
 // container bridge's appliance form takes is passed over. The charge effect
-// reaches a second bridge through its cloudflare sink.
-const reaching = (second: string, declarations: string) =>
+// reaches a second bridge from its cloudflare deployment, or from a second
+// docker one.
+const reaching = (second: string, declarations: string, on = "cloudflare") =>
   program('{isolate: "pdf", targets: ["docker"]}', HATCH, '["docker", "cloudflare"]').replace(
     'sink: {bridge: "fetch", idempotent: false}',
-    `sink: {bridge: "fetch", idempotent: false, targets: cloudflare: bridge: "${second}"}`,
-  ) + declarations;
+    "sink: idempotent: false",
+  ) + `app: meta: tiers: dev: effects: charge: sink: origin: "https://api.acquirer.example"
+app: meta: deployments: {
+  docker: {target: "docker", tier: "production", with: effects: charge: sink: bridge: "fetch"}
+  ${on === "cloudflare" ? "cloudflare" : "box"}: {target: "${on}", tier: "production", with: effects: charge: sink: bridge: "${second}"}
+  ${on === "cloudflare" ? "" : 'cloudflare: {target: "cloudflare", tier: "production", with: effects: charge: sink: origin: "https://api.acquirer.example"}'}
+}
+` + declarations;
 
 Deno.test("an isolate's bundle and appliance port are its hatch's own", async () => {
   const neighbours = await releaseDocker(reaching("sheets",
@@ -143,7 +149,7 @@ Deno.test("an isolate's bundle and appliance port are its hatch's own", async ()
   assert(neighbours.rd.dockerfile.copy.some((c) => c.from?.ref === ":sheet-appliance" && c.srcs[0] === "/isolate/.isolate/sheet/bundle.js"));
 
   // On docker only: on cloudflare a container, an isolate's too, is one bridge's.
-  const shared = await releaseDocker(reaching("render", 'app: state: bridges: render: {isolate: "pdf", targets: ["docker"]}\n'));
+  const shared = await releaseDocker(reaching("render", 'app: state: bridges: render: {isolate: "pdf", targets: ["docker"]}\n', "docker"));
   assertStringIncludes(shared.overlay.processes.pdf.command, "'/isolate/.isolate/pdf/entry.js' '9100'");
   assertStringIncludes(shared.heredoc, "BRIDGE_FETCH_URL=http://pdf:9100");
   assertStringIncludes(shared.heredoc, "BRIDGE_RENDER_URL=http://pdf:9100");
@@ -209,9 +215,8 @@ Deno.test("a published isolate is pronto's module, written into the app", async 
 // bundle on the bridge's port, which the airlock's daprd dials by the hatch's
 // name.
 Deno.test("an isolate on k8s runs its hatch's image, reached by the hatch's name", async () => {
-  const files = await emitFiles(program('{isolate: "pdf", targets: ["k8s"]}')) as unknown as Emitted & Record<string, { data: { endpoints?: unknown } }>;
-  assertEquals(files["services/airlock/effects.json"].data.effects!.charge.bridge, { name: "fetch", targets: ["k8s"], simulated: false });
-  assertEquals(files[".pronto/cluster.json"].data.endpoints, { k8s: { charge: "http://pdf:8080" }, docker: { charge: "http://pdf:8080" } });
+  const files = await emitFiles(program('{isolate: "pdf", targets: ["k8s"]}', HATCH, '["k8s"]')) as unknown as Emitted & Record<string, { data: { deployments?: Record<string, { effects?: unknown }> } }>;
+  assertEquals(files["config.json"].data.deployments!.k8s.effects, { charge: { bridge: "fetch", url: "${BRIDGE_FETCH_URL:-http://pdf:8080}" } });
   const target = (files["bayt.json"].data as unknown as { targets: Record<string, { entrypoint: { do: string }; dockerfile: { workdir: string } }> }).targets["pdf-appliance"];
   assertEquals(target.entrypoint.do, `exec deno 'run' '--no-config' '--allow-net' '--allow-read' '--allow-run' '--allow-sys=networkInterfaces' '.isolate/pdf/host.js' '.isolate/pdf/entry.js' "$PORT" '50000' '96'`);
   assertEquals(target.dockerfile.workdir, "/isolate");

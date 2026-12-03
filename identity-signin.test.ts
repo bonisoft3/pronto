@@ -24,8 +24,9 @@ async function exported(code: string, expression: string) {
 Deno.test("the broker stands in each provider's place, as defaults a deployment overrides and a release turns on", async () => {
   const env = await exported(signin(BROKER), "_cluster.surface.targets.auth.compose.environment");
   assertEquals(env.success, true, env.stderr);
-  // A local stack signs in by what needs no one else: the release names the providers.
-  assertEquals(env.value.OIDC_PROVIDERS, "${OIDC_PROVIDERS:-}");
+  // A local stack signs in by what needs no one else: each deployment's
+  // section names its providers, dev's none.
+  assertEquals([env.value.PRONTO_DEPLOYMENT, env.value.OIDC_PROVIDERS], ["dev", undefined]);
   assertEquals(env.value.OIDC_GOOGLE_ISSUER, "${OIDC_GOOGLE_ISSUER:-https://id.example.com}");
   assertEquals(env.value.OIDC_GOOGLE_CLIENT_ID, "${OIDC_GOOGLE_CLIENT_ID:-origin}");
   assertEquals(env.value.OIDC_GOOGLE_SCOPE, "${OIDC_GOOGLE_SCOPE:-openid profile email}");

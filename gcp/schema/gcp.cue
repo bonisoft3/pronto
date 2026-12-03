@@ -99,6 +99,8 @@ import (
 	// on GCP via GEMINI_API_KEY in Secret Manager).
 	airlock: {
 		enabled:   *false | bool
+		// The deployment it runs as (k8s/release.nu release-deployment).
+		deployment?: =~"^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
 		tsbifrost: *false | bool
 		aiModels:  *"" | string
 		// Provider API keys (e.g. GEMINI_API_KEY) mounted into tsbifrost/airlock
@@ -217,9 +219,16 @@ import (
 	_scrapedApart: [for n, c in R._apart if c.metrics != _|_ if R.preview == "" {n}]
 
 	auth: {
-		// The providers compose gives the auth service, filled by the release;
-		// overrides here win, as a deployment's environment does in compose.
-		oidc: *{} | {[=~"^OIDC_[A-Z0-9_]+$"]: string}
+		// Each provider's client compose gives the auth service, filled by the
+		// release; overrides here win, as a deployment's environment does in
+		// compose.
+		oidc: *{} | {[=~"^OIDC_[A-Z0-9_]+$" & !="OIDC_PROVIDERS"]: string}
+		// The deployment whose section turns the providers on, which the
+		// service reads from the configuration its image holds (the compose
+		// project's PRONTO_CONFIG, mecha's services/auth/deployment.ts), and
+		// those providers; filled by the release.
+		deployment?: {name: =~"^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$", config: string}
+		providers: *[] | [...=~"^[a-z][a-z0-9]*$"]
 		// What the program must not hold (a provider's client secret), by the
 		// Secret Manager secret that holds it.
 		oidcSecrets: *{} | {[=~"^OIDC_[A-Z0-9_]+$"]: string}
@@ -443,6 +452,7 @@ import (
 						// The service refuses to start without its statement bound: compose's
 						// where it gives one, else resilience's client statement, in ms.
 						[if R.auth.env.AUTH_STATEMENT_TIMEOUT_MS == _|_ {{name: "AUTH_STATEMENT_TIMEOUT_MS", value: "\(bounds.statement.client*1000)"}}],
+						[if R.auth.deployment != _|_ for e in [{name: "PRONTO_CONFIG", value: R.auth.deployment.config}, {name: "PRONTO_DEPLOYMENT", value: R.auth.deployment.name}] {e}],
 						[for k, v in R.auth.env {name: k, value: v}], [for k, v in R.auth.oidc {name: k, value: v}], [for k, v in R.auth.oidcSecrets {(secretOf & {env: k, secret: v}).out}], [for k, v in R.auth.secrets {(secretOf & {env: k, secret: v}).out}]])
 					startupProbe: {tcpSocket: port: P.auth, periodSeconds: 2, failureThreshold: 60}
 				}, {
@@ -502,10 +512,10 @@ import (
 							(secretOf & {env: "DATABASE_URL", secret: sq.AUTH_DATABASE_URL}).out,
 							{name: "MESH_URL", value: "http://127.0.0.1:\(meshPort)"},
 							{name: "AIRLOCK_DIR", value: "/airlock"},
-							// The target an effect's bridge is settled by, which no
-							// bridge names: an effect whose sink here is the gateway
-							// is called, one whose sink is a bridge is not deployed.
-							{name: "AIRLOCK_TARGET", value: "gcp"},
+							// The deployment whose sinks settle an effect not deployed:
+							// an effect whose sink here is the gateway is called, one
+							// whose sink is a bridge is not deployed.
+							{name: "PRONTO_DEPLOYMENT", value: R.airlock.deployment},
 							// A release, which takes no development seal key (seal.ts sealLocal).
 							{name: "AIRLOCK_RELEASE", value: "gcp"},
 							if R._origin != "" {{name: "ORIGIN", value: R._origin}},
@@ -729,8 +739,7 @@ import (
 	// A provider configured against a developer's machine sends every reader to their own
 	// machine, which refuses the release. One the program offers and this deployment leaves
 	// off is drawn nowhere: the terminal draws what the auth service names (GET /auth/oidc).
-	let served = [for p in strings.Split([if R.auth.oidc.OIDC_PROVIDERS != _|_ {R.auth.oidc.OIDC_PROVIDERS}, ""][0], ",") if p != "" {p}]
-	let atDeveloper = [for p in served for k in ["ISSUER", "INTERNAL"]
+	let atDeveloper = [for p in R.auth.providers for k in ["ISSUER", "INTERNAL"]
 	let key = "OIDC_\(strings.ToUpper(p))_\(k)"
 	if R.auth.oidc[key] != _|_
 	if R.auth.oidc[key] =~ "//(localhost|127\\.0\\.0\\.1|\\[::1\\]|host\\.docker\\.internal)([:/]|$)" {"\(key) is \(R.auth.oidc[key])"}]

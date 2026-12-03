@@ -1,5 +1,5 @@
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
-import { APP_USER, cue, emitFiles, paymentProgram } from "./effects-fixtures.ts";
+import { APP_USER, cue, edgeTargets, emitFiles, paymentProgram, renderedEndpoints } from "./effects-fixtures.ts";
 import { PGlite } from "npm:@electric-sql/pglite@0.5.17";
 
 Deno.test("SQL calls require a named SQL hatch and derive the machine's hatch references", async () => {
@@ -559,12 +559,7 @@ Deno.test("the airlock is handed each effect's state, outcome targets, sink and 
       },
     },
   });
-  assertEquals(JSON.parse(JSON.stringify(files["services/airlock/dapr/charge.yaml"])).data, {
-    apiVersion: "dapr.io/v1alpha1",
-    kind: "HTTPEndpoint",
-    metadata: { name: "charge" },
-    spec: { baseUrl: "https://api.acquirer.example" },
-  });
+  assertEquals(JSON.parse(JSON.stringify(files["config.json"])).data.deployments.dev.effects, { charge: { origin: "https://api.acquirer.example" } });
   assertEquals(JSON.parse(JSON.stringify(files["effects/charge.js"])), { format: "jessie", src: "effects/charge.js" });
 });
 
@@ -581,6 +576,8 @@ const bridged = (bridges: string, sink = `sink: {bridge: "mail", idempotent: fal
     .replace('sink: {origin: "https://api.acquirer.example", idempotent: true}', sink)
     .replace("effects: charge:", `${bridges}\n    effects: charge:`) + `\napp: capabilities: hatches: smtp: {kind: "container", note: "SMTP transport outside confinement"}\n_cluster: surface: targets: smtp: {cmd: builtin: null, activate: "", dockerfile: from: name: "bridge-fixture:1", compose: {}}\n`;
 const MAIL_BRIDGE = `bridges: mail: {container: "smtp", port: 8080}`;
+// Run by the compose stack itself, so the dev deployment reaches it.
+const LOCAL_MAIL = `bridges: mail: {container: "smtp", port: 8080, simulator: {}}`;
 
 Deno.test("an origin that takes no JSON declares its media type, and only an origin may", async () => {
   const program = paymentProgram().replace(
@@ -660,48 +657,48 @@ Deno.test("the roles migration leaves electric's password to the deployment", as
 });
 
 Deno.test("an effect reached through a bridge gets the bridge's in-cluster endpoint", async () => {
-  const files = await emitFiles(bridged(MAIL_BRIDGE));
-  assertEquals(JSON.parse(JSON.stringify(files["services/airlock/dapr/charge.yaml"])).data.spec.baseUrl, "http://smtp:8080");
+  const files = await emitFiles(bridged(LOCAL_MAIL));
+  assertEquals((await renderedEndpoints(files)).charge, "http://smtp:8080");
   assertEquals(JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data.effects.charge.reentry, "unknown");
 });
 
-Deno.test("a sink's target entry wins, the rest take its default, and a target left with neither is refused", async () => {
-  const at = async (sink: string) => {
-    const files = await emitFiles(bridged(MAIL_BRIDGE, sink).replace("targets: []", 'targets: ["cloudflare"]'));
+Deno.test("a sink is the program's, else each tier's, and a deployment left with none is refused", async () => {
+  const layered = (bridges: string, tiers: string) => bridged(bridges, "sink: idempotent: true") + `app: meta: tiers: {${tiers}}\n`;
+  const at = async (tiers: string, bridges = LOCAL_MAIL) => {
+    const files = await emitFiles(layered(bridges, tiers).replace("targets: []", 'targets: ["cloudflare"]'));
     return {
-      compose: JSON.parse(JSON.stringify(files["services/airlock/dapr/charge.yaml"])).data.spec.baseUrl,
-      edge: JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data.effects.charge.edgeOrigin,
+      compose: (await renderedEndpoints(files)).charge,
+      edge: ((await edgeTargets(files)).charge as { url: string }).url,
     };
   };
-  // A simulator stands in for an idempotent sink on the stack it runs in.
-  assertEquals(await at(`sink: {origin: "https://api.acquirer.example", targets: docker: bridge: "mail", idempotent: true}`), { compose: "http://smtp:8080", edge: "https://api.acquirer.example" });
-  assertEquals(await at(`sink: {bridge: "mail", targets: {docker: origin: "https://a.example", cloudflare: origin: "https://b.example"}, idempotent: false}\n      reentry: "repeat"`), { compose: "https://a.example", edge: "https://b.example" });
-  assertEquals(await at(`sink: {targets: {docker: bridge: "mail", cloudflare: origin: "https://b.example"}, idempotent: true}`), { compose: "http://smtp:8080", edge: "https://b.example" });
-  assertStringIncludes(await refusal(bridged(MAIL_BRIDGE, `sink: {targets: cloudflare: origin: "https://b.example", idempotent: true}`)), "effect charge names no sink for target docker");
+  // A simulator stands in for an idempotent sink on the dev tier.
+  assertEquals(await at(`dev: effects: charge: sink: bridge: "mail", production: effects: charge: sink: origin: "https://api.acquirer.example"`), { compose: "http://smtp:8080", edge: "https://api.acquirer.example" });
+  assertEquals(await at(`dev: effects: charge: sink: origin: "https://a.example", production: effects: charge: sink: origin: "https://b.example"`, ""), { compose: "https://a.example", edge: "https://b.example" });
+  assertStringIncludes(await refusal(layered("", `production: effects: charge: sink: origin: "https://b.example"`)), "deployment dev names no sink for effect charge");
   assertStringIncludes(await refusal(bridged(MAIL_BRIDGE, `sink: {origin: "https://a.example", bridge: "mail", idempotent: false}\n      reentry: "repeat"`)), "more than one of origin, bridge and ai");
-  assertStringIncludes(await refusal(bridged(MAIL_BRIDGE, `sink: {origin: "https://a.example", targets: docker: bridge: "absent", idempotent: true}`)), "effect charge reaches undeclared bridge: absent");
+  assertStringIncludes(await refusal(layered("", `dev: effects: charge: sink: bridge: "absent"`)), "deployment dev: effect charge reaches undeclared bridge: absent");
   // A bridge the app reaches on cloudflare compiles whether or not the bridge
   // names cloudflare: where it does not run, its effects settle failed at run
   // time as not deployed (container-bridges.md#Targets).
   const settled = await emitFiles(bridged(MAIL_BRIDGE, `sink: {bridge: "mail", idempotent: false}\n      reentry: "repeat"`).replace("targets: []", 'targets: ["cloudflare"]'));
-  assertEquals(JSON.parse(JSON.stringify(settled["services/airlock/effects.json"])).data.effects.charge.bridge.targets, []);
-  assertStringIncludes(await refusal(bridged(MAIL_BRIDGE, `sink: {origin: "https://a.example", targets: docker: {origin: "https://b.example", bridge: "mail"}, idempotent: true}`)), "names one of origin and bridge for target docker");
-  assertStringIncludes(await refusal(bridged(MAIL_BRIDGE, `sink: {origin: "https://a.example", targets: local: bridge: "mail", idempotent: true}`)), "local");
-  assertStringIncludes(await refusal(bridged(MAIL_BRIDGE, `sink: {origin: "https://a.example", targets: docker: origin: "http://plain.example", idempotent: true}`)), "plain.example");
+  assertEquals((await edgeTargets(settled)).charge, "not deployed");
+  assertStringIncludes(await refusal(layered("", `dev: effects: charge: sink: {origin: "https://b.example", bridge: "mail"}`)), "tiers.dev: effect charge's sink names more than one of origin, bridge and ai");
+  assertStringIncludes(await refusal(layered("", `dev: effects: charge: sink: origin: "http://plain.example"`)), "plain.example");
 });
 
 // Regression: the origin was compiled into effects.json, so one tree could not
 // be released to a staging deployment on a vendor's sandbox and a production
-// one on its live API. A named origin is the dispatcher's secret, read per run.
-Deno.test("an origin named by a secret reaches the edge by name, and no daprd endpoint", async () => {
-  const files = await emitFiles(bridged(MAIL_BRIDGE, `sink: {origin: {secret: "ACQUIRER_ORIGIN"}, targets: docker: bridge: "mail", idempotent: true}`).replace("targets: []", 'targets: ["cloudflare"]'));
-  assertEquals(JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data.effects.charge.edgeOrigin, { secret: "ACQUIRER_ORIGIN" });
-  assertEquals(JSON.parse(JSON.stringify(files["services/airlock/dapr/charge.yaml"])).data.spec.baseUrl, "http://smtp:8080");
-  assertStringIncludes(
-    await refusal(bridged(MAIL_BRIDGE, `sink: {origin: {secret: "ACQUIRER_ORIGIN"}, targets: cloudflare: bridge: "mail", idempotent: true}`)),
-    "effect charge names its origin by the secret ACQUIRER_ORIGIN, which only cloudflare reads: give target docker an origin or a bridge",
-  );
-  assertStringIncludes(await refusal(bridged(MAIL_BRIDGE, `sink: {origin: {secret: "lower"}, targets: docker: bridge: "mail", idempotent: true}`)), "lower");
+// one on its live API. An origin from the environment is a reference in a
+// layer, expanded from the dispatcher's environment per run.
+Deno.test("an origin a layer names by a reference reaches the edge by name, and no daprd endpoint", async () => {
+  const referenced = (dev: string) => bridged(LOCAL_MAIL, "sink: idempotent: true").replace("targets: []", 'targets: ["cloudflare"]') +
+    `app: meta: tiers: {dev: effects: charge: sink: ${dev}, production: effects: charge: sink: origin: "\${ACQUIRER_ORIGIN}"}\n`;
+  const files = await emitFiles(referenced(`bridge: "mail"`));
+  assertEquals((files["config.json"].data as { deployments: Record<string, { effects: Record<string, unknown> }> }).deployments.cloudflare.effects.charge, { origin: "${ACQUIRER_ORIGIN}" });
+  assertEquals((await edgeTargets(files, "cloudflare", { ACQUIRER_ORIGIN: "https://api.sandbox.acquirer.example" })).charge, { kind: "origin", url: "https://api.sandbox.acquirer.example" });
+  assertEquals(JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data.effects.charge.edgeOrigin, undefined);
+  assertEquals((await renderedEndpoints(files)).charge, "http://smtp:8080");
+  assertStringIncludes(await refusal(referenced(`origin: "\${ACQUIRER_ORIGIN}"`)), "names ACQUIRER_ORIGIN with no default, and a dev-tier deployment needs no variable set");
 });
 
 Deno.test("a bridged effect states what a repeat costs: neither idempotent nor reconciled", async () => {
@@ -1489,9 +1486,9 @@ app: state: mecha: rows: PaymentMachine: states: pending: entry: [
 });
 
 Deno.test("a bridge uses its container hatch's address and selected port", async () => {
-  const program = bridged(MAIL_BRIDGE.replace("8080", "9090"));
+  const program = bridged(LOCAL_MAIL.replace("8080", "9090"));
   const files = await emitFiles(program);
-  assertEquals(JSON.parse(JSON.stringify(files["services/airlock/dapr/charge.yaml"])).data.spec.baseUrl, "http://smtp:9090");
+  assertEquals((await renderedEndpoints(files)).charge, "http://smtp:9090");
   const env = await cue(["export", "-", "-e", '_cluster.surface.targets["airlock-mesh"].compose.environment.BRIDGE_MAIL_URL', "--out", "json"], program);
   assertEquals(env.success, true, env.stderr);
   assertEquals(JSON.parse(env.stdout), "http://smtp:9090");

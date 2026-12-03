@@ -3,25 +3,45 @@
 // only when an order fails. Names only: no target hands a value back, and none
 // is asked for.
 
-/** The secret names effects.json declares: the handlers', the credentials' and
- * the origins a deployment names. */
+/** An effect's sink as a deployment's section of config.json names it
+ * (mecha's services/airlock/config.ts). */
+export type Sink = { [field: string]: string | boolean } | null;
+
+/** A deployment as mecha's config.ts `deploymentNamed` reads it. */
+export type ReachedDeployment = { name: string; effects: Record<string, Sink> };
+
+/** mecha's expand.ts `references`. */
+export type References = (s: string) => { name: string; required: boolean }[];
+
+/** The secret names effects.json declares: the handlers' and the credentials'. */
 export function declaredSecrets(manifest: string): string[] {
-  const effects = (JSON.parse(manifest) as { effects: Record<string, { secrets?: string[]; credential?: { secret: string }; edgeOrigin?: string | { secret: string } }> }).effects;
-  return [...new Set(Object.values(effects).flatMap((e) => [
-    ...(e.secrets ?? []),
-    ...(e.credential ? [e.credential.secret] : []),
-    ...(typeof e.edgeOrigin === "object" ? [e.edgeOrigin.secret] : []),
-  ]))].sort();
+  const effects = (JSON.parse(manifest) as { effects: Record<string, { secrets?: string[]; credential?: { secret: string } }> }).effects;
+  return [...new Set(Object.values(effects).flatMap((e) => [...(e.secrets ?? []), ...(e.credential ? [e.credential.secret] : [])]))].sort();
 }
 
-/** The dispatcher's secrets: those of the effects deployed on cloudflare,
+/** The dispatcher's secrets: those of the effects the deployment reaches,
  * since the object settles any other not deployed and never dispatches it
- * (mecha's reentry.ts undeployed), and the AI settings its routed tiers read
- * (mecha's routedSettings), each deployment's choice of route. */
-export function dispatcherSecrets(manifest: string, routed: Record<string, unknown>): string[] {
-  const { effects } = JSON.parse(manifest) as { effects: Record<string, { bridge?: { targets: string[] } }> };
-  const deployed = Object.fromEntries(Object.entries(effects).filter(([, e]) => e.bridge === undefined || e.bridge.targets.includes("cloudflare")));
-  return [...new Set([...declaredSecrets(JSON.stringify({ effects: deployed })), ...Object.keys(routed)])].sort();
+ * (mecha's config.ts notDeployed); the variables their sinks' references
+ * require; and the AI settings its routed tiers read (mecha's
+ * routedSettings), each deployment's choice of route. `optional` are the
+ * variables their references default, which the release carries where its
+ * environment holds them and nothing requires. */
+export function dispatcherSecrets(
+  manifest: string,
+  routed: Record<string, unknown>,
+  deployment: ReachedDeployment,
+  references: References,
+): { required: string[]; optional: string[] } {
+  const { effects } = JSON.parse(manifest) as { effects: Record<string, unknown> };
+  const reached = Object.keys(effects).filter((name) => {
+    if (!Object.hasOwn(deployment.effects, name)) throw new Error(`deployment ${deployment.name} names no sink for effect ${name}: generate the app`);
+    const sink = deployment.effects[name];
+    return sink !== null && !("deployed" in sink);
+  });
+  const named = reached.flatMap((name) => Object.values(deployment.effects[name]!).flatMap((v) => typeof v === "string" ? references(v) : []));
+  const deployed = Object.fromEntries(reached.map((name) => [name, effects[name]]));
+  const required = new Set([...declaredSecrets(JSON.stringify({ effects: deployed })), ...named.filter((r) => r.required).map((r) => r.name), ...Object.keys(routed)]);
+  return { required: [...required].sort(), optional: [...new Set(named.map((r) => r.name).filter((n) => !required.has(n)))].sort() };
 }
 
 /** Names a target's own listing holds, or throws what is missing. */

@@ -1,10 +1,11 @@
 // A handler effect whose sink on the compose stack is a bridge the stack runs
 // no simulator of, where it runs: the interpreter emitted for its invoking
 // state and Graphile's own schema in postgres, and mecha's airlock (airlock.ts)
-// run under its own config as the local stack's, handed the emitted manifest.
-// Regression rationale: the manifest must say where the bridge runs, or the
-// airlock dials a container that is not there, run after run, and the row ends
-// `unknown`. It needs Docker.
+// run under its own config as the local stack's, handed the emitted manifest
+// and the dev deployment of the emitted config.json. Regression rationale:
+// the configuration must say the bridge does not run, or the airlock dials a
+// container that is not there, run after run, and the row ends `unknown`. It
+// needs Docker.
 import { assertEquals } from "jsr:@std/assert@1.0.11";
 import { emitFiles, paymentProgram } from "./effects-fixtures.ts";
 
@@ -24,17 +25,18 @@ async function run(cmd: string, args: string[], stdin?: string) {
 }
 
 /** The airlock's worker over the emitted manifest, as the local stack runs
- * it, with no handler and no sink to call: it runs until the row leaves its
+ * it, as the dev deployment, with no handler and no sink to call: it runs until the row leaves its
  * invoking state, or a quarter of a minute. */
 const DRIVER = `
   import pg from "pg";
   import { hold, start } from "${new URL("airlock.ts", AIRLOCK).href}";
   import { parseManifest } from "${new URL("reentry.ts", AIRLOCK).href}";
-  const [connectionString, manifest, id] = Deno.args;
+  import { deploymentNamed, parseConfig } from "${new URL("config.ts", AIRLOCK).href}";
+  const [connectionString, manifest, config, id] = Deno.args;
   const db = new pg.Pool({ connectionString, max: 4 });
   const called = () => { throw new Error("a bridge not deployed is not called"); };
   const liveness = await hold(connectionString);
-  const runner = await start({ connectionString, db, effects: parseManifest(manifest), handlers: {}, transport: called, secrets: {}, headers: {}, target: "local" }, liveness.key, { noHandleSignals: true, housekeepingMs: 0 });
+  const runner = await start({ connectionString, db, effects: parseManifest(manifest), handlers: {}, transport: called, secrets: {}, headers: {}, deployment: deploymentNamed(parseConfig(config, "config.json"), "dev") }, liveness.key, { noHandleSignals: true, housekeepingMs: 0 });
   let status = "charging";
   for (let i = 0; i < 60 && status === "charging"; i++) {
     await new Promise((r) => setTimeout(r, 250));
@@ -49,7 +51,7 @@ Deno.test({ name: "a handler effect whose compose bridge has no simulator settle
   const files = await emitFiles(
     paymentProgram().replace(
       'sink: {origin: "https://api.acquirer.example", idempotent: true}',
-      'sink: {origin: "https://api.acquirer.example", idempotent: true, targets: docker: bridge: "fetch"}',
+      'sink: {bridge: "fetch", idempotent: false}\n      reentry: "repeat"',
     ) + `\napp: capabilities: hatches: transport: {kind: "container", note: "a native transport"}\napp: state: bridges: fetch: {container: "transport"}\n` +
       `_cluster: surface: targets: transport: {activate: "", dockerfile: {from: name: "alpine:3.22"}, compose: {}}\n`,
   );
@@ -78,7 +80,7 @@ Deno.test({ name: "a handler effect whose compose bridge has no simulator settle
       UPDATE payment SET status = 'charging' WHERE id = '${one}';`);
     if (!setup.ok) throw new Error(setup.err);
     const r = await run(Deno.execPath(), ["run", "--config", new URL("deno.json", AIRLOCK).pathname, "--frozen", "--unstable-worker-options", "--allow-net", "--allow-read", "--allow-env", "--allow-sys", `${dir}/driver.ts`,
-      `postgres://postgres:pw@127.0.0.1:${port}/postgres`, JSON.stringify(files["services/airlock/effects.json"].data), one]);
+      `postgres://postgres:pw@127.0.0.1:${port}/postgres`, JSON.stringify(files["services/airlock/effects.json"].data), JSON.stringify(files["config.json"].data), one]);
     if (!r.ok) throw new Error(r.err);
     // The row took its onError arrow, whose action reads the outcome's kind.
     assertEquals(r.out.split("\n").pop(), "failed");
@@ -86,7 +88,7 @@ Deno.test({ name: "a handler effect whose compose bridge has no simulator settle
     // Settled before its run was counted, with no dead letter left.
     assertEquals(
       JSON.parse((await psql(`SELECT json_build_object('entered', entered, 'outcome', outcome) FROM airlock.external_effect_ledger`)).out),
-      { entered: 0, outcome: { target: "failed", kind: "failed", data: { bridge: "fetch", target: "local", reason: "not deployed" }, reconciled: false } },
+      { entered: 0, outcome: { target: "failed", kind: "failed", data: { bridge: "fetch", deployment: "dev", reason: "not deployed" }, reconciled: false } },
     );
     assertEquals((await psql(`SELECT count(*) FROM graphile_worker._private_jobs`)).out, "0");
   } finally {

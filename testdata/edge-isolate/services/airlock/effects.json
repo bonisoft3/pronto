@@ -12,7 +12,7 @@
       "reentry": "repeat",
       "attempts": 3,
       "handler": "effects/echo.js",
-      "bridge": {"name": "echo", "targets": ["docker", "cloudflare"], "simulated": false}
+      "bridge": {"name": "echo", "targets": ["docker", "cloudflare"]}
     }
   }
 }

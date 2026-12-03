@@ -7,9 +7,9 @@
 // a provider's place (mecha's services/auth/README.md#provider-sign-in), so the
 // application side is configuration alone: the program names the providers
 // (capabilities.auth.providers) and the broker in their place, as defaults a
-// deployment overrides. A release turns them on (OIDC_PROVIDERS); a local
-// launch and integrate leave them off, so a person comes in as a guest or with
-// a passkey, the ways that need no one else (docs/identity.md). No code of this
+// deployment overrides. A deployment's section of config.json turns them on;
+// a local launch and integrate leave them off, so a person comes in as a guest
+// or with a passkey, the ways that need no one else (docs/identity.md). No code of this
 // package runs in the application.
 //
 // Each application is its own tenant: its client id is its origin, its one

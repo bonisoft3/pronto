@@ -1,0 +1,56 @@
+{
+  "deployments": {
+    "dev": {
+      "tier": "dev",
+      "target": "compose",
+      "effects": {
+        "acquire": {
+          "bridge": "fetch-pages",
+          "url": "${BRIDGE_FETCH_PAGES_URL:-http://transport:8090}"
+        },
+        "confirm": {
+          "bridge": "mail",
+          "url": "${BRIDGE_MAIL_URL:-http://smtp:8080}"
+        },
+        "notify": {
+          "bridge": "mail",
+          "url": "${BRIDGE_MAIL_URL:-http://smtp:8080}"
+        },
+        "relay": {
+          "bridge": "mail",
+          "url": "${BRIDGE_MAIL_URL:-http://smtp:8080}"
+        },
+        "summarize": {
+          "bridge": "mail",
+          "url": "${BRIDGE_MAIL_URL:-http://smtp:8080}"
+        }
+      }
+    },
+    "fixture": {
+      "tier": "production",
+      "target": "cloudflare",
+      "effects": {
+        "acquire": {
+          "bridge": "fetch-pages",
+          "url": "${BRIDGE_FETCH_PAGES_URL:-http://transport:8090}"
+        },
+        "confirm": {
+          "bridge": "mail",
+          "deployed": false
+        },
+        "notify": {
+          "origin": "https://api.mail.example"
+        },
+        "relay": {
+          "bridge": "fetch-pages",
+          "url": "${BRIDGE_FETCH_PAGES_URL:-http://transport:8090}"
+        },
+        "summarize": {
+          "ai": "text",
+          "tier": "cheap",
+          "url": "${TSBIFROST_URL:-http://tsbifrost:8090}"
+        }
+      }
+    }
+  }
+}

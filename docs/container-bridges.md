@@ -33,28 +33,29 @@ for the ledger and transport contract.
 A [read](decisions/2026-10-03-external-effects.md#reads), an effect that is an
 HTTP GET, reaches a bridge as a write does: its path and query go to the
 bridge's container through the read's endpoint on the airlock's daprd, and
-what the container answers is the read's outcome. A read that keeps its
-vendor's origin and names a bridge for the compose stack is answered there by
-the bridge's simulator:
+what the container answers is the read's outcome. A read whose dev tier
+names the bridge and whose other tiers keep the vendor's origin
+([[release-targets#Layers]]) is answered on the dev tier by the bridge's
+simulator:
 
 ```cue
 code: state: bridges: rates: {container: "rates", port: 3000, simulator: {…}}
 code: state: effects: rate: {
-    sink: {
-        origin:     "https://rates.example"
-        credential: {scheme: "Bearer", secret: "RATES_KEY"}
-        targets: docker: bridge: "rates"
-    }
+    sink: credential: {scheme: "Bearer", secret: "RATES_KEY"}
     request: {method: "GET", path: "/rates/{currency}{?day}"}
     input: {currency: "NEW.currency", day: "NEW.spent_on"}
     count:       "pricings"
     incarnation: "lineage"
 }
+code: meta: tiers: {
+    dev: effects: rate: sink: bridge: "rates"
+    production: effects: rate: sink: origin: "https://rates.example"
+}
 ```
 
 The bridge is sent the sink's credential header as the origin is, with
 whatever the credential's variable holds. In the compose stack the variable
-of an effect that names a bridge for `docker` defaults to `simulator`, so the
+of an effect whose dev-tier sink is a stand-in defaults to `simulator`, so the
 stack starts without the vendor's key and the simulator is sent that fake; a
 vendor's key set in the stack's environment is sent to the simulator as it
 is. A bridge that is an effect's own sink takes no
@@ -93,10 +94,14 @@ simulator is that pattern as a declaration.
 `docker`, where the appliance runs it as a process, `cloudflare`, where the
 airlock's dispatcher Worker runs it as a Cloudflare Container, and `k8s`,
 where it is a Deployment the airlock's daprd calls. gcp runs no daprd for the
-airlock, so naming it is refused. On a target the bridge is not deployed on,
-its effects settle `failed` without a call, unless an effect names another
-sink for that target (`sink.targets`): an origin, or a bridge deployed there,
-which is called instead.
+airlock, so naming it is refused. Where the program names the bridge as an
+effect's sink, a deployment on a target the bridge is not deployed on settles
+the effect `failed` without a call; a sink the deployments tell apart is
+their layers' ([[release-targets#Layers]]), and a bridge a layer names must
+run on its deployment's target, or is refused. Every runtime reads which from
+its deployment's section of `config.json`, where a bridge it does not run is
+`{bridge, deployed: false}`. A dev-tier deployment runs the bridge's
+simulator instead, wherever it runs ([[release-targets#Effects on k8s]]).
 
 ### k8s
 
@@ -115,9 +120,7 @@ release writes through stdin. Its NetworkPolicy,
 `<app>-bridge-<container>`, stands for compose's
 `bridge-<name>-egress`: only the daprd reaches it, on its port, and it reaches
 the cluster's resolver and addresses outside the cluster's
-([[release-targets#Effects on k8s]]). An effect whose k8s sink
-(`sink.targets.k8s`) is a bridge that does not name k8s is refused: the
-airlock settles as not deployed only an effect whose own bridge it is.
+([[release-targets#Effects on k8s]]).
 
 ### Cloudflare
 
@@ -230,7 +233,8 @@ bridge naming `docker` without an `appliance` form.
 
 Where a bridge does not run, the program still releases and its effects exist,
 but each fails at once: the airlock settles the claimed effect `failed` with
-`{bridge, target, reason: "not deployed"}` and calls neither handler nor sink,
+`{bridge, deployment, reason: "not deployed"}` (`target` in place of
+`deployment` at the edge) and calls neither handler nor sink,
 so the row takes its `onError` arrow, no run is spent and no dead letter is left
 ([Airlock](https://github.com/bonisoft3/mecha/blob/v0.42.0/services/airlock/README.md#a-bridge-not-deployed)).
 A read fails the same way on its first run, through its own delivery: the row

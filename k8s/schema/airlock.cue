@@ -1,9 +1,6 @@
 package schema
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/yaml"
 	"list"
 	"strings"
 )
@@ -26,9 +23,10 @@ import (
 // The daprd is a pod of its own, never the airlock's sidecar: a sidecar shares
 // its pod's network namespace, so the airlock would reach whatever its daprd
 // does. It runs standalone, as compose's does, on the resources its image
-// holds (the wall, the breaker, the blob plane's binding and one HTTPEndpoint
-// per effect), with the endpoints mounted over the image's: those are the
-// docker target's, and an effect may name another sink for k8s.
+// holds (the wall, the breaker, the blob plane's binding), beside one
+// HTTPEndpoint per effect the deployment reaches, which mecha's render.ts
+// writes from the deployment's section of the configuration the image holds
+// before daprd starts, as the image's entrypoint does on compose's target.
 #Airlock: {
 	app:         #ReleaseSpec
 	environment: #Environment
@@ -79,21 +77,12 @@ import (
 		ports: [{port: 53, protocol: "UDP"}, {port: 53, protocol: "TCP"}]
 	}
 
-	let endpointFiles = {for n, url in A.endpoints {
-		("\(n).yaml"): yaml.Marshal({
-			apiVersion: "dapr.io/v1alpha1"
-			kind:       "HTTPEndpoint"
-			metadata: name: n
-			spec: baseUrl:  url
-		})
-	}}
+	// The image's own entrypoint (mecha's cluster.cue `airlock-mesh`), its
+	// endpoints rendered for this deployment's target rather than compose's.
+	let mesh = "deno run --no-config --allow-read --allow-env --allow-write=/dapr/airlock/effects /app/airlock/render.ts /airlock/config.json /dapr/airlock/effects \(A.target) && exec /daprd --app-id airlock --dapr-listen-addresses 0.0.0.0 --resources-path /dapr/airlock --resources-path /dapr/airlock/effects --config /dapr/config.yaml --dapr-http-port \(meshPort) --max-body-size 64Mi --log-level info"
 
-	let endpointsDigest = hex.Encode(sha256.Sum256(yaml.Marshal(endpointFiles)))
-
-	// The wall is its NetworkPolicies, and a sink k8s cannot reach would be
-	// dialed under the docker target's endpoint.
+	// The wall is its NetworkPolicies.
 	let refused = [if app.airlock != _|_ for r in [
-		for n, url in A.endpoints if url == null {"effect \(n) names no sink the k8s release reaches: give it sink.targets.k8s"},
 		if !app.networkPolicy.enabled {"the airlock's wall is its NetworkPolicies: networkPolicy.enabled is false"},
 		for c, b in A.bridges if b.exposed && !app.gateway.enabled {"bridge \(c) serves a browser, which reaches it through the gateway: gateway.enabled is false"},
 		for c, b in A.bridges if b.exposed && environment.gatewayNamespace == _|_ {"bridge \(c) serves a browser through the gateway, and environment \(environment.name) names no gatewayNamespace its proxies run in"},
@@ -112,12 +101,6 @@ import (
 
 	objects: list.Concat([[for r in refused {error(r)}], [if app.airlock != _|_ for object in list.Concat([[
 		{
-			apiVersion: "v1"
-			kind:       "ConfigMap"
-			metadata:   {name: "\(app.name)-airlock-endpoints", namespace: app.namespace, labels: (component & {c: "airlock-mesh"}).out}
-			data:       endpointFiles
-		},
-		{
 			apiVersion: "apps/v1"
 			kind:       "Deployment"
 			metadata:   {name: "\(app.name)-airlock-mesh", namespace: app.namespace, labels: (component & {c: "airlock-mesh"}).out}
@@ -127,22 +110,26 @@ import (
 				template: {
 					metadata: {
 						labels: (component & {c: "airlock-mesh"}).out
-						// subPath mounts never follow their ConfigMap, so a changed
-						// endpoint rolls the pod.
-						annotations: "pronto.dev/endpoints-digest": endpointsDigest
+						// A key a sink references renders into its endpoint.
+						if A.secretDigest != "" if len(A.meshSecrets) > 0 {
+							annotations: "pronto.dev/airlock-secret-digest": A.secretDigest
+						}
 					}
 					spec: {
 						automountServiceAccountToken: false
 						// No dapr.io annotation: the injector adds no sidecar to the
-						// daprd, which runs the image's own entrypoint.
-						volumes: [{name: "endpoints", configMap: name: "\(app.name)-airlock-endpoints"}]
+						// daprd, which runs standalone.
 						containers: [{
 							name:            "daprd"
 							image:           images["airlock-mesh"]
 							imagePullPolicy: environment.imagePullPolicy
+							command:         ["sh", "-c", mesh]
 							ports:           [{name: "http", containerPort: meshPort}]
-							env:             [for k, v in A.meshEnv {name: k, value: v}]
-							volumeMounts:    [for f, _ in endpointFiles {name: "endpoints", mountPath: "/dapr/airlock/\(f)", subPath: f, readOnly: true}]
+							env: list.Concat([
+								[{name: "PRONTO_DEPLOYMENT", value: A.deployment}],
+								[for k, v in A.meshEnv {name: k, value: v}],
+								[for k in A.meshSecrets {name: k, valueFrom: secretKeyRef: {name: "\(app.name)-airlock", key: k}}],
+							])
 							// An answer's pictures pass through it, up to 64 MiB.
 							resources:      app.airlockResources
 							readinessProbe: {tcpSocket: port: meshPort, periodSeconds: 5}
@@ -173,9 +160,9 @@ import (
 					metadata: {
 						labels: (component & {c: "airlock"}).out
 						// A read's cache is the process's and keyed by the request,
-						// not by where its endpoint leads, so a changed endpoint
-						// rolls the airlock with the daprd.
-						annotations: "pronto.dev/endpoints-digest": endpointsDigest
+						// not by where its endpoint leads, so a key a sink references
+						// rolls the airlock with the daprd, as the configuration
+						// both images hold does.
 						if A.secretDigest != "" {
 							annotations: "pronto.dev/airlock-secret-digest": A.secretDigest
 						}
@@ -195,11 +182,8 @@ import (
 								// --allow-net names `database` and `airlock-mesh`.
 								[{name: "DATABASE_URL", value: "postgresql://postgres:$(PGPASSWORD)@database:5432/\(app.name)?sslmode=disable"}],
 								[{name: "ORIGIN", value: origin}],
-								// Bridges named for k8s are called; the rest settle
-								// as not deployed. A simulated environment is the local
-								// stack, whose airlock calls every simulated bridge (its
-								// simulator runs beside it) whatever targets it names.
-								[{name: "AIRLOCK_TARGET", value: [if environment.simulated {"local"}, "k8s"][0]}],
+								// The deployment whose sinks settle an effect not deployed.
+								[{name: "PRONTO_DEPLOYMENT", value: A.deployment}],
 								// A release's airlock: it refuses the development seal key by
 								// its id, however it is spelled, and refuses to start where the
 								// local stack's AIRLOCK_SEAL_DEV reaches it too (seal.ts sealLocal).

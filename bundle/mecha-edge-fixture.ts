@@ -47,9 +47,10 @@ import pgliteWasm from '${mecha}packages/pglite-workerd/dist/pglite.wasm'
 import initdbWasm from '${mecha}packages/pglite-workerd/dist/initdb.wasm'
 import pgliteData from '${mecha}packages/pglite-workerd/dist/pglite.data'
 import icu from '${mecha}packages/pglite-workerd/dist/icu-root.tgz'
+import { config } from '${mecha}packages/mecha-edge/test/deployment.ts'
 export class ComputeCoordinator extends computeCoordinator((snapshot,env)=>env.CLUSTER.get(env.CLUSTER.idFromName('cluster')).testExecute(snapshot)) {${manual ? 'async wake() {}' : ''}}
 export const ComputeReader = computeReader({pgliteWasm,initdbWasm,pgliteData,icu},[{name:'copy',version:'v1',reads:['note'],to:['computed'],coalesceMs:25,maxAttempts:${maxAttempts}}],machines.compute_batch)
-const Base = edgeObject({clock:${JSON.stringify(clock)},assets:{pgliteWasm,initdbWasm,pgliteData,icu},tables:['note','computed'],compute:{
+const Base = edgeObject({config,clock:${JSON.stringify(clock)},assets:{pgliteWasm,initdbWasm,pgliteData,icu},tables:['note','computed'],compute:{
  computations:[{name:'copy',version:'v1',reads:['note'],to:['computed'],coalesceMs:25,maxAttempts:${maxAttempts}}${transportFailure ? ",{name:'independent',version:'v1',reads:[],to:['computed_other'],coalesceMs:25}" : ''}], machine:machines.compute_batch, physicalSnapshots:${physicalSnapshots},reader:readerOwner
 }})
 export class Cluster extends Base {

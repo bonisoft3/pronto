@@ -32,11 +32,12 @@ import { SEED_TYPES } from './edge-blobs.ts'
 import { releaseEvents } from './edge-events.ts'
 import { builtRelease, deployedRelease, holdIceServers, releasedIceServers, settledRelease } from './edge-ice.ts'
 import { migrateKeptDirectory, previousDeployment, rollbackRefusedMigration } from './publish-edge-state.ts'
-import { dropImportToken, keptJwtSecrets, missingDispatcherSecrets, operatorCredential, recoverySecrets, releaseRefusals, selectedRouteKeys, validateJwtMode } from './publish-edge-secrets.ts'
+import { dispatcherUploads, dropImportToken, keptJwtSecrets, missingDispatcherSecrets, operatorCredential, recoverySecrets, releaseRefusals, validateJwtMode } from './publish-edge-secrets.ts'
 import { prepareStorage } from './publish-edge-storage.ts'
 import { releaseJwtSecret } from './edge-jwt.ts'
 import { releaseSealKey } from './edge-seal.ts'
 import { requireLocalCluster } from './edge-deployment.ts'
+import { oidcSecrets } from './edge-signin.ts'
 
 /** One hop's deadline: a stalled stream to the data directory held a publish
  * for 36 minutes at 0% CPU (2026-11-08), past every retry the caller owns. */
@@ -115,6 +116,7 @@ if (args.length) fail(`unknown arguments ${args.join(' ')}`)
 validateJwtMode(keepJwtSecret, reset, temporary.length > 0)
 const refused = await releaseRefusals(out)
 if (refused.length) fail(refused.join('\n'))
+const signInSecrets = oidcSecrets(Deno.env.toObject())
 const workerd = path.join(mecha, 'packages/pglite-workerd')
 let config = path.join(out, 'wrangler.jsonc')
 await verifyPublicManifest(out)
@@ -204,11 +206,7 @@ const recSecrets = await recoverySecrets({
   deployedBefore: previous !== null,
   held: async () => (JSON.parse(await runWrangler(['secret', 'list', '--config', authConfig, '--format', 'json'])) as { name: string }[]).map((b) => b.name),
 })
-const oidcSecrets: Record<string, string> = {}
-for (const [k, v] of Object.entries(Deno.env.toObject())) {
-  if (/^OIDC_[A-Z0-9_]+$/.test(k) && v.trim()) oidcSecrets[k] = v
-}
-const secrets: Record<string, string> = { ...oidcSecrets, ...recSecrets, ...await hatchEnvironment(out, name => Deno.env.get(name)), ...(jwtSecret ? { JWT_SECRET: jwtSecret } : {}) }
+const secrets: Record<string, string> = { ...signInSecrets, ...recSecrets, ...await hatchEnvironment(out, name => Deno.env.get(name)), ...(jwtSecret ? { JWT_SECRET: jwtSecret } : {}) }
 const turnId = Deno.env.get('CLOUDFLARE_TURN_KEY_ID')
 const turnToken = Deno.env.get('CLOUDFLARE_TURN_KEY_TOKEN')
 if (Boolean(turnId) !== Boolean(turnToken)) fail('Configure both Cloudflare TURN credentials together')
@@ -265,7 +263,7 @@ await prebuildContainers(config, 'this release')
 
 // The airlock's dispatcher (edge-dispatcher.ts): its queue exists before the
 // object's script names it, and the effects' secrets are the dispatcher's alone.
-let airlock: { queue: string; deployment: string; secrets: string[]; providers: string[][]; routes: Record<string, Record<string, string[][]>>; containers: string[]; isolates?: string[]; seal?: boolean } | undefined
+let airlock: { queue: string; deployment: string; secrets: string[]; optional: string[]; providers: string[][]; routes: Record<string, Record<string, string[][]>>; containers: string[]; isolates?: string[]; seal?: boolean } | undefined
 try { airlock = JSON.parse(await Deno.readTextFile(path.join(out, 'src/airlock.json'))) }
 catch (error) { if (!(error instanceof Deno.errors.NotFound)) throw error }
 if (airlock) {
@@ -473,7 +471,7 @@ if (airlock) {
   const dispatcherDir = await Deno.makeTempDir({ prefix: 'publish-edge-airlock-' })
   try {
     const dispatcherSecrets = path.join(dispatcherDir, 'airlock.json')
-    const names = [...airlock.secrets, ...airlock.providers.flat(), ...selectedRouteKeys(airlock.routes, name => Deno.env.get(name)).flat()]
+    const names = dispatcherUploads(airlock, name => Deno.env.get(name))
     await Deno.writeTextFile(dispatcherSecrets, JSON.stringify({ ...Object.fromEntries(names.flatMap(name => Deno.env.get(name) ? [[name, Deno.env.get(name)!]] : [])), ...sealDispatcher }), { mode: 0o600 })
     // An isolate's Worker exists before the dispatcher whose service binding
     // names it. Every path is checked before any deploys, so a bad one leaves

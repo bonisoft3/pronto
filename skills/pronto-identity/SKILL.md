@@ -71,8 +71,9 @@ The broker's pins move with pronto's version: nothing to refresh.
 ## Local stacks
 
 `launch` and `integrate` run no broker and turn on no provider, so the panel
-offers guest and passkey alone. A release turns on the program's providers
-(`OIDC_PROVIDERS`), and the terminal draws those the auth service names. An
+offers guest and passkey alone. A release turns on the providers its
+deployment's section of `config.json` names, and the terminal draws those the
+auth service names. An
 app's `verify` signs in through the provider against its release.
 
 ## Deploy targets

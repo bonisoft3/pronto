@@ -2,7 +2,7 @@
 // image running PostgreSQL 18, PostgREST, Caddy, Auth, and process-compose.
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
 import { parse } from "jsr:@std/yaml@1.0.5";
-import { cue, paymentProgram } from "./effects-fixtures.ts";
+import { cue, emitFiles, paymentProgram, renderedEndpoints } from "./effects-fixtures.ts";
 
 async function exportJson(expr: string, code: string) {
   const res = await cue(["export", "-", "-e", expr, "--out", "json"], code);
@@ -50,7 +50,7 @@ Deno.test("docker appliance target emits release-docker with PORT and ORIGIN kno
   assertStringIncludes(epilogue, "process-compose.yaml");
 });
 
-type Target = { deps: string[]; dockerfile: { defaultPreamble: unknown; preamble: string[]; epilogue: string[]; copy: { from?: { ref?: string; name?: string }; srcs: string[]; dst: string }[]; cmd: string[] } };
+type Target = { deps: string[]; compose: { build?: { args?: Record<string, string> } }; dockerfile: { defaultPreamble: unknown; preamble: string[]; epilogue: string[]; copy: { from?: { ref?: string; name?: string }; srcs: string[]; dst: string }[]; cmd: string[] } };
 
 const bridged = (bridge: string) =>
   paymentProgram().replace("targets: []", 'targets: ["docker"]').replace(
@@ -110,7 +110,8 @@ Deno.test("release-docker runs a program's effects: the airlock, its daprd and t
   const overlay = rd.dockerfile.preamble.find((l) => l.includes("/.bayt/process-compose.appliance.yaml"));
   assert(overlay, "the airlock's processes are not written into the appliance");
   for (const s of ["airlock-upgrade:", "airlock-mesh:", "airlock:", "main.ts", "DATABASE_URL=${PRONTO_ADMIN_DB_URL}", "PRONTO_AIRLOCK_ALLOW_NET", "process_completed_successfully"]) assertStringIncludes(overlay, s);
-  assert(!overlay.includes("AIRLOCK_TARGET"), "a program without bridges names no airlock target");
+  // The deployment the image was built for, which its environment carries.
+  for (const p of ["airlock-mesh", "airlock"]) assertEquals(overlayOf(rd).processes[p].environment?.filter((e) => e.startsWith("PRONTO_DEPLOYMENT=")), [], p);
   assertEquals(rd.dockerfile.cmd.slice(0, 6), ["/usr/local/bin/process-compose", "up", "-f", "/.bayt/process-compose.yaml", "-f", "/.bayt/process-compose.appliance.yaml"]);
   assertEquals(rd.dockerfile.cmd.at(-1), "airlock");
   assertStringIncludes(rd.dockerfile.epilogue.join("\n"), "for n in crud database auth airlock-mesh airlock;");
@@ -135,42 +136,98 @@ Deno.test("a bridge on docker runs in the appliance as a process its daprd dials
   assert(rd.deps.includes(":transport-appliance:outs"), `the bridge's build is no dependency: ${rd.deps}`);
   assert(rd.dockerfile.copy.some((c) => c.from?.ref === ":transport-appliance" && c.srcs[0] === "/bin/fetch" && c.dst === "/bin/fetch"), "the bridge's binary is not copied");
   const overlay = rd.dockerfile.preamble.find((l) => l.includes("/.bayt/process-compose.appliance.yaml"))!;
-  for (const s of ["transport:", "/bin/fetch", "portcheck --port 8090", "AIRLOCK_TARGET=docker"]) assertStringIncludes(overlay, s);
+  for (const s of ["transport:", "/bin/fetch", "portcheck --port 8090"]) assertStringIncludes(overlay, s);
   assertStringIncludes(rd.dockerfile.epilogue.join("\n"), "airlock-mesh airlock transport;");
 });
 
-// The binding reads its bridge's address from the environment, which the base
+// The renderer fills a bridge's address from the environment, which the base
 // processes set to the compose port: the appliance's daprd dialed a port nothing
 // served until it named the appliance's.
-Deno.test("a bridge served on another port in the appliance is dialed there, by the address its binding reads", async () => {
-  const rd = await releaseDocker(bridged('{container: "transport", targets: ["docker"], appliance: {srcs: ["/bin/fetch"], command: ["/bin/fetch", "--listen", "127.0.0.1:8091"], port: 8091}}'));
-  const overlay = rd.dockerfile.preamble.find((l) => l.includes("process-compose.appliance"))!;
-  assertStringIncludes(overlay, "BRIDGE_FETCH_URL=http://transport:8091");
-  assertStringIncludes(overlay, "portcheck --port 8091");
-  const edit = rd.dockerfile.epilogue.find((line) => line.includes("unexpected bridge endpoint in charge"));
-  assert(edit, "the endpoint file is not rewritten before daprd starts");
-  const dir = await Deno.makeTempDir();
-  try {
-    const endpoint = `${dir}/charge.yaml`;
-    await Deno.writeTextFile(endpoint, "kind: HTTPEndpoint\nmetadata:\n  name: charge\nspec:\n  baseUrl: http://transport:8080\n");
-    const command = edit.slice(4).replace("/dapr/airlock/charge.yaml", endpoint);
-    const result = await new Deno.Command("sh", { args: ["-c", command] }).output();
-    assert(result.success, new TextDecoder().decode(result.stderr));
-    const binding = parse(await Deno.readTextFile(endpoint)) as { spec: { baseUrl: string } };
-    assertEquals(binding.spec.baseUrl, "http://transport:8091");
-    const unexpected = await new Deno.Command("sh", { args: ["-c", command] }).output();
-    assert(!unexpected.success, "an unexpected endpoint must fail the image build");
-  } finally {
-    await Deno.remove(dir, { recursive: true });
+Deno.test("a bridge served on another port in the appliance is dialed there, by the address its endpoint is rendered from", async () => {
+  const code = bridged('{container: "transport", targets: ["docker"], appliance: {srcs: ["/bin/fetch"], command: ["/bin/fetch", "--listen", "127.0.0.1:8091"], port: 8091}}');
+  const rd = await releaseDocker(code);
+  const mesh = overlayOf(rd).processes["airlock-mesh"];
+  assert(mesh.environment?.includes("BRIDGE_FETCH_URL=http://transport:8091"), `${mesh.environment}`);
+  assertStringIncludes(mesh.command, "/app/airlock/render.ts /airlock/config.json /dapr/airlock/effects docker && exec /daprd");
+  assertStringIncludes(mesh.command, "--resources-path /dapr/airlock --resources-path /dapr/airlock/effects ");
+  assertStringIncludes(rd.dockerfile.preamble.join("\n"), "portcheck --port 8091");
+  assert(!rd.dockerfile.epilogue.some((line) => line.includes("/dapr/airlock/charge.yaml")), "the image rewrites an endpoint the renderer writes at start");
+  const env = Object.fromEntries(mesh.environment!.map((e) => e.split(/=(.*)/s).slice(0, 2)));
+  assertEquals(await rendered(code, { BRIDGE_FETCH_URL: env.BRIDGE_FETCH_URL, PRONTO_DEPLOYMENT: "docker" }), { charge: "http://transport:8091" });
+});
+
+// mecha's render.ts at the daprd's start: the running deployment's endpoints,
+// expanded from its environment.
+const rendered = async (code: string, env: Record<string, string>) => renderedEndpoints(await emitFiles(code), env);
+
+// Downstream's requirement: one program, whose dev tier reaches a stand-in
+// and whose production reaches the vendor. The appliance once took the
+// compose stack's sinks, so a release@docker image called the simulator.
+Deno.test("launch reaches the dev tier's stand-in and release@docker its production origin", async () => {
+  const code = paymentProgram().replace("targets: []", 'targets: ["docker"]').replace(
+    'sink: {origin: "https://api.acquirer.example", idempotent: true}',
+    "sink: {idempotent: false}\n      reentry: \"repeat\"",
+  ) +
+    `\napp: capabilities: hatches: transport: {kind: "container", note: "the acquirer, played locally"}\napp: state: bridges: fetch: {container: "transport", simulator: {}}\n` +
+    `_cluster: surface: targets: transport: {activate: "", dockerfile: {from: name: "alpine:3.22"}, compose: {}}\n` +
+    `app: meta: tiers: {\n  dev: effects: charge: sink: bridge: "fetch"\n  production: effects: charge: sink: origin: "https://api.acquirer.example"\n}\n`;
+  const config = (await emitFiles(code))["config.json"].data;
+  assertEquals(config.deployments.dev.effects, { charge: { bridge: "fetch", url: "${BRIDGE_FETCH_URL:-http://transport:8080}" } });
+  assertEquals(config.deployments.docker.effects, { charge: { origin: "https://api.acquirer.example" } });
+  // launch: compose's daprd, where the stand-in answers by its name.
+  assertEquals(await rendered(code, { PRONTO_DEPLOYMENT: "dev" }), { charge: "http://transport:8080" });
+  // release@docker: the appliance runs as its production deployment.
+  const rd = await releaseDocker(code);
+  assertEquals(await rendered(code, { PRONTO_DEPLOYMENT: "docker" }), { charge: "https://api.acquirer.example" });
+  // The stand-in is the compose stack's alone: the appliance starts no process for it.
+  assert(!("transport" in overlayOf(rd).processes), "the dev tier's stand-in runs in the appliance");
+});
+
+// The deployment an appliance runs as is the one the release that built it
+// names, baked into its image and overridable where it is started (a
+// promotion): the appliance once ran the only deployment on docker, or dev's
+// stand-ins, whatever it was told, and nothing named one on purpose.
+Deno.test("an appliance runs the docker deployment its release names, and is built for none unnamed", async () => {
+  const code = paymentProgram().replace("targets: []", 'targets: ["docker"]') +
+    `app: meta: deployments: {\n  live: {target: "docker", tier: "production"}\n  staging: {target: "docker", tier: "sandbox"}\n}\n`;
+  const rd = await releaseDocker(code);
+  assertEquals(rd.compose.build?.args?.PRONTO_DEPLOYMENT, "${PRONTO_DEPLOYMENT:-}");
+  const epilogue = rd.dockerfile.epilogue.join("\n");
+  assertStringIncludes(epilogue, "ARG PRONTO_DEPLOYMENT");
+  assertStringIncludes(epilogue, "ENV PRONTO_DEPLOYMENT=$PRONTO_DEPLOYMENT");
+  const check = rd.dockerfile.epilogue.find((l) => l.startsWith("RUN case \"$PRONTO_DEPLOYMENT\""))!;
+  const built = async (name: string) => {
+    const out = await new Deno.Command("sh", { args: ["-c", check.replace(/^RUN /, "")], env: { PRONTO_DEPLOYMENT: name }, clearEnv: true }).output();
+    return { ok: out.success, stderr: new TextDecoder().decode(out.stderr) };
+  };
+  assert((await built("staging")).ok);
+  for (const name of ["", "dev"]) {
+    const refused = await built(name);
+    assert(!refused.ok, name);
+    assertStringIncludes(refused.stderr, "release@docker names the deployment the appliance runs as, one of live staging");
   }
+  for (const p of ["airlock-mesh", "airlock"]) assertEquals(overlayOf(rd).processes[p].environment?.filter((e) => e.startsWith("PRONTO_DEPLOYMENT=")), [], p);
+  const run = await secretsStep(rd);
+  const unnamed = await run({ PRONTO_DEPLOYMENT: "" });
+  assert(!unnamed.ok, "an appliance started told no deployment");
+  assertStringIncludes(unnamed.stderr, "appliance: PRONTO_DEPLOYMENT is not set");
+  assert((await run({ PRONTO_DEPLOYMENT: "live" })).ok);
+  // Codex on stage 5: a start checked only that a name was given, so an
+  // appliance whose auth alone reads the section, with no daprd to refuse
+  // another target's deployment, ran as dev with its sign-in off.
+  const dev = await run({ PRONTO_DEPLOYMENT: "dev" });
+  assert(!dev.ok, "an appliance started as the local stack's deployment");
+  assertStringIncludes(dev.stderr, "appliance: PRONTO_DEPLOYMENT is dev, and the appliance runs as one of its docker deployments: live staging");
 });
 
 Deno.test("a bridge not deployed on docker starts nothing there, and its effects settle not deployed", async () => {
-  const rd = await releaseDocker(bridged('{container: "transport"}'));
+  const code = bridged('{container: "transport"}');
+  const rd = await releaseDocker(code);
   assert(!rd.deps.includes(":transport-appliance:outs"), "an undeployed bridge's build is a dependency");
   const overlay = rd.dockerfile.preamble.find((l) => l.includes("/.bayt/process-compose.appliance.yaml"))!;
   assert(!overlay.includes("transport:"), "an undeployed bridge runs in the appliance");
-  assertStringIncludes(overlay, "AIRLOCK_TARGET=docker");
+  assertEquals((await emitFiles(code))["config.json"].data.deployments.docker.effects, { charge: { bridge: "fetch", deployed: false } });
+  assertEquals(await rendered(code, { PRONTO_DEPLOYMENT: "docker" }), {});
 });
 
 Deno.test("release-docker refuses an effect answered by the AI gateway, which the appliance does not run", async () => {
@@ -487,21 +544,54 @@ Deno.test("a program with timers checks them from the image's script in the appl
 // appliance's started it, and the handler ran with the secret undefined. A
 // `${K:?…}` in the overlay is no refusal there: process-compose substitutes the
 // message as the value.
-Deno.test("the appliance does not start without a secret an effect declares", async () => {
-  const rd = await releaseDocker(paymentProgram({ effect: 'secrets: ["ACQUIRER_KEY"]' }).replace("targets: []", 'targets: ["docker"]'));
-  assert(!overlayOf(rd).processes.airlock.environment!.some((e) => e.includes("ACQUIRER_KEY")), "the overlay states the secret");
+/** The appliance's entrypoint as its image writes it, but for the hosts
+ * step, which needs root. */
+async function secretsStep(rd: Target): Promise<(env: Record<string, string>) => Promise<{ ok: boolean; stderr: string }>> {
   const line = rd.dockerfile.epilogue.find((l) => l.includes("/usr/local/bin/appliance-entrypoint.sh"))!;
   const dir = await Deno.makeTempDir();
   const script = `${dir}/entrypoint.sh`;
   const write = line.replace(/^RUN /, "").replace(/ > \/usr\/local\/bin\/appliance-entrypoint\.sh && chmod 755 \/usr\/local\/bin\/appliance-entrypoint\.sh$/, ` > ${script}`);
   assert((await new Deno.Command("sh", { args: ["-c", write] }).output()).success, "the entrypoint does not write");
-  // Its hosts step needs root; only the secrets step is under test here.
   await Deno.writeTextFile(script, (await Deno.readTextFile(script)).replace(/for n in [^\n]*\n[^\n]*\ndone\n/, ""));
-  const missing = await new Deno.Command("sh", { args: [script, "true"], env: { ACQUIRER_KEY: "" } }).output();
-  assert(!missing.success, "started without the secret");
-  assertStringIncludes(new TextDecoder().decode(missing.stderr), "ACQUIRER_KEY is required: an effect declares it");
-  const given = await new Deno.Command("sh", { args: [script, "true"], env: { ACQUIRER_KEY: "k" } }).output();
-  assert(given.success, new TextDecoder().decode(given.stderr));
+  return async (env) => {
+    const out = await new Deno.Command("sh", { args: [script, "true"], env, clearEnv: true }).output();
+    return { ok: out.success, stderr: new TextDecoder().decode(out.stderr) };
+  };
+}
+
+Deno.test("the appliance does not start without a secret an effect declares", async () => {
+  const rd = await releaseDocker(paymentProgram({ effect: 'secrets: ["ACQUIRER_KEY"]' }).replace("targets: []", 'targets: ["docker"]'));
+  assert(!overlayOf(rd).processes.airlock.environment!.some((e) => e.includes("ACQUIRER_KEY")), "the overlay states the secret");
+  const run = await secretsStep(rd);
+  const missing = await run({ PRONTO_DEPLOYMENT: "docker", ACQUIRER_KEY: "" });
+  assert(!missing.ok, "started without the secret");
+  assertStringIncludes(missing.stderr, "ACQUIRER_KEY is required: deployment docker reaches an effect that declares it");
+  const given = await run({ PRONTO_DEPLOYMENT: "docker", ACQUIRER_KEY: "k" });
+  assert(given.ok, given.stderr);
+});
+
+// An appliance refused to start without Google's key, for conversions it
+// settled not deployed. Its production deployment sends them, as every
+// production one does; a sandbox sends none, so needs no key for them.
+Deno.test("the appliance requires the secrets of the effects the deployment it runs as reaches, and no other's", async () => {
+  const code = paymentProgram({ effect: 'secrets: ["ACQUIRER_KEY"]' }).replace("targets: []", 'targets: ["docker"]') + `
+app: state: entities: Conversion: {table: "conversion", durability: "server", access: scope: "internal", fields: pronto.#conversionFields, uniques: pronto.#conversionUniques}
+app: meta: ads: buy: google: {id: "AW-123", hosts: ["shop.example"], customer: "1234567890"}
+app: meta: privacy: policy: {url: "https://shop.example/privacy", version: "3"}
+app: meta: ads: buy: conversions: purchase: {entity: "Payment", when: "NEW.status = 'settled'", key: "NEW.id::text", person: "NEW.id::text", value: {amount: "(NEW.total * 100)::bigint::text", currency: "'BRL'"}, google: action: "123456"}
+app: meta: deployments: {
+  live: {target: "docker", tier: "production"}
+  staging: {target: "docker", tier: "sandbox"}
+}
+`;
+  const run = await secretsStep(await releaseDocker(code));
+  for (const [deployment, keys] of [["live", { GOOGLE_DATA_MANAGER_KEY: "g" }], ["staging", {}]] as const) {
+    const started = await run({ PRONTO_DEPLOYMENT: deployment, ACQUIRER_KEY: "k", ...keys });
+    assert(started.ok, started.stderr);
+    const missing = await run({ PRONTO_DEPLOYMENT: deployment, ...keys });
+    assertStringIncludes(missing.stderr, `ACQUIRER_KEY is required: deployment ${deployment} reaches an effect that declares it`);
+  }
+  assertStringIncludes((await run({ PRONTO_DEPLOYMENT: "live", ACQUIRER_KEY: "k" })).stderr, "GOOGLE_DATA_MANAGER_KEY is required: deployment live reaches an effect that declares it");
 });
 
 // A secret field's seal key is the appliance's own: the repository's
@@ -517,7 +607,7 @@ Deno.test("the appliance does not start without a seal key of its own", async ()
   const write = line.replace(/^RUN /, "").replace(/ > \/usr\/local\/bin\/appliance-entrypoint\.sh && chmod 755 \/usr\/local\/bin\/appliance-entrypoint\.sh$/, ` > ${script}`);
   assert((await new Deno.Command("sh", { args: ["-c", write] }).output()).success, "the entrypoint does not write");
   await Deno.writeTextFile(script, (await Deno.readTextFile(script)).replace(/for n in [^\n]*\n[^\n]*\ndone\n/, ""));
-  const start = (key: string, previous = "") => new Deno.Command("sh", { args: [script, "true"], env: { AIRLOCK_SEAL_KEY: key, AIRLOCK_SEAL_KEY_PREVIOUS: previous } }).output();
+  const start = (key: string, previous = "") => new Deno.Command("sh", { args: [script, "true"], env: { PRONTO_DEPLOYMENT: "docker", AIRLOCK_SEAL_KEY: key, AIRLOCK_SEAL_KEY_PREVIOUS: previous } }).output();
   const missing = await start("");
   assertStringIncludes(new TextDecoder().decode(missing.stderr), "AIRLOCK_SEAL_KEY is required");
   const dev = (await Deno.readTextFile(new URL("../../libraries/mecha/services/airlock/dev-seal.key", import.meta.url))).trim();
@@ -531,7 +621,7 @@ Deno.test("the appliance does not start without a seal key of its own", async ()
   const own = await start("a-key-of-its-own");
   assert(own.success, new TextDecoder().decode(own.stderr));
   // Nor on the local stack's word that this is the local stack.
-  const claimed = await new Deno.Command("sh", { args: [script, "true"], env: { AIRLOCK_SEAL_KEY: "a-key-of-its-own", AIRLOCK_SEAL_DEV: "local" } }).output();
+  const claimed = await new Deno.Command("sh", { args: [script, "true"], env: { PRONTO_DEPLOYMENT: "docker", AIRLOCK_SEAL_KEY: "a-key-of-its-own", AIRLOCK_SEAL_DEV: "local" } }).output();
   assert(!claimed.success, "started as the local stack");
   assertStringIncludes(new TextDecoder().decode(claimed.stderr), "AIRLOCK_SEAL_DEV says this is the local stack");
 });
@@ -555,7 +645,7 @@ Deno.test("the appliance's airlock is a release's, whatever the base file it sha
   const dir = await Deno.makeTempDir();
   const file = `${dir}/process-compose.yaml`;
   await Deno.writeTextFile(file, `version: "0.5"\nprocesses:\n  airlock:\n    command: deno\n    environment:\n${base.map((e) => `    - ${e}\n`).join("")}`);
-  const strip = rd.dockerfile.epilogue.find((l) => l.startsWith("RUN grep -v AIRLOCK_SEAL_DEV"));
+  const strip = rd.dockerfile.epilogue.find((l) => l.startsWith("RUN grep -v -e AIRLOCK_SEAL_DEV"));
   assert(strip, "the image keeps the base's AIRLOCK_SEAL_DEV");
   const ran = await new Deno.Command("sh", { args: ["-c", strip.replace(/^RUN /, "").replaceAll("/.bayt/process-compose.yaml", file).replaceAll("/tmp/process-compose.yaml", `${dir}/pc.tmp`)] }).output();
   assert(ran.success, new TextDecoder().decode(ran.stderr));
@@ -573,6 +663,32 @@ Deno.test("the appliance's airlock is a release's, whatever the base file it sha
   assertEquals(effective([base, overlay]).get("AIRLOCK_RELEASE"), "docker");
 });
 
+// The local stack's airlock and daprd run the dev deployment whatever their
+// environment says (mecha's cluster.cue), and the appliance runs the same base
+// file: had its PRONTO_DEPLOYMENT=dev survived the merge, the appliance would
+// call the stand-ins' sinks rather than its image's deployment.
+Deno.test("the appliance's airlock and daprd run its deployment, not the local stack's dev one the base file names", async () => {
+  const code = paymentProgram().replace("targets: []", 'targets: ["docker"]');
+  const rd = await releaseDocker(code);
+  const dir = await Deno.makeTempDir();
+  const file = `${dir}/process-compose.yaml`;
+  const processes: Record<string, string[]> = {};
+  for (const p of ["airlock", "airlock-mesh"]) {
+    const env = await exportJson(`_cluster.surface.targets["${p}"].entrypoint.env`, code);
+    assertEquals(env.value.PRONTO_DEPLOYMENT, "dev", "the local stack no longer says so: this test checks nothing");
+    processes[p] = Object.entries(env.value as Record<string, unknown>).flatMap(([k, v]) => typeof v === "string" ? [`${k}=${v}`] : []);
+  }
+  await Deno.writeTextFile(file, `version: "0.5"\nprocesses:\n${Object.entries(processes).map(([p, env]) => `  ${p}:\n    command: deno\n    environment:\n${env.map((e) => `    - ${JSON.stringify(e)}\n`).join("")}`).join("")}`);
+  const strip = rd.dockerfile.epilogue.find((l) => l.startsWith("RUN grep -v"))!;
+  const ran = await new Deno.Command("sh", { args: ["-c", strip.replace(/^RUN /, "").replaceAll("/.bayt/process-compose.yaml", file).replaceAll("/tmp/process-compose.yaml", `${dir}/pc.tmp`)] }).output();
+  assert(ran.success, new TextDecoder().decode(ran.stderr));
+  const stripped = (parse(await Deno.readTextFile(file)) as { processes: Record<string, { environment: string[] }> }).processes;
+  for (const p of ["airlock", "airlock-mesh"]) {
+    assertEquals(stripped[p].environment.filter((e) => e.startsWith("PRONTO_DEPLOYMENT=")), [], p);
+    assertEquals(overlayOf(rd).processes[p].environment!.filter((e) => e.startsWith("PRONTO_DEPLOYMENT=")), [], p);
+  }
+});
+
 // An effect's answered bytes go to the blob plane, which the appliance does not
 // run: refused, like the gateway.
 Deno.test("an appliance with effects and the blob plane is refused", async () => {
@@ -587,7 +703,7 @@ Deno.test("an appliance with effects and the blob plane is refused", async () =>
 Deno.test("the appliance's daprd listens as compose's does and restarts", async () => {
   const rd = await releaseDocker(paymentProgram().replace("targets: []", 'targets: ["docker"]'));
   const mesh = overlayOf(rd).processes["airlock-mesh"];
-  for (const s of ["'--dapr-internal-grpc-listen-address' '127.0.0.1'", "'--metrics-port' '0'", "'--profile-port' '0'", "'--dapr-internal-grpc-port' '50002'"]) assertStringIncludes(mesh.command, s);
+  for (const s of ["--dapr-internal-grpc-listen-address 127.0.0.1", "--metrics-port 0", "--profile-port 0", "--dapr-internal-grpc-port 50002"]) assertStringIncludes(mesh.command, s);
   assertEquals(mesh.availability?.restart, "on_failure");
 });
 
@@ -655,8 +771,8 @@ Deno.test("the overlay's ports are the ones a bridge is refused", async () => {
   assertEquals(ports.success, true, ports.stderr);
   const rd = await releaseDocker(paymentProgram().replace("targets: []", 'targets: ["docker"]'));
   const overlay = overlayOf(rd).processes;
-  assertStringIncludes(overlay["airlock-mesh"].command, `'--dapr-http-port' '${ports.value.meshHttp}'`);
-  assertStringIncludes(overlay["airlock-mesh"].command, `'--dapr-grpc-port' '${ports.value.meshGrpc}'`);
+  assertStringIncludes(overlay["airlock-mesh"].command, `--dapr-http-port ${ports.value.meshHttp} `);
+  assertStringIncludes(overlay["airlock-mesh"].command, `--dapr-grpc-port ${ports.value.meshGrpc} `);
   assert(overlay.airlock.environment!.includes(`PORT=${ports.value.airlock}`), `${overlay.airlock.environment}`);
 });
 
@@ -672,49 +788,38 @@ Deno.test("the appliance's clock ends on a refused poke, so it restarts", async 
   assertEquals(overlayOf(rd).processes.clock.availability?.restart, "on_failure");
 });
 
-// Regression: the appliance's auth ran the local stack's environment, which
-// turns on no provider, so a docker release offered none of its program's.
-// Rewriting the base file keeps auth out of the overlay so process-compose
-// v1.122.0 does not drop base env entries containing `=` (e.g.
-// OIDC_GOOGLE_AUTHORIZE_PARAMS).
-Deno.test("the appliance turns on the providers the program offers, which the deployment may still name", async () => {
-  const withGoogle = paymentProgram()
+// Regression: the appliance's auth turned on every provider its program
+// offered (an OIDC_PROVIDERS rewrite of the base file), whatever its
+// deployment's identity named. It reads the section its PRONTO_DEPLOYMENT
+// names from the config.json its image holds at /auth, so an appliance with
+// sign-in and no effect is named its deployment too.
+Deno.test("the appliance's auth turns on its deployment's providers, from the config.json beside it", async () => {
+  const withGoogle = paymentProgram({ machine: `pending: on: pay: "paid"\n        paid: type: "final"` })
     .replace("targets: []", 'targets: ["docker"]')
+    .replace(/effects: charge: \{[\s\S]*?\n    \}\n/, "")
     .replace("capabilities: {hatches: {},", `capabilities: {auth: {required: false, service: "/auth", providers: ["google"], provider: google: {issuer: "https://id.example.com", client: "origin"}}, hatches: {},`);
   const rd = await releaseDocker(withGoogle);
+  assertEquals("airlock" in overlayOf(rd).processes, false, "an effect names the deployment: this test checks nothing");
+  assert(!rd.dockerfile.epilogue.some((l) => l.includes("OIDC_PROVIDERS")), "the appliance still names the program's providers");
+  // Codex on stage 5: the overlay set auth's working_dir to /auth, and
+  // process-compose v1.122.0 drops every environment entry holding `=` from
+  // a process an overlay names, so OIDC_GOOGLE_AUTHORIZE_PARAMS, which tells
+  // the broker its provider, was lost. The base's auth reads config.json in
+  // the appliance's working directory instead, and its environment is the
+  // base's alone.
   assertEquals("auth" in overlayOf(rd).processes, false);
-  const rewrite = rd.dockerfile.epilogue.find((l) => l.startsWith("RUN nu -c") && l.includes("processes.auth.environment"))!;
-  assert(rewrite, "missing process-compose.yaml auth rewrite");
-  const dir = await Deno.makeTempDir();
-  try {
-    const pc = `${dir}/process-compose.yaml`;
-    await Deno.writeTextFile(
-      pc,
-      [
-        "processes:",
-        "  auth:",
-        "    environment:",
-        "    - OIDC_GOOGLE_AUTHORIZE_PARAMS=${OIDC_GOOGLE_AUTHORIZE_PARAMS:-provider=google}",
-        "    - OIDC_PROVIDERS=${OIDC_PROVIDERS:-}",
-        "",
-      ].join("\n"),
-    );
-    const cmd = rewrite.slice(4).replaceAll("/.bayt/process-compose.yaml", pc);
-    const ran = await new Deno.Command("sh", { args: ["-c", cmd] }).output();
-    assert(ran.success, new TextDecoder().decode(ran.stderr));
-    const updated = parse(await Deno.readTextFile(pc)) as {
-      processes: { auth: { environment: string[] } };
-    };
-    assertEquals(updated.processes.auth.environment, [
-      "OIDC_GOOGLE_AUTHORIZE_PARAMS=${OIDC_GOOGLE_AUTHORIZE_PARAMS:-provider=google}",
-      "OIDC_PROVIDERS=${OIDC_PROVIDERS:-google}",
-    ]);
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
-  const without = await releaseDocker(paymentProgram().replace("targets: []", 'targets: ["docker"]'));
-  assertEquals("auth" in overlayOf(without).processes, false);
-  assert(!without.dockerfile.epilogue.some((l) => l.includes("processes.auth.environment")));
+  assert(rd.dockerfile.copy.some((c) => c.from?.ref === ":auth" && c.srcs[0] === "/auth/config.json" && c.dst === "config.json"), "the auth image's config.json is not where the base's auth reads it");
+  assertEquals((await exportJson(`_cluster.surface.targets.auth.entrypoint.env.OIDC_GOOGLE_AUTHORIZE_PARAMS`, withGoogle)).value, "${OIDC_GOOGLE_AUTHORIZE_PARAMS:-}");
+  // Codex on stage 4: auth's deployment.ts imports ../airlock/config.ts,
+  // which an appliance with no effect and no computation held nowhere.
+  for (const dir of ["/airlock/", "/compute/"]) assert(rd.dockerfile.copy.some((c) => c.from?.ref === ":auth" && c.srcs[0] === dir && c.dst === dir), `auth's ${dir} is not copied`);
+  const entry = await exportJson(`_cluster.surface.targets.auth.entrypoint`, withGoogle);
+  assertEquals(entry.value.env.PRONTO_DEPLOYMENT, "dev");
+  assertStringIncludes(entry.value.do, `let config = ('config.json' | path expand); with-env {PRONTO_CONFIG: $config}`);
+  const epilogue = rd.dockerfile.epilogue.join("\n");
+  assertStringIncludes(epilogue, "ENV PRONTO_DEPLOYMENT=$PRONTO_DEPLOYMENT");
+  assertStringIncludes(epilogue, "RUN grep -v -e AIRLOCK_SEAL_DEV -e PRONTO_DEPLOYMENT=dev");
+  assertEquals(rd.compose.build?.args?.PRONTO_DEPLOYMENT, "${PRONTO_DEPLOYMENT:-}");
 });
 
 function extractHeredoc(epilogue: string[], marker: string): string {
@@ -743,7 +848,7 @@ Deno.test("appliance-entrypoint resolves embedded and external TCP/Unix-socket D
     const script = await extractEntrypoint(rd.dockerfile.epilogue, dir, hosts);
     const runEntry = async (env: Record<string, string>, cmd = ["sh", "-c", "env"]) => {
       await Deno.writeTextFile(hosts, "127.0.0.1 localhost\n");
-      const out = await new Deno.Command("sh", { args: [script, ...cmd], env: { ACQUIRER_KEY: "k", ...env } }).output();
+      const out = await new Deno.Command("sh", { args: [script, ...cmd], env: { PRONTO_DEPLOYMENT: "docker", ACQUIRER_KEY: "k", ...env } }).output();
       return {
         ok: out.success,
         stdout: new TextDecoder().decode(out.stdout),

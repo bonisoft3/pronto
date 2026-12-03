@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
-import { APP_USER, cue, emitFiles } from "./effects-fixtures.ts";
+import { APP_USER, cue, emitFiles, renderedEndpoints } from "./effects-fixtures.ts";
 
 function aiProgram({
   ai = `{text: ["browser", "cheap", "heavy"], image: ["browser", "cheap", "heavy"]}`,
@@ -125,10 +125,7 @@ Deno.test("capabilities.ai with model overrides and agent browser unit compiles 
   const vet = await cue(["vet", "-c", "-"], code);
   assert(vet.success, vet.stderr);
   const files = await emitFiles(code) as unknown as Record<string, { data: Record<string, unknown> }>;
-  const dapr = files["services/airlock/dapr/draft.yaml"].data as {
-    spec: { baseUrl: string };
-  };
-  assertEquals(dapr.spec.baseUrl, "http://tsbifrost:8090");
+  assertEquals((await renderedEndpoints(files)).draft, "http://tsbifrost:8090");
   const shell = files["shell/shell.yaml"].data as { ai: { text: string[]; models: { text: { heavy: { model: string } } } } };
   assertEquals(shell.ai.text, ["browser", "cheap", "heavy"]);
   assertEquals(shell.ai.models.text.heavy.model, "gemma4:26b-custom");

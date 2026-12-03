@@ -67,6 +67,8 @@ Deno.test({ name: "release-docker runs initdb over Unix socket and serves agains
   const sockVolume = `${name}-sock`;
   const env = {
     MISE_TRUSTED_CONFIG_PATHS: [Deno.env.get("MISE_TRUSTED_CONFIG_PATHS") ?? "", app, ROOT].filter(Boolean).join(":"),
+    // The appliance is built for a docker deployment, yogurt's shorthand one.
+    PRONTO_DEPLOYMENT: "docker",
   };
 
   const adminPass = "adm/p@ss+1=2";

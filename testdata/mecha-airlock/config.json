@@ -1,0 +1,20 @@
+{
+  "deployments": {
+    "dev": {
+      "tier": "dev",
+      "target": "compose",
+      "effects": {
+        "probe": {
+          "origin": "https://sink.mecha.test:8443"
+        },
+        "confirm": {
+          "bridge": "mail",
+          "url": "${BRIDGE_MAIL_URL:-http://bridge-mail:8080/actions/sendMail}"
+        },
+        "pinned": {
+          "origin": "https://sink.mecha.test:8443"
+        }
+      }
+    }
+  }
+}

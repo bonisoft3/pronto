@@ -20,8 +20,10 @@ Deno.test("a provider reaches the terminal's auth, and the auth service as one a
   assertEquals(files.value["shell/shell.json"].data.auth.providers, ["google"]);
   const env = await exported(code, "_cluster.surface.targets.auth.compose.environment");
   assertEquals(env.success, true, env.stderr);
-  // Off unless the deployment turns it on, whose client the service then requires (oidc.ts).
-  assertEquals(env.value.OIDC_PROVIDERS, "${OIDC_PROVIDERS:-}");
+  // On where the running deployment's section turns it on (mecha's
+  // services/auth/deployment.ts), the local stack's being dev's, whose
+  // client the service then requires (oidc.ts).
+  assertEquals([env.value.PRONTO_CONFIG, env.value.PRONTO_DEPLOYMENT, env.value.OIDC_PROVIDERS], ["/auth/config.json", "dev", undefined]);
   assertEquals(env.value.OIDC_GOOGLE_CLIENT_ID, "${OIDC_GOOGLE_CLIENT_ID:-}");
 });
 
@@ -31,8 +33,7 @@ Deno.test("an app naming no provider leaves the terminal and the auth service as
   assertEquals(files.success, true, files.stderr);
   assertEquals("providers" in files.value["shell/shell.json"].data.auth, false);
   const env = await exported(code, "_cluster.surface.targets.auth.compose.environment");
-  assertEquals(env.value.OIDC_PROVIDERS, "${OIDC_PROVIDERS:-}");
-  assertEquals(Object.keys(env.value).some((k) => k.startsWith("OIDC_GOOGLE")), false);
+  assertEquals(Object.keys(env.value).some((k) => k.startsWith("OIDC_")), false);
 });
 
 // Regression: a guestbook declared the auth plane and no app_user. The auth

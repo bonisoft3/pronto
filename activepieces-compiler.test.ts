@@ -46,15 +46,18 @@ Deno.test("Activepieces declarations emit paths and action-scoped binding", asyn
 		descriptor.actions.sendMail.inputSchema,
 		"./pieces/mail/send.input.schema.json",
 	);
+	type Config = { data: { deployments: { dev: { effects: unknown } } } };
+	// The dev deployment runs no container for a bridge without a simulator.
 	assertEquals(
-		(files["services/airlock/dapr/charge.yaml"] as unknown as {
-			data: { spec: { baseUrl: string } };
-		}).data.spec.baseUrl,
-		"http://smtp:8080/actions/sendMail",
+		(files["config.json"] as unknown as Config).data.deployments.dev.effects,
+		{ charge: { bridge: "mail", deployed: false } },
 	);
-	const env = await cue(["export", "-", "-e", '_cluster.surface.targets["airlock-mesh"].compose.environment.BRIDGE_MAIL_URL', "--out", "json"], program());
-	assertEquals(env.success, true, env.stderr);
-	assertEquals(JSON.parse(env.stdout), "http://smtp:8080/actions/sendMail");
+	// A deployment running it calls the action's path on the container.
+	const run = await emitFiles(program(declaration, '{container: "smtp", action: "sendMail", simulator: {}}'));
+	assertEquals(
+		(run["config.json"] as unknown as Config).data.deployments.dev.effects,
+		{ charge: { bridge: "mail", url: "${BRIDGE_MAIL_URL:-http://smtp:8080/actions/sendMail}" } },
+	);
 });
 
 Deno.test("Activepieces declarations refuse invalid admission and routing", async () => {

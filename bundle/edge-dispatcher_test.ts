@@ -1,16 +1,23 @@
 import assert from 'node:assert/strict'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { renderEffects } from './edge-effects.ts'
+import { edgeBridges, renderEffects } from './edge-effects.ts'
 import { dispatcherName, writeEdgeDispatcher } from './edge-dispatcher.ts'
-import { conversionsFlag, deploymentManifest } from './edge-conversions.ts'
 import { missingDispatcherSecrets } from './publish-edge-secrets.ts'
+import { deploymentNamed, notDeployed, parseConfig } from '../../../libraries/mecha/services/airlock/config.ts'
+import { edgeTarget } from '../../../libraries/mecha/packages/mecha-edge/src/deployment.ts'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const mecha = path.join(root, 'libraries/mecha')
 const snapcards = path.join(root, 'apps/snapcards')
 const bridged = fileURLToPath(new URL('../testdata/edge-bridge/', import.meta.url))
 const isolated = fileURLToPath(new URL('../testdata/edge-isolate/', import.meta.url))
+
+/** An app's cloudflare deployment, as its Workers join it. */
+const deployed = async (app: string, name: string) => deploymentNamed(parseConfig(await Deno.readTextFile(path.join(app, 'config.json')), 'config.json'), name, 'cloudflare')
+/** The release's front Worker, holding the object, run as `deployment`. */
+const front = (out: string, name: string, deployment = name) =>
+  Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({ name, durable_objects: { bindings: [{ name: 'CLUSTER', class_name: 'Cluster' }] }, vars: { PRONTO_DEPLOYMENT: deployment } }))
 
 // The object imported effects.js, every handler and what each imports: the
 // isolate the dispatcher was meant to relieve held them all.
@@ -24,17 +31,19 @@ Deno.test('the object reads the effects as declarations alone, and only the disp
     await Deno.writeTextFile(path.join(out, 'src/effect-declarations.js'), declarations)
     const { default: declared } = await import(`file://${out}/src/effect-declarations.js`)
     assert.deepEqual(Object.keys(declared).sort(), ['conversion-google-ads', 'conversion-meta', 'heavy-draft', 'illustrate-card', 'print-alert', 'print-check', 'print-confirm', 'print-fx', 'print-place', 'print-place-br', 'print-quote', 'print-quote-br', 'print-record', 'print-session', 'print-shipped', 'print-status', 'print-status-br', 'smollm3-draft'])
-    assert.deepEqual(declared['print-quote-br'].target, { kind: 'origin', url: 'https://api.cloudprinter.com' })
-    for (const effect of Object.values(declared) as { declaration: { handler: string }; target: { kind: string }; issue?: unknown }[]) {
+    for (const effect of Object.values(declared) as { declaration: { handler: string }; issue?: unknown }[]) {
+      assert.deepEqual(Object.keys(effect), ['declaration'])
       assert.equal(typeof effect.declaration.handler, 'string')
-      assert.equal(typeof effect.target.kind, 'string')
-      assert.equal(effect.issue, undefined)
       assert.ok(Object.isFrozen(effect.declaration))
     }
-    // Prodigi's sandbox or live is each deployment's: the target names the
-    // dispatcher's secret, never a compiled URL.
-    assert.deepEqual(declared['print-quote'].target, { kind: 'origin', secret: 'PRODIGI_ORIGIN' })
-    assert.deepEqual(declared['print-fx'].target, { kind: 'origin', url: 'https://api.stripe.com' })
+    // Where an effect calls is each deployment's, read from config.json at the
+    // run: Prodigi's sandbox or live is its tier's origin, never a compiled URL.
+    assert.doesNotMatch(effects + declarations, /api\.prodigi\.com|api\.stripe\.com/)
+    const production = await deployed(snapcards, 'production')
+    assert.deepEqual(production.effects['print-quote'], { origin: 'https://api.prodigi.com' })
+    assert.deepEqual(edgeTarget(production, 'print-quote', {}, {}), { kind: 'origin', url: 'https://api.prodigi.com' })
+    assert.deepEqual(edgeTarget(await deployed(snapcards, 'cloudflare'), 'print-quote', {}, {}), { kind: 'origin', url: 'https://api.sandbox.prodigi.com' })
+    assert.deepEqual(edgeTarget(production, 'print-fx', {}, {}), { kind: 'origin', url: 'https://api.stripe.com' })
   } finally {
     await Deno.remove(out, { recursive: true })
   }
@@ -46,12 +55,10 @@ Deno.test("the dispatcher's provider keys are tsbifrost's resolution of the rele
   const out = await Deno.makeTempDir()
   try {
     await Deno.mkdir(path.join(out, 'src'))
-    await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({ name: 'snapcards', durable_objects: { bindings: [{ name: 'CLUSTER', class_name: 'Cluster' }] } }))
+    await front(out, 'snapcards', 'production')
     const ai = { image: ['heavy'], models: { image: { heavy: { provider: 'google', model: 'imagen-4.0-ultra-generate-001' } } } }
-    const release = await writeEdgeDispatcher(out, mecha, snapcards, ai)
+    const release = await writeEdgeDispatcher(out, mecha, snapcards, ai, await deployed(snapcards, 'production'))
     assert.deepEqual(release.providers, [['GEMINI_API_KEY', 'GOOGLE_API_KEY']])
-    // A named origin is a secret the publish carries or finds held, as a key is.
-    assert.ok(release.secrets.includes('PRODIGI_ORIGIN'))
     assert.deepEqual(JSON.parse(await Deno.readTextFile(path.join(out, 'src/airlock.json'))), release)
     const host = JSON.parse(await Deno.readTextFile(path.join(out, 'wrangler.jsonc')))
     assert.deepEqual(host.queues.producers, [{ binding: 'AIRLOCK_QUEUE', queue: 'snapcards-airlock' }])
@@ -67,9 +74,9 @@ Deno.test("an AI setting is the dispatcher's secret, and its route's key is the 
   const out = await Deno.makeTempDir()
   try {
     await Deno.mkdir(path.join(out, 'src'))
-    await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({ name: 'snapcards', durable_objects: { bindings: [{ name: 'CLUSTER', class_name: 'Cluster' }] } }))
+    await front(out, 'snapcards', 'production')
     const { ai } = JSON.parse(await Deno.readTextFile(path.join(snapcards, 'shell/shell.json')))
-    const release = await writeEdgeDispatcher(out, mecha, snapcards, ai)
+    const release = await writeEdgeDispatcher(out, mecha, snapcards, ai, await deployed(snapcards, 'production'))
     assert.ok(release.secrets.includes('AI_IMAGE_HEAVY'))
     assert.deepEqual(release.providers, [])
     assert.deepEqual(release.routes, { AI_IMAGE_HEAVY: { cloudflare: [], google: [['GEMINI_API_KEY', 'GOOGLE_API_KEY']] } })
@@ -80,29 +87,29 @@ Deno.test("an AI setting is the dispatcher's secret, and its route's key is the 
 
 // Staging's Stripe test orders would land at Google and Meta as purchases,
 // and its publish refused for want of their keys; a placeholder key would
-// pass that refusal and send anyway. Off, the deployment holds no
-// conversion effect to run: the object settles each not deployed, as
-// release@docker does, and the publish asks for neither key.
-Deno.test('a deployment with conversions off needs neither key, and one with them on still refuses without them', async () => {
-  const { undeployed } = await import(`file://${mecha}/services/airlock/reentry.ts`)
+// pass that refusal and send anyway. A sandbox sends no conversions: its
+// section reaches neither sink, so the object settles each not deployed and
+// the dispatcher, its publish and verify ask for neither key.
+Deno.test('a sandbox deployment needs neither conversion key, and production still refuses without them', async () => {
   const { ai } = JSON.parse(await Deno.readTextFile(path.join(snapcards, 'shell/shell.json')))
   const conversionKeys = ['GOOGLE_DATA_MANAGER_KEY', 'META_CAPI_TOKEN']
-  const build = async (conversions: 'on' | 'off') => {
+  const build = async (name: string) => {
     const out = await Deno.makeTempDir()
     try {
       await Deno.mkdir(path.join(out, 'src'))
-      await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({ name: 'snapcards', durable_objects: { bindings: [{ name: 'CLUSTER', class_name: 'Cluster' }] } }))
-      const release = await writeEdgeDispatcher(out, mecha, snapcards, ai, conversions)
-      const { effects, declarations } = await renderEffects('snapcards', snapcards, mecha, out, conversions)
-      await Deno.writeTextFile(path.join(out, 'src/effect-declarations.js'), declarations)
-      const { default: declared } = await import(`file://${out}/src/effect-declarations.js`)
-      return { release, declared, effects }
+      await front(out, name)
+      const deployment = await deployed(snapcards, name)
+      const release = await writeEdgeDispatcher(out, mecha, snapcards, ai, deployment)
+      const vars = JSON.parse(await Deno.readTextFile(path.join(out, 'airlock/wrangler.jsonc'))).vars
+      return { release, deployment, vars }
     } finally {
       await Deno.remove(out, { recursive: true })
     }
   }
-  const on = await build('on')
-  const off = await build('off')
+  const on = await build('production')
+  const off = await build('cloudflare')
+  assert.equal(on.vars.PRONTO_DEPLOYMENT, 'production')
+  assert.equal(off.vars.PRONTO_DEPLOYMENT, 'cloudflare')
   for (const key of conversionKeys) {
     assert.ok(on.release.secrets.includes(key))
     assert.ok(!off.release.secrets.includes(key))
@@ -113,30 +120,16 @@ Deno.test('a deployment with conversions off needs neither key, and one with the
   const carried = (secrets: string[]) => (name: string) => !secrets.includes(name) || conversionKeys.includes(name) ? undefined : name in on.release.routes ? 'cloudflare' : 'set'
   assert.deepEqual(await missingDispatcherSecrets(off.release, carried(off.release.secrets), async () => []), [])
   assert.deepEqual(await missingDispatcherSecrets(on.release, carried(on.release.secrets), async () => []), conversionKeys)
-  // The dispatcher holds no address of either platform, so even a run it is
-  // handed cannot reach them (mecha-edge's dispatch.ts refuses a bridge here).
-  assert.match(on.effects, /datamanager\.googleapis\.com"\}/)
-  for (const host of ['datamanager.googleapis.com', 'graph.facebook.com']) {
-    assert.doesNotMatch(off.effects, new RegExp(`"kind":"origin","url":"https://${host.replaceAll('.', '\\.')}"`))
-  }
   for (const name of ['conversion-google-ads', 'conversion-meta']) {
-    assert.deepEqual(off.declared[name].target, { kind: 'bridge', bridge: 'ads' })
-    assert.equal(undeployed(on.declared[name].declaration, 'cloudflare'), null)
-    assert.deepEqual(undeployed(off.declared[name].declaration, 'cloudflare')?.data, { bridge: 'ads', target: 'cloudflare', reason: 'not deployed' })
+    assert.equal(notDeployed(on.deployment, name, 'failed'), null)
+    assert.deepEqual(notDeployed(off.deployment, name, 'failed')?.data, { deployment: 'cloudflare', reason: 'not deployed' })
+    // Even a run the staging dispatcher is handed calls neither platform.
+    assert.throws(() => edgeTarget(off.deployment, name, {}, {}), /is not deployed on cloudflare/)
   }
-  // Every other effect is deployed alike.
-  for (const name of Object.keys(on.declared).filter(name => !name.startsWith('conversion-'))) {
-    assert.deepEqual(off.declared[name], on.declared[name])
+  // Every other effect is reached alike, Prodigi's at its sandbox.
+  for (const name of Object.keys(on.deployment.effects).filter(name => !name.startsWith('conversion-'))) {
+    assert.deepEqual(off.deployment.effects[name], ['print-quote', 'print-place', 'print-status'].includes(name) ? { origin: 'https://api.sandbox.prodigi.com' } : on.deployment.effects[name])
   }
-})
-
-Deno.test('--conversions is on or off, and off where the program declares none is refused', async () => {
-  assert.equal(conversionsFlag(undefined), 'on')
-  assert.equal(conversionsFlag('off'), 'off')
-  for (const value of ['', 'true', 'false', 'OFF']) assert.throws(() => conversionsFlag(value), /--conversions must be on or off/)
-  const bridgedManifest = await Deno.readTextFile(path.join(bridged, 'services/airlock/effects.json'))
-  assert.equal(deploymentManifest(bridgedManifest, 'on'), bridgedManifest)
-  assert.throws(() => deploymentManifest(bridgedManifest, 'off'), /declares no conversions to turn off/)
 })
 
 // The base name was held to Cloudflare's 63 characters and the dispatcher's
@@ -161,6 +154,24 @@ Deno.test('edge.ts refuses a --name given empty or malformed before reading the 
   }
 })
 
+// Codex on stage 5: a deployment's `ssrOrigin: "${SSR_ORIGIN}"` passed
+// generate and reached edge.ts as written, which refused it as no origin
+// whatever the release's environment set.
+Deno.test('edge.ts expands the domain and SSR origin a deployment references from the release environment', async () => {
+  const run = async (env: Record<string, string>) => {
+    const r = await new Deno.Command(Deno.execPath(), {
+      args: ['run', '-A', '--config', fileURLToPath(new URL('./deno.json', import.meta.url)), fileURLToPath(new URL('./edge.ts', import.meta.url)), '/nonexistent', '--omnishell', '/nonexistent', '--mecha', mecha, '--ice-servers', '[]', '--domain', '${HOST:-shop.example}', '--ssr-origin', '${SSR_ORIGIN}'],
+      env, stdout: 'null', stderr: 'piped',
+    }).output()
+    assert.equal(r.success, false)
+    return new TextDecoder().decode(r.stderr)
+  }
+  assert.match(await run({ HOST: 'Not A Host', SSR_ORIGIN: 'https://ssr.shop.example' }), /--domain "Not A Host" is no host name/)
+  assert.match(await run({}), /SSR_ORIGIN is not set \(--ssr-origin\)/)
+  const expanded = await run({ SSR_ORIGIN: 'https://ssr.shop.example' })
+  assert.doesNotMatch(expanded, /--domain|--ssr-origin must be/)
+})
+
 // A bridge on cloudflare is a container of the dispatcher Worker: its class,
 // binding, image and build context in the config, its class in the source
 // with the environment bayt resolved, and its Dockerfile beside the config; a
@@ -169,8 +180,8 @@ Deno.test('a bridge on cloudflare is lowered as a container of the dispatcher', 
   const out = await Deno.makeTempDir()
   try {
     await Deno.mkdir(path.join(out, 'src'))
-    await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({ name: 'fixture', durable_objects: { bindings: [{ name: 'CLUSTER', class_name: 'Cluster' }] } }))
-    const release = await writeEdgeDispatcher(out, mecha, bridged, undefined)
+    await front(out, 'fixture')
+    const release = await writeEdgeDispatcher(out, mecha, bridged, undefined, await deployed(bridged, 'fixture'))
     assert.deepEqual(release.containers, ['fetch-pages'])
     const config = JSON.parse(await Deno.readTextFile(path.join(out, 'airlock/wrangler.jsonc')))
     assert.deepEqual(config.containers, [{ class_name: 'BridgeFetchPages', image: './Dockerfile.fetch-pages', image_build_context: path.relative(path.join(out, 'airlock'), bridged), max_instances: 1 }])
@@ -187,21 +198,42 @@ Deno.test('a bridge on cloudflare is lowered as a container of the dispatcher', 
     assert.match(source, /^export class BridgeFetchPages extends Bridge \{\n  defaultPort = 8090\n  sleepAfter = '10m'\n  enableInternet = true\n  envVars = \{"TRANSPORT_MODE":"live","RUST_LOG":"info"\}\n\}$/m)
     assert.doesNotMatch(source, /BridgeMail/)
 
-    const { declarations } = await renderEffects('fixture', bridged, mecha, out)
-    await Deno.writeTextFile(path.join(out, 'src/effect-declarations.js'), declarations)
-    const { default: declared } = await import(`file://${out}/src/effect-declarations.js`)
-    assert.deepEqual(declared.acquire.target, { kind: 'container', bridge: 'fetch-pages', binding: 'BRIDGE_FETCH_PAGES' })
-    assert.deepEqual(declared.confirm.target, { kind: 'bridge', bridge: 'mail' })
+    assert.match(source, /^import effects, \{ bridges \} from '\.\/effects\.js'\nimport config from '\.\/config\.json'\nexport default edgeDispatcher\(\{ effects, bridges, config \}\)$/m)
+
+    const { effects } = await renderEffects('fixture', bridged, mecha, out)
+    const bridges = await edgeBridges(bridged)
+    assert.deepEqual(bridges, { 'fetch-pages': { binding: 'BRIDGE_FETCH_PAGES', isolate: false } })
+    assert.match(effects, /^export const bridges = harden\(\{"fetch-pages":\{"binding":"BRIDGE_FETCH_PAGES","isolate":false\}\}\)$/m)
+    const fixture = await deployed(bridged, 'fixture')
+    assert.deepEqual(edgeTarget(fixture, 'acquire', bridges, {}), { kind: 'container', bridge: 'fetch-pages', binding: 'BRIDGE_FETCH_PAGES' })
+    assert.deepEqual(notDeployed(fixture, 'confirm', 'failed')?.data, { bridge: 'mail', deployment: 'fixture', reason: 'not deployed' })
     // Its own bridge on docker alone, its sink on cloudflare an origin: the
     // edge calls the origin.
-    assert.deepEqual(declared.notify.target, { kind: 'origin', url: 'https://api.mail.example' })
+    assert.deepEqual(edgeTarget(fixture, 'notify', bridges, {}), { kind: 'origin', url: 'https://api.mail.example' })
     // Its sink on cloudflare another bridge, which runs there: the edge calls
     // that one.
-    assert.deepEqual(declared.relay.target, { kind: 'container', bridge: 'fetch-pages', binding: 'BRIDGE_FETCH_PAGES' })
+    assert.deepEqual(edgeTarget(fixture, 'relay', bridges, {}), { kind: 'container', bridge: 'fetch-pages', binding: 'BRIDGE_FETCH_PAGES' })
     // Its sink on cloudflare the AI gateway, its bridge another target's.
-    assert.deepEqual(declared.summarize.target, { kind: 'tsbifrost' })
+    assert.deepEqual(edgeTarget(fixture, 'summarize', bridges, {}), { kind: 'tsbifrost', tier: 'cheap' })
   } finally {
     await Deno.remove(out, { recursive: true })
+  }
+})
+
+// The dispatcher binds the bridges .pronto/cluster.json runs on cloudflare,
+// and calls each where config.json's section names it: a tree whose two
+// disagree would dial a binding that is not there, so the build refuses it.
+Deno.test('a cloudflare deployment reaching a bridge the release does not bind is refused at build', async () => {
+  const app = await Deno.makeTempDir()
+  try {
+    await Deno.mkdir(path.join(app, '.pronto'))
+    await Deno.copyFile(path.join(bridged, '.pronto/cluster.json'), path.join(app, '.pronto/cluster.json'))
+    const config = JSON.parse(await Deno.readTextFile(path.join(bridged, 'config.json')))
+    config.deployments.fixture.effects.confirm = { bridge: 'mail', url: '${BRIDGE_MAIL_URL:-http://smtp:8080}' }
+    await Deno.writeTextFile(path.join(app, 'config.json'), JSON.stringify(config))
+    await assert.rejects(edgeBridges(app), /deployment fixture's effect confirm reaches the bridge mail, which \.pronto\/cluster\.json does not run on cloudflare/)
+  } finally {
+    await Deno.remove(app, { recursive: true })
   }
 })
 
@@ -213,12 +245,12 @@ Deno.test('a bridge with instance_type carries it into airlock/wrangler.jsonc', 
     const cluster = JSON.parse(await Deno.readTextFile(path.join(bridged, '.pronto/cluster.json')))
     cluster.bridges[0].instance_type = 'standard-1'
     await Deno.writeTextFile(path.join(app, '.pronto/cluster.json'), JSON.stringify(cluster))
-    for (const rel of ['.bayt/Dockerfile.transport-appliance', '.bayt/compose.transport-appliance.yaml', 'services/airlock/effects.json']) {
+    for (const rel of ['.bayt/Dockerfile.transport-appliance', '.bayt/compose.transport-appliance.yaml', 'services/airlock/effects.json', 'config.json']) {
       await Deno.copyFile(path.join(bridged, rel), path.join(app, rel))
     }
     await Deno.mkdir(path.join(out, 'src'))
-    await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({ name: 'fixture', durable_objects: { bindings: [{ name: 'CLUSTER', class_name: 'Cluster' }] } }))
-    await writeEdgeDispatcher(out, mecha, app, undefined)
+    await front(out, 'fixture')
+    await writeEdgeDispatcher(out, mecha, app, undefined, await deployed(app, 'fixture'))
     const config = JSON.parse(await Deno.readTextFile(path.join(out, 'airlock/wrangler.jsonc')))
     assert.equal(config.containers[0].instance_type, 'standard-1')
   } finally {
@@ -233,8 +265,8 @@ Deno.test('a release without a bridge on cloudflare declares no container', asyn
   const out = await Deno.makeTempDir()
   try {
     await Deno.mkdir(path.join(out, 'src'))
-    await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({ name: 'snapcards', durable_objects: { bindings: [{ name: 'CLUSTER', class_name: 'Cluster' }] } }))
-    const release = await writeEdgeDispatcher(out, mecha, snapcards, undefined)
+    await front(out, 'snapcards', 'production')
+    const release = await writeEdgeDispatcher(out, mecha, snapcards, undefined, await deployed(snapcards, 'production'))
     assert.deepEqual(release.containers, [])
     const config = JSON.parse(await Deno.readTextFile(path.join(out, 'airlock/wrangler.jsonc')))
     assert.equal(config.containers, undefined)
@@ -254,16 +286,15 @@ Deno.test("a cloudflare release sends Snapcards' conversions to Google and Meta 
   const out = await Deno.makeTempDir()
   try {
     await Deno.mkdir(path.join(out, 'src'))
-    await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({ name: 'snapcards', durable_objects: { bindings: [{ name: 'CLUSTER', class_name: 'Cluster' }] } }))
+    await front(out, 'snapcards', 'production')
     const { effects, declarations } = await renderEffects('snapcards', snapcards, mecha, out)
     for (const handler of ['conversion-google-ads', 'conversion-meta']) {
       assert.match(effects, new RegExp(`^import \\* as handler_\\d+ from ".*/apps/snapcards/effects/${handler}\\.js"$`, 'm'))
     }
-    await Deno.writeTextFile(path.join(out, 'src/effect-declarations.js'), declarations)
-    const { default: declared } = await import(`file://${out}/src/effect-declarations.js`)
-    assert.deepEqual(declared['conversion-google-ads'].target, { kind: 'origin', url: 'https://datamanager.googleapis.com' })
-    assert.deepEqual(declared['conversion-meta'].target, { kind: 'origin', url: 'https://graph.facebook.com' })
-    const release = await writeEdgeDispatcher(out, mecha, snapcards, undefined)
+    const production = await deployed(snapcards, 'production')
+    assert.deepEqual(edgeTarget(production, 'conversion-google-ads', {}, {}), { kind: 'origin', url: 'https://datamanager.googleapis.com' })
+    assert.deepEqual(edgeTarget(production, 'conversion-meta', {}, {}), { kind: 'origin', url: 'https://graph.facebook.com' })
+    const release = await writeEdgeDispatcher(out, mecha, snapcards, undefined, production)
     for (const secret of ['GOOGLE_DATA_MANAGER_KEY', 'META_CAPI_TOKEN']) assert.ok(release.secrets.includes(secret), secret)
     assert.ok(!release.containers.includes('ads'))
     const fixture = JSON.parse(await Deno.readTextFile(new URL('../simulators/ads-fixture-key.json', import.meta.url))).client_email
@@ -286,8 +317,8 @@ Deno.test('an isolate bridge on cloudflare is a Worker of its own, bound by serv
   const out = await Deno.makeTempDir()
   try {
     await Deno.mkdir(path.join(out, 'src'))
-    await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({ name: 'fixture', durable_objects: { bindings: [{ name: 'CLUSTER', class_name: 'Cluster' }] } }))
-    const release = await writeEdgeDispatcher(out, mecha, isolated, undefined)
+    await front(out, 'fixture')
+    const release = await writeEdgeDispatcher(out, mecha, isolated, undefined, await deployed(isolated, 'fixture'))
     assert.deepEqual(release.containers, [])
     assert.deepEqual(release.isolates, ['airlock/isolates/echo/wrangler.jsonc'])
     const config = JSON.parse(await Deno.readTextFile(path.join(out, 'airlock/wrangler.jsonc')))
@@ -315,10 +346,8 @@ Deno.test('an isolate bridge on cloudflare is a Worker of its own, bound by serv
     await Deno.stat(path.join(out, 'airlock/isolates/echo/add.wasm'))
     await Deno.stat(path.join(out, 'airlock/isolates/echo/add.wasm.js'))
 
-    const { declarations } = await renderEffects('fixture', isolated, mecha, out)
-    await Deno.writeTextFile(path.join(out, 'src/effect-declarations.js'), declarations)
-    const { default: declared } = await import(`file://${out}/src/effect-declarations.js`)
-    assert.deepEqual(declared.echo.target, { kind: 'isolate', bridge: 'echo', binding: 'BRIDGE_ECHO' })
+    const bridges = await edgeBridges(isolated)
+    assert.deepEqual(edgeTarget(await deployed(isolated, 'fixture'), 'echo', bridges, {}), { kind: 'isolate', bridge: 'echo', binding: 'BRIDGE_ECHO' })
   } finally {
     await Deno.remove(out, { recursive: true })
   }
@@ -332,8 +361,8 @@ Deno.test("an isolate's bundle serves under deno serve, its WebAssembly a module
   const out = await Deno.realPath(await Deno.makeTempDir())
   try {
     await Deno.mkdir(path.join(out, 'src'))
-    await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({ name: 'fixture', durable_objects: { bindings: [{ name: 'CLUSTER', class_name: 'Cluster' }] } }))
-    await writeEdgeDispatcher(out, mecha, isolated, undefined)
+    await front(out, 'fixture')
+    await writeEdgeDispatcher(out, mecha, isolated, undefined, await deployed(isolated, 'fixture'))
     const port = 18000 + Math.floor(Math.random() * 1000)
     const server = new Deno.Command(Deno.execPath(), {
       args: ['serve', '--no-config', '--allow-net', '--port', String(port), path.join(out, 'airlock/isolates/echo/entry.js')],
@@ -379,6 +408,7 @@ Deno.test("the dispatcher endows Crypto to the conversion handlers, which sign a
     await Deno.mkdir(path.join(app, '.pronto'))
     await Deno.mkdir(path.join(out, 'src'))
     await Deno.writeTextFile(path.join(app, '.pronto/cluster.json'), '{}')
+    await Deno.writeTextFile(path.join(app, 'config.json'), JSON.stringify({ deployments: { fixture: { target: 'cloudflare' } } }))
     const effectsDir = path.join(root, 'plugins/pronto/effects')
     for (const n of ['conversion-google-ads', 'conversion-meta']) await Deno.copyFile(path.join(effectsDir, `${n}.js`), path.join(app, `effects/${n}.js`))
     const declared = (field: string, handler: string, extra: Record<string, unknown>) => ({
@@ -387,10 +417,10 @@ Deno.test("the dispatcher endows Crypto to the conversion handlers, which sign a
     await Deno.writeTextFile(path.join(app, 'services/airlock/effects.json'), JSON.stringify({
       effects: {
         'conversion-google-ads': declared('google_status', 'effects/conversion-google-ads.js', {
-          idempotent: true, secrets: ['GOOGLE_DATA_MANAGER_KEY'], endowments: ['Crypto', 'TextEncoder'], edgeOrigin: 'https://datamanager.googleapis.com',
+          idempotent: true, secrets: ['GOOGLE_DATA_MANAGER_KEY'], endowments: ['Crypto', 'TextEncoder'],
         }),
         'conversion-meta': declared('meta_status', 'effects/conversion-meta.js', {
-          idempotent: false, reentry: 'repeat', edgeOrigin: 'https://graph.facebook.com',
+          idempotent: false, reentry: 'repeat',
           credential: { header: 'Authorization', scheme: 'Bearer', secret: 'META_CAPI_TOKEN' },
         }),
       },

@@ -9,7 +9,8 @@ description: "Where a program is released: each target in meta.targets becomes a
 A program names the places it is released to in `meta.targets`, and the
 emitter projects each into a rule of sayt's `release` verb on the platform of
 the same name, so the word in `program.cue` is the word after `@` in
-`sayt release@<target>`. A release builds the immutable artifact the target
+`sayt release@<target>`, and each deployment of a target into a rule of its
+own ([deployments](#deployments)). A release builds the immutable artifact the target
 consumes, runs the version ceremony and makes the artifact live; each target
 carries the whole app on one tier of mecha's ladder. `pages`, `deno`, `cloudflare`,
 `docker` and `gcp` are built, `deno` as the page's cluster served by Deno for
@@ -48,6 +49,141 @@ and [not built](../PENDING.md#release-targets). How an author releases an app is
 | `gcp` | cloud | images by digest in Artifact Registry, one Cloud Run service and the Job that builds its schema | caddy, the service's ingress container |
 | `aws`, `azure` | cloud | versioned images and the list naming them | caddy on the cloud's compute |
 | `k8s` | k8s | skaffold's manifests | caddy in the named cluster |
+
+## Deployments
+
+A **deployment** is one running instance of the app: its target's asset run
+with one configuration. `dev` is every app's, the one `launch`, `integrate`
+and `test` run on the compose stack or the host. Each of `meta.targets` that
+no declared deployment releases to is a production deployment named after it,
+running as the app, so `targets: ["docker"]` alone releases one appliance;
+`meta.deployments` declares the others, each named by a DNS label (`dev` is
+reserved) and releasing to one of `meta.targets`, which names the assets the
+app builds ([`#Deployments`](../deployments.cue)):
+
+```cue
+meta: targets: ["cloudflare", "k8s"]
+meta: deployments: {
+	production: {target: "cloudflare", tier: "production", domain: "snapcards.fun", name: "snapcards"}
+	cloudflare: {
+		target: "cloudflare", tier: "sandbox", domain: "snapcards.bonisoft3.com"
+		secrets: "staging.secrets.enc.yaml"
+		with: identity: {broker: "https://id.bonisoft3.com", providers: ["email"]}
+	}
+	kind: {target: "k8s", tier: "dev"}
+}
+```
+
+A deployment's `tier` is what it may touch, not mecha's tier above: `dev`
+the stand-ins and their fake keys, `sandbox` providers' test accounts,
+`production` real accounts, each tier's keys kept where [Keys](#keys) says. A
+dev-tier deployment reaches the stand-ins, which the compose stack and the
+host run and a k8s release runs as bridges, so it runs on `compose`, `host`
+or `k8s` and is refused elsewhere: kind is `{target: "k8s", tier: "dev"}`.
+
+### Layers
+
+A deployment's configuration is the program's unified with two layers,
+`meta.tiers[<tier>]` and its own `with`. A layer is runtime configuration
+alone, effects' sinks, sign-in (`identity: {providers, broker}`) and
+`conversions`, never code, so every deployment of one target runs one asset
+and promoting one changes its configuration alone. Two layers stating one
+fact apart are refused at `generate`, naming both, so each fact has one owner.
+A sink the program states is every deployment's, which a layer may restate
+and never change; a sink the deployments tell apart is stated per tier or per
+deployment, never in the program:
+
+```cue
+effects: charge: sink: credential: {scheme: "Bearer", secret: "STRIPE_SECRET_KEY"}
+meta: tiers: {
+	dev: effects: charge: sink: bridge: "stripe"
+	sandbox: effects: charge: sink: origin: "https://api.stripe.com"
+	production: effects: charge: sink: origin: "https://api.stripe.com"
+}
+```
+
+Every deployment names one sink for every effect, a layer's naming exactly
+one of `origin`, `bridge` and `ai`. A bridge a layer names is one its
+deployment runs: one with a simulator on the dev tier, else one naming the
+deployment's target ([container bridges](container-bridges.md#targets)). A
+bridge the program names is settled not deployed where it does not run.
+
+pronto's tier policies are defaults of `meta.tiers`, which an app reads and
+overrides there (`meta: tiers: sandbox: conversions: true`): the dev tier
+offers no sign-in, its stand-ins standing in for every provider, and
+conversions are sent from `dev`, to the ads simulator, and from `production`,
+never from `sandbox`. Each network's conversion sink is a tier layer pronto
+writes beside them. Elsewhere a deployment offers every provider of
+`capabilities.auth`; `pages` and `deno` run no sign-in service, so a deployment
+there carries no identity and a layer giving it one is refused.
+
+### config.json
+
+CUE runs at `generate`, never inside a deployment, so `generate` writes every
+deployment's resolved configuration, a whole section each, to `config.json`
+beside `bayt.json`. Every asset carries every section, and the running one
+takes the section `PRONTO_DEPLOYMENT` names: pronto sets `dev` for the
+launched stack, each generated rule its deployment's, and a runtime told none
+refuses to start. The airlock's daprd renders its endpoints from it at its
+start (mecha's [`render.ts`](https://github.com/bonisoft3/mecha/blob/v0.42.0/services/airlock/render.ts)),
+the airlock settles an effect its section does not reach, and the auth
+service turns on its section's providers and broker (mecha's
+[`deployment.ts`](https://github.com/bonisoft3/mecha/blob/v0.42.0/services/auth/deployment.ts)), its
+only source of them: `OIDC_<NAME>_*` carry each provider's client alone. The
+edge's Workers embed it, and its object reads the same section's providers and
+broker, the release handing it the variables the broker references. A section's sink is `{origin}`, `{bridge, url}`
+or `{ai, tier, url}`, its `url` where the daprd dials the bridge or the AI
+gateway; `{bridge, deployed: false}` where the deployment does not run the
+bridge; and `null` for a conversion a deployment sends none of.
+
+A string of a section may name its environment in the shell's plainest forms,
+`$NAME`, `${NAME}`, `${NAME:-default}` and `$$` for a dollar
+([`expand.ts`](https://github.com/bonisoft3/mecha/blob/v0.42.0/services/airlock/expand.ts)), held to
+them at `generate`: an origin from a deployment's environment is
+`origin: "${ACQUIRER_ORIGIN}"` in its layer. The environment fills the
+references the file declares and nothing else, so the knobs are tracked in git
+and only their values are not, and an unset variable with no default stops the
+deployment. A dev-tier deployment names none without a default, so a launch
+needs no variable set. A cloudflare deployment's `domain` and `ssrOrigin` are
+expanded by its release and verify from their environment, as its runtime
+expands the rest; a verify handed the deployed URL expands no domain, so one
+naming a variable only the release's SOPS file sets still verifies. A k8s or
+gcp deployment names its broker and domain literally: its release registers
+the broker's clients and routes the domain before anything it runs could
+expand them. What a deployment requires of its
+environment is `.pronto/cluster.json`'s `deploymentKeys`: the secrets and
+credentials of the effects it reaches, and the references without a default
+its sinks name; a reference with one (`meshDefaulted`) a k8s release carries
+to the daprd where its environment sets it.
+
+### Release and verify rules
+
+`generate` writes `release@<deployment>` and `verify@<deployment>` for every
+deployment but `dev`: its target's rules, each command first setting
+`PRONTO_DEPLOYMENT`, and its `domain`, `ssrOrigin` and name as the verb's
+`--domain`, `--ssr-origin` and `--name` would. `release@<target>` and
+`verify@<target>` run only the deployment named after the target, and with
+none so named refuse, listing the app's deployments: none is inferred, and a
+target's own rule, naming no deployment, reaches a runtime that refuses. A
+release of a deployment naming `secrets` decrypts that app-relative SOPS file,
+with the sops pronto's toolchain pins, into its environment after withholding
+every key the app names (its edge hatches' bindings included) and every
+variable any section references from the caller's, so a key the file lacks is
+missing, never the caller's production value; a verify only names the
+deployment. An app's CD runs `release@cloudflare`. A sandbox SOPS file carries
+an age recipient beside its Cloud KMS key: the CD's release step is handed the
+age private key, the mirror's `SOPS_AGE_KEY` secret, and a local decrypt uses
+the KMS key.
+
+A deployment runs as its `name`, `<meta.name>-<deployment>` unless stated,
+and one of `meta.targets`' shorthand as the app; two deployments of one target
+never share one. On cloudflare the name is its Workers' and so its data's
+([cloudflare](#cloudflare)), which is why snapcards.fun's states `name:
+"snapcards"`. A k8s or gcp release names what it deploys by release.cue
+(`App.name` and `App.namespace`, `GCP.name`), so an app declares at most one
+deployment of each, stating no `name`: a second would release over the first. Its `domain` is the edge's `--domain` and a k8s release's
+gateway host; a gcp deployment's is release.cue's `GCP.domain`, and one stating
+its own is refused.
 
 ## What a release is
 
@@ -378,23 +514,18 @@ ICE servers, `.txt` suffix and acquisition inventory enabled. The inventory is
 metadata; runtime wave acquisition remains unchanged. See
 [omnishell/docs/release-preparation-cli](https://github.com/bonisoft3/omnishell/blob/v0.44.0/docs/release-preparation-cli.md).
 
-The deployment is the release's argument, so one generated tree releases to
-any of them: `sayt release@cloudflare --domain=<host> --ssr-origin=<origin>`
-names it, and `meta.domain` and `meta.ssrOrigin` are the defaults
-(`sayt verify --domain=<host>` likewise). `--name=<worker>` names its
-Workers, `meta.name` by default: the app Worker is `<worker>`, and every
-other piece is named after it — `<worker>-airlock` and its queue, the R2
-bucket `<worker>-mecha-objects`, `<worker>-database`, the renderer, reader,
-query and compute Workers — so two names are two deployments with their own
-data. `sayt verify@cloudflare --name=<worker>` asks that deployment's airlock
-for its secrets. `--conversions=off` releases and verifies a deployment that
-reports no conversions, a sandbox's
-([[component-contracts#conversions-metaadsbuyconversions|conversions]]). A
-name given empty or outside `^[a-z0-9][a-z0-9-]{0,62}$` is refused by
-`edge.ts` and `verify.ts` before they read the app. An app names its
-deployments as platforms of its own, in a hand-written `.say.cue` beside the
-generated `.say.yaml` that runs the cloudflare rule's commands with these
-flags set (`release@staging`, say). The tree names no realm subdomain's
+One generated tree releases to every cloudflare deployment
+([deployments](#deployments)), `--deployment` naming its section
+(`PRONTO_DEPLOYMENT`), `--domain` and `--ssr-origin` its host
+(`meta.domain` and `meta.ssrOrigin` where it states none); a release without a
+deployment is refused. `--name=<worker>`, the deployment's name,
+names its Workers: the app Worker is `<worker>`, and every other piece is
+named after it — `<worker>-airlock` and its queue, the R2 bucket
+`<worker>-mecha-objects`, `<worker>-database`, the renderer, reader, query
+and compute Workers — so two names are two deployments with their own data.
+`sayt verify@<deployment>` asks its airlock for the secrets its section
+needs. A name given empty or outside `^[a-z0-9][a-z0-9-]{0,62}$` is refused
+by `edge.ts` and `verify.ts` before they read the app. The tree names no realm subdomain's
 host: each door adds the unit's label under its own hosts to every document's
 `frame-src`, `https://<subdomain>.<domain>` here (and so in `_headers`), and
 `<subdomain>.localhost` and `<subdomain>.caddy` where the container door's
@@ -503,10 +634,17 @@ to ([edge-dispatcher.ts](../bundle/edge-dispatcher.ts), mecha-edge's
 [effects](https://github.com/bonisoft3/mecha/blob/v0.42.0/packages/mecha-edge/README.md#effects)): the
 object never waits on an effect's network. The publish creates the queue when it
 is missing and deploys the dispatcher after the object's script, which its
-binding names. The dispatcher alone holds the secrets its effects declare and the
-keys their AI providers need (`GEMINI_API_KEY` for Google, `OPENAI_API_KEY` for
-OpenAI): each is set from the publish's environment, or must already be the
-deployed dispatcher's, or the publish is refused.
+binding names. Both Workers embed the app's `config.json` and run as the
+deployment their `PRONTO_DEPLOYMENT` var names: the object settles an effect
+its section does not reach failed "not deployed" without a dispatch, and the
+dispatcher calls each run's sink as the section names it, a reference such as
+`${ACQUIRER_ORIGIN}` read from its environment at the run
+([mecha-edge's effects](https://github.com/bonisoft3/mecha/blob/v0.42.0/packages/mecha-edge/README.md#effects)).
+The dispatcher alone holds the secrets of the effects its deployment reaches,
+the variables their sinks' references require, and the keys their AI
+providers need (`GEMINI_API_KEY` for Google, `OPENAI_API_KEY` for OpenAI):
+each is set from the publish's environment, or must already be the deployed
+dispatcher's, or the publish is refused.
 
 The release also contains PGlite for workerd in `pglite/`, baked from mecha's pinned sources
 ([pglite-workerd](https://github.com/bonisoft3/mecha/blob/v0.42.0/packages/pglite-workerd/README.md));
@@ -690,7 +828,7 @@ Where a key lives follows what it can spend:
 | Tier | Keys | Where |
 | --- | --- | --- |
 | Dev | Simulators' fakes | Plain, inline in the program's CUE |
-| Sandbox | Providers' test accounts | SOPS-encrypted in `secrets.enc.yaml`, read with `sops exec-env`; only a `kind` release decrypts it into a cluster |
+| Sandbox | Providers' test accounts | SOPS-encrypted in the file a deployment's `secrets` names, decrypted into its release's environment alone ([release and verify rules](#release-and-verify-rules)) |
 | Production | Real accounts | Only the target cloud's own secret service: on Cloudflare, Worker secrets. Never in the repo, SOPS or GitHub secrets, and never through a publisher's environment |
 
 A hatch declares production keys in [`edge.secrets`](edge-hatches.md); a deploy
@@ -745,9 +883,15 @@ What fixes its shape:
   effects gets the airlock, its daprd with one binding per effect, and the
   ledger's upgrade as processes in `/.bayt/process-compose.appliance.yaml`,
   started after the database and before nothing else depends on them. They are
-  the compose services' own image contents: the airlock's Deno, cache, handlers
-  and manifest; the daprd binary, its bindings-only config and the effects'
-  bindings. Graphile's schema and the ledger arrive in the initdb sequence the
+  the compose services' own image contents: the airlock's Deno, cache, handlers,
+  manifest and `config.json`; the daprd binary and its bindings-only config.
+  The appliance runs as the docker deployment `PRONTO_DEPLOYMENT` names:
+  `release@<deployment>` builds the image for it, and a start may name
+  another, which is promotion; it refuses to start unnamed or as a deployment
+  on another target: its daprd's endpoints
+  are rendered from that deployment's section at its start, a bridge it runs
+  at its appliance port, so a release reaches the sinks its tier says, never
+  the dev deployment's stand-ins. Graphile's schema and the ledger arrive in the initdb sequence the
   database image already stages, at their placed steps. Delivery is the
   airlock's: at-least-once, counted when a run starts, recovered from the ledger
   after a crash (the process restarts on failure).
@@ -981,10 +1125,13 @@ What bit on a real instance:
   container at the instance's address, so crud binds `*`.
 
 The release refuses an app whose compose project runs anything else: the
-change-feed unit, compute, blobs, images or render, and an airlock whose effects reach
-anything but the AI gateway, since Cloud Run's has no daprd. A provider's settings come from compose as
-the k8s release's do, under any `GCP.auth.oidc` the app sets, and its client
-secret from Secret Manager by `GCP.auth.oidcSecrets`. With `domain` set, the
+change-feed unit, compute, blobs, images or render, and an airlock whose
+deployment reaches anything but the AI gateway, since Cloud Run's has no
+daprd. It runs as the gcp deployment `PRONTO_DEPLOYMENT` names, whose section
+the airlock and the auth service read as the k8s release's do: the providers
+are the section's, each one's client comes from compose under any
+`GCP.auth.oidc` the app sets, and its client secret from Secret Manager by
+`GCP.auth.oidcSecrets`. With `domain` set, the
 release maps it onto the service and prints the DNS records it needs; each of
 `aliases` (www, say) is mapped too, and the door sends it on to the domain
 (`PRONTO_ALIASES`), since a passkey's relying party is the domain alone. A
@@ -1197,7 +1344,11 @@ Another OpenID issuer may stand in the provider's place, such as a broker an
 operator runs, by its issuer and the client `origin`
 (mecha's [provider sign-in](https://github.com/bonisoft3/mecha/blob/v0.42.0/services/auth/README.md#provider-sign-in)).
 Compose refuses to render the stack when neither gives a client id, and the
-k8s release copies the public `OIDC_*` settings onto the auth service. Nonempty
+k8s release copies the public `OIDC_*` settings onto the auth service, which
+turns on the providers its deployment's section names (`PRONTO_DEPLOYMENT`,
+read from the `config.json` its image holds), the release registering their
+clients where their issuer registers them, the section's broker standing in
+first for those it brokers. Nonempty
 client secrets go to a separate Kubernetes Secret through stdin; the Deployment
 holds only Secret references and a digest that rolls auth when secrets change.
 Client secret values never enter the rendered workload manifests or temporary
@@ -1207,22 +1358,31 @@ release metadata.
 
 A program that declares effects gets on k8s what compose gives it, from
 compose's own images: the airlock, its daprd (`airlock-mesh`), the ledger's
-upgrade and the bridges named for k8s
+upgrade and the bridges its deployment reaches
 ([`k8s/schema/airlock.cue`](../k8s/schema/airlock.cue)).
 
+- **The release runs one deployment**: the one `PRONTO_DEPLOYMENT` names in
+  its environment, which `release@<deployment>` sets, among `config.json`'s
+  on the release's target, k8s, or gcp where `release@gcp` delegates to GKE;
+  one naming none, or a deployment on another target, is refused
+  (`release-deployment` in `k8s/release.nu`, which gcp's release shares). The
+  cluster is where, the deployment what: kind runs whichever it is told. The
+  airlock and its daprd run as it, and the airlock settles an effect its
+  section does not reach not deployed.
 - **The daprd is a pod of its own**, never the airlock's sidecar: a sidecar
   shares its pod's network, so the airlock would reach whatever its daprd
   does. It runs standalone, as compose's does, on its image's resources (the
-  wall, the breaker, the blob plane's binding) and with no injector, each
-  effect's endpoint mounted over the image's from a ConfigMap. The image's
-  endpoints are the compose stack's, the docker target's; an effect's sink on
-  k8s (`sink.targets.k8s`, else its default) is what `.pronto/cluster.json`
-  carries as `endpoints.k8s`, and one with none there is refused. A changed
-  endpoint rolls the daprd and the airlock both, by a digest of the endpoints
-  on each pod: the airlock's cache of reads does not know where an endpoint
-  leads. While the release changes where a read is sent, the running airlock
-  may still deliver an answer it cached from the previous sink, for at most
-  that answer's freshness.
+  wall, the breaker, the blob plane's binding) and with no injector, and
+  renders its endpoints at its start from the deployment's section of the
+  `config.json` its image holds, as compose's does (mecha's
+  `services/airlock/render.ts`): one per effect the section reaches, a
+  bridge's at its Service, a reference filled from its environment. A changed
+  section is a changed image, which rolls the daprd and the airlock both; a
+  changed value of a reference rolls both by the Secret's digest, since the
+  airlock's cache of reads does not know where an endpoint leads. While the
+  release changes where a read is sent, the running airlock may still deliver
+  an answer it cached from the previous sink, for at most that answer's
+  freshness.
 - **Compose's networks are NetworkPolicies.** The airlock reaches the
   cluster's resolver on port 53, the database and its daprd, and only the
   ticker's wake reaches it, on its health port. The resolver is
@@ -1310,15 +1470,16 @@ upgrade and the bridges named for k8s
   cluster serves to the internet, its door's among them, is the world's,
   reached as any client of it reaches it. The probes certify the nodes the
   pods ran on at the release, not those a pod moves to later.
-- **Secrets reach no manifest.** Every variable compose hands the airlock past
-  its wiring (`AIRLOCK_DIR`, `MESH_URL`, `BLOB_URL`, `PORT`) is an effect's
-  secret, which no effect may name as the wiring. Its value is read from the
-  release's own environment, never as compose resolved it (compose gives a
-  simulated effect's secret `simulator`), and a release whose environment
-  leaves one unset is refused. It is written to the Secret `<app>-airlock`
-  through stdin; the Deployment names each, and a digest of the values rolls
-  it when one changes. A bridge's environment goes as compose resolves it to
-  `<app>-bridge-<container>`.
+- **Secrets reach no manifest.** The deployment's keys are those
+  `.pronto/cluster.json` names for it (`deploymentKeys`): the airlock's, the
+  handler secrets and credentials of the effects its section reaches, and the
+  daprd's, the references without a default its sinks name. Their values are
+  read from the release's own environment, never as compose resolved them
+  (compose gives a stand-in's key `simulator`), and a release whose
+  environment leaves one unset is refused. They are written to the Secret
+  `<app>-airlock` through stdin; each Deployment names its own, and a digest
+  of the values rolls both when one changes. A bridge's environment goes as
+  compose resolves it to `<app>-bridge-<container>`.
 - **The seal key is the release's.** Where an effect reads a secret field,
   the airlock opens it with `AIRLOCK_SEAL_KEY`, which the release takes from
   its own environment into `<app>-airlock` as an effect's secret, beside
@@ -1329,7 +1490,7 @@ upgrade and the bridges named for k8s
   holds, however it is spelled; the airlock, never told it is the local
   stack's (`AIRLOCK_SEAL_DEV`), refuses it too.
 - **A read goes out as an effect does**: its GET through the daprd, to the
-  sink its endpoint on k8s names, inside the same wall; its journal is
+  sink the deployment's section names, inside the same wall; its journal is
   created by the ledger's upgrade below, on a fresh database and an older one
   alike.
 - **CRUD rolls after all schema Jobs complete**, even when its image and
@@ -1352,29 +1513,30 @@ upgrade and the bridges named for k8s
   does.
 - **The ticker wakes it** as in compose: `WAKE_URLS` names
   `http://airlock:9997/healthz`, the airlock's Service.
-- **A bridge naming `k8s`** runs the image of its container's
-  `<container>-appliance` target, a container's or an isolate's, as a
+- **A bridge naming `k8s`** that the section reaches runs the image of its
+  container's `<container>-appliance` target, a container's or an isolate's, as a
   Deployment behind a Service of the container's name, which the daprd dials
   ([container bridges](container-bridges.md#k8s)). It stays at one replica:
   nothing in front of it holds a call while it starts, so a call into a cold
   bridge would fail as a transport does and spend an attempt. Its container's
   name may not be one the release's own services hold.
-- **The AI gateway is not deployed.** Only the daprd calls it, so an effect
-  whose sink on k8s is the gateway is refused, and one that names another
-  sink for k8s (`sink.targets.k8s`) releases without it.
-- **A simulated environment is the local stack's.** kind states
-  `simulated`: its effects reach the sinks compose reaches, docker's
-  (`endpoints.docker`), not k8s's, and the containers compose runs behind
-  them, its simulators and the AI gateway, run as bridges, each on its
-  compose service's image and environment. The airlock stands on the
-  `local` target, so every simulated bridge is called whatever targets it
-  names, and takes compose's own defaults for the effects' secrets
-  (`simulator` and the ads simulator's fixture key), resolved with the
-  host's values of those variables hidden, so nothing it sends reaches a
-  vendor or an ad platform and no key the host exports reaches the cluster.
-  What every release refuses and the local stack accepts, a conversion's
-  placeholder ids, is accepted. Any other cluster reaches the k8s sinks and
-  is refused them. A simulator's policy differs from a bridge's: it has no
+- **The AI gateway runs among the stand-ins alone.** Only the daprd calls
+  it, so a k8s deployment of another tier whose section reaches it is
+  refused at `generate`, a gcp one released on GKE at release, and one whose
+  layers name another sink for it releases without it.
+- **A dev-tier deployment runs the stand-ins**
+  ([deployments](#deployments)), as kind's does
+  (`kind: {target: "k8s", tier: "dev"}`): its section's sinks are the
+  compose stack's, and the containers compose runs at the URLs it names, its
+  simulators and the AI gateway, run as bridges, each on its compose
+  service's image and environment. Its airlock takes compose's own values
+  for the deployment's keys (`simulator` and the ads simulator's fixture
+  key), resolved with the host's values of those variables hidden, so
+  nothing it sends reaches a vendor or an ad platform and no key the host
+  exports reaches the cluster. What every release refuses and the local
+  stack accepts, a conversion's placeholder ids, is accepted. A deployment of
+  any other tier reaches its section's sinks and is refused them. A
+  simulator's policy differs from a bridge's: it has no
   way to the world (the AI gateway alone does), and reaches what its compose
   environment names, the door (`caddy`, for webhooks and the artwork a
   provider fetches) and its own containers, which run beside it as bridges

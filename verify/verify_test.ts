@@ -1,5 +1,5 @@
 import { assertEquals, assertRejects } from "jsr:@std/assert@1.0.11";
-import { airlockTarget, main } from "./verify.ts";
+import { airlockTarget, main, verifiedDeployment } from "./verify.ts";
 
 Deno.test("verify CLI fails when target cannot be resolved", async () => {
   const originalAppUrl = Deno.env.get("APP_URL");
@@ -52,6 +52,26 @@ Deno.test("verify CLI fails when shell metadata is missing for container platfor
       "Missing shell metadata"
     );
   } finally {
+    await Deno.remove(tempDir, { recursive: true });
+  }
+});
+
+// Codex on stage 5: a deployment's domain referencing the environment
+// reached verify as written and was refused as no host name.
+Deno.test("verify expands the domain a deployment references from its environment", async () => {
+  const tempDir = await Deno.makeTempDir();
+  try {
+    await assertRejects(() => main([tempDir, "--platform=k8s", "--default-domain=${VERIFY_HOST}"]), Error, "VERIFY_HOST is not set (--default-domain)");
+    Deno.env.set("VERIFY_HOST", "shop.example");
+    await assertRejects(() => main([tempDir, "--platform=k8s", "--default-domain=${VERIFY_HOST}"]), Error, "Missing shell metadata");
+    Deno.env.delete("VERIFY_HOST");
+    // Final review: the domain was expanded before --target was read, so a
+    // domain referencing a release-only (SOPS) variable failed the verify CD
+    // ran against the deployed URL.
+    await assertRejects(() => main([tempDir, "--platform=k8s", "--target=https://shop.example", "--default-domain=${VERIFY_HOST}"]), Error, "Missing shell metadata");
+    await assertRejects(() => main([tempDir, "--platform=k8s", "--target=https://shop.example", "--default-domain=Not A Host"]), Error, "is no host name");
+  } finally {
+    Deno.env.delete("VERIFY_HOST");
     await Deno.remove(tempDir, { recursive: true });
   }
 });
@@ -191,25 +211,37 @@ Deno.test("verify refuses a Worker name given empty or malformed before asking a
   }
 });
 
-// Staging's verify asked for the conversion keys its publish no longer holds.
-Deno.test("verify reads --conversions as the flag or SAY_VERIFY_ARGS_CONVERSIONS, and refuses what it cannot honour", async () => {
+// Staging's verify asked for the conversion keys its publish no longer
+// holds: which effects a deployment reaches is its section's, so a verify
+// names it, and only a cloudflare one reads it yet.
+Deno.test("verify names the cloudflare deployment whose secrets it asks for, and no other target's", async () => {
   const app = await Deno.makeTempDir();
-  const original = Deno.env.get("SAY_VERIFY_ARGS_CONVERSIONS");
   try {
-    for (const value of ["", "true", "OFF"]) {
-      await assertRejects(() => main([app, "--target=https://app.example.com", `--conversions=${value}`]), Error, "--conversions must be on or off");
-    }
-    await assertRejects(() => main([app, "--target=https://app.example.com", "--platform=k8s", "--conversions=off"]), Error, "is a cloudflare deployment's, not k8s's");
-    Deno.env.set("SAY_VERIFY_ARGS_CONVERSIONS", "off");
-    await assertRejects(() => main([app, "--target=https://app.example.com", "--platform=pages"]), Error, "is a cloudflare deployment's, not pages's");
-    // No effects.json, then one without conversions.
-    await assertRejects(() => main([app, "--target=https://app.example.com", "--platform=cloudflare"]), Error, "declares no conversions to turn off");
+    await assertRejects(() => main([app, "--target=https://app.example.com", "--platform=k8s", "--deployment=k8s"]), Error, "k8s reads none yet");
     await Deno.mkdir(`${app}/services/airlock`, { recursive: true });
+    await Deno.mkdir(`${app}/shell`, { recursive: true });
+    await Deno.writeTextFile(`${app}/shell/shell.json`, JSON.stringify({}));
     await Deno.writeTextFile(`${app}/services/airlock/effects.json`, JSON.stringify({ effects: { pay: { secrets: ["PAY_KEY"] } } }));
-    await assertRejects(() => main([app, "--target=https://app.example.com", "--platform=cloudflare"]), Error, "declares no conversions to turn off");
+    await Deno.writeTextFile(`${app}/config.json`, JSON.stringify({ deployments: { dev: { target: "compose" }, shop: { target: "cloudflare", effects: { pay: null } }, "shop-staging": { target: "cloudflare", effects: { pay: null } } } }));
+    const mecha = new URL("../../../libraries/mecha", import.meta.url).pathname;
+    await assertRejects(() => main([app, "--target=https://app.example.com", "--platform=cloudflare", `--mecha=${mecha}`, "--name=shop"]), Error, "one of shop, shop-staging");
+    await assertRejects(() => main([app, "--target=https://app.example.com", "--platform=cloudflare", `--mecha=${mecha}`, "--name=shop", "--deployment=dev"]), Error, "runs on compose, not cloudflare");
   } finally {
-    if (original !== undefined) Deno.env.set("SAY_VERIFY_ARGS_CONVERSIONS", original);
-    else Deno.env.delete("SAY_VERIFY_ARGS_CONVERSIONS");
+    await Deno.remove(app, { recursive: true });
+  }
+});
+
+// Codex on stage 4: the generated verify rules named the deployment and no
+// longer its sign-in, which snapcards' and iris's journeys read from
+// OIDC_BROKER, so a sandbox's verify took production's branch. A journey
+// reads the section the verified deployment runs.
+Deno.test("a journey is handed the section of the deployment it verifies", async () => {
+  const app = await Deno.makeTempDir();
+  try {
+    await Deno.writeTextFile(`${app}/config.json`, JSON.stringify({ deployments: { cloudflare: { tier: "sandbox", target: "cloudflare", identity: { providers: ["email"], broker: "https://id.example.test" } } } }));
+    assertEquals((await verifiedDeployment(app, "cloudflare")).identity, { providers: ["email"], broker: "https://id.example.test" });
+    await assertRejects(() => verifiedDeployment(app, "production"), Error, "names no deployment production: one of cloudflare");
+  } finally {
     await Deno.remove(app, { recursive: true });
   }
 });

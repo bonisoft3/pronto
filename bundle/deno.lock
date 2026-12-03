@@ -15,6 +15,7 @@
     "npm:acorn-walk@8.3.5": "8.3.5",
     "npm:acorn@8.19.0": "8.19.0",
     "npm:linkedom@0.18.4": "0.18.4",
+    "npm:playwright@1.65.1": "1.65.1",
     "npm:plotly.js-basic-dist-min@4.3.1": "4.3.1"
   },
   "jsr": {
@@ -328,6 +329,17 @@
     },
     "object-inspect@1.14.0": {
       "integrity": "sha512-IVgHNlp/jwQX271+Xzoq9LZNTWXxZK+cEOrGBOBxXNbn7fapnZ+Ts6TVMgNOuAezwG2wdtnMX97tTPK6VEnuOQ=="
+    },
+    "playwright-core@1.65.1": {
+      "integrity": "sha512-hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw==",
+      "bin": true
+    },
+    "playwright@1.65.1": {
+      "integrity": "sha512-vJ1FuoOrNwOKHUIVEvSt3jT1L+wjjDpwhwIstKtfvTh8XIG4FG4bIFuvNdMxi81LGfAhUgUZleVFaOLY4RIUUw==",
+      "dependencies": [
+        "playwright-core"
+      ],
+      "bin": true
     },
     "plotly.js-basic-dist-min@4.3.1": {
       "integrity": "sha512-rx5OERWtxiA9ugbSOzzwU6owPdTVQvFx9weAMFaFhg1JuxIJ5xDR/Hm6w3SCTUbi4J/deiM1mCV7ReZUct5zkw=="

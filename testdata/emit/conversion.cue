@@ -122,17 +122,17 @@ conversionMachines: [for f in ["google_status", "meta_status"] if strings.Contai
 conversionGoogle: _convertingEffects["conversion-google-ads"] & {
 	table: "conversion", field: "google_status", state: "sending", onDone: "sent", onError: "failed"
 	idempotent: true, handler: "effects/conversion-google-ads.js", secrets: ["GOOGLE_DATA_MANAGER_KEY"], endowments: ["Crypto", "TextEncoder"]
-	bridge: {name: "ads", simulated: true}
 	precondition: _consentAtSend
 }
 // Meta's handler hashes nothing: the reducer stored its hash.
 conversionMeta: _convertingEffects["conversion-meta"] & {
 	table: "conversion", field: "meta_status", idempotent: false, reentry: "repeat", attempts: 5
 	credential: {header: "Authorization", scheme: "Bearer", secret: "META_CAPI_TOKEN"}
-	bridge: {name: "ads", simulated: true}
 	precondition: _consentAtSend
 }
 conversionMetaEndowed: (_convertingEffects["conversion-meta"].endowments == _|_) & true
+// Each deployment's sink is config.json's section; the manifest names none.
+conversionUnbridged: (_convertingEffects["conversion-meta"].bridge == _|_) & true
 // Consent is read once right before each send, by the airlock's host: the
 // latest choice the server received, a grant only under the declared version.
 // Frozen at the claim, a refusal arriving before the send was not honoured.
@@ -155,9 +155,9 @@ conversionTime: strings.Contains(_convertingMachines, "'time', floor(extract(epo
 // fixture key signs the airlock's Google token.
 conversionSimulator: _convertingFiles[".pronto/simulators/ads.ts"].format & "js"
 conversionHatch:     _convertingTargets["ads-simulator"].dockerfile.copy[0].srcs & [".pronto/simulators/ads.ts"]
-conversionEndpoint:  _convertingFiles["services/airlock/dapr/conversion-meta.yaml"].data.spec.baseUrl & =~"ads-simulator"
+conversionEndpoint:  _convertingFiles["config.json"].data.deployments.dev.effects."conversion-meta".url & =~"ads-simulator"
 conversionVerifier:  _convertingTargets["ads-simulator"].compose.environment.ADS_SIMULATOR_PUBLIC_KEY & =~"^-----BEGIN PUBLIC KEY-----[A-Za-z0-9+/=]+-----END PUBLIC KEY-----$"
-// The fixture key is compose's default alone, as a simulated secret's is;
+// The fixture key is compose's default alone, as a stand-in's secret's is;
 // a release reads its own (conversions.integration.test.ts holds every
 // release-facing output to that).
 conversionKey: _convertingTargets.airlock.compose.environment.GOOGLE_DATA_MANAGER_KEY & =~"^\\$\\{GOOGLE_DATA_MANAGER_KEY:-\\{.*simulator@ads.invalid.*\\}\\}$"

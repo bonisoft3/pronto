@@ -367,6 +367,7 @@ Deno.test({ name: "declared conversions are claimed once per destination and del
     await t.step("the airlock delivers each claim to the simulator, and both statuses end sent", async () => {
       await Deno.mkdir(`${dir}/effects`);
       await Deno.writeTextFile(`${dir}/effects.json`, JSON.stringify(files["services/airlock/effects.json"].data));
+      await Deno.writeTextFile(`${dir}/config.json`, JSON.stringify(files["config.json"].data));
       for (const n of ["conversion-google-ads", "conversion-meta"]) await Deno.writeTextFile(`${dir}/effects/${n}.js`, files[`effects/${n}.js`].text!);
       await Deno.writeTextFile(`${dir}/effects/charge.js`, "export async function issue() { return { done: {} }; }\n");
       airlock = new Deno.Command(Deno.execPath(), {
@@ -375,7 +376,8 @@ Deno.test({ name: "declared conversions are claimed once per destination and del
           DATABASE_URL: `postgres://postgres:pw@127.0.0.1:${port}/postgres`,
           MESH_URL: `http://127.0.0.1:${mesh.addr.port}`,
           AIRLOCK_DIR: dir,
-          AIRLOCK_TARGET: "local",
+          // The local stack's deployment, whose conversion sinks are the ads simulator.
+          PRONTO_DEPLOYMENT: "dev",
           PORT: "0",
           GOOGLE_DATA_MANAGER_KEY: (await Deno.readTextFile(new URL("ads-fixture-key.json", SIMULATORS))).trim(),
           META_CAPI_TOKEN: "simulator",

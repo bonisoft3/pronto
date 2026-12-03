@@ -20,12 +20,6 @@ package schema
 	// The addresses the kubelets hand pods as their resolver, where the
 	// release cannot read them from the nodes' kubelet configuration.
 	resolvers?: [...=~"^[0-9a-fA-F.:]+$"]
-	// Whether the cluster stands for the local stack: its effects reach the
-	// sinks compose reaches, docker's, served by the containers compose runs
-	// behind them and handed compose's secrets, so nothing it does reaches a
-	// vendor or an ad platform, and what every release refuses and the local
-	// stack accepts (releaseRefusals) is accepted.
-	simulated: *false | bool
 	// The namespace the gateway's proxies run in, which alone may reach a
 	// bridge a browser opens (a simulator's hosted page).
 	gatewayNamespace?: string
@@ -102,6 +96,10 @@ package schema
 		env: *{} | {[=~"^(AUTH_RECOVERY_[A-Z0-9_]+|SECURITY_NOTIFY_URL)$"]: string}
 		secrets: *[] | [...=~"^(SECURITY_NOTIFY_SECRET|RECOVERY_CODE_SECRET)$"]
 		oidcSecretDigest: *"" | =~"^[0-9a-f]{64}$"
+		// The deployment whose section turns its providers on, and where its
+		// image holds the configuration (the compose project's PRONTO_CONFIG),
+		// filled by the release.
+		deployment?: {name: =~"^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$", config: string}
 	}
 
 	runtime: [string]: {
@@ -117,14 +115,21 @@ package schema
 	// Present where the app's compose project runs the airlock, filled by the
 	// release from that project and the app's .pronto/cluster.json.
 	airlock?: {
-		// What compose hands the airlock beyond its database, origin, target
-		// and secrets (AIRLOCK_DIR, MESH_URL, BLOB_URL, PORT).
+		// The deployment it runs as (release.nu airlock-services), whose
+		// section of the configuration the image holds names each effect's
+		// sink, and the target that section runs on.
+		deployment: =~"^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"
+		target:     "k8s" | "gcp"
+		// What compose hands the airlock beyond its database, origin,
+		// deployment and secrets (AIRLOCK_DIR, MESH_URL, BLOB_URL, PORT).
 		env: [string]: string
-		// The variables an effect declares, read from the Secret
-		// `<name>-airlock`, which the release writes from the release's own
-		// environment and never into a manifest; the digest of their values
-		// rolls the airlock when one changes.
+		// What the deployment requires of its environment, read from the
+		// Secret `<name>-airlock`, which the release writes and never a
+		// manifest: the airlock's, its effects' keys, and the daprd's, those its
+		// section's sinks reference. The digest of their values rolls both when
+		// one changes.
 		secrets:      *[] | [...=~"^[A-Z][A-Z0-9_]*$"]
+		meshSecrets:  *[] | [...=~"^[A-Z][A-Z0-9_]*$"]
 		secretDigest: *"" | =~"^[0-9a-f]{64}$"
 		// An effect reads a secret field: the airlock opens it with
 		// AIRLOCK_SEAL_KEY, and AIRLOCK_SEAL_KEY_PREVIOUS through a rotation,
@@ -132,9 +137,6 @@ package schema
 		// (mecha's services/airlock/seal.ts), and their digest is among the
 		// secrets'.
 		seal: *false | bool
-		// Each effect's endpoint on k8s, by effect: a base URL, or null where
-		// the effect names no sink this target reaches.
-		endpoints: [=~"^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"]: string | null
 		// What compose hands the airlock's daprd that its resources read: the
 		// blob plane's address, where there is one.
 		meshEnv: [string]: string

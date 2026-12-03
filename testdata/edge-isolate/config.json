@@ -1,0 +1,24 @@
+{
+  "deployments": {
+    "dev": {
+      "tier": "dev",
+      "target": "compose",
+      "effects": {
+        "echo": {
+          "bridge": "echo",
+          "url": "${BRIDGE_ECHO_URL:-http://echo:8080}"
+        }
+      }
+    },
+    "fixture": {
+      "tier": "production",
+      "target": "cloudflare",
+      "effects": {
+        "echo": {
+          "bridge": "echo",
+          "url": "${BRIDGE_ECHO_URL:-http://echo:8080}"
+        }
+      }
+    }
+  }
+}

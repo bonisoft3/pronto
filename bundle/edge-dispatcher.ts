@@ -6,8 +6,7 @@
 import * as path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { bridgeBinding, bridgeBuild, bridgeDockerfile, bridgeNames, clusterBridges, isolateWorkerName, onCloudflare, writeIsolateWorker } from './edge-bridges.ts'
-import { dispatcherSecrets } from '../verify/secrets.ts'
-import { type Conversions, deploymentManifest } from './edge-conversions.ts'
+import { dispatcherSecrets, type ReachedDeployment, type References } from '../verify/secrets.ts'
 import { PRONTO_RUNTIME_CLOUDFLARE_WORKER_COMPATIBILITY_DATE } from './cloudflare-runtime.ts'
 
 interface Config {
@@ -22,7 +21,8 @@ interface Config {
 
 /** What publish-edge.ts reads: the queue to create, the dispatcher's config,
  * the secrets only the dispatcher holds: those the effects declare, each
- * required, the AI settings among them; the keys their AI providers read, a
+ * required, the AI settings among them; those their sinks' references
+ * default, carried where the release's environment holds them; the keys their AI providers read, a
  * group per provider any of whose names serves; the keys each AI setting's
  * routes read, needed only where the deployment selects that route; and the
  * bridges whose containers the deploy builds, and the isolates' Workers,
@@ -31,6 +31,7 @@ export interface AirlockRelease {
   queue: string
   deployment: 'airlock/wrangler.jsonc'
   secrets: string[]
+  optional: string[]
   providers: string[][]
   routes: Record<string, Record<string, string[][]>>
   containers: string[]
@@ -52,7 +53,10 @@ export function dispatcherName(host: string): string {
 const read = async (file: string) => JSON.parse(await Deno.readTextFile(file)) as Config
 
 
-export async function writeEdgeDispatcher(out: string, mecha: string, app: string, ai: unknown, conversions: Conversions = 'on'): Promise<AirlockRelease> {
+/** The dispatcher of the release `deployment` names: its Worker reads the
+ * deployment's section of config.json by PRONTO_DEPLOYMENT, which the
+ * release's front Worker holds as a var (edge.ts). */
+export async function writeEdgeDispatcher(out: string, mecha: string, app: string, ai: unknown, deployment: ReachedDeployment): Promise<AirlockRelease> {
   const main = path.join(out, 'wrangler.jsonc')
   let hostFile = main
   try {
@@ -77,8 +81,9 @@ export async function writeEdgeDispatcher(out: string, mecha: string, app: strin
   }
   const providers = providerKeyGroups(ai, 'cloudflare')
   const routes = routedSettings(ai, 'cloudflare')
-  const effectsManifest = deploymentManifest(await Deno.readTextFile(path.join(app, 'services/airlock/effects.json')), conversions)
-  const secrets = dispatcherSecrets(effectsManifest, routes)
+  const effectsManifest = await Deno.readTextFile(path.join(app, 'services/airlock/effects.json'))
+  const { references } = await import(String(pathToFileURL(path.join(mecha, 'services/airlock/expand.ts')))) as { references: References }
+  const { required: secrets, optional } = dispatcherSecrets(effectsManifest, routes, deployment, references)
   const mechaEdge = (file: string) => {
     const rel = path.relative(path.join(out, 'src'), path.join(mecha, 'packages/mecha-edge/src', file)).replaceAll('\\', '/')
     return rel.startsWith('.') ? rel : `./${rel}`
@@ -106,8 +111,9 @@ export class ${bridgeNames(b.name).className} extends Bridge {
 `)
   await Deno.writeTextFile(path.join(out, 'src/dispatcher.ts'), `// Written by pronto's edge.ts for ${host.name}: the airlock's dispatcher Worker.
 import { edgeDispatcher } from '${mechaEdge('dispatch.ts')}'
-${bridges.length ? `import { Bridge } from '${mechaEdge('bridge.ts')}'\n` : ''}import effects from './effects.js'
-export default edgeDispatcher({ effects${ai ? `, ai: ${JSON.stringify(ai)}` : ''} })
+${bridges.length ? `import { Bridge } from '${mechaEdge('bridge.ts')}'\n` : ''}import effects, { bridges } from './effects.js'
+import config from './config.json'
+export default edgeDispatcher({ effects, bridges, config${ai ? `, ai: ${JSON.stringify(ai)}` : ''} })
 ${classes.join('')}`)
   await Deno.mkdir(path.join(out, 'airlock'), { recursive: true })
   for (const b of bridges) await Deno.writeTextFile(path.join(out, 'airlock', `Dockerfile.${b.name}`), await bridgeDockerfile(app, b, builds.get(b.name)!))
@@ -115,6 +121,8 @@ ${classes.join('')}`)
   const blobUrl = front.vars?.BLOB_URL
   // A handler's sink.origin is the object's: the release's domain.
   const origin = front.vars?.ORIGIN
+  const named = front.vars?.PRONTO_DEPLOYMENT
+  if (named !== deployment.name) throw new Error(`${main} names deployment ${named}, not ${deployment.name}, whose dispatcher this is`)
   await Deno.writeTextFile(path.join(out, 'airlock/wrangler.jsonc'), JSON.stringify({
     name: queue,
     main: '../src/dispatcher.ts',
@@ -135,7 +143,7 @@ ${classes.join('')}`)
     queues: { consumers: [{ queue, max_retries: 0, max_batch_size: 1 }] },
     ...(isolates.length ? { services: isolates.map(({ binding, service }) => ({ binding, service })) } : {}),
     ...(front.r2_buckets?.length ? { r2_buckets: front.r2_buckets.filter(b => b.binding === 'BLOB_OBJECTS') } : {}),
-    ...(blobUrl || origin ? { vars: { ...(blobUrl ? { BLOB_URL: blobUrl } : {}), ...(origin ? { ORIGIN: origin } : {}) } } : {}),
+    vars: { ...(blobUrl ? { BLOB_URL: blobUrl } : {}), ...(origin ? { ORIGIN: origin } : {}), PRONTO_DEPLOYMENT: deployment.name },
     // `wrangler deploy` builds each image for linux/amd64 with the publisher's
     // Docker (publish-edge.ts), under the container's own build args, and
     // pushes it to Cloudflare's registry.
@@ -149,7 +157,7 @@ ${classes.join('')}`)
   }, null, 2) + '\n')
   const manifest = JSON.parse(effectsManifest) as { effects: Record<string, { secretFields?: string[] }> }
   const seal = Object.values(manifest.effects).some(e => (e.secretFields ?? []).length > 0)
-  const release: AirlockRelease = { queue, deployment: 'airlock/wrangler.jsonc', secrets, providers, routes, containers: bridges.map(b => b.name), isolates: isolates.map(i => i.deployment), seal }
+  const release: AirlockRelease = { queue, deployment: 'airlock/wrangler.jsonc', secrets, optional, providers, routes, containers: bridges.map(b => b.name), isolates: isolates.map(i => i.deployment), seal }
   await Deno.writeTextFile(path.join(out, 'src/airlock.json'), JSON.stringify(release))
   return release
 }

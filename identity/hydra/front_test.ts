@@ -196,12 +196,12 @@ const MECHA_AUTH = Deno.env.get("MECHA_AUTH");
 if (MECHA_AUTH) cases.push(["mecha's auth service signs in through Hydra with the broker's settings", async () => {
   const { oidc, providersFrom, STATE_COOKIE } = await import(`file://${MECHA_AUTH}/oidc.ts`);
   const settings: Record<string, string> = {
-    OIDC_PROVIDERS: "google", OIDC_GOOGLE_ISSUER: ISSUER, OIDC_GOOGLE_CLIENT_ID: "origin",
+    OIDC_GOOGLE_ISSUER: ISSUER, OIDC_GOOGLE_CLIENT_ID: "origin",
     OIDC_GOOGLE_SCOPE: "openid", OIDC_GOOGLE_AUTHORIZE_PARAMS: "provider=google",
   };
   const linked: { provider: string; sub: string }[] = [];
   const routes = oidc({
-    secret: "m".repeat(40), origin: () => A, providers: providersFrom((k: string) => settings[k]),
+    secret: "m".repeat(40), origin: () => A, providers: providersFrom((k: string) => settings[k], { providers: ["google"] }),
     links: { userFor: async (p: { provider: string; sub: string }) => (linked.push(p), { id: "u1", handle: "alice" }), handleOf: async () => "alice" },
     issue: async () => "token",
   });

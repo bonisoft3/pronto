@@ -1,7 +1,7 @@
 // A read whose sink is a bridge, where it runs: the interpreter emitted for a
 // state that invokes one, in postgres, with Graphile's add_job a recording
-// stand-in; the airlock's daprd holding the endpoint pronto emits for the read
-// behind the cluster's wall; the bridge's simulator a container under the
+// stand-in; the airlock's daprd holding the endpoint mecha's render.ts writes
+// for the read from the emitted config.json, behind the cluster's wall; the bridge's simulator a container under the
 // container's name on the daprd's network; and mecha's airlock (airlock.ts,
 // read.ts) run under its own config, asking through that daprd, delivering,
 // journaling and, in replay, answering from the journal. It needs Docker.
@@ -14,8 +14,8 @@ const DENO = "denoland/deno:debian-2.9.7@sha256:fa335acdf6b72106eda2cb6a8cb5f418
 const MECHA = new URL("../../libraries/mecha/", import.meta.url);
 const AIRLOCK = new URL("services/airlock/", MECHA);
 
-async function run(cmd: string, args: string[], stdin?: string, cwd?: string) {
-  const child = new Deno.Command(cmd, { args, cwd, stdin: stdin === undefined ? "null" : "piped", stdout: "piped", stderr: "piped" }).spawn();
+async function run(cmd: string, args: string[], stdin?: string, cwd?: string, env?: Record<string, string>) {
+  const child = new Deno.Command(cmd, { args, cwd, env, stdin: stdin === undefined ? "null" : "piped", stdout: "piped", stderr: "piped" }).spawn();
   if (stdin !== undefined) {
     const writer = child.stdin.getWriter();
     await writer.write(new TextEncoder().encode(stdin));
@@ -25,8 +25,8 @@ async function run(cmd: string, args: string[], stdin?: string, cwd?: string) {
   return { ok: res.success, out: new TextDecoder().decode(res.stdout).trim(), err: new TextDecoder().decode(res.stderr) };
 }
 
-async function must(cmd: string, args: string[], cwd?: string): Promise<string> {
-  const r = await run(cmd, args, undefined, cwd);
+async function must(cmd: string, args: string[], cwd?: string, env?: Record<string, string>): Promise<string> {
+  const r = await run(cmd, args, undefined, cwd, env);
   if (!r.ok) throw new Error(`${cmd} ${args.join(" ")}: ${r.err}`);
   return r.out;
 }
@@ -52,12 +52,13 @@ const DRIVER = `
   import pg from "pg";
   import { performRead } from "${new URL("airlock.ts", AIRLOCK).href}";
   import { journalIndexes, parseReads, READ_JOURNAL_SQL } from "${new URL("read.ts", AIRLOCK).href}";
-  const [connectionString, mesh, manifest, replay, steps] = Deno.args;
+  import { deploymentNamed, parseConfig } from "${new URL("config.ts", AIRLOCK).href}";
+  const [connectionString, mesh, manifest, config, replay, steps] = Deno.args;
   const db = new pg.Pool({ connectionString, max: 2 });
   await db.query(READ_JOURNAL_SQL);
   await journalIndexes(db);
   // The header main.ts makes of the read's credential, its value compose's default.
-  const a = { db, reads: parseReads(manifest), headers: { rate: { Authorization: "Bearer simulator" } }, mesh, target: "local", replay: replay === "replay" };
+  const a = { db, reads: parseReads(manifest), headers: { rate: { Authorization: "Bearer simulator" } }, mesh, deployment: deploymentNamed(parseConfig(config, "config.json"), "dev"), replay: replay === "replay" };
   const out = [];
   for (const s of JSON.parse(steps)) {
     try {
@@ -72,10 +73,9 @@ const DRIVER = `
 Deno.test({ name: "a read is answered by its bridge's simulator through the airlock's daprd, cached, failed where the bridge is not deployed, and replayed from the journal", sanitizeOps: false, sanitizeResources: false, fn: async (t) => {
   const files = await emitFiles(bridgedReadProgram());
   const manifest = JSON.stringify(files["services/airlock/effects.json"].data);
+  const config = JSON.stringify(files["config.json"].data);
   // The same program with no simulator: the local stack runs no container for the bridge.
-  const unsimulated = JSON.stringify((await emitFiles(bridgedReadProgram({ bridge: `{container: "vendor", port: 3000}` })))["services/airlock/effects.json"].data);
-  const endpoint = files["services/airlock/dapr/rate.yaml"].data;
-  assertEquals(endpoint.spec.baseUrl, "http://vendor:3000");
+  const unsimulated = JSON.stringify((await emitFiles(bridgedReadProgram({ sink: `sink: {bridge: "rates"}`, bridge: `{container: "vendor", port: 3000}` })))["config.json"].data);
 
   const tag = crypto.randomUUID().slice(0, 8);
   const network = `pronto-reads-bridge-${tag}`, pgName = `pronto-reads-bridge-pg-${tag}`, daprName = `pronto-reads-bridge-daprd-${tag}`, simName = `pronto-reads-bridge-vendor-${tag}`;
@@ -84,8 +84,11 @@ Deno.test({ name: "a read is answered by its bridge's simulator through the airl
   await Deno.mkdir(components);
   await Deno.writeTextFile(`${dir}/driver.ts`, DRIVER);
   await Deno.writeTextFile(`${dir}/simulator.ts`, SIMULATOR);
-  // The endpoint as emitted, and the cluster's own wall and policy for it.
-  await Deno.writeTextFile(`${components}/rate.yaml`, JSON.stringify(endpoint));
+  // The endpoint as the daprd's start renders it, and the cluster's own wall
+  // and policy for it.
+  await Deno.writeTextFile(`${dir}/config.json`, config);
+  await must(Deno.execPath(), ["run", "--no-config", "--allow-read", `--allow-write=${components}`, "--allow-env", new URL("render.ts", AIRLOCK).pathname, `${dir}/config.json`, components], undefined, { PRONTO_DEPLOYMENT: "dev" });
+  assertEquals(JSON.parse(await Deno.readTextFile(`${components}/rate.yaml`)).spec.baseUrl, "http://vendor:3000");
   const generated = (of: string) => must("cue", ["export", ".:cluster", "--out", "text", "-e", `(${of}).out`], MECHA.pathname);
   await Deno.writeTextFile(`${components}/wall.yaml`, await generated(`#AirlockWall & {effects: ["rate"], blobs: false}`));
   await Deno.writeTextFile(`${components}/resiliency.yaml`, await generated(`#AirlockResiliency & {effects: ["rate"]}`));
@@ -116,9 +119,9 @@ Deno.test({ name: "a read is answered by its bridge's simulator through the airl
     }
     const port = (await must("docker", ["port", pgName, "5432"])).split("\n")[0].split(":").pop();
     const psql = (sql: string) => run("docker", ["exec", "-i", pgName, "psql", "-qtAX", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "postgres"], sql);
-    const airlock = async (steps: unknown[], { mode = "live", reads = manifest } = {}) => {
+    const airlock = async (steps: unknown[], { mode = "live", deployed = config } = {}) => {
       const r = await run(Deno.execPath(), ["run", "--config", new URL("deno.json", AIRLOCK).pathname, "--frozen", "--allow-net", "--allow-read", "--allow-env", "--allow-sys", `${dir}/driver.ts`,
-        `postgres://postgres:pw@127.0.0.1:${port}/postgres`, mesh, reads, mode, JSON.stringify(steps)]);
+        `postgres://postgres:pw@127.0.0.1:${port}/postgres`, mesh, manifest, deployed, mode, JSON.stringify(steps)]);
       if (!r.ok) throw new Error(r.err);
       return JSON.parse(r.out) as { ok?: unknown; error?: string; message?: string }[];
     };
@@ -154,7 +157,7 @@ Deno.test({ name: "a read is answered by its bridge's simulator through the airl
       assertEquals(await airlock([{ op: "perform", job: await jobOf(1) }]), [{ ok: null }]);
       assertEquals(await asked(), ["GET /rates/USD?day=2026-11-16"]);
       assertEquals(await status(1), "settled 5.3");
-      // The simulator is sent the read's header, its value compose's default for a simulated sink.
+      // The simulator is sent the read's header, its value compose's default for a stand-in's.
       assertEquals(await journal(1), { target: "settled", kind: "done", data: { usd: 5.3, nth: 1, authorization: "Bearer simulator" } });
     });
 
@@ -176,9 +179,9 @@ Deno.test({ name: "a read is answered by its bridge's simulator through the airl
 
     await t.step("a bridge the local stack runs no simulator of is failed at once through the read's delivery, and nothing is asked", async () => {
       const before = (await asked()).length;
-      assertEquals(await airlock([{ op: "perform", job: await jobOf(4) }], { reads: unsimulated }), [{ ok: null }]);
+      assertEquals(await airlock([{ op: "perform", job: await jobOf(4) }], { deployed: unsimulated }), [{ ok: null }]);
       assertEquals(await status(4), "failed failed");
-      assertEquals(await journal(4), { target: "failed", kind: "failed", data: { bridge: "rates", target: "local", reason: "not deployed" } });
+      assertEquals(await journal(4), { target: "failed", kind: "failed", data: { bridge: "rates", deployment: "dev", reason: "not deployed" } });
       assertEquals((await asked()).length, before);
     });
 

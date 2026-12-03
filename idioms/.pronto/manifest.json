@@ -17,6 +17,7 @@
     "brief.html",
     "buf.yaml",
     "compose.yaml",
+    "config.json",
     "docker/Caddyfile",
     "monorepo/docker-image.yaml",
     "offline-first-sw.js",

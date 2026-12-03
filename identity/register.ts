@@ -59,12 +59,40 @@ export async function registerClients(
   return out
 }
 
+/** The settings with a deployment's broker standing in for each provider of
+ * OIDC_PROVIDERS naming no issuer, or brokered by the origin's client, as the
+ * auth service reads them (mecha's providersFrom): the broker's client of
+ * the origin, which registerClients then registers. Bluesky's client is the
+ * origin anyway. */
+export function brokeredSettings(vars: Record<string, string>, broker: string): Record<string, string> {
+  const out = { ...vars }
+  for (const p of (vars.OIDC_PROVIDERS ?? '').split(',').map((s) => s.trim()).filter((s) => s !== '' && s !== 'bluesky')) {
+    const key = (k: string) => `OIDC_${p.toUpperCase()}_${k}`
+    const own = vars[key('ISSUER')] || undefined
+    if (own !== undefined && !(vars[key('CLIENT_ID')] === 'origin' && vars[key('AUTHORIZE_PARAMS')] === `provider=${p}`)) continue
+    // What spoke for the replaced broker, its internal address among them,
+    // is nothing of the new one's, as providersFrom reads a brokered provider.
+    for (const k of ['INTERNAL', 'CLIENT_SECRET', 'CREDENTIAL']) delete out[key(k)]
+    Object.assign(out, { [key('ISSUER')]: broker, [key('CLIENT_ID')]: 'origin', [key('SCOPE')]: 'openid profile email', [key('AUTHORIZE_PARAMS')]: `provider=${p}` })
+  }
+  return out
+}
+
 if (import.meta.main) {
   const origin = Deno.args[0]
-  if (!origin || URL.parse(origin)?.origin !== origin) throw new Error('usage: register.ts <https origin> [--app <dir>] < settings.json')
-  const appFlag = Deno.args.indexOf('--app')
-  const appDir = appFlag !== -1 ? Deno.args[appFlag + 1] : undefined
+  const usage = 'usage: register.ts <https origin> [--app <dir>] [--broker <https origin>] < settings.json'
+  if (!origin || URL.parse(origin)?.origin !== origin) throw new Error(usage)
+  const flag = (name: string) => {
+    const at = Deno.args.indexOf(name)
+    if (at === -1) return undefined
+    const value = Deno.args[at + 1]
+    if (!value) throw new Error(usage)
+    return value
+  }
+  const appDir = flag('--app')
+  const broker = flag('--broker')
+  if (broker !== undefined && URL.parse(broker)?.origin !== broker) throw new Error(`--broker ${broker} is no https origin`)
   const brand = appDir ? await readAppBrand(appDir, origin) : null
   const vars = JSON.parse(await new Response(Deno.stdin.readable).text()) as Record<string, string>
-  console.log(JSON.stringify(await registerClients(vars, origin, fetch, brand)))
+  console.log(JSON.stringify(await registerClients(broker === undefined ? vars : brokeredSettings(vars, broker), origin, fetch, brand)))
 }

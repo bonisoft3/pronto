@@ -1,7 +1,7 @@
 # GCP releases use the native Kubernetes stack when GKE is declared;
 # otherwise they run Cloud Run beside Cloud SQL.
 
-use ../k8s/release.nu [resolve-app PROGRAM_PROVIDERS register-clients migrate-env]
+use ../k8s/release.nu [resolve-app registered-clients migrate-env read-config release-deployment]
 use ../release-schema.nu [fresh-schema-runtime]
 use verify.nu [start-drivers go-drivers finish-drivers drivers-log cancel-drivers plan-of]
 use build.nu [builder stamp gc exists build-account push-images]
@@ -439,22 +439,28 @@ def deploy [app_info: record, preview: string, dry_run: bool, snapshot: bool, fr
 		}
 	}
 
-	# The providers compose gives the auth service, under what release.cue sets.
-	# Read with no seal key in the environment, so the airlock's shows the
-	# local stack's default, the development key the release refuses.
+	# The deployment released, whose section the airlock and auth read.
+	let deployment = (release-deployment (read-config $app_info.dir) gcp)
+	# Each provider's client compose gives the auth service, under what
+	# release.cue sets. Read with no seal key in the environment, so the
+	# airlock's shows the local stack's default, the development key the
+	# release refuses.
 	let compose = (do { hide-env -i AIRLOCK_SEAL_KEY AIRLOCK_SEAL_KEY_PREVIOUS; cd $app_info.dir; ^docker compose --profile "*" config --format json } | from json)
-	# Cloud Run's airlock has no daprd: its mesh address is the AI gateway, so an effect reaching anything else would reach that.
+	# Cloud Run's airlock has no daprd: its mesh address is the AI gateway, so
+	# an effect the deployment reaches anywhere else would reach that.
 	if $has_airlock {
-		let mesh = ($compose.services."airlock-mesh".environment? | default {})
-		let elsewhere = (($mesh.AIRLOCK_ORIGINS? | default "" | split row " " | where {|o| $o != "" }) ++ ($mesh.AIRLOCK_BRIDGES? | default "" | split row " " | where {|b| $b != "" and $b != "tsbifrost" }))
+		let elsewhere = ($deployment.section.effects? | default {} | items {|n, s| {n: $n, s: $s} } | where {|e| $e.s != null and ("deployed" not-in $e.s) and ("ai" not-in $e.s) } | get n)
 		if ($elsewhere | is-not-empty) {
-			error make {msg: $"release@gcp runs AI effects alone: this app's effects also reach ($elsewhere | str join ', ')"}
+			error make {msg: $"release@gcp runs AI effects alone: deployment ($deployment.name) also reaches ($elsewhere | str join ', ')"}
 		}
 	}
-	let providers = (do { cd $app_info.dir; ^cue export . -e $PROGRAM_PROVIDERS --out json } | from json)
-	let auth_env = if ($compose.services.auth.environment.OIDC_PROVIDERS? | default "" | is-not-empty) or ($providers | is-empty) { $compose.services.auth.environment } else {
-		$compose.services.auth.environment | upsert OIDC_PROVIDERS ($providers | str join ",")
+	let auth_env = $compose.services.auth.environment
+	let config_at = ($auth_env.PRONTO_CONFIG? | default "")
+	if $config_at == "" { error make {msg: "the compose project's auth service reads no deployment's configuration, PRONTO_CONFIG: generate the app before releasing it"} }
+	if ($auth_env.OIDC_PROVIDERS? | default "" | is-not-empty) {
+		error make {msg: "the compose project's auth service sets OIDC_PROVIDERS, and its providers are the deployment's identity: generate the app before releasing it"}
 	}
+	let providers = ($deployment.section.identity?.providers? | default [])
 	let fixed_map = $gcp_meta.oidc
 	for e in ($fixed_map | transpose k v) {
 		if $e.v == "origin" {
@@ -476,7 +482,7 @@ def deploy [app_info: record, preview: string, dry_run: bool, snapshot: bool, fr
 	let render_cfg = if $has_render { {render: {enabled: true}} } else { {} }
 	# compose's airlock holds the seal key where an effect reads a secret field.
 	let has_seal = $has_airlock and ("AIRLOCK_SEAL_KEY" in ($compose.services.airlock.environment? | default {}))
-	let airlock_cfg = if $has_airlock { {airlock: {enabled: true, tsbifrost: $has_bifrost, aiModels: ($compose.services.tsbifrost?.environment?.AI_MODELS? | default ""), seal: $has_seal}} } else { {} }
+	let airlock_cfg = if $has_airlock { {airlock: {enabled: true, deployment: $deployment.name, tsbifrost: $has_bifrost, aiModels: ($compose.services.tsbifrost?.environment?.AI_MODELS? | default ""), seal: $has_seal}} } else { {} }
 	let ticker = if $has_ticker { {ticker: {env: ($compose.services.ticker.environment? | default {} | reject -o CRUD_URL SERVICE_JWT PORT)}} } else { {} }
 	# Each sidecar's compose environment, its peers where it finds them: at their
 	# loopback ports in the cluster's instance, through the door and at the
@@ -485,7 +491,7 @@ def deploy [app_info: record, preview: string, dry_run: bool, snapshot: bool, fr
 	let run_host = $"($plan0.service)-($number).($plan0.region).run.app"
 	# Registered for where readers are, as the plan's ORIGIN is: its domain, or its address.
 	let oidc = if $snapshot { $settings } else {
-		let registered = (register-clients ($settings | merge $fixed_map) $"https://($plan0.domain? | default $run_host)" $app_info.dir)
+		let registered = (registered-clients {oidc: ($settings | merge $fixed_map), providers: $providers, broker: ($deployment.section.identity?.broker? | default "")} $"https://($plan0.domain? | default $run_host)" $app_info.dir)
 		$fixed | reduce -f $registered {|k, acc| $acc | reject -o $k }
 	}
 	let peers = (plan-with $app_info.cue_path ({GCP: {runHost: $run_host}} | merge deep $base)).peers
@@ -497,7 +503,7 @@ def deploy [app_info: record, preview: string, dry_run: bool, snapshot: bool, fr
 		$acc | insert $n {env: $compose_env}
 	})
 	let sidecar_env = if ($sidecars | is-empty) { {} } else { {sidecars: $sidecars} }
-	{GCP: ({image: {pushed: $pushed}, auth: {oidc: $oidc, env: $auth_own}, runHost: $run_host} | merge $migrate | merge $ticker | merge $sidecar_env | merge $render_cfg | merge $airlock_cfg | merge ($base.GCP? | default {}))} | to json | save -f $data_file
+	{GCP: ({image: {pushed: $pushed}, auth: {oidc: $oidc, env: $auth_own, deployment: {name: $deployment.name, config: $config_at}, providers: $providers}, runHost: $run_host} | merge $migrate | merge $ticker | merge $sidecar_env | merge $render_cfg | merge $airlock_cfg | merge ($base.GCP? | default {}))} | to json | save -f $data_file
 	let plan = (render $app_info.cue_path $data_file)
 	rm $data_file
 	mkdir dist/gcp

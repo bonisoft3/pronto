@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
-import { cue, emitFiles, paymentProgram } from "./effects-fixtures.ts";
+import { cue, edgeTargets, emitFiles, paymentProgram } from "./effects-fixtures.ts";
 
 const BUILT = '{activate: "", dockerfile: {from: name: "alpine:3.22"}, compose: {}}';
 const program = (bridge: string, transport = BUILT) =>
@@ -11,12 +11,16 @@ const program = (bridge: string, transport = BUILT) =>
   `_cluster: surface: targets: transport: ${transport}\n`;
 
 type Manifest = { data: { effects: Record<string, { bridge?: unknown }> } };
+type Config = { data: { deployments: Record<string, { effects?: Record<string, unknown> }> } };
 
-Deno.test("an effect through a bridge tells the airlock where the bridge runs: its simulator locally, no release yet", async () => {
-  const bare = await emitFiles(program('{container: "transport"}')) as unknown as Record<string, Manifest>;
-  assertEquals(bare["services/airlock/effects.json"].data.effects.charge.bridge, { name: "fetch", targets: [], simulated: false });
-  const simulated = await emitFiles(program('{container: "transport", simulator: dockerfile: from: name: "alpine:3.22"}')) as unknown as Record<string, Manifest>;
-  assertEquals(simulated["services/airlock/effects.json"].data.effects.charge.bridge, { name: "fetch", targets: [], simulated: true });
+Deno.test("an effect through a bridge is reached where the bridge runs: its simulator in the dev deployment, no release yet", async () => {
+  const bare = await emitFiles(program('{container: "transport"}')) as unknown as Record<string, Manifest & Config>;
+  // Each deployment's sink is its section's; the manifest names none.
+  assertEquals(bare["services/airlock/effects.json"].data.effects.charge.bridge, undefined);
+  assertEquals(bare["config.json"].data.deployments.dev.effects, { charge: { bridge: "fetch", deployed: false } });
+  const simulated = await emitFiles(program('{container: "transport", simulator: dockerfile: from: name: "alpine:3.22"}').replace("targets: []", 'targets: ["docker"]')) as unknown as Record<string, Config>;
+  assertEquals(simulated["config.json"].data.deployments.dev.effects, { charge: { bridge: "fetch", url: "${BRIDGE_FETCH_URL:-http://transport:8080}" } });
+  assertEquals(simulated["config.json"].data.deployments.docker.effects, { charge: { bridge: "fetch", deployed: false } });
 });
 
 Deno.test("a bridge on docker needs its appliance form, and one on a target that lowers none is refused", async () => {
@@ -29,8 +33,8 @@ Deno.test("a bridge on docker needs its appliance form, and one on a target that
   const held = await cue(["export", "-", "-e", "out"], program('{container: "transport", targets: ["docker"], appliance: {srcs: ["/bin/fetch"], command: ["/bin/fetch"]}}'));
   assert(!held.success, "a bridge served on the appliance door's port 8080 was accepted");
   assertStringIncludes(held.stderr, "appliance port is one the docker appliance");
-  const docker = await emitFiles(program('{container: "transport", targets: ["docker"], appliance: {srcs: ["/bin/fetch"], command: ["/bin/fetch", "--listen", "127.0.0.1:8090"], port: 8090}}')) as unknown as Record<string, Manifest>;
-  assertEquals(docker["services/airlock/effects.json"].data.effects.charge.bridge, { name: "fetch", targets: ["docker"], simulated: false });
+  const docker = await cue(["export", "-", "-e", "out"], program('{container: "transport", targets: ["docker"], appliance: {srcs: ["/bin/fetch"], command: ["/bin/fetch", "--listen", "127.0.0.1:8090"], port: 8090}}'));
+  assert(docker.success, docker.stderr);
 });
 
 
@@ -38,10 +42,10 @@ Deno.test("a bridge on docker needs its appliance form, and one on a target that
 // Dockerfile, so the bridge needs no appliance form and a container that only
 // pulls an image has nothing to ship.
 Deno.test("a bridge on cloudflare needs a built container and no appliance form", async () => {
-  const cloudflare = await emitFiles(program('{container: "transport", targets: ["cloudflare"]}')) as unknown as Record<string, Manifest>;
-  assertEquals(cloudflare["services/airlock/effects.json"].data.effects.charge.bridge, { name: "fetch", targets: ["cloudflare"], simulated: false });
-  const both = await emitFiles(program('{container: "transport", targets: ["docker", "cloudflare"], appliance: {srcs: ["/bin/fetch"], command: ["/bin/fetch", "--listen", "127.0.0.1:8090"], port: 8090}}')) as unknown as Record<string, Manifest>;
-  assertEquals(both["services/airlock/effects.json"].data.effects.charge.bridge, { name: "fetch", targets: ["docker", "cloudflare"], simulated: false });
+  for (const targets of ['["cloudflare"]', '["docker", "cloudflare"]']) {
+    const built = await cue(["export", "-", "-e", "out"], program(`{container: "transport", targets: ${targets}, appliance: {srcs: ["/bin/fetch"], command: ["/bin/fetch", "--listen", "127.0.0.1:8090"], port: 8090}}`));
+    assert(built.success, built.stderr);
+  }
   const pulled = await cue(["export", "-", "-e", "out"], program('{container: "transport", targets: ["cloudflare"]}', '{activate: "", dockerfile: {from: null}, compose: image: "ghcr.io/example/transport:1"}'));
   assert(!pulled.success, "a bridge on cloudflare whose container pulls its image was accepted");
   assertStringIncludes(pulled.stderr, "builds no image from a Dockerfile");
@@ -105,7 +109,7 @@ Deno.test("an effect's secret cannot take a bridge's name", async () => {
 // A release tells an effect's secret from the airlock's wiring by name: one
 // named as the wiring would be written into a manifest as wiring.
 Deno.test("an effect's secret cannot take the airlock's own environment's name", async () => {
-  for (const secret of ["BLOB_URL", "PORT", "ORIGIN", "AIRLOCK_TARGET", "AIRLOCK_DIR", "MESH_URL", "DATABASE_URL", "PGPASSWORD", "PGOPTIONS", "AIRLOCK_APP_DIR", "BAYT_LOCAL_WORK_DIR", "SAYT_PLATFORM", "HTTPS_PROXY", "DENO_DIR", "LD_PRELOAD", "PATH", "RCLONE_SECRET_KEY", "REDIS_URL", "OIDC_GOOGLE_CLIENT_ID"]) {
+  for (const secret of ["BLOB_URL", "PORT", "ORIGIN", "PRONTO_DEPLOYMENT", "AIRLOCK_DIR", "MESH_URL", "DATABASE_URL", "PGPASSWORD", "PGOPTIONS", "AIRLOCK_APP_DIR", "BAYT_LOCAL_WORK_DIR", "SAYT_PLATFORM", "HTTPS_PROXY", "DENO_DIR", "LD_PRELOAD", "PATH", "RCLONE_SECRET_KEY", "REDIS_URL", "OIDC_GOOGLE_CLIENT_ID"]) {
     const wired = await cue(["export", "-", "-e", "out"], program('{container: "transport"}').replace('reentry: "repeat"', `reentry: "repeat"\n      secrets: ["${secret}"]`));
     assert(!wired.success, `a secret named ${secret} was accepted`);
     assertStringIncludes(wired.stderr, `invalid value "${secret}"`);
@@ -124,76 +128,42 @@ Deno.test("an app on cloudflare compiles with a bridge whether or not the bridge
   assert(settles.success, settles.stderr);
 });
 
-// An effect's sink on cloudflare may be another bridge than its own: the edge
-// calls that one, and the effect is called there when that one runs there.
-Deno.test("an effect's bridge on cloudflare is its cloudflare sink's", async () => {
-  type Emitted = Record<string, { data: { effects?: Record<string, { bridge?: unknown; edgeBridge?: string }> } }>;
-  const code = program('{container: "transport"}')
-    .replace('sink: {bridge: "fetch", idempotent: false}', 'sink: {bridge: "fetch", idempotent: false, targets: cloudflare: bridge: "remote"}')
+// A tier's sink on cloudflare may be another bridge than the dev tier's: the
+// edge calls that one.
+Deno.test("a cloudflare deployment's bridge is the one its layers name", async () => {
+  const code = program('{container: "transport", simulator: dockerfile: from: name: "alpine:3.22"}')
+    .replace('sink: {bridge: "fetch", idempotent: false}', "sink: idempotent: false")
     .replace("targets: []", 'targets: ["cloudflare"]').replace("clocks: []", 'clocks: ["cloudflare"]') +
+    'app: meta: tiers: {dev: effects: charge: sink: bridge: "fetch", production: effects: charge: sink: bridge: "remote"}\n' +
     'app: state: bridges: remote: {container: "relay", targets: ["cloudflare"]}\n' +
     `app: capabilities: hatches: relay: {kind: "container", note: "a relay on the edge"}\n_cluster: surface: targets: relay: ${BUILT}\n`;
-  const emitted = await emitFiles(code) as unknown as Emitted;
-  const charge = emitted["services/airlock/effects.json"].data.effects!.charge;
-  assertEquals(charge.bridge, { name: "fetch", targets: ["cloudflare"], simulated: false });
-  assertEquals(charge.edgeBridge, "remote");
-  // Its sink on cloudflare a bridge cloudflare does not run, its own an
-  // origin: the edge's airlock settles it not deployed, as it would its own.
-  const targeted = await emitFiles(
-    paymentProgram().replace(
-      'sink: {origin: "https://api.acquirer.example", idempotent: true}',
-      'sink: {origin: "https://api.acquirer.example", idempotent: false, targets: cloudflare: bridge: "fetch"}\n      reentry: "repeat"',
-    ).replace("targets: []", 'targets: ["cloudflare"]').replace("clocks: []", 'clocks: ["cloudflare"]') +
-      `\napp: capabilities: hatches: transport: {kind: "container", note: "a native transport"}\napp: state: bridges: fetch: {container: "transport"}\n_cluster: surface: targets: transport: ${BUILT}\n`,
-  ) as unknown as Emitted;
-  const only = targeted["services/airlock/effects.json"].data.effects!.charge;
-  assertEquals(only.bridge, { name: "fetch", targets: ["docker", "k8s"], simulated: true });
-  assertEquals(only.edgeBridge, undefined);
-  const { parseManifest, undeployed } = await import(new URL("../../libraries/mecha/services/airlock/reentry.ts", import.meta.url).href) as {
-    parseManifest: (text: string) => Record<string, unknown>;
-    undeployed: (effect: unknown, target: string) => { data: { reason: string } } | null;
-  };
-  const declared = parseManifest(JSON.stringify(targeted["services/airlock/effects.json"].data)).charge;
-  assertEquals(undeployed(declared, "cloudflare")?.data.reason, "not deployed");
-  assertEquals(undeployed(declared, "local"), null);
-  // A target of the app's past those a bridge may name counts where its sink
-  // there is reachable: gcp's airlock is told its target, and calls it.
-  const onGcp = await emitFiles(
-    paymentProgram().replace(
-      'sink: {origin: "https://api.acquirer.example", idempotent: true}',
-      'sink: {origin: "https://api.acquirer.example", idempotent: false, targets: k8s: bridge: "fetch"}\n      reentry: "repeat"',
-    ).replace("targets: []", 'targets: ["gcp"]') +
-      `\napp: capabilities: hatches: transport: {kind: "container", note: "a native transport"}\napp: state: bridges: fetch: {container: "transport", targets: ["k8s"]}\n_cluster: surface: targets: transport: ${BUILT}\n`,
-  ) as unknown as Emitted;
-  assertEquals(onGcp["services/airlock/effects.json"].data.effects!.charge.bridge, { name: "fetch", targets: ["docker", "cloudflare", "k8s", "gcp"], simulated: true });
+  const files = await emitFiles(code);
+  assertEquals((await edgeTargets(files)).charge, { kind: "container", bridge: "remote", binding: "BRIDGE_REMOTE" });
+  // A layer's bridge its deployment's target does not run is refused, where
+  // a per-target map's settled not deployed in every release.
+  const unrun = await cue(["export", "-", "-e", "out"], code.replace('production: effects: charge: sink: bridge: "remote"', 'production: effects: charge: sink: bridge: "fetch"').replace(/app: state: bridges: remote: .*\n/, ""));
+  assert(!unrun.success, "a production layer reaching a bridge cloudflare does not run was accepted");
+  assertStringIncludes(unrun.stderr, "deployment cloudflare reaches bridge fetch for effect charge on cloudflare, which fetch does not name in its targets");
 });
 
-// An effect that keeps its vendor's origin and names a bridge for the compose
-// stack is settled by that bridge where it does not run: the local stack
-// without its simulator, and a docker release it does not name.
-Deno.test("an effect that names a bridge for the compose stack alone is settled not deployed where that bridge does not run", async () => {
-  type Emitted = Record<string, { data: { effects?: Record<string, { bridge?: unknown }> } }>;
+// An effect whose sink only the dev tier's layer names a bridge is settled by
+// that bridge where it does not run: the dev deployment without its
+// simulator.
+Deno.test("an effect bridged on the dev tier alone is settled not deployed where the bridge has no stand-in", async () => {
+  type Emitted = Record<string, { data: { deployments: Record<string, { effects?: Record<string, unknown> }> } }>;
   const stood = (bridge: string) =>
-    emitFiles(
+    cue(["export", "-", "-e", "out", "--out", "json"],
       paymentProgram().replace(
         'sink: {origin: "https://api.acquirer.example", idempotent: true}',
-        'sink: {origin: "https://api.acquirer.example", idempotent: true, targets: docker: bridge: "fetch"}',
-      ) + `\napp: capabilities: hatches: transport: {kind: "container", note: "a native transport"}\napp: state: bridges: fetch: ${bridge}\n_cluster: surface: targets: transport: ${BUILT}\n`,
-    ) as unknown as Promise<Emitted>;
-  const { parseManifest, undeployed } = await import(new URL("../../libraries/mecha/services/airlock/reentry.ts", import.meta.url).href) as {
-    parseManifest: (text: string) => Record<string, unknown>;
-    undeployed: (effect: unknown, target: string) => { data: unknown } | null;
-  };
-  const bare = (await stood('{container: "transport"}'))["services/airlock/effects.json"].data;
-  assertEquals(bare.effects!.charge.bridge, { name: "fetch", targets: ["cloudflare", "k8s"], simulated: false });
-  const charge = parseManifest(JSON.stringify(bare)).charge;
-  assertEquals(undeployed(charge, "local")?.data, { bridge: "fetch", target: "local", reason: "not deployed" });
-  assertEquals(undeployed(charge, "docker")?.data, { bridge: "fetch", target: "docker", reason: "not deployed" });
-  // Its origin is its sink on the release targets, the edge among them.
-  assertEquals([undeployed(charge, "k8s"), undeployed(charge, "cloudflare")], [null, null]);
-  const simulated = (await stood('{container: "transport", simulator: dockerfile: from: name: "alpine:3.22"}'))["services/airlock/effects.json"].data;
-  assertEquals(simulated.effects!.charge.bridge, { name: "fetch", targets: ["cloudflare", "k8s"], simulated: true });
-  assertEquals(undeployed(parseManifest(JSON.stringify(simulated)).charge, "local"), null);
+        "sink: idempotent: true",
+      ) + `\napp: meta: tiers: dev: effects: charge: sink: bridge: "fetch"\napp: capabilities: hatches: transport: {kind: "container", note: "a native transport"}\napp: state: bridges: fetch: ${bridge}\n_cluster: surface: targets: transport: ${BUILT}\n`,
+    );
+  const bare = await stood('{container: "transport"}');
+  assert(!bare.success, "a dev layer reaching a bridge with no stand-in was accepted");
+  assertStringIncludes(bare.stderr, "deployment dev reaches bridge fetch for effect charge, which has no simulator for its stand-ins to run");
+  const simulated = await stood('{container: "transport", simulator: dockerfile: from: name: "alpine:3.22"}');
+  assert(simulated.success, simulated.stderr);
+  assertEquals((JSON.parse(simulated.stdout) as Emitted)["config.json"].data.deployments.dev.effects, { charge: { bridge: "fetch", url: "${BRIDGE_FETCH_URL:-http://transport:8080}" } });
 });
 
 // k8s runs the container's own image as a Deployment the airlock's daprd
@@ -201,11 +171,10 @@ Deno.test("an effect that names a bridge for the compose stack alone is settled 
 // Container: built from its Dockerfile as `<container>-appliance`, its own
 // process the image's.
 Deno.test("a bridge on k8s ships its built container, which the daprd there reaches by name", async () => {
-  type Emitted = Record<string, { data: { effects?: Record<string, { bridge?: unknown }>; bridges?: unknown; endpoints?: unknown; targets?: Record<string, unknown> } }>;
-  const k8s = await emitFiles(program('{container: "transport", targets: ["k8s"]}')) as unknown as Emitted;
-  assertEquals(k8s["services/airlock/effects.json"].data.effects!.charge.bridge, { name: "fetch", targets: ["k8s"], simulated: false });
+  type Emitted = Record<string, { data: { effects?: Record<string, { bridge?: unknown }>; bridges?: unknown; deployments?: Record<string, { effects?: unknown }>; targets?: Record<string, unknown> } }>;
+  const k8s = await emitFiles(program('{container: "transport", targets: ["k8s"]}').replace("targets: []", 'targets: ["k8s"]')) as unknown as Emitted;
   assertEquals(k8s[".pronto/cluster.json"].data.bridges, [{ name: "fetch", container: "transport", port: 8080, targets: ["k8s"], build: "transport-appliance" }]);
-  assertEquals(k8s[".pronto/cluster.json"].data.endpoints, { k8s: { charge: "http://transport:8080" }, docker: { charge: "http://transport:8080" } });
+  assertEquals(k8s["config.json"].data.deployments!.k8s.effects, { charge: { bridge: "fetch", url: "${BRIDGE_FETCH_URL:-http://transport:8080}" } });
   assert((k8s["bayt.json"].data.targets as Record<string, unknown>)["transport-appliance"] !== undefined, "the k8s release has no target to bake the bridge's image from");
   const pulled = await cue(["export", "-", "-e", "out"], program('{container: "transport", targets: ["k8s"]}', '{activate: "", dockerfile: {from: null}, compose: image: "ghcr.io/example/transport:1"}'));
   assert(!pulled.success, "a bridge on k8s whose container pulls its image was accepted");
@@ -220,38 +189,21 @@ Deno.test("a bridge on k8s ships its built container, which the daprd there reac
   assert(empty.success, empty.stderr);
 });
 
-// An effect's endpoint on k8s is its sink there: an origin for k8s over a
-// bridge elsewhere, as an app keeps simulators on docker and the vendor's
-// API on its clusters. One reached on k8s only through a bridge k8s does not
-// run would be dialed and never answer, where the airlock settles the
-// effect's own bridge as not deployed.
-Deno.test("an effect's endpoint on k8s is its k8s sink", async () => {
-  type Emitted = Record<string, { data: { endpoints?: unknown; spec?: { baseUrl: string }; effects?: Record<string, { bridge?: unknown }> } }>;
-  const origin = await emitFiles(program('{container: "transport", targets: ["docker"], appliance: {srcs: ["/bin/fetch"], command: ["/bin/fetch"], port: 8090}}').replace(
+// A k8s deployment's sink is its layers': an origin for production over a
+// bridge on the dev tier, as an app keeps simulators for launch and the
+// vendor's API on its clusters. A production layer reaching on k8s a bridge
+// k8s does not run would settle not deployed in every release there.
+Deno.test("a k8s deployment's sink is its layers'", async () => {
+  const layered = (production: string) => program('{container: "transport", simulator: dockerfile: from: name: "alpine:3.22"}').replace(
     'sink: {bridge: "fetch", idempotent: false}',
-    'sink: {bridge: "fetch", idempotent: false, targets: k8s: origin: "https://api.acquirer.example"}',
-  )) as unknown as Emitted;
-  // A simulated cluster (kind) takes docker's: the simulator, never the vendor.
-  assertEquals(origin[".pronto/cluster.json"].data.endpoints, { k8s: { charge: "https://api.acquirer.example" }, docker: { charge: "http://transport:8080" } });
-  assertEquals(origin["services/airlock/dapr/charge.yaml"].data.spec!.baseUrl, "http://transport:8080");
-  // Its own bridge runs on docker alone, and its sink on k8s is an origin, so
-  // the airlock there calls it rather than settling it not deployed.
-  assertEquals(origin["services/airlock/effects.json"].data.effects!.charge.bridge, { name: "fetch", targets: ["docker", "k8s"], simulated: false });
-  // By URL, so pronto's own type check, which holds no mecha, never resolves it.
-  const { parseManifest, undeployed } = await import(new URL("../../libraries/mecha/services/airlock/reentry.ts", import.meta.url).href) as {
-    parseManifest: (text: string) => Record<string, unknown>;
-    undeployed: (effect: unknown, target: string) => { data: { reason: string } } | null;
-  };
-  const charge = parseManifest(JSON.stringify(origin["services/airlock/effects.json"].data)).charge;
-  assertEquals(undeployed(charge, "k8s"), null);
-  assertEquals(undeployed(charge, "docker"), null);
-  assertEquals(undeployed(charge, "cloudflare")?.data.reason, "not deployed");
-  const plain = await emitFiles(paymentProgram()) as unknown as Emitted;
-  assertEquals(plain[".pronto/cluster.json"].data.endpoints, { k8s: { charge: "https://api.acquirer.example" }, docker: { charge: "https://api.acquirer.example" } });
-  const unreached = await cue(["export", "-", "-e", "out"], paymentProgram().replace(
-    'sink: {origin: "https://api.acquirer.example", idempotent: true}',
-    'sink: {origin: "https://api.acquirer.example", idempotent: false, targets: k8s: bridge: "fetch"}\n      reentry: "repeat"',
-  ) + '\napp: capabilities: hatches: transport: {kind: "container", note: "a native transport"}\napp: state: bridges: fetch: {container: "transport"}\n_cluster: surface: targets: transport: ' + BUILT + '\n');
+    "sink: idempotent: false",
+  ).replace("targets: []", 'targets: ["docker", "k8s"]') + `app: meta: tiers: {dev: effects: charge: sink: bridge: "fetch", production: effects: charge: sink: ${production}}\n`;
+  const origin = await emitFiles(layered('origin: "https://api.acquirer.example"')) as unknown as Record<string, Config>;
+  const deployments = origin["config.json"].data.deployments;
+  assertEquals(deployments.k8s.effects, { charge: { origin: "https://api.acquirer.example" } });
+  assertEquals(deployments.docker.effects, { charge: { origin: "https://api.acquirer.example" } });
+  assertEquals(deployments.dev.effects, { charge: { bridge: "fetch", url: "${BRIDGE_FETCH_URL:-http://transport:8080}" } });
+  const unreached = await cue(["export", "-", "-e", "out"], layered('bridge: "fetch"'));
   assert(!unreached.success, "an effect reaching on k8s a bridge k8s does not run was accepted");
-  assertStringIncludes(unreached.stderr, "effect charge reaches bridge fetch on k8s, which fetch does not name in its targets");
+  assertStringIncludes(unreached.stderr, "reaches bridge fetch for effect charge on");
 });

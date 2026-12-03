@@ -167,16 +167,24 @@ export function twoMachineSignalProgram(): string {
     .replace("    effects: {", `    signals: {\n      vendor: {machine: "PaymentMachine", event: "pay", id: {path: true}, count: "nudges"}\n      phase: {machine: "PhaseMachine", event: "phase", id: {path: true}, count: "nudges"}\n    }\n    effects: {\n    ${RATE.replace("rate: {", `"rate-other": {`).replace(`count: "pricings"`, `count: "zpricings"`).replace(`incarnation: "lineage"`, `incarnation: "zlineage"`)}`);
 }
 
-/** The sink of `rate` that keeps the vendor's origin and names the bridge
- * `rates` where the compose stack runs. */
-const RATE_SIMULATED = `sink: {origin: "https://rates.example", credential: {scheme: "Bearer", secret: "RATES_KEY"}, targets: docker: bridge: "rates"}`;
+/** The sink of `rate` its tiers place: the bridge `rates` on the dev tier's
+ * stand-ins, the vendor's origin elsewhere. */
+const RATE_SIMULATED = `sink: credential: {scheme: "Bearer", secret: "RATES_KEY"}`;
+const RATE_TIERS = `app: meta: tiers: {
+  dev: effects: rate: sink: bridge: "rates"
+  sandbox: effects: rate: sink: origin: "https://rates.example"
+  production: effects: rate: sink: origin: "https://rates.example"
+}
+`;
 
-/** The read program with `rate`'s sink replaced by `sink`, and the bridge
- * `rates`, declared as `bridge`, over the container hatch `vendor`. */
-export function bridgedReadProgram({ sink = RATE_SIMULATED, bridge = `{container: "vendor", port: 3000, simulator: dockerfile: from: name: "alpine:3.22"}` } = {}): string {
-  return readProgram({ rate: RATE.replace(/sink: \{.*\}\}/, sink) }) +
+/** The read program with `rate`'s sink replaced by `sink`, its tiers placing
+ * the default one, and the bridge `rates`, declared as `bridge`, over the
+ * container hatch `vendor`. */
+export function bridgedReadProgram({ sink, bridge = `{container: "vendor", port: 3000, simulator: dockerfile: from: name: "alpine:3.22"}` }: { sink?: string; bridge?: string } = {}): string {
+  return readProgram({ rate: RATE.replace(/sink: \{.*\}\}/, sink ?? RATE_SIMULATED) }) +
     `\napp: capabilities: hatches: vendor: {kind: "container", note: "the vendor's API, played locally"}\napp: state: bridges: rates: ${bridge}\n` +
-    `_cluster: surface: targets: vendor: {activate: "", dockerfile: {from: name: "alpine:3.22"}, compose: {}}\n`;
+    `_cluster: surface: targets: vendor: {activate: "", dockerfile: {from: name: "alpine:3.22"}, compose: {}}\n` +
+    (sink === undefined ? RATE_TIERS : "");
 }
 
 export async function cue(args: string[], code: string): Promise<{ success: boolean; stdout: string; stderr: string }> {
@@ -194,3 +202,32 @@ export async function emitFiles(code: string): Promise<Record<string, { text: st
   return JSON.parse(res.stdout);
 }
 
+
+/** The base URL each effect's daprd endpoint dials, by effect, in the
+ * deployment `env` names, dev where it names none, as the launched stack
+ * runs: config.json as mecha's render.ts writes it. By URL,
+ * so pronto's own type check, which holds no mecha, never resolves it. */
+export async function renderedEndpoints(files: Record<string, { data?: any }>, env: Record<string, string> = {}): Promise<Record<string, string>> {
+  const { deploymentNamed, endpoints, parseConfig } = await import(new URL("../../libraries/mecha/services/airlock/config.ts", import.meta.url).href);
+  const { expand } = await import(new URL("../../libraries/mecha/services/airlock/expand.ts", import.meta.url).href);
+  const deployment = deploymentNamed(parseConfig(JSON.stringify(files["config.json"].data), "config.json"), env.PRONTO_DEPLOYMENT ?? "dev");
+  const rendered = endpoints(expand({ effects: deployment.effects }, env).effects) as Record<string, string>;
+  return Object.fromEntries(Object.entries(rendered).map(([f, text]) => [f.replace(/\.yaml$/, ""), JSON.parse(text).spec.baseUrl]));
+}
+
+/** Where the edge's dispatcher calls each effect in the cloudflare deployment
+ * `name`, its references expanded from `env` (mecha-edge's edgeTarget over
+ * config.json, each bridge it reaches bound), or "not deployed" where the
+ * object settles it undispatched (notDeployed). By URL, as above. */
+export async function edgeTargets(files: Record<string, { data?: any }>, name = "cloudflare", env: Record<string, string> = {}): Promise<Record<string, unknown>> {
+  const { deploymentNamed, notDeployed, parseConfig } = await import(new URL("../../libraries/mecha/services/airlock/config.ts", import.meta.url).href);
+  const { edgeTarget } = await import(new URL("../../libraries/mecha/packages/mecha-edge/src/deployment.ts", import.meta.url).href);
+  const deployment = deploymentNamed(parseConfig(JSON.stringify(files["config.json"].data), "config.json"), name, "cloudflare");
+  const bridges = Object.fromEntries(Object.values(deployment.effects as Record<string, { bridge?: string } | null>).flatMap((s) =>
+    s !== null && s.bridge !== undefined ? [[s.bridge, { binding: `BRIDGE_${s.bridge.toUpperCase().replaceAll("-", "_")}`, isolate: false }]] : []
+  ));
+  return Object.fromEntries(Object.keys(deployment.effects).map((effect) => [
+    effect,
+    notDeployed(deployment, effect, "failed") === null ? edgeTarget(deployment, effect, bridges, env) : "not deployed",
+  ]));
+}

@@ -10,8 +10,8 @@ import { fromFileUrl, join } from "jsr:@std/path@1.0.8";
 const ROOT = fromFileUrl(new URL("../../", import.meta.url));
 const FIXTURE = fromFileUrl(new URL("testdata/appliance/", import.meta.url));
 
-async function run(cmd: string, args: string[], opts: { cwd?: string; stdin?: string } = {}) {
-  const child = new Deno.Command(cmd, { args, cwd: opts.cwd, stdin: opts.stdin === undefined ? "null" : "piped", stdout: "piped", stderr: "piped" }).spawn();
+async function run(cmd: string, args: string[], opts: { cwd?: string; stdin?: string; env?: Record<string, string> } = {}) {
+  const child = new Deno.Command(cmd, { args, cwd: opts.cwd, env: opts.env, stdin: opts.stdin === undefined ? "null" : "piped", stdout: "piped", stderr: "piped" }).spawn();
   if (opts.stdin !== undefined) {
     const w = child.stdin.getWriter();
     await w.write(new TextEncoder().encode(opts.stdin));
@@ -21,7 +21,7 @@ async function run(cmd: string, args: string[], opts: { cwd?: string; stdin?: st
   return { ok: r.success, out: new TextDecoder().decode(r.stdout).trim(), err: new TextDecoder().decode(r.stderr) };
 }
 
-async function must(cmd: string, args: string[], opts: { cwd?: string; stdin?: string } = {}) {
+async function must(cmd: string, args: string[], opts: { cwd?: string; stdin?: string; env?: Record<string, string> } = {}) {
   const r = await run(cmd, args, opts);
   if (!r.ok) throw new Error(`${cmd} ${args.join(" ")}\n${r.err}\n${r.out}`);
   return r.out;
@@ -64,11 +64,13 @@ Deno.test({ name: "the docker appliance migrates, runs effects through an embedd
     await Deno.writeTextFile(program, text);
 
     await must(join(ROOT, "plugins/sayt/sayt.sh"), ["generate"], { cwd: app });
-    await must("mise", ["exec", "--", "docker", "compose", "build", "release-docker"], { cwd: app });
+    // The appliance is built for a docker deployment, yogurt's shorthand one.
+    await must("mise", ["exec", "--", "docker", "compose", "build", "release-docker"], { cwd: app, env: { PRONTO_DEPLOYMENT: "docker" } });
     await must("docker", ["run", "-d", "--name", container, "-v", `${volume}:/var/lib/pgsql/data`, "-v", `${bus}:/var/lib/redis`, image]);
 
     const psql = (sql: string) => must("docker", ["exec", "-i", container, "psql", "-qtAX", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", "postgres", "-d", name], { stdin: sql });
-    const up = () => until("the appliance", async () => (await run("docker", ["exec", container, "sh", "-c", "portcheck --port 9997 && portcheck --port 3000 && httpcheck http://127.0.0.1:3002/v1/health"])).ok, (v) => v, 180);
+    // Auth listens once it has read its deployment's section of config.json.
+    const up = () => until("the appliance", async () => (await run("docker", ["exec", container, "sh", "-c", "portcheck --port 9997 && portcheck --port 3000 && portcheck --port 9999 && httpcheck http://127.0.0.1:3002/v1/health"])).ok, (v) => v, 180);
     const ping = async (id: string) => {
       await psql(`INSERT INTO ping (id, status) VALUES ('${id}', 'pending'); UPDATE ping SET status = 'sending' WHERE id = '${id}';`);
       return until(`ping ${id}`, () => psql(`SELECT status || '|' || coalesce(answer, '') FROM ping WHERE id = '${id}'`), (v) => v.startsWith("answered"), 90);

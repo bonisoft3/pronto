@@ -92,7 +92,7 @@ Deno.test("the airlock is handed each read's request and where its answer lands,
       },
     },
   });
-  assertEquals(JSON.parse(JSON.stringify(files["services/airlock/dapr/rate.yaml"])).data.spec.baseUrl, "https://rates.example");
+  assertEquals(JSON.parse(JSON.stringify(files["config.json"])).data.deployments.dev.effects.rate, { origin: "https://rates.example" });
   assertEquals(files["effects/rate.js"], undefined);
   // A read is asked by a row, so the door has no route to it.
   assertEquals(files["docker/Caddyfile"].text.includes("/read/"), false);
@@ -107,58 +107,59 @@ Deno.test("a cluster with a read runs its airlock as any effect's, with no handl
   if (!targets.success) throw new Error(targets.stderr);
   const t = JSON.parse(targets.stdout);
   assertEquals(Object.keys(t.airlock.compose.networks).sort(), ["airlock", "airlock-wake"]);
-  assertEquals(t.airlock.dockerfile.copy.length, 1, "the manifest alone: a read has no handler");
+  assertEquals(t.airlock.dockerfile.copy.length, 2, "the manifest and the configuration alone: a read has no handler");
 });
 
 // A bridge is a read's sink as it is a write's: the endpoint is the bridge's
-// container, and the manifest says where the airlock finds it deployed.
-Deno.test("a read's sink may be a bridge, its own or the one it names for a target, and the airlock is told where the bridge runs", async () => {
+// container, and each deployment's configuration says whether it runs it.
+Deno.test("a read's sink may be a bridge, its own or the one a tier names, and each deployment says whether it runs it", async () => {
   const emitted = async (code: string) => {
-    const files = await emitFiles(code);
-    return {
-      bridge: JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data.reads.rate.bridge,
-      credential: JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data.reads.rate.credential,
-      compose: JSON.parse(JSON.stringify(files["services/airlock/dapr/rate.yaml"])).data.spec.baseUrl,
-      k8s: JSON.parse(JSON.stringify(files[".pronto/cluster.json"])).data.endpoints.k8s.rate,
-    };
+    const files = await emitFiles(code.replace("targets: []", `targets: ["k8s"]`));
+    const config = JSON.parse(JSON.stringify(files["config.json"])).data;
+    const read = JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data.reads.rate;
+    return { bridge: read.bridge, credential: read.credential, compose: config.deployments.dev.effects.rate, k8s: config.deployments.k8s.effects.rate };
   };
-  // The vendor's origin everywhere but the compose stack, which calls the
-  // bridge's simulator with the same request and the same header.
+  const simulator = { bridge: "rates", url: "${BRIDGE_RATES_URL:-http://vendor:3000}" };
+  // The vendor's origin everywhere but the dev tier, whose stand-in is the
+  // bridge's simulator, called with the same request and the same header.
+  // Each deployment's sink is its section's; the manifest names none.
   assertEquals(await emitted(bridgedReadProgram()), {
-    bridge: { name: "rates", targets: ["cloudflare", "k8s"], simulated: true },
+    bridge: undefined,
     credential: { header: "Authorization", scheme: "Bearer", secret: "RATES_KEY" },
-    compose: "http://vendor:3000",
-    k8s: "https://rates.example",
+    compose: simulator,
+    k8s: { origin: "https://rates.example" },
   });
-  // The bridge as the read's own sink, on every target.
+  // The bridge as the read's own sink, on every target: k8s, which it does
+  // not name, settles the read not deployed.
   assertEquals(await emitted(bridgedReadProgram({ sink: `sink: {bridge: "rates"}` })), {
-    bridge: { name: "rates", targets: [], simulated: true },
+    bridge: undefined,
     credential: undefined,
-    compose: "http://vendor:3000",
-    k8s: "http://vendor:3000",
+    compose: simulator,
+    k8s: { bridge: "rates", deployed: false },
   });
   // No simulator: the local stack runs no container for it, and the airlock
   // settles the read not deployed there.
-  assertEquals((await emitted(bridgedReadProgram({ bridge: `{container: "vendor", port: 3000}` }))).bridge, { name: "rates", targets: ["cloudflare", "k8s"], simulated: false });
+  const unsimulated = await emitted(bridgedReadProgram({ sink: `sink: {bridge: "rates"}`, bridge: `{container: "vendor", port: 3000}` }));
+  assertEquals(unsimulated.compose, { bridge: "rates", deployed: false });
   assertEquals(
-    (await emitted(bridgedReadProgram({ sink: `sink: {bridge: "rates"}`, bridge: `{container: "vendor", port: 3000, targets: ["k8s"]}` }).replace("targets: []", `targets: ["k8s"]`))).bridge,
-    { name: "rates", targets: ["k8s"], simulated: false },
+    (await emitted(bridgedReadProgram({ sink: `sink: {bridge: "rates"}`, bridge: `{container: "vendor", port: 3000, targets: ["k8s"]}` }))).k8s,
+    { bridge: "rates", url: "${BRIDGE_RATES_URL:-http://vendor:3000}" },
   );
   // An isolate hatch's bridge is handed the request as its module is any.
   const isolate = readProgram({ rate: RATE.replace(/sink: \{.*\}\}/, `sink: {bridge: "rates"}`) }) +
     `\napp: capabilities: hatches: quotes: {kind: "isolate", note: "answers rates from a table", entrypoint: "isolates/quotes/main.ts", files: ["isolates/quotes/main.ts"]}\napp: state: bridges: rates: {isolate: "quotes", simulator: {}}\n`;
-  assertEquals((await emitted(isolate)).bridge, { name: "rates", targets: [], simulated: true });
+  assertEquals((await emitted(isolate)).compose, { bridge: "rates", url: "${BRIDGE_RATES_URL:-http://quotes:8080}" });
 });
 
 Deno.test("a cluster runs a read's bridge as a write's: the daprd waits on its simulator, and the credential it is sent is a fake with a default", async () => {
   const res = await cue(["export", "-", "-e", "_cluster.state.effects", "--out", "json"], bridgedReadProgram());
   if (!res.success) throw new Error(res.stderr);
   const effects = JSON.parse(res.stdout) as Record<string, unknown>[];
-  assertEquals(effects.map((e) => [e.name, e.read, e.bridge, e.simulated, e.secrets]), [["rate", true, "rates", true, ["RATES_KEY"]]]);
+  assertEquals(effects.map((e) => [e.name, e.read, e.bridge, e.standIn, e.secrets]), [["rate", true, "rates", true, ["RATES_KEY"]]]);
   const targets = await cue(["export", "-", "-e", "_build.project.targets", "--out", "json"], bridgedReadProgram());
   if (!targets.success) throw new Error(targets.stderr);
   const t = JSON.parse(targets.stdout);
-  assertEquals([t.airlock.compose.environment.AIRLOCK_TARGET, t.airlock.compose.environment.RATES_KEY], ["local", "${RATES_KEY:-simulator}"]);
+  assertEquals(t.airlock.compose.environment.RATES_KEY, "${RATES_KEY:-simulator}");
   assertEquals(t["airlock-mesh"].compose.depends_on, { "test-effects-vendor": { condition: "service_started" } });
   assertEquals(Object.keys(t.vendor.compose.networks).sort(), ["airlock-out", "bridge-rates-egress"]);
 });
@@ -176,7 +177,7 @@ Deno.test("what a GET cannot mean is refused at vet, with the reason", async () 
     [readProgram({ rate: RATE.replace(sink, `sink: {ai: "text"}`) }), "effect rate is a GET on the AI gateway"],
     [bridgedReadProgram({ sink: `sink: {bridge: "rates", credential: {secret: "RATES_KEY"}}` }), "effect rate declares a credential or content type for a sink that is no origin"],
     [bridgedReadProgram({ sink: `sink: {bridge: "rates", idempotent: false}` }), "effect rate is a read and declares idempotent"],
-    [bridgedReadProgram({ sink: `sink: {origin: "https://rates.example", targets: docker: bridge: "absent"}` }), "effect rate reaches undeclared bridge: absent"],
+    [bridgedReadProgram().replace('dev: effects: rate: sink: bridge: "rates"', 'dev: effects: rate: sink: bridge: "absent"'), "deployment dev: effect rate reaches undeclared bridge: absent"],
     [bridgedReadProgram({ sink: `sink: {bridge: "rates"}`, bridge: `{container: "vendor", action: "quote"}` }) + ACTIVEPIECES, "effect rate is a GET on bridge rates, whose Activepieces action answers only what is posted to it"],
     [bridgedReadProgram({ bridge: `{container: "vendor", action: "quote"}` }) + ACTIVEPIECES, "effect rate is a GET on bridge rates, whose Activepieces action answers only what is posted to it"],
     [readProgram({ rate: RATE.replace(`day: "2026-11-16"`, `day: "2026-11-16", extra: "x"`) }), "effect rate's input extra is sent nowhere"],

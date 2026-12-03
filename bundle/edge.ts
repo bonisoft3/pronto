@@ -6,7 +6,7 @@ import { writePublicManifest } from './edge-release.ts'
 //
 //   deno run -A --config bundle/deno.json bundle/edge.ts <appDir> --omnishell <dir> --mecha <dir> --ice-servers <json> [--out <dir>] [--name <worker-name>] [--domain <host>]
 //     [--derived <file> | --from <dir>] [--assets-from <previous-public-dir>] [--ssr-origin <https-origin>] [--ssr-database existing|separate] [--clock ticker|disabled]
-//     [--conversions on|off]
+//     --deployment <name>
 //
 // <out>/public   the terminal and app assets; data requests reach the Worker
 // <out>/pglite   pglite-workerd's package, exported from its pinned image
@@ -31,9 +31,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { writeEdgeAssets, type StaticAsset } from './edge-assets.ts'
 import { addressEdgeAssets, edgeRoutingRules, realmSubdomains, prepareAssets } from './edge-addresses.ts'
 import { builtRelease, holdIceServers } from './edge-ice.ts'
-import { recoveryVars, signInVars } from './edge-signin.ts'
+import { type Identity, recoveryVars, signInVars } from './edge-signin.ts'
 import { readAppBrand } from '../identity/brand.ts'
-import { registerClients } from '../identity/register.ts'
+import { brokeredSettings, registerClients } from '../identity/register.ts'
 import { ASSET_CACHE_RULE, seedBlobFiles, writeEdgeAssets as writeSeedAssets } from './edge-blobs.ts'
 import { databaseScript, writeEdgeSsr } from './edge-ssr.ts'
 import { realmDocumentsOf, subdomainRealmsOf } from './edge-templates.ts'
@@ -45,7 +45,6 @@ import { writeEdgeReader } from './edge-reader.ts'
 import { adminQueries, writeEdgeAdmin } from './edge-admin.ts'
 import { type Functions, renderFunctions } from './edge-functions.ts'
 import { renderEffects } from './edge-effects.ts'
-import { appManifest, conversionsFlag, NO_CONVERSIONS } from './edge-conversions.ts'
 import { eventsPlan, eventsRelease } from './edge-events.ts'
 import { clusterEntry, entrySpecifier } from './edge-entry.ts'
 import { dispatcherName, writeEdgeDispatcher } from './edge-dispatcher.ts'
@@ -60,7 +59,7 @@ function fail(msg: string): never {
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const args = Deno.args.slice()
-const usage = 'usage: edge.ts <appDir> --omnishell <dir> --mecha <dir> --ice-servers <json> [--out <dir>] [--name <worker-name>] [--domain <host>] [--derived <file> | --from <dir>] [--assets-from <previous-public-dir>] [--ssr-origin <https-origin>] [--ssr-database existing|separate] [--clock ticker|disabled] [--conversions on|off] [--no-register]'
+const usage = 'usage: edge.ts <appDir> --omnishell <dir> --mecha <dir> --ice-servers <json> --deployment <name> [--out <dir>] [--name <worker-name>] [--domain <host>] [--derived <file> | --from <dir>] [--assets-from <previous-public-dir>] [--ssr-origin <https-origin>] [--ssr-database existing|separate] [--clock ticker|disabled] [--no-register]'
 const app = path.resolve(args.shift() ?? fail(usage))
 const flags: Record<string, string> = {}
 let noRegister = false
@@ -73,27 +72,47 @@ while (args.length) {
   flags[flag] = args.shift() ?? fail(`${flag} takes a value`)
 }
 for (const flag of Object.keys(flags)) {
-  if (!['--omnishell', '--mecha', '--ice-servers', '--out', '--name', '--domain', '--derived', '--from', '--assets-from', '--ssr-origin', '--ssr-database', '--clock', '--conversions'].includes(flag)) fail(`unknown flag ${flag}`)
+  if (!['--omnishell', '--mecha', '--ice-servers', '--out', '--name', '--domain', '--derived', '--from', '--assets-from', '--ssr-origin', '--ssr-database', '--clock', '--deployment'].includes(flag)) fail(`unknown flag ${flag}`)
 }
 const clock = flags['--clock'] ?? 'ticker'
 if (clock !== 'ticker' && clock !== 'disabled') fail('--clock must be ticker or disabled')
-// Whether this deployment reports the program's conversions (edge-conversions.ts).
-const conversions = conversionsFlag(flags['--conversions'])
 const databaseMode = flags['--ssr-database'] ?? 'existing'
 if (databaseMode !== 'existing' && databaseMode !== 'separate') fail('--ssr-database must be existing or separate')
 if (flags['--ssr-database'] && !flags['--ssr-origin']) fail('--ssr-database requires --ssr-origin')
 const omnishell = path.resolve(flags['--omnishell'] ?? fail('--omnishell names the interpreter root'))
 const mecha = path.resolve(flags['--mecha'] ?? fail('--mecha names the mecha root'))
 let out = path.resolve(flags['--out'] ?? path.join(app, 'dist/cloudflare'))
-const domain = flags['--domain'] ?? ''
-if ('--domain' in flags && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(domain)) fail(`--domain ${JSON.stringify(domain)} is no host name`)
 const WORKER_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/
 const workerNameRefusal = '--name must be lowercase letters, digits and hyphens, at most 63 characters'
 if ('--name' in flags && !WORKER_NAME.test(flags['--name'])) fail(`${workerNameRefusal}, not ${JSON.stringify(flags['--name'])}`)
+// A deployment's domain and SSR origin may reference the release's
+// environment (its config.json section's, pronto's #Expandable), expanded as
+// its runtime expands the rest of the section.
+const { expandString, references } = await import(String(pathToFileURL(path.join(mecha, 'services/airlock/expand.ts')))) as {
+  expandString: (s: string, env: Record<string, string>, at: string) => string
+  references: (s: string) => { name: string }[]
+}
+for (const flag of ['--domain', '--ssr-origin']) if (flag in flags) flags[flag] = expandString(flags[flag], Deno.env.toObject(), flag)
+const domain = flags['--domain'] ?? ''
+if ('--domain' in flags && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(domain)) fail(`--domain ${JSON.stringify(domain)} is no host name`)
 if ('--ssr-origin' in flags) {
   const origin = URL.parse(flags['--ssr-origin'])
   if (origin?.origin !== flags['--ssr-origin'] || origin.protocol !== 'https:') fail('--ssr-origin must be an HTTPS origin without a trailing slash')
 }
+// The deployment released: its section of config.json, which the Workers
+// read by PRONTO_DEPLOYMENT at each run (mecha's services/airlock/config.ts),
+// and its sign-in, which the release registers.
+type Section = { [key: string]: unknown }
+type Config = { deployments: Record<string, Section & { target: string }> }
+type Deployment = { name: string; section: Section; effects: Record<string, { [field: string]: string | boolean } | null> }
+const { deploymentNamed, identityOf, parseConfig } = await import(String(pathToFileURL(path.join(mecha, 'services/airlock/config.ts')))) as {
+  parseConfig: (text: string, at: string) => Config
+  deploymentNamed: (config: Config, name: string | undefined, target?: string) => Deployment
+  identityOf: (deployment: Deployment, env: Record<string, string | undefined>) => Identity | undefined
+}
+const config = parseConfig(await Deno.readTextFile(path.join(app, 'config.json')), path.join(app, 'config.json'))
+const onEdge = Object.entries(config.deployments).filter(([, d]) => d.target === 'cloudflare').map(([n]) => n)
+const deployment = deploymentNamed(config, flags['--deployment'] ?? fail(`--deployment names the deployment released: one of ${onEdge.join(', ')}`), 'cloudflare')
 const previousAssets = flags['--assets-from'] ? path.resolve(flags['--assets-from']) : undefined
 // The target's, from distribution's #IceServers: the release rule names them.
 const iceServers = JSON.parse(flags['--ice-servers'] ?? fail('--ice-servers names the target\'s ICE servers'))
@@ -156,10 +175,6 @@ const raster = await clusterRaster(app)
 if (raster && flags['--ssr-origin']) fail('capabilities.raster is not packaged for SSR releases')
 if (raster && !clustered) fail('capabilities.raster runs in the cluster, which an app with no migration does not have')
 const drains = clustered ? await clusterDrains(path.join(app, '.pronto/cluster.json')) : []
-if (conversions === 'off') {
-  if (!clustered) fail(NO_CONVERSIONS)
-  await appManifest(app, conversions)
-}
 
 // Asked before anything is cleared: a refused release leaves the last one's output standing.
 const seedOut = await new Deno.Command('cue', { args: ['export', '.', '-e', EDGE_CAPABILITIES_CUE, '--out', 'json'], cwd: app, stdout: 'piped', stderr: 'inherit' }).output()
@@ -194,6 +209,9 @@ if (!retainedFrom) {
 await Deno.remove(out, { recursive: true }).catch((e) => { if (!(e instanceof Deno.errors.NotFound)) throw e })
 await Deno.mkdir(path.join(out, 'src'), { recursive: true })
 out = await Deno.realPath(out)
+// The object reads its deployment's section of the config.json it is built
+// with: its providers and broker, and which effects it reaches.
+await Deno.copyFile(path.join(app, 'config.json'), path.join(out, 'src/config.json'))
 if (eventsOf) await Deno.writeTextFile(path.join(out, 'src/events.json'), JSON.stringify(eventsOf))
 // The app's DuckDB query Worker, for its computations and its Admin.
 const { compute, queries } = clustered
@@ -291,9 +309,22 @@ if (admin) await writeEdgeAdmin(publicDir)
 const androidApkKeyHashes = Deno.env.get('ANDROID_APK_KEY_HASHES') ?? await assetlinksApkKeyHashes(publicDir)
 const nativeSchemes = Deno.env.get('NATIVE_SCHEMES') ?? ((shell.native || androidApkKeyHashes !== '') && shell.app ? shell.app : '')
 const authOrigin = domain ? `https://${domain}` : undefined
-const baseAuthVars = signInVars(signIn, (name) => Deno.env.get(name))
+const identity = identityOf(deployment, Deno.env.toObject())
+const baseAuthVars = signInVars(signIn, identity, (name) => Deno.env.get(name))
+// The object expands its section's broker from its own environment, as the
+// auth service does: the release hands it what the broker references.
+const brokerVars = Object.fromEntries(references(String((deployment.section.identity as { broker?: string } | undefined)?.broker ?? ''))
+  .flatMap(({ name }) => { const v = Deno.env.get(name); return v === undefined ? [] : [[name, v]] }))
+// Registration asks each provider's issuer as the auth service will: the
+// broker in the place of those it brokers (register.ts, as k8s's and gcp's).
+async function registered(): Promise<Record<string, string>> {
+  const named = { ...baseAuthVars, OIDC_PROVIDERS: (identity?.providers ?? []).join(',') }
+  const { OIDC_PROVIDERS: _, ...vars } = await registerClients(identity?.broker ? brokeredSettings(named, identity.broker) : named, authOrigin, fetch, await readAppBrand(app, authOrigin ?? null))
+  return vars
+}
 const authVars: Record<string, string> = {
-  ...(noRegister ? baseAuthVars : await registerClients(baseAuthVars, authOrigin, fetch, await readAppBrand(app, authOrigin ?? null))),
+  ...brokerVars,
+  ...(noRegister ? baseAuthVars : await registered()),
   ...recoveryVars((name) => Deno.env.get(name)),
   ...(androidApkKeyHashes ? { ANDROID_APK_KEY_HASHES: androidApkKeyHashes } : {}),
   ...(nativeSchemes ? { NATIVE_SCHEMES: nativeSchemes } : {}),
@@ -302,6 +333,7 @@ const workerVars: Record<string, string> = {
   ...blobVars,
   ...authVars,
   ...(domain ? { ORIGIN: `https://${domain}` } : {}),
+  PRONTO_DEPLOYMENT: deployment.name,
 }
 const blobBindings = blobs ? {
   r2_buckets: [{ binding: 'BLOB_OBJECTS', bucket_name: `${name}-mecha-objects` }],
@@ -398,7 +430,7 @@ const withEffects = await hasEffects(app)
 if (withEffects) {
   // The dispatcher is named after the script that holds the object.
   dispatcherName(flags['--ssr-origin'] ? databaseScript(name, databaseMode) : name)
-  const { effects, declarations } = await renderEffects(name, app, mecha, out, conversions)
+  const { effects, declarations } = await renderEffects(name, app, mecha, out)
   await Deno.writeTextFile(path.join(out, 'src/effects.js'), effects)
   await Deno.writeTextFile(path.join(out, 'src/effect-declarations.js'), declarations)
 }
@@ -487,7 +519,7 @@ if (flags['--ssr-origin']) {
 }
 // Written last: the queue's producer is whichever script holds the object.
 if (withEffects) {
-  const airlock = await writeEdgeDispatcher(out, mecha, app, shell.ai, conversions)
+  const airlock = await writeEdgeDispatcher(out, mecha, app, shell.ai, deployment)
   console.error(`edge: dispatcher ${airlock.queue}`)
 }
 await writePublicManifest(out)

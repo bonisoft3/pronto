@@ -166,9 +166,12 @@ Deno.test("each release target writes its own ICE servers, and a dev or CI stack
     else if (value !== null && typeof value === "object") for (const [k, v] of Object.entries(value)) walk(v, [...at, k]);
   };
   walk(files, []);
+  // The deployment named after its target runs that target's rule.
   assertEquals(named.sort(), [
     ".say.yaml.data.say.release.rulemap.cloudflare.cmds.0.do",
+    ".say.yaml.data.say.release.rulemap.deployment-cloudflare.cmds.0.do",
     "bayt.json.data.files.checks.yaml.say.release.rulemap.cloudflare.cmds.0.do",
+    "bayt.json.data.files.checks.yaml.say.release.rulemap.deployment-cloudflare.cmds.0.do",
   ], "only release@cloudflare's build and the container targets' tree name ICE servers");
   assertStringIncludes(data(".say.yaml").say.release.rulemap.cloudflare.cmds[0].do, ` --ice-servers '[{"urls":"stun:stun.cloudflare.com:3478"}]'`);
   const targets = data("bayt.json").targets;

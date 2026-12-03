@@ -1217,20 +1217,6 @@ import (
 // Level 4: what a machine's invoking state asks of the world outside the
 // cluster, performed by mecha's airlock against one sink and recorded in the
 // ledger (docs/decisions/2026-10-03-external-effects.md).
-// The sink an effect reaches on a release target; null where it names none.
-#SinkAt: {
-	let S = self
-	sink:   _
-	target: string
-	out: [
-		if S.sink.targets != _|_ if S.sink.targets[S.target] != _|_ {S.sink.targets[S.target]},
-		if S.sink.origin != _|_ {{origin: S.sink.origin}},
-		if S.sink.bridge != _|_ {{bridge: S.sink.bridge}},
-		if S.sink.ai != _|_ {{ai: S.sink.ai, tier: S.sink.tier}},
-		null,
-	][0]
-}
-
 #ExternalEffect: {
 	_stepUp?: omnishell.#StepUp
 	// Also the sink's Dapr binding name, so a DNS label.
@@ -1253,20 +1239,13 @@ import (
 	// of FormData parts, {name, value} or {name, filename, type?, bytes | blob}
 	// (bytes as base64, blob a content key), and the airlock encodes them.
 	//
-	// `targets` overrides the sink per release target, as ai.targets does the
-	// models: the entry wins, the rest take the default, and a target left with
-	// neither is refused. docker is the compose stack every app launches and
-	// integrates on, simulators included. Sandbox or live is the app's own
-	// value, or, on cloudflare, each deployment's: `origin: {secret: NAME}`
-	// is read from the dispatcher's secret at each run, as the credential is,
-	// so one release reaches a vendor's sandbox from staging and its live API
-	// from production.
+	// Stated here, the sink is every deployment's; a sink the deployments
+	// tell apart is their layers' (meta.tiers, a deployment's `with`).
 	sink: {
-		origin?: mechaCluster.#Origin | #NamedOrigin
+		origin?: mechaCluster.#Origin
 		bridge?: string
 		ai?:     mechaCluster.#AiModality
 		if ai != _|_ {tier: *"cheap" | mechaCluster.#AiBackendTier}
-		targets?: [("docker" | "cloudflare" | "gcp" | "k8s" | "aws")]: {origin?: mechaCluster.#Origin | #NamedOrigin, bridge?: string}
 		credential?:  #Credential
 		contentType?: "multipart/form-data" | =~"^[a-z]+/[a-z0-9][a-z0-9.+-]*$" & !="application/json" & !~"^multipart/"
 	}
@@ -1456,10 +1435,6 @@ import (
 	scheme?: =~"^[A-Za-z][A-Za-z0-9-]*$"
 	secret:  #SecretName
 }
-
-// Only the edge's airlock reads its environment per call; a daprd endpoint's
-// baseUrl is fixed when the stack starts.
-#NamedOrigin: close({secret: #SecretName})
 
 // An environment variable an effect declares, never one the cluster's own
 // services read, whose compose environments a value of it would reach and a
@@ -2021,6 +1996,9 @@ import (
 // the airlock's host (the effect's precondition): the person's latest choice
 // as the server received it, a grant only under the declared policy version.
 // An erased person has no row, so is no grant.
+// The effects #conversionState declares, one per network.
+#conversionEffects: ["conversion-google-ads", "conversion-meta"]
+
 #conversionState: {
 	let S = self
 	buy: _
@@ -2141,7 +2119,7 @@ import (
 		}
 		effects: {}
 		if S.buy.google.customer != _|_ {
-			effects: "conversion-google-ads": {
+			effects: (#conversionEffects[0]): {
 				input: row & {
 					email:    "NEW.email_google"
 					click:    {raw: "(SELECT jsonb_build_object('kind', a.kind, 'click_id', a.click_id) \((latest & {network: "google"}).out))"}
@@ -2149,7 +2127,7 @@ import (
 					login:    [if S.buy.google.login != _|_ {S.buy.google.login}, null][0]
 					action:   {raw: (caseOf & {pick: {for n, d in C if d.google != _|_ {(n): d.google.action}}}).out}
 				}
-				sink: {origin: "https://datamanager.googleapis.com", idempotent: true, targets: docker: bridge: "ads"}
+				sink: idempotent: true
 				secrets: ["GOOGLE_DATA_MANAGER_KEY"]
 				endowments: ["Crypto", "TextEncoder"]
 				"precondition": precondition
@@ -2157,7 +2135,7 @@ import (
 			}
 		}
 		if S.buy.meta != _|_ {
-			effects: "conversion-meta": {
+			effects: (#conversionEffects[1]): {
 				input: row & {
 					email:   "NEW.email_meta"
 					pixel:   S.buy.meta.pixel
@@ -2173,9 +2151,7 @@ import (
 					page:       {raw: "(SELECT c.page \(consent))"}
 				}
 				sink: {
-					origin:     "https://graph.facebook.com"
 					idempotent: false
-					targets: docker: bridge: "ads"
 					credential: {header: "Authorization", scheme: "Bearer", secret: "META_CAPI_TOKEN"}
 				}
 				reentry:  "repeat"
@@ -2185,6 +2161,16 @@ import (
 			}
 		}
 		bridges: ads: {container: "ads-simulator", port: 8080, simulator: {}}
+		// Each network's API from a deployment that sends, the ads simulator
+		// standing in for both on the dev tier.
+		let origins = {
+			if S.buy.google.customer != _|_ {(#conversionEffects[0]): "https://datamanager.googleapis.com"}
+			if S.buy.meta != _|_ {(#conversionEffects[1]): "https://graph.facebook.com"}
+		}
+		tiers: {
+			dev: effects: {for n, _ in origins {(n): sink: bridge: "ads"}}
+			for t in ["sandbox", "production"] {(t): effects: {for n, o in origins {(n): sink: origin: o}}}
+		}
 	}
 }
 
@@ -2462,7 +2448,12 @@ import (
 	// The conversions' sinks in the local stack (#conversionState's bridge).
 	if A.meta.ads.buy.conversions != _|_ {
 		capabilities: hatches: "ads-simulator": {kind: "container", note: "pronto's ads simulator: Data Manager and the Conversions API for the compose stack"}
+		meta: tiers: (#conversionState & {buy: A.meta.ads.buy, if A.meta.privacy != _|_ {policy: A.meta.privacy.policy.version}}).out.tiers
 	}
+	meta: tiers: (#TierDefaults & {
+		signIn:      len([if A.capabilities.auth != _|_ if A.capabilities.auth.providers != _|_ for p in A.capabilities.auth.providers {p}]) > 0
+		conversions: A.meta.ads.buy.conversions != _|_
+	}).out
 
 	capabilities: {
 		admin?: #Admin
@@ -2852,6 +2843,13 @@ import (
 		edgeClock?: "ticker" | "disabled"
 		cloudflare: workersPaid: *false | bool
 		targets: *["docker"] | [...#Target]
+		// The deployments released beside the dev one, each a DNS label naming a
+		// target of `targets`; a target none releases to has its production
+		// deployment, named after it (#Deployments).
+		deployments?: [string]: #Deployment
+		// What each tier's deployments run apart from the program's
+		// configuration, over pronto's policies (#TierDefaults).
+		tiers?: [#DeploymentTier]: #DeploymentLayer
 		// Targets where something outside the cluster pokes the ticker. The
 		// compose clock is emitted by cluster.cue and the edge's Cron Trigger
 		// by the cloudflare release, so neither needs a declaration; a cloud
@@ -3768,7 +3766,7 @@ import (
 			"effect \(n) is a read and declares \(w): a GET is safe (RFC 9110 §9.2.1), so nothing claims it, and it has no handler and sends no body"
 		}],
 		[for n, x in _reads
-		for b in list.Concat([[if x.sink.bridge != _|_ {x.sink.bridge}], [if x.sink.targets != _|_ for _, at in x.sink.targets if at.bridge != _|_ {at.bridge}]])
+		for b, _ in {for _, r in _deployments._resolved let at = r.effects[n].at if at != null if at.bridge != _|_ {(at.bridge): true}}
 		if _declaredBridges[b] != _|_ if _declaredBridges[b].action != _|_ {
 			"effect \(n) is a GET on bridge \(b), whose Activepieces action answers only what is posted to it"
 		}],
@@ -3970,41 +3968,18 @@ import (
 		[for n, b in _declaredBridges if A.capabilities.hatches[b.container] != _|_ if A.capabilities.hatches[b.container].activepieces != _|_ if b.action != _|_ if A.capabilities.hatches[b.container].activepieces.actions[b.action] == _|_ {
 			"bridge \(n) needs an opted-in action"
 		}],
-		[for n, x in _effects
-		let reached = list.Concat([[if x.sink.bridge != _|_ {x.sink.bridge}], [if x.sink.targets != _|_ for _, at in x.sink.targets if at.bridge != _|_ {at.bridge}]])
-		for b in reached if _declaredBridges[b] == _|_ {
-			"effect \(n) reaches undeclared bridge: \(b)"
-		}],
-		// The airlock settles a bridge not deployed by the effect's own bridge
-		// (effects.json); one reached only through k8s's entry would be dialed
-		// there and never answer.
-		[for n, x in _effects if x.sink.targets != _|_ if x.sink.targets.k8s != _|_ if x.sink.targets.k8s.bridge != _|_
-		let b = x.sink.targets.k8s.bridge
-		if _declaredBridges[b] != _|_ if !list.Contains(_declaredBridges[b].targets, "k8s") if [if x.sink.bridge != _|_ {x.sink.bridge}, ""][0] != b {
-			"effect \(n) reaches bridge \(b) on k8s, which \(b) does not name in its targets"
+		[for n, x in _effects if x.sink.bridge != _|_ if _declaredBridges[x.sink.bridge] == _|_ {
+			"effect \(n) reaches undeclared bridge: \(x.sink.bridge)"
 		}],
 		[for n, x in _effects
 		let defaults = len([if x.sink.origin != _|_ {1}]) + len([if x.sink.bridge != _|_ {1}]) + len([if x.sink.ai != _|_ {1}])
 		if defaults > 1 {
-			"effect \(n) names more than one of origin, bridge and ai as its default sink"
-		}],
-		[for n, x in _effects if x.sink.targets != _|_ for t, at in x.sink.targets
-		if len([if at.origin != _|_ {1}])+len([if at.bridge != _|_ {1}]) != 1 {
-			"effect \(n) names one of origin and bridge for target \(t)"
+			"effect \(n) names more than one of origin, bridge and ai as its sink"
 		}],
 		[for n, x in _effects if x.sink.origin == _|_ if x.sink.bridge != _|_ || x.sink.ai != _|_ if x.sink.credential != _|_ || x.sink.contentType != _|_ {
 			"effect \(n) declares a credential or content type for a sink that is no origin"
 		}],
-		[for n, x in _effects for t in list.Concat([["docker"], [for t in A.meta.targets if t != "docker" && t != "pages" {t}]])
-		if (#SinkAt & {sink: x.sink, target: t}).out == null {
-			"effect \(n) names no sink for target \(t)"
-		}],
-		[for n, x in _effects for t in list.Concat([["docker"], [for t in A.meta.targets if t != "docker" && t != "pages" && t != "cloudflare" {t}]])
-		let at = (#SinkAt & {sink: x.sink, target: t}).out
-		if at != null if at.origin != _|_ if at.origin.secret != _|_ {
-			"effect \(n) names its origin by the secret \(at.origin.secret), which only cloudflare reads: give target \(t) an origin or a bridge"
-		}],
-		[for b, _ in _declaredBridges if len(list.Concat([[for _, x in _effects if x.sink.bridge != _|_ if x.sink.bridge == b {x}], [for _, x in _effects if x.sink.targets != _|_ for _, at in x.sink.targets if at.bridge != _|_ if at.bridge == b {x}]])) == 0 {
+		[for b, _ in _declaredBridges if _deployments._layerBridges[b] == _|_ if len([for _, x in _effects if x.sink.bridge != _|_ if x.sink.bridge == b {x}]) == 0 {
 			"bridge \(b) is reached by no effect"
 		}],
 		// Past a bridge nothing is the platform's to promise, and a bridge
@@ -4018,6 +3993,18 @@ import (
 		}],
 	])
 	_bridgeRefusal: [if len(_bridgeViolations) == 0 {true}, _bridgeViolations[0]][0] & true
+
+	_deployments: #Deployments & {
+		meta:        A.meta
+		effects:     _effects
+		bridges:     _declaredBridges
+		providers:   [if A.capabilities.auth != _|_ if A.capabilities.auth.providers != _|_ for p in A.capabilities.auth.providers {p}]
+		ai:          A.capabilities.ai != _|_
+		aiTiers: {if A.capabilities.ai != _|_ for m in ["text", "image"] if A.capabilities.ai[m] != _|_ {(m): A.capabilities.ai[m]}}
+		conversions: A.meta.ads.buy.conversions != _|_
+		conversionEffects: [for n in #conversionEffects if _effects[n] != _|_ {n}]
+	}
+	_deploymentsRefusal: [if len(_deployments.violations) == 0 {true}, _deployments.violations[0]][0] & true
 
 	_aiViolations: list.Concat([
 		[for n, x in _effects if x.sink.ai != _|_ if A.capabilities.ai == _|_ {
