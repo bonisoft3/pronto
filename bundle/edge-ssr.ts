@@ -24,6 +24,9 @@ export async function writeEdgeSsr(out: string, omnishell: string, mecha: string
   let admin
   try { admin = JSON.parse(await Deno.readTextFile(path.join(out, 'src/admin.json'))) }
   catch (error) { if (!(error instanceof Deno.errors.NotFound)) throw error }
+  let recovery
+  try { recovery = JSON.parse(await Deno.readTextFile(path.join(out, 'src/recovery.json'))) }
+  catch (error) { if (!(error instanceof Deno.errors.NotFound)) throw error }
   let compute
   try { compute = JSON.parse(await Deno.readTextFile(path.join(out, 'src/compute.json'))) }
   catch (error) { if (!(error instanceof Deno.errors.NotFound)) throw error }
@@ -91,6 +94,7 @@ class SnapshotReader extends RpcTarget {
 }
 const Base = edgeObject({
   ${admin ? `admin: ${JSON.stringify(admin)},` : ''}
+  ${recovery ? `recovery: ${JSON.stringify(recovery)},` : ''}
   clock: ${JSON.stringify(clock)},
   assets: { pgliteWasm, initdbWasm, pgliteData, icu },
   tables: ${JSON.stringify(cfg.tables)},

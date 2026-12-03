@@ -2480,6 +2480,10 @@ import (
 			service:  string
 			mode:     *"passkey" | string
 			stepUp?: external: omnishell.#StepUp
+			recovery?: {
+				delay: =~"^[1-9][0-9]*(s|m|h|d)$" | *"24h"
+				codes: *true | bool
+			}
 			self?:    {route: string, name?: {table: string, column: string}}
 			// The providers a person may sign in through besides a passkey,
 			// each one the terminal offers (#emit): a way in at the gate and

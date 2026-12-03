@@ -14,7 +14,7 @@ export const entrySpecifier = (out: string, p: string): string => {
   return rel.startsWith('.') ? rel : `./${rel}`
 }
 
-export function clusterEntry({ out, name, mecha, omnishell, app, blobs, eventsCode, admin, compute, reader, hatches, containerHatches = [], raster, clock, shell, drains, realmDocuments, subdomainArgs, iceServers, machines, functions, effects }: {
+export function clusterEntry({ out, name, mecha, omnishell, app, blobs, eventsCode, admin, recovery, compute, reader, hatches, containerHatches = [], raster, clock, shell, drains, realmDocuments, subdomainArgs, iceServers, machines, functions, effects }: {
   out: string
   name: string
   mecha: string
@@ -23,6 +23,7 @@ export function clusterEntry({ out, name, mecha, omnishell, app, blobs, eventsCo
   blobs: boolean
   eventsCode: { imports: string; route: string }
   admin?: { emails: string[]; membership: {table: string; group: string; user: string} }
+  recovery?: { delaySeconds: number }
   compute?: { paged?: unknown[]; services: { service: string }[]; definitions: unknown }
   reader?: { script_name: string }
   hatches: EdgeHatchSpec[]
@@ -59,6 +60,7 @@ import icu from '../pglite/icu-root.tgz'
 export const Cluster = edgeObject({
   clock: ${JSON.stringify(clock)},
   ${admin ? `admin: ${JSON.stringify(admin)},` : ''}
+  ${recovery ? `recovery: ${JSON.stringify(recovery)},` : ''}
   hatches: [${workerHatches.map((h, i) => `{ route: ${JSON.stringify(h.edge.route)}, create: hatch${i} }`).join(',')}],
   assets: { pgliteWasm, initdbWasm, pgliteData, icu },
   tables: ${JSON.stringify(shell.tables)},

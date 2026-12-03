@@ -759,7 +759,15 @@ import (
 							},
 							{name: "WEBAUTHN_RP_ID", value: authRpId},
 							{name: "WEBAUTHN_ORIGIN", value: authOrigin},
+							for k, v in release.auth.env {{name: k, value: v}},
 							for k, v in release.auth.oidc {{name: k, value: v}},
+								for k in release.auth.secrets {{
+									name: k
+									valueFrom: secretKeyRef: {
+										name: "\(release.name)-oidc"
+										key: k
+									}
+								}},
 								for k in release.auth.oidcSecrets {{
 									name: k
 									valueFrom: secretKeyRef: {
@@ -1322,6 +1330,52 @@ import (
 		},
 	]
 
+	let authNotifyRefused = [
+		if release.type == "pronto" if release.auth.env.SECURITY_NOTIFY_URL != _|_ if release.auth.env.SECURITY_NOTIFY_URL != "" if !list.Contains(release.auth.secrets, "SECURITY_NOTIFY_SECRET") {
+			"SECURITY_NOTIFY_SECRET is required when SECURITY_NOTIFY_URL is configured"
+		},
+		if release.type == "pronto" if release.auth.env.SECURITY_NOTIFY_URL != _|_ if release.auth.env.SECURITY_NOTIFY_URL != "" if !strings.HasPrefix(release.auth.env.SECURITY_NOTIFY_URL, "https://") {
+			"SECURITY_NOTIFY_URL must use https://"
+		},
+		if release.type == "pronto" if release.auth.env.SECURITY_NOTIFY_URL != _|_ if release.auth.env.SECURITY_NOTIFY_URL != "" if release.auth.env.SECURITY_NOTIFY_URL =~ "^https://(\\[[^\\]]+\\]|[^/:]+):([0-9]+)(/|$)" if !(release.auth.env.SECURITY_NOTIFY_URL =~ "^https://(\\[[^\\]]+\\]|[^/:]+):443(/|$)") {
+			"SECURITY_NOTIFY_URL must use standard HTTPS port 443 for Kubernetes NetworkPolicy egress"
+		},
+	]
+
+	let authNotifyNetworkPolicyObj = [
+		if release.type == "pronto" && release.networkPolicy.enabled && release.auth.env.SECURITY_NOTIFY_URL != _|_ {
+			if release.auth.env.SECURITY_NOTIFY_URL != "" {
+				apiVersion: "networking.k8s.io/v1"
+				kind:       "NetworkPolicy"
+				metadata: {
+					name:      "\(release.name)-auth-notify-netpol"
+					namespace: release.namespace
+					labels:    appLabels & {"app.kubernetes.io/component": "auth"}
+				}
+				spec: {
+					podSelector: matchLabels: {
+						"app.kubernetes.io/name":      release.name
+						"app.kubernetes.io/component": "auth"
+					}
+					policyTypes: ["Egress"]
+					egress: [{
+						to: [
+							{ipBlock: {
+								cidr: "0.0.0.0/0"
+								except: ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"]
+							}},
+							{ipBlock: {
+								cidr: "::/0"
+								except: ["::1/128", "fc00::/7", "fe80::/10"]
+							}},
+						]
+						ports: [{port: 443, protocol: "TCP"}]
+					}]
+				}
+			}
+		},
+	]
+
 	let databaseNetworkPolicyObj = [
 		if release.networkPolicy.enabled {
 			apiVersion: "networking.k8s.io/v1"
@@ -1436,6 +1490,7 @@ import (
 	// objects collects all generated Kubernetes API definitions in standard order
 	objects: [
 		for list in [
+			[for r in authNotifyRefused {error(r)}],
 			namespaceObj,
 			prontoSecretGeneratorObj,
 			prontoExternalSecretObj,
@@ -1462,6 +1517,7 @@ import (
 			backendTrafficPolicyObj,
 			caddyNetworkPolicyObj,
 			backendsNetworkPolicyObj,
+			authNotifyNetworkPolicyObj,
 			databaseNetworkPolicyObj,
 		]
 		for item in list {item},

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { signInVars } from './edge-signin.ts'
+import { recoveryVars, signInVars } from './edge-signin.ts'
 
 const env = (vars: Record<string, string>) => (name: string) => vars[name]
 
@@ -45,4 +45,14 @@ Deno.test('a deployment OIDC_PROVIDERS narrows declared providers and refuses un
     OIDC_EMAIL_SCOPE: 'openid profile email',
   })
   assert.throws(() => signInVars(signIn, env({ OIDC_PROVIDERS: 'apple' })), /does not declare/)
+})
+
+Deno.test('recoveryVars forwards valid https SECURITY_NOTIFY_URL, omits empty, and refuses insecure URLs', () => {
+  assert.deepEqual(recoveryVars(env({})), {})
+  assert.deepEqual(recoveryVars(env({ SECURITY_NOTIFY_URL: '  ' })), {})
+  assert.deepEqual(recoveryVars(env({ SECURITY_NOTIFY_URL: 'https://notify.example.com/events' })), {
+    SECURITY_NOTIFY_URL: 'https://notify.example.com/events',
+  })
+  assert.throws(() => recoveryVars(env({ SECURITY_NOTIFY_URL: 'http://notify.example.com/events' })), /not an https URL/)
+  assert.throws(() => recoveryVars(env({ SECURITY_NOTIFY_URL: 'not-a-url' })), /not an https URL/)
 })

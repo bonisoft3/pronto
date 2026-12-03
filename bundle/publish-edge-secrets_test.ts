@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { dropImportToken, keptJwtSecrets, operatorCredential, releaseRefusals, selectedRouteKeys, validateJwtMode } from './publish-edge-secrets.ts'
+import { dropImportToken, keptJwtSecrets, operatorCredential, recoverySecrets, releaseRefusals, selectedRouteKeys, validateJwtMode } from './publish-edge-secrets.ts'
 
 Deno.test('kept JWT preflight only lists the auth Worker and sets no secret', async () => {
   for (const config of ['/release/wrangler.jsonc', '/release/database.jsonc']) {
@@ -80,4 +80,42 @@ Deno.test('a publish reads the refusals its build carried, and a build without t
   } finally {
     await Deno.remove(out, { recursive: true })
   }
+})
+
+Deno.test('recoverySecrets forwards recovery secrets, accepts held webhook secret on redeploy, and rejects incomplete webhook config', async () => {
+  const from = (vars: Record<string, string>) => (name: string) => vars[name]
+  assert.deepEqual(
+    await recoverySecrets({
+      notifyUrl: 'https://notify.example.com/hook',
+      env: from({ SECURITY_NOTIFY_URL: 'https://notify.example.com/hook', SECURITY_NOTIFY_SECRET: 's1', RECOVERY_CODE_SECRET: 'c1' }),
+      deployedBefore: false,
+      held: async () => [],
+    }),
+    { SECURITY_NOTIFY_SECRET: 's1', RECOVERY_CODE_SECRET: 'c1' },
+  )
+  assert.deepEqual(
+    await recoverySecrets({
+      notifyUrl: 'https://notify.example.com/hook',
+      env: from({}),
+      deployedBefore: true,
+      held: async () => ['SECURITY_NOTIFY_SECRET'],
+    }),
+    {},
+  )
+  await assert.rejects(
+    () => recoverySecrets({ notifyUrl: 'https://notify.example.com/hook', env: from({}), deployedBefore: false, held: async () => [] }),
+    /SECURITY_NOTIFY_SECRET is required/,
+  )
+  await assert.rejects(
+    () => recoverySecrets({ notifyUrl: 'https://notify.example.com/hook', env: from({}), deployedBefore: true, held: async () => [] }),
+    /SECURITY_NOTIFY_SECRET is required/,
+  )
+  await assert.rejects(
+    () => recoverySecrets({ notifyUrl: 'http://notify.example.com/hook', env: from({ SECURITY_NOTIFY_SECRET: 's1' }), deployedBefore: false, held: async () => [] }),
+    /not an https URL/,
+  )
+  await assert.rejects(
+    () => recoverySecrets({ notifyUrl: undefined, env: from({ SECURITY_NOTIFY_URL: 'https://notify.example.com/hook', SECURITY_NOTIFY_SECRET: 's1' }), deployedBefore: false, held: async () => [] }),
+    /differs from the built bundle/,
+  )
 })

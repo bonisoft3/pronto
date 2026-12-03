@@ -1437,6 +1437,17 @@ _sqlType: {
 // enters admits that move.
 #ReadAttempts: 5
 
+#recoveryDelaySeconds: {
+	delay: =~"^[1-9][0-9]*(s|m|h|d)$"
+	_mult: [
+		if strings.HasSuffix(delay, "d") {86400},
+		if strings.HasSuffix(delay, "h") {3600},
+		if strings.HasSuffix(delay, "m") {60},
+		1,
+	][0]
+	out: strconv.Atoi(strings.TrimRight(delay, "smhd")) * _mult
+}
+
 #stepUpSql: {
 	trusted: *"false" | string
 	policy: omnishell.#StepUp
@@ -4477,6 +4488,12 @@ _pgrollDir: "services/database/pgroll"
 		// emitter; #emit restates them as constraints.
 		capabilities: {
 			if D.code.capabilities.admin != _|_ {admin: (#adminPolicy & {code: D.code}).out}
+			if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.recovery != _|_ {
+				recovery: {
+					delaySeconds: (#recoveryDelaySeconds & {delay: D.code.capabilities.auth.recovery.delay}).out
+					codes:        D.code.capabilities.auth.recovery.codes
+				}
+			}
 			auth: _model._authOn
 			if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.providers != _|_ {
 				signIn: (#signIn & {auth: D.code.capabilities.auth}).out
@@ -6056,6 +6073,12 @@ _pgrollDir: "services/database/pgroll"
 	// these from the code, and a cluster that disagrees conflicts here.
 	cluster: state: (#MachineTimerState & {code: E.code}).out
 	if E.code.capabilities.admin != _|_ {cluster: capabilities: admin: (#adminPolicy & {code: E.code}).out}
+	if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.recovery != _|_ {
+		cluster: capabilities: recovery: {
+			delaySeconds: (#recoveryDelaySeconds & {delay: E.code.capabilities.auth.recovery.delay}).out
+			codes:        E.code.capabilities.auth.recovery.codes
+		}
+	}
 	cluster: capabilities: auth: E._authOn
 	if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.providers != _|_ {
 		cluster: capabilities: signIn: (#signIn & {auth: E.code.capabilities.auth}).out

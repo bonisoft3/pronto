@@ -32,7 +32,7 @@ import { SEED_TYPES } from './edge-blobs.ts'
 import { releaseEvents } from './edge-events.ts'
 import { builtRelease, deployedRelease, holdIceServers, releasedIceServers, settledRelease } from './edge-ice.ts'
 import { migrateKeptDirectory, previousDeployment, rollbackRefusedMigration } from './publish-edge-state.ts'
-import { dropImportToken, keptJwtSecrets, operatorCredential, missingDispatcherSecrets, releaseRefusals, selectedRouteKeys, validateJwtMode } from './publish-edge-secrets.ts'
+import { dropImportToken, keptJwtSecrets, missingDispatcherSecrets, operatorCredential, recoverySecrets, releaseRefusals, selectedRouteKeys, validateJwtMode } from './publish-edge-secrets.ts'
 import { prepareStorage } from './publish-edge-storage.ts'
 import { releaseJwtSecret } from './edge-jwt.ts'
 import { releaseSealKey } from './edge-seal.ts'
@@ -198,11 +198,17 @@ await requireLocalCluster({ config: authConfig, name: authSettings.name, previou
 const jwtSecret = keepJwtSecret
   ? (await keptJwtSecrets(authConfig, runWrangler), undefined)
   : await releaseJwtSecret({ secret: Deno.env.get('JWT_SECRET'), config: authConfig, previous, wrangler: runWrangler, random })
+const recSecrets = await recoverySecrets({
+  notifyUrl: (authSettings.vars as Record<string, string> | undefined)?.SECURITY_NOTIFY_URL,
+  env: (name) => Deno.env.get(name),
+  deployedBefore: previous !== null,
+  held: async () => (JSON.parse(await runWrangler(['secret', 'list', '--config', authConfig, '--format', 'json'])) as { name: string }[]).map((b) => b.name),
+})
 const oidcSecrets: Record<string, string> = {}
 for (const [k, v] of Object.entries(Deno.env.toObject())) {
   if (/^OIDC_[A-Z0-9_]+$/.test(k) && v.trim()) oidcSecrets[k] = v
 }
-const secrets: Record<string, string> = { ...oidcSecrets, ...await hatchEnvironment(out, name => Deno.env.get(name)), ...(jwtSecret ? { JWT_SECRET: jwtSecret } : {}) }
+const secrets: Record<string, string> = { ...oidcSecrets, ...recSecrets, ...await hatchEnvironment(out, name => Deno.env.get(name)), ...(jwtSecret ? { JWT_SECRET: jwtSecret } : {}) }
 const turnId = Deno.env.get('CLOUDFLARE_TURN_KEY_ID')
 const turnToken = Deno.env.get('CLOUDFLARE_TURN_KEY_TOKEN')
 if (Boolean(turnId) !== Boolean(turnToken)) fail('Configure both Cloudflare TURN credentials together')

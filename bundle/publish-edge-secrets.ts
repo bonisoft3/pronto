@@ -84,3 +84,34 @@ export async function releaseRefusals(out: string): Promise<string[]> {
     throw error
   }
 }
+
+/** Collects and validates recovery webhook/code secrets for the auth Worker before deploy. */
+export async function recoverySecrets(opts: {
+  notifyUrl?: string
+  env: (name: string) => string | undefined
+  deployedBefore: boolean
+  held: () => Promise<string[]>
+}): Promise<Record<string, string>> {
+  const bundledUrl = opts.notifyUrl?.trim() ?? ''
+  const envUrl = opts.env('SECURITY_NOTIFY_URL')?.trim() ?? ''
+  if (envUrl && envUrl !== bundledUrl) {
+    throw new Error('SECURITY_NOTIFY_URL differs from the built bundle: rebuild with edge.ts with SECURITY_NOTIFY_URL set')
+  }
+  if (bundledUrl) {
+    const parsed = URL.parse(bundledUrl)
+    if (!parsed || parsed.protocol !== 'https:') {
+      throw new Error(`SECURITY_NOTIFY_URL is ${JSON.stringify(bundledUrl)}, not an https URL`)
+    }
+  }
+  const notifySecret = opts.env('SECURITY_NOTIFY_SECRET')?.trim() ?? ''
+  const codeSecret = opts.env('RECOVERY_CODE_SECRET')?.trim() ?? ''
+  if (bundledUrl && !notifySecret) {
+    if (!opts.deployedBefore || !(await opts.held()).includes('SECURITY_NOTIFY_SECRET')) {
+      throw new Error('SECURITY_NOTIFY_SECRET is required when SECURITY_NOTIFY_URL is configured (set it in the publish environment or on the deployed auth Worker)')
+    }
+  }
+  return {
+    ...(notifySecret ? { SECURITY_NOTIFY_SECRET: notifySecret } : {}),
+    ...(codeSecret ? { RECOVERY_CODE_SECRET: codeSecret } : {}),
+  }
+}

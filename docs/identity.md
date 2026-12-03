@@ -333,27 +333,25 @@ before moving to the next; the sections below carry its contract.
    and native step-up parity. Additional social providers are independent;
    Facebook remains an unresolved operator choice, not a prerequisite.
 
-Email code sign-in and the broker's emailed recovery codes already exist.
-Saved backup codes and unified management of the broker's credentials do not.
+Email code sign-in, saved single-use recovery codes, delayed recovery with
+cancellation, CAEP/RISC security notifications, and `{op: "identity", recovery: {}}`
+already exist. Unified management of the broker's credentials in Kratos remains in Slice 4.
 The initial Admin flow admits a verified email declared by the app, then
 asks the operator to enroll a passkey. The app determines which operations
 require step-up; the operator chooses a credential, not a weaker policy.
 
 ## Recovery and step-up
 
-*Built*: Ways to sign in — passkeys and providers, added and removed while
-signed in — asking to set up recovery, and browser passkey step-up for
-credential management, declared external effects and machine identity requests.
-A fresh verified passkey is required for changes
-once one is enrolled; a recent provider session may enroll the first one.
-The same-account ceremony, single-use proof and enrollment race checks are
+*Built*: Opt-in account recovery (`capabilities.auth.recovery: {delay, codes}`, emitting `AUTH_RECOVERY_DELAY_S` and `AUTH_RECOVERY_CODES`): saved single-use recovery codes (stored under HKDF-SHA256 from `RECOVERY_CODE_SECRET ?? PGRST_JWT_SECRET`) added, rotated, or revoked while signed in; delayed recovery requests with single-use token or session cancellation (requiring a configured webhook notifier `SECURITY_NOTIFY_URL` + dedicated `SECURITY_NOTIFY_SECRET` and at least one independent contactable recipient, delivering CAEP/RISC security notifications synchronously and failing with `503` without starting the timer if delivery fails); `{op: "identity", recovery: {}}` (including modal dialog support when `nav: "none"`); asking to set up recovery; and browser passkey step-up for credential management, declared external effects, and machine identity requests.
+Admin access (`POST /auth/admin`) and Admin enrollment (`POST /auth/admin/enter`) when a passkey already exists require a fresh verified passkey; a first-time allowlisted administrator with no passkey yet may enroll from a recent authorized non-`recovery_code` provider session. Delayed recovery only opens credential-recovery operations (`ways`, passkeys, provider linking, recovery codes) after its waiting period elapses, using either a recent session or the standing initiating session.
+The same-account ceremony, single-use proof, recovery code, delayed recovery,
+and enrollment race checks are
 mecha's [auth contract](https://github.com/bonisoft3/mecha/blob/v0.42.0/services/auth/README.md#ways-in).
 The terminal resumes the refused credential change after confirmation.
 
 *Planned*: broker reauthentication, transaction proofs and native parity;
-saved recovery codes, delayed recovery, credential-change notifications and
-unified broker-method management. The policy and defaults below describe
-that target, not enforcement already enabled on every external effect.
+and unified broker-method management (Slices 4 and 5). The policy and defaults
+below describe that target, not enforcement already enabled on every external effect.
 
 ### Recovery
 
@@ -468,8 +466,9 @@ A browser machine may request proof before its own next step:
 The issuing chart receives `identified` or `refused`, with its optional
 `token` echoed. This coordinates the UI; the server's declared effect policy
 provides authorization. A fresh device proof satisfies the request without
-another ceremony. Recovery configuration and `{op: "identity", recovery: {}}`
-remain planned. Without an external policy, step-up is off for those effects;
+another ceremony. Programs opt in to recovery codes and delayed recovery with
+`capabilities.auth.recovery: {delay: "24h", codes: true}`, and machines can
+prompt recovery setup via `{op: "identity", recovery: {}}`. Without an external policy, step-up is off for those effects;
 the existing recovery reminder still applies.
 
 **Open questions.** Kratos's documentation shows recovery by SMS, while

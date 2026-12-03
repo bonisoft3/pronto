@@ -179,7 +179,7 @@ Deno.test('edge CUE queries preserve mecha reducers, functions, and optional cap
 
   const emptyCaps = await cue(['export', '-', '-e', EDGE_CAPABILITIES_CUE, '--out', 'json'], base)
   assert.equal(emptyCaps.success, true, emptyCaps.stderr)
-  assert.deepEqual(JSON.parse(emptyCaps.stdout), { assets: null, seedBlobs: null, blobs: false, images: null, signIn: {}, admin: null, events: false })
+  assert.deepEqual(JSON.parse(emptyCaps.stdout), { assets: null, seedBlobs: null, blobs: false, images: null, signIn: {}, admin: null, recovery: null, events: false })
   const evented = await cue(['export', '-', '-e', EDGE_CAPABILITIES_CUE, '--out', 'json'], base + 'app: meta: events: {}\napp: capabilities: auth: {required: false, service: "/auth"}\n')
   assert.equal(evented.success, true, evented.stderr)
   assert.equal(JSON.parse(evented.stdout).events, true)

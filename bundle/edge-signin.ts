@@ -40,3 +40,14 @@ export function signInVars(
   }
   return vars
 }
+
+/** Validates and forwards the opt-in security notification webhook URL for edge bundles. */
+export function recoveryVars(env: (name: string) => string | undefined): Record<string, string> {
+  const notifyUrl = env('SECURITY_NOTIFY_URL')?.trim() ?? ''
+  if (!notifyUrl) return {}
+  const parsed = URL.parse(notifyUrl)
+  if (!parsed || parsed.protocol !== 'https:') {
+    throw new Error(`SECURITY_NOTIFY_URL is ${JSON.stringify(notifyUrl)}, not an https URL`)
+  }
+  return { SECURITY_NOTIFY_URL: notifyUrl }
+}

@@ -31,7 +31,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { writeEdgeAssets, type StaticAsset } from './edge-assets.ts'
 import { addressEdgeAssets, edgeRoutingRules, realmSubdomains, prepareAssets } from './edge-addresses.ts'
 import { builtRelease, holdIceServers } from './edge-ice.ts'
-import { signInVars } from './edge-signin.ts'
+import { recoveryVars, signInVars } from './edge-signin.ts'
 import { readAppBrand } from '../identity/brand.ts'
 import { registerClients } from '../identity/register.ts'
 import { ASSET_CACHE_RULE, seedBlobFiles, writeEdgeAssets as writeSeedAssets } from './edge-blobs.ts'
@@ -164,7 +164,7 @@ if (conversions === 'off') {
 // Asked before anything is cleared: a refused release leaves the last one's output standing.
 const seedOut = await new Deno.Command('cue', { args: ['export', '.', '-e', EDGE_CAPABILITIES_CUE, '--out', 'json'], cwd: app, stdout: 'piped', stderr: 'inherit' }).output()
 if (!seedOut.success) fail('cue export of code.capabilities failed')
-const { assets, seedBlobs, blobs, images, signIn, admin, events } = JSON.parse(new TextDecoder().decode(seedOut.stdout)) as { assets: { manifest: string; origin: string } | null; seedBlobs: { dir: string } | null; blobs: boolean; images: { sourceBucket?: string; plan: 'free' | 'paid' } | null; signIn: Record<string, { client?: string; issuer?: string; scope?: string; params?: string; credential?: true }>; admin: {emails: string[]; membership: {table: string; group: string; user: string}} | null; events: boolean }
+const { assets, seedBlobs, blobs, images, signIn, admin, recovery, events } = JSON.parse(new TextDecoder().decode(seedOut.stdout)) as { assets: { manifest: string; origin: string } | null; seedBlobs: { dir: string } | null; blobs: boolean; images: { sourceBucket?: string; plan: 'free' | 'paid' } | null; signIn: Record<string, { client?: string; issuer?: string; scope?: string; params?: string; credential?: true }>; admin: {emails: string[]; membership: {table: string; group: string; user: string}} | null; recovery: { delaySeconds: number; codes?: boolean } | null; events: boolean }
 const routeScreens: Record<string, string> = {}
 for (const { files } of shell.routes ?? []) routeScreens[files.html] = await Deno.readTextFile(path.join(app, files.html))
 const imagePlan = imagePlanRefusal(routeScreens, images)
@@ -291,6 +291,7 @@ const authOrigin = domain ? `https://${domain}` : undefined
 const baseAuthVars = signInVars(signIn, (name) => Deno.env.get(name))
 const authVars: Record<string, string> = {
   ...(noRegister ? baseAuthVars : await registerClients(baseAuthVars, authOrigin, fetch, await readAppBrand(app, authOrigin ?? null))),
+  ...recoveryVars((name) => Deno.env.get(name)),
   ...(androidApkKeyHashes ? { ANDROID_APK_KEY_HASHES: androidApkKeyHashes } : {}),
   ...(nativeSchemes ? { NATIVE_SCHEMES: nativeSchemes } : {}),
 }
@@ -433,9 +434,10 @@ const containers = [
   })),
 ]
 if (admin) await Deno.writeTextFile(path.join(out, 'src/admin.json'), JSON.stringify(admin))
+if (recovery) await Deno.writeTextFile(path.join(out, 'src/recovery.json'), JSON.stringify(recovery))
 const eventsCode = eventsRelease(eventsOf, entrySpecifier(out, path.join(here, 'edge-events.ts')), entrySpecifier(out, path.join(mecha, 'services/lake/event.ts')))
 await Deno.writeTextFile(path.join(out, 'src/index.ts'), clusterEntry({
-  out, name, mecha, omnishell, app, blobs, eventsCode, admin: admin ?? undefined, compute, reader, hatches, containerHatches, raster, clock, shell, drains, realmDocuments, subdomainArgs, iceServers,
+  out, name, mecha, omnishell, app, blobs, eventsCode, admin: admin ?? undefined, recovery: recovery ?? undefined, compute, reader, hatches, containerHatches, raster, clock, shell, drains, realmDocuments, subdomainArgs, iceServers,
   machines: Object.keys(reducers).length > 0, functions: Object.keys(functions).length > 0, effects: withEffects,
 }))
 await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({

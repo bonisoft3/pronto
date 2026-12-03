@@ -219,9 +219,11 @@ import (
 		// What the program must not hold (a provider's client secret), by the
 		// Secret Manager secret that holds it.
 		oidcSecrets: *{} | {[=~"^OIDC_[A-Z0-9_]+$"]: string}
-		// The auth service's own settings compose gives it (mecha's AUTH_*, such as
-		// its statement bound), filled by the release.
-		env: *{} | {[=~"^AUTH_[A-Z0-9_]+$"]: string}
+		// The auth service's own settings compose gives it (mecha's AUTH_* and
+		// SECURITY_NOTIFY_URL), filled by the release.
+		env: *{} | {[=~"^(AUTH_[A-Z0-9_]+|SECURITY_NOTIFY_URL)$"]: string}
+		// Auth recovery secrets stored in Secret Manager, keyed by environment variable name.
+		secrets: *{} | {[=~"^(SECURITY_NOTIFY_SECRET|RECOVERY_CODE_SECRET)$"]: string}
 	}
 
 	// Where this release's resources are: a preview's project when it has one.
@@ -437,7 +439,7 @@ import (
 						// The service refuses to start without its statement bound: compose's
 						// where it gives one, else resilience's client statement, in ms.
 						[if R.auth.env.AUTH_STATEMENT_TIMEOUT_MS == _|_ {{name: "AUTH_STATEMENT_TIMEOUT_MS", value: "\(bounds.statement.client*1000)"}}],
-						[for k, v in R.auth.env {name: k, value: v}], [for k, v in R.auth.oidc {name: k, value: v}], [for k, v in R.auth.oidcSecrets {(secretOf & {env: k, secret: v}).out}]])
+						[for k, v in R.auth.env {name: k, value: v}], [for k, v in R.auth.oidc {name: k, value: v}], [for k, v in R.auth.oidcSecrets {(secretOf & {env: k, secret: v}).out}], [for k, v in R.auth.secrets {(secretOf & {env: k, secret: v}).out}]])
 					startupProbe: {tcpSocket: port: P.auth, periodSeconds: 2, failureThreshold: 60}
 				}, {
 					name:  "electric"
@@ -767,8 +769,16 @@ import (
 				uri:      "https://\(R.runHost)/poke?caller=cloud-scheduler"
 			}
 		}
+		if R.auth.env.SECURITY_NOTIFY_URL != _|_ {
+			if R.auth.env.SECURITY_NOTIFY_URL != "" && R.auth.secrets.SECURITY_NOTIFY_SECRET == _|_ {
+				authNotifySecret: error("GCP.auth.secrets.SECURITY_NOTIFY_SECRET is required when SECURITY_NOTIFY_URL is configured")
+			}
+			if R.auth.env.SECURITY_NOTIFY_URL != "" && !strings.HasPrefix(R.auth.env.SECURITY_NOTIFY_URL, "https://") {
+				authNotifyHttps: error("SECURITY_NOTIFY_URL must use https://")
+			}
+		}
 		let extraDbSecrets = [for _, s in R.names.extraDatabaseSecrets {s}]
-		oidcSecretKeys: list.Concat([[for _, v in R.auth.oidcSecrets {v}], [for _, v in R.airlock.secrets {v}]])
+		oidcSecretKeys: list.Concat([[for _, v in R.auth.oidcSecrets {v}], [for _, v in R.auth.secrets {v}], [for _, v in R.airlock.secrets {v}]])
 		sidecarSecretKeys: list.SortStrings([for s, _ in {
 			for _, c in R.sidecars for _, v in c.secrets if !list.Contains(extraDbSecrets, v) {(v): true}
 		} {s}])

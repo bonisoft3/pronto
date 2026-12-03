@@ -203,6 +203,64 @@ def test_auth_provider_secrets [] {
 		assert ($err.msg | str contains "field not allowed")
 		true
 	})
+	let recovered = (auth-provider-environment ($environment | merge {
+		AUTH_RECOVERY_DELAY_S: "86400"
+		AUTH_RECOVERY_CODES: "false"
+		SECURITY_NOTIFY_URL: "https://notify.example.com/events"
+		SECURITY_NOTIFY_SECRET: "notify-secret-val"
+		RECOVERY_CODE_SECRET: "code-secret-val"
+	}))
+	assert equal $recovered.env {AUTH_RECOVERY_DELAY_S: "86400", AUTH_RECOVERY_CODES: "false", SECURITY_NOTIFY_URL: "https://notify.example.com/events"}
+	assert equal $recovered.secrets ["SECURITY_NOTIFY_SECRET" "RECOVERY_CODE_SECRET"]
+	assert equal $recovered.secretValues.SECURITY_NOTIFY_SECRET "notify-secret-val"
+	assert equal $recovered.secretValues.RECOVERY_CODE_SECRET "code-secret-val"
+	assert ($recovered.oidcSecretDigest != $split.oidcSecretDigest)
+	let rec_data = (mktemp --suffix .json)
+	{App: {auth: ($recovered | reject secretValues)}} | to json | save -f $rec_data
+	let rec_yaml = (render-manifests $app.cue_path "kind" --data $rec_data)
+	rm $rec_data
+	assert not ($rec_yaml | str contains "notify-secret-val")
+	assert not ($rec_yaml | str contains "code-secret-val")
+	let rec_pod = ($rec_yaml | from yaml | where kind == "Deployment" and metadata.name == "sample-auth" | first | get spec.template)
+	assert equal ($rec_pod.spec.containers.0.env | where name == "AUTH_RECOVERY_DELAY_S" | first | get value) "86400"
+	assert equal ($rec_pod.spec.containers.0.env | where name == "SECURITY_NOTIFY_SECRET" | first | get valueFrom.secretKeyRef) {name: "sample-oidc", key: "SECURITY_NOTIFY_SECRET"}
+	let rec_netpol = ($rec_yaml | from yaml | where kind == "NetworkPolicy" and metadata.name == "sample-auth-notify-netpol")
+	assert equal ($rec_netpol | length) 1
+	assert equal $rec_netpol.0.spec.podSelector.matchLabels {"app.kubernetes.io/name": "sample", "app.kubernetes.io/component": "auth"}
+	assert equal $rec_netpol.0.spec.policyTypes ["Egress"]
+	assert equal $rec_netpol.0.spec.egress.0.ports [{port: 443, protocol: "TCP"}]
+	assert ("10.0.0.0/8" in $rec_netpol.0.spec.egress.0.to.0.ipBlock.except)
+	assert ((render-manifests $app.cue_path "kind" | from yaml | where kind == "NetworkPolicy" and metadata.name == "sample-auth-notify-netpol") | is-empty)
+	let missing_notify_secret = (try { auth-provider-environment ($environment | merge { SECURITY_NOTIFY_URL: "https://notify.example.com/events" }); false } catch {|err|
+		assert ($err.msg | str contains "SECURITY_NOTIFY_SECRET")
+		true
+	})
+	assert $missing_notify_secret
+	let http_notify = (try { auth-provider-environment ($environment | merge { SECURITY_NOTIFY_URL: "http://notify.example.com/events", SECURITY_NOTIFY_SECRET: "s" }); false } catch {|err|
+		assert ($err.msg | str contains "https://")
+		true
+	})
+	assert $http_notify
+	let bad_port = (try { auth-provider-environment ($environment | merge { SECURITY_NOTIFY_URL: "https://notify.example.com:8443/events", SECURITY_NOTIFY_SECRET: "s" }); false } catch {|err|
+		assert ($err.msg | str contains "443")
+		true
+	})
+	assert $bad_port
+	let explicit_443 = (auth-provider-environment ($environment | merge { SECURITY_NOTIFY_URL: "https://notify.example.com:443/events", SECURITY_NOTIFY_SECRET: "s" }))
+	assert equal $explicit_443.env.SECURITY_NOTIFY_URL "https://notify.example.com:443/events"
+
+	let missing_data_secret = (mktemp --suffix .json)
+	{App: {auth: {env: {SECURITY_NOTIFY_URL: "https://notify.example.com/events"}}}} | to json | save -f $missing_data_secret
+	let cue_missing_secret = (try { render-manifests $app.cue_path "kind" --data $missing_data_secret; false } catch { true })
+	rm $missing_data_secret
+	assert $cue_missing_secret
+
+	let bad_port_data = (mktemp --suffix .json)
+	{App: {auth: {env: {SECURITY_NOTIFY_URL: "https://notify.example.com:8443/events"}, secrets: ["SECURITY_NOTIFY_SECRET"]}}} | to json | save -f $bad_port_data
+	let cue_bad_port = (try { render-manifests $app.cue_path "kind" --data $bad_port_data; false } catch { true })
+	rm $bad_port_data
+	assert $cue_bad_port
+
 	rm $data
 	assert $refused
 }

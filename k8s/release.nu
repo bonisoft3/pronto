@@ -617,10 +617,33 @@ export def auth-provider-environment [environment: record, providers: list<strin
 		| reduce -f {} {|it, acc| $acc | insert $it.key $it.value })
 	let settings = ($entries | where {|e| not ($e.key ends-with "_CLIENT_SECRET") }
 		| reduce -f {} {|it, acc| $acc | insert $it.key $it.value })
-	{
-		oidc: $settings, oidcSecrets: ($secrets | columns), secretValues: $secrets
-		oidcSecretDigest: (if ($secrets | is-empty) { "" } else { $secrets | sort | to json --raw | hash sha256 })
+	let env_extra = ($merged | transpose key value
+		| where {|e| ($e.key starts-with "AUTH_RECOVERY_") or ($e.key == "SECURITY_NOTIFY_URL" and ($e.value | into string | str trim | is-not-empty)) }
+		| reduce -f {} {|it, acc| $acc | insert $it.key ($it.value | into string | str trim) })
+	let extra_secrets = ($merged | transpose key value
+		| where {|e| $e.key in ["SECURITY_NOTIFY_SECRET" "RECOVERY_CODE_SECRET"] and ($e.value | into string | str trim | is-not-empty) }
+		| reduce -f {} {|it, acc| $acc | insert $it.key ($it.value | into string | str trim) })
+	let notify_url = ($env_extra.SECURITY_NOTIFY_URL? | default "" | str trim)
+	if ($notify_url | is-not-empty) {
+		let parsed = (try { $notify_url | url parse } catch { null })
+		if $parsed == null or $parsed.scheme != "https" or ($parsed.host? | default "" | is-empty) {
+			error make { msg: $"SECURITY_NOTIFY_URL must be a valid https:// URL, got: ($notify_url)" }
+		}
+		let port = ($parsed.port? | default "" | into string)
+		if ($port | is-not-empty) and $port != "443" {
+			error make { msg: $"SECURITY_NOTIFY_URL must use standard HTTPS port 443 for Kubernetes NetworkPolicy egress, got port ($port)" }
+		}
+		if ($extra_secrets.SECURITY_NOTIFY_SECRET? | default "" | is-empty) {
+			error make { msg: "SECURITY_NOTIFY_SECRET is required when SECURITY_NOTIFY_URL is configured" }
+		}
 	}
+	let all_secrets = ($secrets | merge $extra_secrets)
+	{
+		oidc: $settings, oidcSecrets: ($secrets | columns), secretValues: $all_secrets
+		oidcSecretDigest: (if ($all_secrets | is-empty) { "" } else { $all_secrets | sort | to json --raw | hash sha256 })
+	}
+	| merge (if ($env_extra | is-empty) { {} } else { {env: $env_extra} })
+	| merge (if ($extra_secrets | is-empty) { {} } else { {secrets: ($extra_secrets | columns)} })
 }
 
 # The release's own client of each issuer that registers its clients, in

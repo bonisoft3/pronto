@@ -410,7 +410,7 @@ def deploy [app_info: record, preview: string, dry_run: bool, snapshot: bool, fr
 		return {}
 	}
 
-	let gcp_meta = (^cue export --expression '{name: GCP.name, oidc: GCP.auth.oidc, sidecars: {for n, c in GCP.sidecars {(n): [for k, _ in c.env {k}]}}}' --out json $app_info.cue_path | from json)
+	let gcp_meta = (^cue export --expression '{name: GCP.name, oidc: GCP.auth.oidc, authSecrets: [for k, _ in GCP.auth.secrets {k}], sidecars: {for n, c in GCP.sidecars {(n): [for k, _ in c.env {k}]}}}' --out json $app_info.cue_path | from json)
 	let name = ($gcp_meta.name | str trim)
 	# The cluster's migrate step runs where the app has ledger migrations or permissions to reconcile, as in compose.
 	let has_migrate = ("migrate" in $services)
@@ -461,7 +461,12 @@ def deploy [app_info: record, preview: string, dry_run: bool, snapshot: bool, fr
 	let fixed = ($fixed_map | columns)
 	let settings = ($auth_env | transpose key value | where {|e| ($e.key starts-with "OIDC_") and ($e.key not-in $fixed) and not ($e.key ends-with "_CLIENT_SECRET") }
 		| reduce -f {} {|it, acc| $acc | insert $it.key $it.value })
-	let auth_own = ($auth_env | transpose key value | where {|e| $e.key starts-with "AUTH_" } | reduce -f {} {|it, acc| $acc | insert $it.key $it.value })
+	let auth_own = ($auth_env | transpose key value | where {|e| ($e.key starts-with "AUTH_") or ($e.key == "SECURITY_NOTIFY_URL" and ($e.value | into string | is-not-empty)) } | reduce -f {} {|it, acc| $acc | insert $it.key ($it.value | into string) })
+	for key in ["SECURITY_NOTIFY_SECRET" "RECOVERY_CODE_SECRET"] {
+		if (($auth_env | get -o $key | default "" | into string) | is-not-empty) and ($key not-in $gcp_meta.authSecrets) {
+			error make {msg: $"compose sets auth's ($key) but GCP.auth.secrets.($key) is not bound to a Secret Manager secret"}
+		}
+	}
 	let number = if $snapshot { "000000000000" } else { (gc projects describe $plan0.project --format "value(projectNumber)" | str trim) }
 	let data_file = (mktemp -t gcp.XXXXXX.json | str trim)
 	let migrate = if $has_migrate { {migrate: {env: (migrate-env $compose)}} } else { {} }
