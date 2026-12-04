@@ -814,7 +814,11 @@ Deno.test("an outcome that could never be delivered is refused", async () => {
     await refusal(paymentProgram({ machine: machine(`invoke: {src: "charge", onDone: "settled", onError: {target: "failed", actions: [{reject: "no"}]}}`) })),
     "an outcome's actions reject",
   );
-  for (const action of ['charging: exit: reject: "no"', 'settled: entry: reject: "no"']) {
+  assertStringIncludes(
+    await refusal(paymentProgram({ machine: machine(`invoke: {src: "charge", onDone: "settled", onError: {target: "failed", actions: {reject: "no"}}}`) })),
+    "an outcome's actions reject",
+  );
+  for (const action of ['charging: exit: reject: "no"', 'charging: exit: [{raise: {notify: "trace", payload: "left"}}, {reject: "no"}]', 'settled: entry: reject: "no"']) {
     assertStringIncludes(await refusal(paymentProgram() + `\napp: state: mecha: rows: PaymentMachine: states: ${action}`), "an outcome's entry or exit actions reject");
   }
   const files = await emitFiles(paymentProgram({ machine: machine(`invoke: {src: "charge", onDone: {target: "failed", actions: [{assign: {failure: "done"}}]}, onError: {target: "failed", actions: [{assign: {failure: "failed"}}]}}`) }));
@@ -1565,10 +1569,11 @@ app: state: mecha: rows: OtherMachine: {
 }});
 
 // Regression: copying arrow action lists across many invoking states caused exponential CUE 0.18 memory growth.
+// Odd branches use the single-action form: unifying that disjunction with [...] per arrow cost tens of GB on ume-parceiros.
 Deno.test("multi-state invoking machines evaluate reject rules via boolean flags and still refuse outcome rejects", async () => {
   const states = Array.from({ length: 10 }, (_, idx) => ({ state: `step_${idx}`, eff: idx === 0 ? "charge" : `eff-${idx}` }));
   const branchList = Array.from({ length: 19 }, (_, b) =>
-    `{guard: "outcome->'data'->>'branch' = '${b}'", target: "settled", actions: [{raise: {notify: "trace", payload: "b${b}"}}]}`
+    `{guard: "outcome->'data'->>'branch' = '${b}'", target: "settled", actions: ${b % 2 ? `{raise: {notify: "trace", payload: "b${b}"}}` : `[{raise: {notify: "trace", payload: "b${b}"}}]`}}`
   ).concat(`{target: "settled", actions: [{raise: {notify: "trace", payload: "fallback"}}]}`).join(", ");
   const buildProgram = (step0OnError = '"settled"', settledEntry = '[{raise: {notify: "trace", payload: "entered"}}]') => paymentProgram({
     machine: `

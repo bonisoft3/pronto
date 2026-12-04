@@ -3661,7 +3661,7 @@ import (
 			others:  st.on != _|_ || st.after != _|_
 			final:   [if st.type != _|_ {st.type == "final"}, false][0]
 			states:      [for n, _ in m.states {n}]
-			exitRejects: len([if st.exit != _|_ for a in [if (st.exit & [...]) != _|_ {st.exit}, [st.exit]][0] if a.reject != _|_ {true}]) > 0
+			exitRejects: [if st.exit != _|_ {st.exit.reject != _|_ || len([for k, a in st.exit if (k & int) != _|_ if a.reject != _|_ {true}]) > 0}, false][0]
 			fallbacks: [for tr in [st.invoke.onDone, st.invoke.onError] {
 				let choices = [if (tr & string) != _|_ {[{target: tr}]}, if (tr & [...]) != _|_ {tr}, [tr]][0]
 				guarded: choices[len(choices)-1].guard != _|_
@@ -3669,7 +3669,7 @@ import (
 			arrows: [for tr in [st.invoke.onDone, st.invoke.onError]
 			for t in [if (tr & string) != _|_ {[{target: tr}]}, if (tr & [...]) != _|_ {tr}, [tr]][0] {
 				target:       t.target
-				rejects:      len([if t.actions != _|_ for a in [if (t.actions & [...]) != _|_ {t.actions}, [t.actions]][0] if a.reject != _|_ {true}]) > 0
+				rejects:      [if t.actions != _|_ {t.actions.reject != _|_ || len([for k, a in t.actions if (k & int) != _|_ if a.reject != _|_ {true}]) > 0}, false][0]
 				entryRejects: len([if m.states[t.target] != _|_ for a in m.states[t.target]._entryChecked if a.reject != _|_ {true}]) > 0
 			}]
 
