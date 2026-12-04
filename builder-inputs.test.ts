@@ -93,6 +93,25 @@ Deno.test("launch@host names the door it serves and the commands that reach its 
   }
 });
 
+// Regression: `--down` swallowed a failed `process-compose down`, then removed
+// the socket and state file it would need to retry, so a supervisor that
+// refused to stop was reported stopped and left orphaned. A stack that no
+// longer answers is gone and its leftovers go; one that still answers keeps
+// them and fails the command.
+Deno.test("launch@host keeps a live stack's socket and state when it fails to stop it", async () => {
+  const got = await launchDo();
+  if (!got.ok) throw new Error(got.out);
+  const command: string = JSON.parse(got.out);
+  for (const part of [
+    `let down = (do { ^$pc_bin ...$prev_conn down } | complete)`,
+    `if $down.exit_code != 0 and (do { ^$pc_bin ...$prev_conn process list } | complete).exit_code == 0 {`,
+    `its socket and state stay for a retry`,
+  ]) {
+    if (!command.includes(part)) throw new Error(`launch@host lacks ${part}`);
+  }
+  if (command.includes(`try { ^$pc_bin ...$prev_conn down } catch { }`)) throw new Error("launch@host still swallows a failed down");
+});
+
 // Regression: nushell's `into int -r 16` still honors a leading `0b` as a
 // binary radix prefix, so ~1 path in 256 (any sha256 starting with `0b`)
 // either failed `Can't convert to int` or misparsed binary digits.

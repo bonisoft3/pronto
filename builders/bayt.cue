@@ -335,7 +335,10 @@ import (
 		}
 		if $os == "windows" or ($sock | path exists) {
 		  let prev_conn = (if $os == "windows" { ["-p" $prev_port] } else { ["-U" "-u" $sock] })
-		  try { ^$pc_bin ...$prev_conn down } catch { }
+		  let down = (do { ^$pc_bin ...$prev_conn down } | complete)
+		  if $down.exit_code != 0 and (do { ^$pc_bin ...$prev_conn process list } | complete).exit_code == 0 {
+		    error make {msg: $"launch@host: process-compose down exited ($down.exit_code) and the stack still answers at ($prev_conn | str join ' '); its socket and state stay for a retry\n($down.stderr)"}
+		  }
 		  if ($sock | path exists) { rm -f $sock }
 		}
 		if ($prev_work | is-not-empty) {

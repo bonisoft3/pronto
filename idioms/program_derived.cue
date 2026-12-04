@@ -14,6 +14,7 @@ code: surface: screens: {
 		charts: [
 			{table: "tile", field: "state", writes: []},
 		]
+		controls: []
 		files: {handlers: ["shell/handlers/spread.js", "shell/handlers/wanted.js"], adapters: []}
 	}
 	counter: {
@@ -24,6 +25,7 @@ code: surface: screens: {
 			{table: "counter", op: "reduce"},
 		]
 		charts: []
+		controls: []
 		files: {handlers: ["shell/handlers/count.js"], adapters: []}
 	}
 	difficulty: {
@@ -34,6 +36,9 @@ code: surface: screens: {
 			{table: "difficulty", op: "update"},
 		]
 		charts: []
+		controls: [
+			{table: "difficulty", name: "level", type: "hidden", required: false},
+		]
 		files: {handlers: [], adapters: []}
 	}
 	grid: {
@@ -47,6 +52,7 @@ code: surface: screens: {
 			{table: "light", op: "reduce"},
 		]
 		charts: []
+		controls: []
 		files: {handlers: ["shell/handlers/press.js", "shell/handlers/tally.js"], adapters: []}
 	}
 	timer: {
@@ -59,6 +65,7 @@ code: surface: screens: {
 		charts: [
 			{table: "clock", field: "run", writes: []},
 		]
+		controls: []
 		files: {handlers: ["shell/handlers/roll.js", "shell/handlers/tick.js"], adapters: []}
 	}
 	todo: {
@@ -71,6 +78,11 @@ code: surface: screens: {
 			{table: "todo", op: "reduce"},
 		]
 		charts: []
+		controls: [
+			{table: "todo", name: "title", type: "text", required: true, maxlength: 80},
+			{table: "todo", name: "done", type: "hidden", required: false},
+			{table: "todo", name: "created", type: "hidden", required: false},
+		]
 		files: {handlers: ["shell/handlers/remove.js"], adapters: []}
 	}
 }

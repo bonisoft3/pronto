@@ -15,14 +15,14 @@
     {"path":"acceptance.md","sha256":"22930ef6b6084d0cc0dc655aca85eb5398c2e6a8da79e3eef0afa66e156a0f7a","derived":false},
     {"path":".pronto/cel.json","sha256":"c691c839b2b131a7e274f579968816c22c72e57d9fb9863685e84a1817b9825c","derived":true},
     {"path":"program_cel.cue","sha256":"120d01a665d7de75074af6d9b37949a89bb4d0857c1054f6cec61a3269f95db5","derived":true},
-    {"path":"program_derived.cue","sha256":"70f1476b087ab4a829645d769bb21c8d252c08ce53b0eaf35a6d5a7d77e8e307","derived":true},
+    {"path":"program_derived.cue","sha256":"9492573ff688c6f8d0c6f62cb62acadf52e6a8d308d12ee5a772474a22fe7e5a","derived":true},
     {"path":"shell/screens/cascade.css","sha256":"d1805039d79f248538d43c826ca88442dbf2453050100401345a5092e076d5dd","derived":false},
     {"path":"shell/screens/counter.css","sha256":"8d03b57574d7db7120048a394c764c0d62134ee2b08f11715769c97e65683441","derived":false},
     {"path":"shell/screens/difficulty.css","sha256":"da10532fb20cf01709c2a8adf91f41dddd2cf7ed65eaf711b5b6209ccb12f651","derived":false},
     {"path":"shell/screens/grid.css","sha256":"0a0a8faea9e085a84b0e62484b3fc5d456057d622610178d11bd1c2f727ea260","derived":false},
     {"path":"shell/screens/timer.css","sha256":"cc2b8115dbcb569c8a3bbb50ef23a1a52d7bfd4794d862c69362b416ee160a85","derived":false},
     {"path":"shell/screens/todo.css","sha256":"50064d600905b02d451fd45d301cdc5d004165bc6a0d3bd7ef120ddc60a201fa","derived":false},
-    {"path":"shell/design.css","sha256":"3e291f95a4c6cfeb0e9f1bdce2eb1f60353a5b916e696d8924b55b2cbcbdde69","derived":true}
+    {"path":"shell/design.css","sha256":"ff37496096e0cef221aa036f499a1a19e038e5be3299a94c3b39722aef34caa3","derived":true}
   ],
   "cel_ir": [
     {"cel":"this == 'board'"},

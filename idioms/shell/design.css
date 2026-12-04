@@ -320,36 +320,71 @@ body > nav .shell-me [hidden] { display: none; }
 :where(body > nav .shell-chip-label) { font-size: 0.85em; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 :where(body > nav .shell-chip-label:empty) { display: none; }
 :where(body > nav .shell-lock) { flex: none; width: 14px; height: 14px; }
-/* The account's panel is a menu: one row per thing to do. */
+/* The account's popover stays compact: identity rows, security dialog trigger, and sign out. */
 :where(body > nav .shell-account) { gap: 2px; padding: var(--sp-sm, 8px); }
-:where(body > nav .shell-signin-panel :is(.shell-account-page, .shell-rename, .shell-signout, .shell-guest-signout, .shell-delete)) { font: inherit; color: inherit; background: none;
+:where(body > nav .shell-signin-panel :is(.shell-account-page, .shell-rename, .shell-account-security, .shell-signout, .shell-guest-signout)) { font: inherit; color: inherit; background: none;
   border: 0; border-radius: var(--r-md, 8px); cursor: pointer; text-align: start; text-decoration: none;
   display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 2px;
   min-height: 44px; padding: 6px var(--sp-sm, 12px); box-sizing: border-box; font-weight: 600; white-space: normal; }
-:where(body > nav .shell-signin-panel :is(.shell-account-page, .shell-rename, .shell-signout, .shell-guest-signout, .shell-delete):hover) {
+:where(body > nav .shell-signin-panel .shell-account-security) { flex-direction: row; align-items: center; justify-content: space-between; width: 100%; }
+:where(body > nav .shell-signin-panel .shell-account-security[hidden], body > nav .shell-account-badge[hidden]) { display: none; }
+:where(body > nav .shell-account-badge) { width: 8px; height: 8px; border-radius: 50%; background: var(--accent, currentColor); flex: none; }
+:where(body > nav .shell-signin-panel :is(.shell-account-page, .shell-rename, .shell-account-security, .shell-signout, .shell-guest-signout):hover) {
   background: color-mix(in srgb, currentColor 7%, transparent); text-decoration: none; }
 :where(body > nav .shell-signin-panel .shell-signout) { border-block-start: 1px solid var(--shell-rule); border-radius: 0; }
-/* Deleting is quiet until asked, and then says what it will do in the danger colour. */
-:where(body > nav .shell-delete) { font-weight: 400; color: color-mix(in srgb, currentColor 60%, transparent); }
-:where(body > nav .shell-delete[data-confirm]) { font-weight: 600; color: var(--danger, #b91c1c); }
-:where(body > nav .shell-delete:not([data-confirm]) .shell-delete-confirm, body > nav .shell-delete[data-confirm] .shell-delete-ask) { display: none; }
-/* The ways to sign in: a quiet list under its heading, Set up recovery above it when asked. */
-:where(body > nav .shell-ways) { display: flex; flex-direction: column; gap: 4px; padding: var(--sp-sm, 8px) var(--sp-sm, 12px);
-  border-block-start: 1px solid var(--shell-rule); }
-:where(body > nav .shell-ways-title) { margin: 0; font-size: 0.85em; font-weight: 600; opacity: 0.7; }
-:where(body > nav .shell-recovery) { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: var(--sp-sm, 10px);
+/* Account & security / recovery modal dialog. */
+:where(dialog.shell-account-dialog) { box-sizing: border-box; width: min(28rem, calc(100vw - 2 * var(--sp-md, 16px)));
+  max-width: calc(100vw - 2 * var(--sp-md, 16px)); max-height: min(85svh, 42rem); overflow: auto;
+  padding: var(--sp-lg, 24px); margin: auto; border: 1px solid var(--shell-rule); border-radius: var(--r-lg, 16px);
+  background: var(--shell-panel-bg, var(--shell-bg, var(--surface))); color: var(--shell-fg, var(--primary));
+  box-shadow: 0 16px 40px color-mix(in srgb, var(--shell-fg) 18%, transparent); font: inherit; }
+:where(dialog.shell-account-dialog::backdrop) { background: color-mix(in srgb, var(--shell-fg, #000) 45%, transparent); }
+:where(dialog.shell-account-dialog .shell-dialog-head) { display: flex; align-items: center; justify-content: space-between;
+  gap: var(--sp-sm, 8px); margin-block-end: var(--sp-md, 16px); }
+:where(dialog.shell-account-dialog .shell-dialog-title) { margin: 0; font-size: 1.125rem; font-weight: 700; }
+:where(dialog.shell-account-dialog .shell-signin-close) { font: inherit; color: inherit; background: none;
+  border: 1px solid var(--shell-rule); border-radius: 999px; cursor: pointer; min-height: 36px; padding: 4px 12px; }
+:where(dialog.shell-account-dialog .shell-signin-close:hover) { background: color-mix(in srgb, currentColor 7%, transparent); }
+/* Ways to sign in, recovery, and isolated danger zone. */
+:where(:is(body > nav, dialog.shell-account-dialog) .shell-ways) { display: flex; flex-direction: column; gap: var(--sp-sm, 8px); }
+:where(body > nav .shell-ways) { padding: var(--sp-sm, 8px) var(--sp-sm, 12px); border-block-start: 1px solid var(--shell-rule); }
+:where(:is(body > nav, dialog.shell-account-dialog) .shell-ways-title) { margin: 0; font-size: 0.85em; font-weight: 600; opacity: 0.7; }
+:where(:is(body > nav, dialog.shell-account-dialog) .shell-recovery) { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: var(--sp-sm, 10px);
   border-radius: var(--r-md, 8px); background: color-mix(in srgb, var(--accent, currentColor) 10%, transparent); }
-:where(body > nav :is(.shell-ways, .shell-recovery, .shell-way-add, .shell-ways-note)[hidden]) { display: none; }
-:where(body > nav .shell-way-list) { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-:where(body > nav .shell-way) { display: flex; align-items: center; gap: 8px; min-height: 36px; }
-:where(body > nav .shell-way-name) { font-weight: 600; }
-:where(body > nav .shell-way-detail) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.7; font-size: 0.9em; }
-:where(body > nav .shell-way-add) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-block-start: 4px; }
-:where(body > nav .shell-way-add-title) { flex-basis: 100%; font-size: 0.85em; opacity: 0.7; }
-:where(body > nav :is(.shell-way-remove, .shell-later, .shell-way-passkey, .shell-way-provider)) { font: inherit; color: inherit; cursor: pointer;
-  min-height: 36px; padding: 4px 12px; border: 1px solid var(--shell-rule); border-radius: 999px; background: none; }
-:where(body > nav :is(.shell-way-remove, .shell-later, .shell-way-passkey, .shell-way-provider):hover) { background: color-mix(in srgb, currentColor 7%, transparent); }
-:where(body > nav .shell-ways-note) { margin: 0; font-size: 0.9em; opacity: 0.8; }
+:where(:is(body > nav, dialog.shell-account-dialog) .shell-way-list) { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+:where(:is(body > nav, dialog.shell-account-dialog) .shell-way) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 36px; }
+:where(:is(body > nav, dialog.shell-account-dialog) .shell-way-name) { font-weight: 600; }
+:where(:is(body > nav, dialog.shell-account-dialog) .shell-way-detail) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.7; font-size: 0.9em; }
+:where(:is(body > nav, dialog.shell-account-dialog) .shell-way-add) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-block-start: 4px; }
+:where(:is(body > nav, dialog.shell-account-dialog) .shell-way-add-title) { flex-basis: 100%; font-size: 0.85em; opacity: 0.7; }
+:where(:is(body > nav, dialog.shell-account-dialog) :is(.shell-way-manage, .shell-way-remove, .shell-way-reauth, .shell-later, .shell-way-passkey, .shell-way-provider, .shell-recovery-start, .shell-recovery-cancel, .shell-recovery-codes-generate, .shell-recovery-codes-revoke, .shell-recovery-codes-copy, .shell-recovery-codes-download)) {
+  font: inherit; color: inherit; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center;
+  min-height: 36px; padding: 4px 12px; border: 1px solid var(--shell-rule); border-radius: 999px; background: none; box-sizing: border-box; }
+:where(:is(body > nav, dialog.shell-account-dialog) :is(.shell-way-manage, .shell-way-remove, .shell-way-reauth, .shell-later, .shell-way-passkey, .shell-way-provider, .shell-recovery-start, .shell-recovery-cancel, .shell-recovery-codes-generate, .shell-recovery-codes-revoke, .shell-recovery-codes-copy, .shell-recovery-codes-download):hover) {
+  background: color-mix(in srgb, currentColor 7%, transparent); text-decoration: none; }
+:where(:is(body > nav, dialog.shell-account-dialog) .shell-ways-note) { margin: 0; font-size: 0.9em; opacity: 0.8; }
+:where(dialog.shell-account-dialog .shell-recovery-codes) { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-sm, 8px);
+  padding-block-start: var(--sp-sm, 8px); border-block-start: 1px solid var(--shell-rule); }
+:where(dialog.shell-account-dialog .shell-recovery-codes-title) { margin: 0; font-size: 0.85em; font-weight: 600; opacity: 0.7; }
+:where(dialog.shell-account-dialog .shell-recovery-codes-status, dialog.shell-account-dialog .shell-recovery-codes-hint) { margin: 0; font-size: 0.9em; }
+:where(dialog.shell-account-dialog .shell-recovery-codes-list) { list-style: none; margin: 0; padding: 0; width: 100%;
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 6px; }
+:where(dialog.shell-account-dialog .shell-recovery-codes-list code) { display: block; padding: 6px 10px; border-radius: var(--r-sm, 6px);
+  background: color-mix(in srgb, currentColor 6%, transparent); font-size: 0.9em; text-align: center; }
+:where(dialog.shell-account-dialog .shell-danger-zone) { margin-block-start: var(--sp-lg, 24px); padding: var(--sp-md, 16px);
+  border: 1px solid color-mix(in srgb, var(--danger, #b91c1c) 35%, transparent); border-radius: var(--r-md, 12px);
+  display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-sm, 8px); }
+:where(dialog.shell-account-dialog .shell-danger-title) { margin: 0; font-size: 0.85em; font-weight: 600; color: var(--danger, #b91c1c); }
+:where(dialog.shell-account-dialog .shell-danger-actions) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-sm, 8px); }
+:where(dialog.shell-account-dialog .shell-delete) { font: inherit; color: var(--danger, #b91c1c); background: none; cursor: pointer;
+  min-height: 40px; padding: 6px 14px; border: 1px solid color-mix(in srgb, var(--danger, #b91c1c) 45%, transparent);
+  border-radius: var(--r-md, 8px); font-weight: 600; }
+:where(dialog.shell-account-dialog .shell-delete[data-confirm]) { background: var(--danger, #b91c1c); color: var(--surface, #fff); border-color: transparent; }
+:where(dialog.shell-account-dialog .shell-delete:not([data-confirm]) .shell-delete-confirm, dialog.shell-account-dialog .shell-delete[data-confirm] .shell-delete-ask) { display: none; }
+:where(dialog.shell-account-dialog .shell-delete:not([data-confirm]) + .shell-delete-cancel, dialog.shell-account-dialog .shell-delete-cancel[hidden]) { display: none; }
+:where(dialog.shell-account-dialog .shell-delete-cancel) { font: inherit; color: inherit; background: none; cursor: pointer;
+  min-height: 40px; padding: 6px 14px; border: 1px solid var(--shell-rule); border-radius: var(--r-md, 8px); }
+:where(:is(body > nav, dialog.shell-account-dialog) [hidden]) { display: none; }
 /* Asking a name in place of the ways in, and renaming in place of the chip. */
 :where(body > nav .shell-name-form) { display: flex; flex-direction: column; gap: var(--sp-sm, 10px); }
 :where(body > nav .shell-name-back) { font: inherit; color: inherit; background: none; border: 0; cursor: pointer;
