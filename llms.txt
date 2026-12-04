@@ -572,6 +572,40 @@ In multiplayer and turn-based games (`truco`, `apexrun`), multi-player coordinat
 + </article>
 ```
 
+
+### 11. Keyboard Navigation in a Grid or List
+Which item the keyboard is on is a column, like every other state: never a `keydown`, `focus` or `preventDefault` listener in `boot.js` or the generated `shell/boot.js`, and never a hatch for it. For a grid or list the container keeps focus (W3C APG's `aria-activedescendant` pattern), as `plugins/omnishell/docs/accessibility.md` ("The tab order is standard W3C APG"), `plugins/omnishell/test/roving.test.ts` (a list) and `plugins/omnishell/test/roving-grid.test.ts` (this grid) show.
+```diff
+- // WRONG: Hand-written key handling in boot.js, or a command column a reduce must clear
+- document.addEventListener("keydown", (e) => { if (e.key === "ArrowRight") moveFocus(+1); });
+- <form id="caret-right" data-entity="game" data-action="update"><input type="hidden" name="caret_go" value="right"></form>
+
++ <!-- RIGHT: the container holds the one tab stop and names the item; each arrow's form writes the target id itself -->
++ <div class="board" data-live="game" data-filter="id=eq.game">
++   <template data-item><div class="wrap"> <!-- an item's root is never searched for regions: wrap the grid -->
++     <div role="grid" tabindex="0" aria-label="{msg.board}" aria-activedescendant="cell-{caret}"
++          data-key='{"ArrowUp":"up-{caret}","ArrowDown":"down-{caret}","ArrowLeft":"left-{caret}","ArrowRight":"right-{caret}"}'
++          data-on-keydown="reveal"
++          data-live="cell" data-order="id.asc" data-reads="cell,game"
++          data-project='{"active":{"eq":["id","{caret}"]}}'>
++       <template data-item>
++         <div id="cell-{id}" class="cell" role="gridcell" aria-selected="{active}" data-on-click="reveal" data-cell="{state}" aria-label="{id}, {state}"></div>
++       </template>
++     </div>
++   </div></template>
++ </div>
++ <!-- One set of forms per cell, rendered hidden; up/down/left/right are seeded neighbour ids (the cell's own id at an edge) -->
++ <div hidden data-live="cell" data-order="id.asc"><template data-item><div>
++   <form role="none" id="right-{id}" data-entity="game" data-action="upsert">
++     <input type="hidden" name="id" data-value="game"><input type="hidden" name="caret" data-value="{right}">
++   </form>
++   <!-- …up-{id}, down-{id}, left-{id} alike -->
++ </div></template></div>
+```
+- `data-key` admits only APG's walking keys (arrows, `Home`, `End`, and those under `Ctrl+`); any other key throws. Enter, Space and letters go to the region's handler through `data-on-keydown`, which receives `event.key` and `event.modified` and acts on the caret's row.
+- Keep the class and data attributes the screen's CSS and tests already select on (`class="cell"`, `data-cell`); the element and its `role` may change to the pattern's own (`gridcell`, `option`).
+- Walk it in the live check the way a person presses keys, one at a time, and include an edge: the arrows must stop there.
+
 ---
 
 ## 8. CLI VERIFICATION, SAYT TDD LOOP & WORKFLOW CHECKSUM
