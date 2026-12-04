@@ -239,6 +239,7 @@ _postgresTool:    "postgres-" + strings.SliceRunes(hex.Encode(sha256.Sum256(_pos
 #ConduitSlot:      impl.#ConduitSlot
 #MachineTimersSql: impl.#MachineTimersSql
 #UnaccentSql:      impl.#UnaccentSql
+#ReachSql:         impl.#ReachSql
 
 // A machine Mecha runs: XState's configuration and the setup beside it.
 #Machine: impl.#Machine

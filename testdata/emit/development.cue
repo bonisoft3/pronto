@@ -25,8 +25,8 @@ developmentAccess: _developmentConfig.access.note & {scope: "private", owner: "p
 releaseUnusedTables: json.Marshal(_releaseConfig.tables) & "[]"
 releaseUnusedHandlers: json.Marshal([for r in _releaseConfig.routes if r.screen == "jogo" {r}][0].files.handlers) & "[]"
 
-// Registration does not eagerly download unused public collections.
-developmentLazy: json.Marshal(_developmentConfig.read) & json.Marshal({goal: "lazy", player: "lazy"})
+// Registration does not eagerly download unused collections, whoever reads them.
+developmentLazy: json.Marshal(_developmentConfig.read) & json.Marshal({app_user: "lazy", goal: "lazy", note: "lazy", player: "lazy"})
 
 // Development read modes stay stable when an existing table gains a binding.
 developmentReadStability: json.Marshal(_developmentApp.#developmentRead) & json.Marshal((#readCase & {reads: [_view]}).app.#developmentRead)

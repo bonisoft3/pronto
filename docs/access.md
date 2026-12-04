@@ -68,10 +68,7 @@ A grant row shares one row, with a user or with a group. `shared.group` names
 a second column of the grant table, holding a group's id as the membership
 list writes it, and a row fills its user or its group, never both and never
 neither: which column it fills is the grantee's type, Drive's `user` or
-`group`. They are two columns because the sync path gives a column one edge:
-the subject's own grants are the grant table by `user`, and a group's are the
-grant table by `group`, reached by whoever reads a membership row for it. Both
-columns are `required: false`.
+`group`. Both columns are `required: false`.
 
 An entity also names the groups every row of it is shared with, which no
 grant row has to say:
@@ -85,10 +82,9 @@ Advance: access: {scope: "private", owner: "requester_id",
 GroupMember: access: {scope: "group", group: "group_id", user: "user_id"}
 ```
 
-A declared group is one shape over the table however many rows it holds; a
-group granted row by row costs what a user's grants cost, one shape for the
-list and one for each row it names. So the declared form is for what a whole
-entity owes a group, and the grant row for what its owner decides afterwards.
+The declared form is for what a whole entity owes a group, and the grant row
+for what its owner decides afterwards. Either way the table syncs as one shape
+([Reach](#reach)).
 
 A declared group is `<value>:<group>`, the value being the row's key, or the
 column `of` names: company `c1` is read by the members of `c1:everyone`, and an
@@ -102,8 +98,8 @@ is refused, as is one entity naming a group twice. The program's one
 wherever the program's people are administered.
 
 A group named by `of` adds a generated column `group_<name>` to the table and
-to each composition under it, which is what one shape is keyed on; a row moved
-to another group takes its compositions along. `of` is a `ref` to a private
+to each composition under it; a row moved to another group takes its
+compositions along. `of` is a `ref` to a private
 or public entity, and the row is written only by someone who reads the row it
 names (its owner, where that entity is unshared), so nobody files a row into a
 group they are no part of; only the owner files it under another afterwards.
@@ -114,8 +110,9 @@ A group over the row's own key is named by the key's text, so that key is a
 Who may take a step that depends on the row's state is not a role: it is a
 [[../GUIDE#Validations|lifecycle guard]] reading `event._origin`. The origin is
 who sent the write; a write a trigger makes, as a handover's grant, has none.
-The `pages` and `cloudflare` targets refuse a shared entity: neither serves
-the keyed shapes it syncs through.
+The `pages`, `deno` and `cloudflare` targets refuse a shared entity: the
+page's cluster and the edge serve its reach, and no test holds it there to
+what the policies show.
 
 `write: "update"` uses column grants as well as an UPDATE policy: a reader
 cannot create or delete rows, or rename a primary key to replace a seeded row.
@@ -138,9 +135,8 @@ an authored migration. Reconciliation does not reverse earlier restrictions.
 
 Every table grants `service` everything. An exempt table gets a row in
 `mecha.rls_exempt` with its reason in words, the short list a reviewer reads.
-A shared entity, its grant table, a child of a shared parent and a table that
-names a group by a column each declare a `mecha.shape_key`, so the sync path
-can deliver a row the floor does not.
+A shared entity and what is under it each state their reach in `mecha.reach`,
+so the sync path can deliver a row the floor does not ([Reach](#reach)).
 `access` is optional at the cluster rungs, and an entity that omits it gets no
 policy, no floor and no `rls_exempt` reason while `002_grants.sql` grants
 `app_user` every table, so every signed-in reader may read and write all its
@@ -312,21 +308,86 @@ no more than one: the emitted SQL refuses one that logs in, is a superuser,
 bypasses row-level security, creates roles or databases, replicates, or owns
 the database.
 
+## Reach
+
+Who reads a shared row is stated once, as rows. A shared entity `t` has a
+table `t_reach(row_id, group_id)`: one edge for its owner, one for each group
+it names, one for each grant, a subject's own id being a group of one,
+`user:<id>`. Triggers keep it as the owner, the columns `of` names and the
+grant table change, and fire for a row written with triggers set aside, as a
+bulk load writes one. The policies' script, which a database that outlives a
+release has applied again at every start, brings the catalog the reach is
+stated in (mecha's `rls/reach.sql`) and writes every row's edges before the
+policy that reads them stands, then keeps on the edge table what they were
+written from. An apply that states the same reach reads no row; one that
+states another, a group dropped or a column renamed, writes them all again
+behind the writes already under way, since an edge left from the release
+before would go on admitting whoever it names. Over 50,000 rows with two
+edges each that took four seconds, the table held against writes meanwhile,
+and an apply that changed nothing a tenth of one. The script is a migration like any other, one
+transaction under the bounds every emitted migration opens with: behind a
+write that does not end it gives up after five seconds, and a statement has
+sixty, which a shared table of several hundred thousand rows would pass. The
+start fails with either, and nothing of the script stays. The tables and the question an earlier release synced a shared row by
+are left where a database has them, so the image before this one serves
+beside it, and after it.
+
+Every tier asks the one question of it. The row policies read it for `SELECT`,
+through the edges' own policy, which shows a subject the edges of the groups
+they are in: asked once a query, where a role function was called once a row.
+The role (`<t>_role`) still judges writes. The sync path mints one shape per
+table, for the entity and for what is under it by the parent's key
+(`mecha.reach_where`, rls.sql):
+
+```sql
+company_id IN (SELECT row_id FROM company_reach
+               WHERE group_id = 'user:<me>'
+                  OR group_id IN (SELECT group_id FROM group_member WHERE user_id = '<me>'))
+```
+
+The predicate is constant per subject, so a shape is not replaced when a
+grant, a membership or an owner changes: Electric moves the rows in and out.
+An entity that stops sharing says so in an authored migration, which deletes
+its row and those of what is under it from `mecha.reach`: the gate reads a
+stated reach before the floor, and the emitted policies do not withdraw one.
+
+`drive-access.integration.test.ts` holds the shape, the policy and the role to
+one another after every step of Drive's scenario, and
+`drive-sync.integration.test.ts` holds what the pinned Electric delivers
+through the client's collection to what the policies show.
+
+The alternatives, and why not:
+
+- **One shape per row and per group, followed by the client.** What stood
+  before: a predicate stayed constant and a shape was shared by everyone it
+  reached, at one long poll per shape, a hundred for an administrator, a
+  table that could not load by pages, and the rule restated in the terminal.
+- **The owner, each group column and the grant table as clauses of one
+  `where`.** Constant per subject too. Electric 1.8.1 loses a row's arrival
+  under a disjunct over a nullable column and does not narrow a subset under
+  a disjunction at the top; one edge table has neither.
+- **A table of (subject, row).** A plain equality, and a row per reader per
+  row: the members of a group times what the group reads.
+- **A view, or an incrementally maintained one.** Electric follows tables. An
+  extension that maintains one is not offered by every managed PostgreSQL.
+- **OPA, Cedar, OpenFGA.** Each decides a request or lists objects; none
+  yields a predicate Electric evaluates.
+
 ## The browser's mirror
 
-`shell.yaml` carries each table's access, and the store's `visible()`
-re-applies it on every local read: a `private` row is the reader's, or granted
+`shell.yaml` carries each table's access. A synced table's rows are those its
+shape admits, so the store does not judge them again; for a table of the tab's
+own, `visible()` re-applies the rule on every read: a `private` row is the reader's, or granted
 through the `via` rows they hold or a group whose membership row they hold, a
 `folder` row is visible exactly when its parent is, `internal` is never
 visible, and a row the session wrote and the cluster has not confirmed is
 always visible. A change to a grant table, the membership list or a parent
-re-renders the regions that depend on it, so an unshare revokes the row from
-an open screen. The mirror is of reading only: a reader's write is run and
+re-renders the regions that depend on it. The mirror is of reading only: a reader's write is run and
 then refused by the cluster
 ([pending](../PENDING.md#access)).
 
-So policies added in raw SQL may widen access only where the mirror already
-allows, and may narrow it freely. `#Access` has no "everyone reads, the owner
+So a policy added in raw SQL widens what a subject reads through the CRUD
+path and nothing they sync, which is the reach; it may narrow freely. `#Access` has no "everyone reads, the owner
 writes" mode, because `public` names no owner and its optional write arm applies to everyone:
 realworld's `011_owner_writes.sql` hand-writes owner-gated arms for `article`
 and `comment` and restates their owners

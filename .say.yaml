@@ -65,6 +65,13 @@ say:
         priority: -1
         cmds:
           - do: "deno test --no-config --allow-read --allow-run=cue,docker rls-installation.integration.test.ts"
+      # A shared row's reach: what the policies show, and what one shape per
+      # table holds of it through the Electric mecha pins.
+      drive-reach:
+        priority: -1
+        cmds:
+          - do: "deno test --no-config --allow-read --allow-run=cue,docker drive-access.integration.test.ts"
+          - do: "deno test --no-config --allow-read --allow-env --allow-net=127.0.0.1 --allow-run=cue,docker drive-sync.integration.test.ts"
       # Server timers in PostgreSQL, delivered as the ticker delivers them, and
       # in a page's own cluster on its real and its held clock.
       machine-timers:

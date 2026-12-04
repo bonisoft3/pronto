@@ -1,6 +1,6 @@
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
 import { emitFiles } from "./effects-fixtures.ts";
-import { driveProgram } from "./drive-access-fixture.ts";
+import { driveEntities, driveProgram } from "./drive-access-fixture.ts";
 
 // Drive's roles and groups as the emitter writes them, on mecha's database.
 // Each request enters as PostgREST enters it.
@@ -25,7 +25,7 @@ const [first, second, third] = [31, 32, 33].map(uuid);
 
 Deno.test({ name: "a grant carries a Drive role, a row names its groups, and only the owner deletes or hands over", sanitizeOps: false, sanitizeResources: false, fn: async () => {
   // A grant is never edited, by a guard the handover's restamping must not wake.
-  const files = await emitFiles(driveProgram() + `
+  const rules = `
 app: state: mecha: rows: GrantRules: {
   entity: "CompanyGrant"
   guards: never: {
@@ -36,7 +36,8 @@ app: state: mecha: rows: GrantRules: {
   }
   on: update: guard: "never"
 }
-`);
+`;
+  const files = await emitFiles(driveProgram() + rules);
   const migrations = Object.entries(files).filter(([name]) => name.startsWith("services/database/migrations/")).sort(([a], [b]) => a < b ? -1 : 1);
   const container = `pronto-drive-${crypto.randomUUID().slice(0, 8)}`;
   const started = await docker(["run", "-d", "--rm", "--name", container, "-e", "POSTGRES_PASSWORD=pw", DATABASE]);
@@ -67,6 +68,28 @@ app: state: mecha: rows: GrantRules: {
     assertStringIncludes(result.err, why);
   };
   const policy = "violates row-level security policy";
+  // The one question the sync path asks of a table: the rows whose reach
+  // names the subject or a group they are in. It must admit the rows the
+  // policies admit, since a shape carries one and a read is judged by the other.
+  // Each table, and the role its rows hold: the rule the edges restate.
+  const TABLES: [string, string][] = [
+    ["company", "company_role(id)"], ["expense_type", "company_role(company_id)"], ["company_grant", "company_role(company_id)"],
+    ["advance", "advance_role(id)"], ["advance_grant", "advance_role(advance_id)"],
+  ];
+  const agrees = async (when: string) => {
+    for (const uid of [owner, requester, approver, finance, employee, admin, outsider]) {
+      for (const [table, role] of TABLES) {
+        const ids = (where: string) => `SELECT coalesce(string_agg(id::text, ',' ORDER BY id), '') FROM ${table}${where};`;
+        const read = await as(uid, "GET", ids(""));
+        assert(read.ok, read.err);
+        const reach = await service(`SELECT mecha.reach_where('public.${table}', '${uid}')`);
+        assertEquals(await service(ids(` WHERE ${reach}`)), read.out, `${when}: the shape and the policy, ${table} as ${uid}`);
+        // The role is asked as the subject and answered as its owner.
+        const held = await service(`SELECT set_config('request.jwt.claims', '{"sub":"${uid}","role":"app_user"}', false) \\gset z_\n${ids(` WHERE ${role} IS NOT NULL`)}`);
+        assertEquals(held, read.out, `${when}: the role and the policy, ${table} as ${uid}`);
+      }
+    }
+  };
   try {
     for (let i = 0; !(await docker(["exec", container, "pg_isready", "-h", "127.0.0.1", "-qU", "postgres"])).ok; i++) {
       if (i > 120) throw new Error("postgres did not start");
@@ -94,6 +117,7 @@ app: state: mecha: rows: GrantRules: {
     await refused(employee, "POST", `INSERT INTO company_grant (id, company_id, user_id, role) VALUES (gen_random_uuid(), '${acme}', '${employee}', 'writer');`, policy);
     await refused(employee, "POST", `INSERT INTO group_member (id, group_id, user_id) VALUES (gen_random_uuid(), '${acme}:admins', '${employee}');`, policy);
 
+    await agrees("a reader");
     // A writer, through admins@acme: changes the company and what is under
     // it, its grants among them, and does not own it.
     await answers(admin, "POST", `INSERT INTO expense_type (id, company_id, label) VALUES ('${hotel}', '${acme}', 'Hotel') RETURNING label;`, "Hotel");
@@ -104,12 +128,14 @@ app: state: mecha: rows: GrantRules: {
     await refused(admin, "DELETE", `DELETE FROM company WHERE id = '${acme}';`, "only the owner deletes a row");
     await answers(admin, "DELETE", `DELETE FROM expense_type WHERE id = '${hotel}' RETURNING label;`, "Hotel");
 
+    await agrees("a writer");
     // What is under a company leaves it by a role that writes there: a reader
     // with a company of their own moves neither a row nor a grant into it.
     await answers(employee, "POST", `INSERT INTO company (id, owner_id, name) VALUES ('${mine}', '${employee}', 'Mine') RETURNING name;`, "Mine");
     await refused(employee, "PATCH", `UPDATE expense_type SET company_id = '${mine}' WHERE id = '${taxi}';`, "moves no row out of it");
     await answers(admin, "PATCH", `UPDATE expense_type SET label = 'Cab' WHERE id = '${taxi}' RETURNING label;`, "Cab");
 
+    await agrees("a move refused");
     // The owner grants a user, and hands the company over and takes it back.
     await answers(owner, "POST", `INSERT INTO company_grant (id, company_id, user_id, role) VALUES (gen_random_uuid(), '${acme}', '${approver}', 'reader') RETURNING role;`, "reader");
     // Whoever hands it over is left its writer, by a grant the cluster
@@ -128,10 +154,12 @@ app: state: mecha: rows: GrantRules: {
     await answers(admin, "PATCH", `UPDATE company SET owner_id = '${owner}' WHERE id = '${acme}' RETURNING owner_id;`, owner);
     assertEquals(await service(grants), `${approver} reader,${admin} writer`);
 
+    await agrees("a handover and back");
     // An outsider reads nothing of the company and writes nothing into it.
     await answers(outsider, "GET", `SELECT (SELECT count(*) FROM company WHERE id = '${acme}') + (SELECT count(*) FROM expense_type) + (SELECT count(*) FROM company_grant);`, "0");
     await refused(outsider, "POST", `INSERT INTO expense_type (id, company_id, label) VALUES (gen_random_uuid(), '${acme}', 'Spy');`, "Key is not present");
 
+    await agrees("an outsider");
     // An advance: its requester's, one user's by a grant, finance's by the
     // group its company column names. Nobody files one into a company they
     // do not read, or under another owner.
@@ -142,6 +170,7 @@ app: state: mecha: rows: GrantRules: {
     await refused(outsider, "POST", advance(uuid(34), outsider, acme, 999), policy);
     await refused(requester, "POST", advance(uuid(34), employee, acme, 999), policy);
     await answers(requester, "POST", `INSERT INTO advance_grant (id, advance_id, user_id, role) VALUES (gen_random_uuid(), '${first}', '${approver}', 'reader') RETURNING group_finance;`, `${acme}:finance`);
+    await agrees("an advance and its grant");
     // A grant holds a role Drive has, and only the owner files the advance
     // under another company's finance.
     await refused(requester, "POST", `INSERT INTO advance_grant (id, advance_id, user_id, role) VALUES (gen_random_uuid(), '${first}', '${employee}', 'editor');`, "violates check constraint");
@@ -160,27 +189,8 @@ app: state: mecha: rows: GrantRules: {
     await refused(requester, "PATCH", `UPDATE advance SET company_id = '${other}' WHERE id = '${first}';`, policy);
     await answers(requester, "PATCH", `UPDATE advance SET amount = 150 WHERE id = '${first}' RETURNING amount;`, "150");
 
-    // The sync path asks reach as the subject, and a group is one shape.
-    const reach = (table: string, column: string, value: string) => `SELECT mecha.shape_reach('public.${table}', '${column}', '${value}');`;
-    await answers(finance, "GET", reach("advance", "group_finance", `${acme}:finance`), "t");
-    await answers(finance, "GET", reach("advance_grant", "group_finance", `${acme}:finance`), "t");
-    await answers(requester, "GET", reach("advance", "group_finance", `${acme}:finance`), "f");
-    await answers(outsider, "GET", reach("advance", "group_finance", `${acme}:finance`), "f");
-    await answers(approver, "GET", reach("advance", "id", first), "t");
-    await answers(employee, "GET", reach("advance", "id", first), "f");
-    await answers(employee, "GET", reach("expense_type", "company_id", acme), "t");
-    await answers(outsider, "GET", reach("expense_type", "company_id", acme), "f");
-    await answers(outsider, "GET", reach("group_member", "user_id", finance), "f");
-    // What the shapes a subject is authorized for deliver is what RLS shows.
-    for (const uid of [requester, employee, approver, finance, owner, outsider]) {
-      const shown = (await as(uid, "GET", "SELECT coalesce(string_agg(id::text, ',' ORDER BY id), '') FROM advance;")).out;
-      const groups = (await as(uid, "GET", `SELECT coalesce(string_agg(quote_literal(group_id), ','), 'NULL') FROM group_member WHERE mecha.shape_reach('public.advance', 'group_finance', group_id);`)).out;
-      const rows = (await as(uid, "GET", `SELECT coalesce(string_agg(quote_literal(advance_id), ','), 'NULL') FROM advance_grant WHERE user_id = '${uid}' AND mecha.shape_reach('public.advance', 'id', advance_id::text);`)).out;
-      const delivered = await service(`SELECT coalesce(string_agg(id::text, ',' ORDER BY id), '') FROM advance
-        WHERE scope_id = ANY (public.subject_scopes('${uid}')) OR group_finance IN (${groups}) OR id::text IN (${rows});`);
-      assertEquals(delivered, shown, `shapes and RLS differ for ${uid}`);
-    }
-
+    await agrees("an advance refiled");
+    await agrees("the shapes");
     // One advance shared with a group by a grant row, as with a user by
     // another: its members hold the row's role while they are members, the
     // grant fills one grantee, and only the owner writes it, since an
@@ -198,17 +208,12 @@ app: state: mecha: rows: GrantRules: {
     await refused(admin, "DELETE", `DELETE FROM advance WHERE id = '${second}';`, "only the owner deletes a row");
     await refused(admin, "POST", group(second, `${acme}:everyone`, "writer"), policy);
     await answers(outsider, "GET", sees, "none");
-    // The group's grants are one shape over the grant table, and each names a row.
-    await answers(admin, "GET", reach("advance_grant", "group_id", approvers), "t");
-    await answers(outsider, "GET", reach("advance_grant", "group_id", approvers), "f");
-    await answers(admin, "GET", reach("advance", "id", second), "t");
-    const granted = (await as(admin, "GET", `SELECT coalesce(string_agg(quote_literal(g.advance_id), ','), 'NULL') FROM advance_grant g JOIN group_member m ON m.group_id = g.group_id WHERE mecha.shape_reach('public.advance_grant', 'group_id', m.group_id) AND mecha.shape_reach('public.advance', 'id', g.advance_id::text);`)).out;
-    assertEquals(await service(`SELECT coalesce(string_agg(id::text, ','), '') FROM advance WHERE id::text IN (${granted});`), second);
+    await agrees("a grant to a group");
+    // Leaving the group a grant names takes the row with it.
     await service(`DELETE FROM group_member WHERE group_id = '${approvers}' AND user_id = '${admin}'`);
     await answers(admin, "GET", sees, "none");
-    await answers(admin, "GET", reach("advance_grant", "group_id", approvers), "f");
-    await answers(admin, "GET", reach("advance", "id", second), "f");
 
+    await agrees("the group's shape");
     // An advance moved to another company takes its grants into that
     // company's group, though the mover edits no grant.
     await service(`INSERT INTO group_member (id, group_id, user_id) VALUES ${member(`${other}:everyone`, requester)}`);
@@ -217,10 +222,35 @@ app: state: mecha: rows: GrantRules: {
     await answers(requester, "PATCH", `UPDATE advance SET company_id = '${acme}' WHERE id = '${first}' RETURNING group_finance;`, `${acme}:finance`);
     await service(`DELETE FROM group_member WHERE group_id = '${other}:everyone' AND user_id = '${requester}'`);
 
+    await agrees("an advance moved");
     // Leaving the group revokes both paths at once.
     await service(`DELETE FROM group_member WHERE group_id = '${acme}:finance' AND user_id = '${finance}'`);
     await answers(finance, "GET", sees, "none");
-    await answers(finance, "GET", reach("advance", "group_finance", `${acme}:finance`), "f");
+    await agrees("a group left");
+    // A truncate fires no row's trigger, and the edges follow it all the same.
+    await service("TRUNCATE advance_grant");
+    await agrees("grants truncated");
+    // A database that outlives a release has its tables, policies, ledger
+    // and publication applied again at every start, over the rows it holds.
+    for (const [name, file] of migrations) if (/\/00[5-8]_/.test(name)) await service(file.text);
+    await agrees("the scripts applied again");
+    // A release that stops naming a group takes its members' reach from the
+    // rows already there: left to the next write of each row, the edge would
+    // go on admitting them through the policy and the shape alike.
+    await answers(employee, "GET", `SELECT count(*) FROM company WHERE id = '${acme}';`, "1");
+    const fewer = await emitFiles(driveProgram(driveEntities.replace(`{group: "everyone", role: "reader"}, `, "")) + rules);
+    for (const [name, file] of Object.entries(fewer).sort(([a], [b]) => a < b ? -1 : 1)) if (/\/migrations\/00[5-8]_/.test(name)) await service(file.text);
+    await answers(employee, "GET", `SELECT count(*) FROM company WHERE id = '${acme}';`, "0");
+    await agrees("a group the program no longer names");
+    // A bulk load sets triggers aside, and its rows are read all the same.
+    await service(`SET session_replication_role = replica; INSERT INTO advance (id, owner_id, company_id, amount) VALUES ('${uuid(34)}', '${requester}', '${acme}', 5);`);
+    await agrees("a row written with triggers set aside");
+    assertEquals(await service(`SELECT count(*) FROM advance_reach WHERE row_id = '${uuid(34)}'`), "2");
+    // No group is a subject's own audience, by a membership or by a grant.
+    const named = await psql(`INSERT INTO group_member (id, group_id, user_id) VALUES ${member(`user:${owner}`, outsider)}`);
+    assertStringIncludes(named.err, "group_member_group_is_no_subject");
+    const granted = await psql(`INSERT INTO advance_grant (id, advance_id, group_id, role) VALUES (gen_random_uuid(), '${second}', 'user:${owner}', 'reader')`);
+    assertStringIncludes(granted.err, "advance_grant_group_is_no_subject");
   } finally {
     await docker(["rm", "-f", container]);
   }

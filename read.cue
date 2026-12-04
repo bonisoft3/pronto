@@ -9,10 +9,7 @@
 // one broad read does not dictate how another screen loads the same table.
 package pronto
 
-import (
-	"list"
-	"strings"
-)
+import "list"
 
 // Every let in this file has a distinct name across sibling comprehensions.
 #App: {
@@ -47,9 +44,10 @@ import (
 		}
 		for _, p in A.state.pipelines if p.fold != _|_ {(A.state.entities[p.from].table): p.from}
 
-		// Visibility walks through parents and grants even when markup names
-		// only a child. Register every edge so ancestor metadata travels too.
-		for _, e in A.state.entities if e.access != _|_ {
+		// A table of the tab's own is judged in the tab, through its parent and
+		// its grants, even when markup names only the child: every edge is
+		// registered so what it is judged by is there.
+		for _, e in A.state.entities if e.access != _|_ if !e.server {
 			if e.access.scope == "folder" {(A.state.entities[e.access.parent].table): e.access.parent}
 			if e.access.scope == "private" if e.access.shared != _|_ {(e.access.shared.via): A._entityByTable[e.access.shared.via]}
 			if e.access.scope == "private" if e.access.groups != _|_ for m, x in A.state.entities if x.access != _|_ if x.access.scope == "group" {(x.table): m}
@@ -92,7 +90,6 @@ import (
 	}}
 	// Electric compares it (types.cue `subset`).
 	_readCompares:   {for n, cols in _readTypes {(n): {for c, t in cols if t.subset {(c): true}}}}
-	_readRestricted: {for n, e in A.state.entities if e.access != _|_ if e.access.scope != "public" {(n): e.access.scope}}
 
 	_readRead: {
 		for _, screen in A.surface.screens for read in screen.reads {
@@ -109,26 +106,12 @@ import (
 		// What the terminal reads whole outside any region.
 		[for pn, p in A.state.pipelines if p.fold != _|_ {entity: p.from, why: "the fold \(pn) projects the reader's own contribution from it"}],
 		[for pn, p in A.state.pipelines if p.fold != _|_ {entity: A._entityByTable[p.fold.pair.table], why: "the fold \(pn) reads the reader's pair from it"}],
-		[for n, e in A.state.entities for vn, _ in e.validations {entity: n, why: "validation \(vn) finds the row a write changes in it"}],
-		// A validation walks forward along a ref field, back along
-		// "<Entity>.<field>", or from the write's origin to the membership
-		// list (validations.ts resolveEdges).
-		[for n, e in A.state.entities for vn, v in e.validations for x in v.via {
-			entity: [if strings.Contains(x, ".") {strings.Split(x, ".")[0]}, for f in e.fields if f.name == x if f.ref != _|_ {A._entityByTable[f.ref]}, if x == "_origin" for m, y in A.state.entities if y.access != _|_ if y.access.scope == "group" {m}][0]
-			why:    "validation \(n).\(vn) walks to it"
-		}],
-		[for n, e in A.state.entities if e.access != _|_ if e.access.scope == "private" if e.access.shared != _|_ {entity: A._entityByTable[e.access.shared.via], why: "\(n)'s visibility is decided by its grants"}],
-		[for n, e in A.state.entities if e.access != _|_ if e.access.scope == "private" if e.access.groups != _|_ for m, x in A.state.entities if x.access != _|_ if x.access.scope == "group" {entity: m, why: "\(n)'s visibility is decided by its groups' members"}],
-		[for n, e in A.state.entities if e.access != _|_ if e.access.scope == "private" if e.access.shared != _|_ if e.access.shared.group != _|_ for m, x in A.state.entities if x.access != _|_ if x.access.scope == "group" {entity: m, why: "\(n)'s grants name groups, read against their members"}],
-		[for n, e in A.state.entities if e.access != _|_ if e.access.scope == "folder" {entity: e.access.parent, why: "\(n)'s visibility is decided by its parent"}],
 		[if A.capabilities.auth != _|_ if A.capabilities.auth.self != _|_ if A.capabilities.auth.self.name != _|_ {
 			entity: A._entityByTable[A.capabilities.auth.self.name.table]
 			why:    "the strip reads the signed-in person's name from it"
 		}],
 		// Offline is the rung that keeps the table on the device.
 		[for n, e in A.state.entities if e.durability == "offline" {entity: n, why: "offline keeps the whole table on the device"}],
-		// A view keeps no row whose visibility it cannot restate.
-		[for n, scope in _readRestricted {entity: n, why: "\(n) is \(scope), and a view cannot restate its visibility"}],
 
 	])
 

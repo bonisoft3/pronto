@@ -377,8 +377,8 @@ a broken release, for a program with:
 
 - an agent presenter, which reads its pinned scripts and files through its own
   seat, past the document's shim;
-- a shared entity, since one user shares with nobody and the client opens a
-  keyed shape per grant, which the page's cluster does not serve;
+- a shared entity, since one user shares with nobody, and no test holds its
+  reach in the page's cluster to what the policies show;
 - a validation, which runs in plv8, and PGlite has none
   ([Jessie in the database](decisions/2026-11-05-database-jessie.md#validations));
 - a [rewrite](rewrites.md), which the container door alone applies yet. The

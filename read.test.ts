@@ -43,15 +43,15 @@ Deno.test("an assembly screen requires its chart and control projections; author
   }
 });
 
-Deno.test("restricted reads cannot opt into the runtime's partial private-lazy support", async () => {
+// A synced row is not judged in the tab, so a table's visibility is no
+// reason to load it whole.
+Deno.test("a restricted table is read by its views, as a public one is", async () => {
   for (const read of ["_view", '#view & {limit: 41, orders: ["n"]}', '#view & {embeds: ["note"]}']) {
-    const policy = '{table: "goal", durability: "live", access: {scope: "private", owner: "player_id"}}';
     for (const authored of [false, true]) {
-      const entity = authored ? policy.slice(0, -1) + ', read: "lazy"}' : policy;
-      const expr = `{let c = (#readCase & {reads: [${read}], goal: ${entity}}), mode: c.app.state.entities.Goal.read, reads: c.app.surface.screens.jogo.reads}`;
+      const entity = `{table: "goal", durability: "live", access: {scope: "private", owner: "player_id"}${authored ? ', read: "lazy"' : ""}}`;
+      const expr = `{let c = (#readCase & {reads: [${read}], goal: ${entity}}), mode: c.app.state.entities.Goal.read}`;
       const result = await new Deno.Command("cue", { args: ["export", "read-case.cue", "app-user.cue", "-e", expr], cwd: dir, stdout: "piped", stderr: "piped" }).output();
-      expect(`private ${read}`, { ok: result.success, out: new TextDecoder().decode(result.success ? result.stdout : result.stderr) }, !authored,
-        authored ? /conflicting values "eager" and "lazy"|conflicting values "lazy" and "eager"/ : /"eager"/);
+      expect(`private ${read}`, { ok: result.success, out: new TextDecoder().decode(result.success ? result.stdout : result.stderr) }, true, /"lazy"/);
     }
   }
 });

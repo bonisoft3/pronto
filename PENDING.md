@@ -237,6 +237,26 @@ judge it before the optimistic row is shown.
 **Groups have not run in a browser or on the edge**
 ([the record](docs/decisions/2026-11-13-drive-roles-and-event-origin.md#unbuilt)).
 
+**Reach is built to the cluster and a stand-in, and stops there**
+([access](docs/access.md#reach)):
+
+- the `cloudflare` target still refuses a shared entity, for want of a test
+  holding the edge's reach to what the policies show;
+- `group_<name>` columns and the triggers that copy them under a row were
+  what a shape was keyed on, and nothing reads them now;
+- the terminal's acquisition views, which loaded a private table's rows
+  without showing them unjudged, have no table left to serve;
+- an entity that stops sharing keeps its `mecha.reach` row until an authored
+  migration deletes it, and nothing refuses a program that forgets to;
+- mecha holds no test of the two Electric defects `mecha.reach_where` is
+  written around, so a bump of Electric is not told if they change;
+- the stand-in starts a table over where a row moves under another parent, a
+  reach is withdrawn or a membership changes, and does not move a row under a
+  parent with a key of several columns;
+- Electric's cost per shape whose predicate reads the edges, and of moving a
+  large group's rows in, is unmeasured. Such a shape is one subject's, where
+  a shape per group was shared by its members.
+
 **A cluster entity may omit `access`**
 ([access](docs/access.md#the-modes)); every app in the tree declares one,
 and requiring it wherever `#Entity.server` is true would keep it so at `cue

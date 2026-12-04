@@ -108,8 +108,10 @@ A subscription retains its demands while active. A named read retains them
 until it settles, even if its screen leaves. Releasing demand releases the
 view, but does not promise immediate eviction of rows cached by Electric.
 
-Entity-wide requirements remain **eager**: `offline` durability, restricted
-visibility, folds, validations, access dependencies and the signed-in strip.
+Entity-wide requirements remain **eager**: `offline` durability, folds and
+the signed-in strip. Who may read a table is none, since a synced row is not
+judged in the terminal ([access](access.md#reach)); nor is a validation,
+which asks the server by key for what the terminal holds in part.
 Keyed writes also require a key Electric can compare to load an unseen row;
 unsupported keys keep their write targets eager. Opaque mutations that need
 the complete table demand it when executed and retain that view for later

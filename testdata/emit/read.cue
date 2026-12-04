@@ -28,17 +28,17 @@ readFold: (#readCase & {
 	reads: [_view]
 	pipelines: tally: {from: "Goal", to: "Player", fold: {projects: "n", watermark: "w", dedupe: ["id"], pair: {table: "player"}}}
 }).out & {mode: "eager", reason: "the fold tally projects the reader's own contribution from it"}
+// A validation asks the server for what the terminal holds in part.
 readValidationEdge: (#readCase & {
 	reads: [_view]
 	more: Card: {table: "card", durability: "live", fields: _readFields}
 	rowMachines: CardRules: {entity: "Card", guards: fair: {src: "shell/handlers/fair.js", via: ["Goal.player_id"], note: ""}, on: insert: guard: "fair"}
-}).out & {mode: "eager", reason: "validation Card.fair walks to it"}
+}).out & _lazy
 readOffline: (#readCase & {reads: [_view], goal: {table: "goal", durability: "offline"}}).out & {
 	mode: "eager", reason: "offline keeps the whole table on the device"
 }
-readPrivate: (#readCase & {reads: [_view], goal: {table: "goal", durability: "live", access: {scope: "private", owner: "player_id"}}}).out & {
-	mode: "eager", reason: "Goal is private, and a view cannot restate its visibility"
-}
+// A table not everyone reads is one shape, and loads as any other does.
+readPrivate: (#readCase & {reads: [_view], goal: {table: "goal", durability: "live", access: {scope: "private", owner: "player_id"}}}).out & _lazy
 // A server-computed list observes changes without retaining dependency rows.
 readUpdateElsewhere: (#readCase & {reads: [_view, {table: "goal", kind: "live", nested: false, lists: [], route: "server", embeds: [], orders: []}], writes: [{table: "goal", op: "update"}]}).out & _lazy
 readUpdateUnviewed: (#readCase & {reads: [_view & {table: "player"}, {table: "goal", kind: "live", nested: false, lists: [], route: "server", embeds: [], orders: []}], writes: [{table: "goal", op: "delete"}]}).out & _lazy
@@ -164,9 +164,9 @@ _visibilityDependencies: (#readCase & {
 		Grant: {table: "grant", durability: "server", fields: _readFields}
 	}
 }).app.#collections
-readUnseenParent: _visibilityDependencies.player & "Player"
-readUnseenAncestor: _visibilityDependencies.owner & "Owner"
-readUnseenGrant: _visibilityDependencies.grant & "Grant"
+// A synced row is not judged in the tab, so what decides its visibility is
+// no table the terminal holds for it.
+readUnseenVisibility: len([for t, _ in _visibilityDependencies if t != "goal" {t}]) & 0
 
 // The session strip reads its name even when no screen reads that entity.
 _authOnly: (#readCase & {reads: []}).app & _appUser & {

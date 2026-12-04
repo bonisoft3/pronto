@@ -206,6 +206,15 @@
       }
     }
   }
+  # A page's live polls as one request (mecha's services/proxy/Caddyfile says
+  # why), under Electric's bounds: it waits as a poll does.
+  handle /electric/v1/live {
+    rewrite * /auth/shape/live
+    reverse_proxy {$PRONTO_UPSTREAM_AUTH:auth:9999} {
+      header_up dapr-app-id auth
+      import bounded-electric
+    }
+  }
   handle /electric/* {
     uri strip_prefix /electric
     # Electric names four parameters the server must own, and a client that

@@ -2,7 +2,7 @@ import { assert, assertRejects, assertStringIncludes } from "jsr:@std/assert@1.0
 import { emitFiles } from "./effects-fixtures.ts";
 import { driveEntities, driveProgram } from "./drive-access-fixture.ts";
 
-Deno.test("a shared entity's policies ask its role, and a group is one shape", async () => {
+Deno.test("a shared entity's policies ask its role, and its reach is one table of edges", async () => {
   const files = await emitFiles(driveProgram());
   const policies = files["services/database/migrations/006_policies.sql"].text;
   const tables = files["services/database/migrations/005_create_tables.sql"].text;
@@ -20,16 +20,21 @@ Deno.test("a shared entity's policies ask its role, and a group is one shape", a
   assertStringIncludes(policies, "CREATE TRIGGER company_handover AFTER UPDATE ON company");
   assertStringIncludes(policies, "DELETE FROM company_grant WHERE company_id = NEW.id AND user_id IN (OLD.owner_id, NEW.owner_id);");
   assertStringIncludes(policies, "INSERT INTO company_grant (id, company_id, user_id, role) VALUES (gen_random_uuid(), NEW.id, OLD.owner_id, 'writer');");
-  // A group named by a column: the column, on the table and under it, and its edge.
+  // A group named by a column: the column, on the table and under it.
   assertStringIncludes(tables, `"group_finance" TEXT GENERATED ALWAYS AS ("company_id"::text || '':finance'') STORED`);
-  assertStringIncludes(policies, "INSERT INTO mecha.shape_key VALUES ('public.advance', 'group_finance', 'public.group_member', 'group_id')");
-  assertStringIncludes(policies, "INSERT INTO mecha.shape_key VALUES ('public.advance_grant', 'group_finance', 'public.group_member', 'group_id')");
-  // A grant row names a user or a group: one column each, one edge each.
+  // A grant row names a user or a group: one column each.
   assertStringIncludes(tables, `CHECK (num_nonnulls("user_id", "group_id") = 1)`);
   assertStringIncludes(policies, "s.advance_id = r.id AND (s.user_id = auth_uid() OR EXISTS (SELECT 1 FROM group_member m WHERE m.group_id = s.group_id AND m.user_id = auth_uid())) AND s.role = 'writer')");
-  assertStringIncludes(policies, "INSERT INTO mecha.shape_key VALUES ('public.advance_grant', 'user_id', 'subject', 'id')");
-  assertStringIncludes(policies, "INSERT INTO mecha.shape_key VALUES ('public.advance_grant', 'group_id', 'public.group_member', 'group_id')");
-  assert(!policies.includes("company_grant', 'group_id'"));
+  // Who a row reaches: its owner, the groups it names and its grants, each an
+  // edge, and the one question a shape asks stated for the row and what is under it.
+  assertStringIncludes(policies, "CREATE TABLE IF NOT EXISTS advance_reach (");
+  assertStringIncludes(policies, "SELECT 'user:' || r.owner_id::text FROM advance r WHERE r.id = rid AND r.owner_id IS NOT NULL");
+  assertStringIncludes(policies, "SELECT r.company_id::text || ':finance' FROM advance r WHERE r.id = rid AND r.company_id IS NOT NULL");
+  assertStringIncludes(policies, "SELECT s.group_id FROM advance_grant s WHERE s.advance_id = rid AND s.group_id IS NOT NULL");
+  assertStringIncludes(policies, "CREATE TRIGGER advance_reach_grant AFTER INSERT OR UPDATE OR DELETE ON advance_grant");
+  assertStringIncludes(policies, "INSERT INTO mecha.reach VALUES ('public.advance', 'id', 'public.advance_reach', 'public.group_member', 'group_id', 'user_id')");
+  assertStringIncludes(policies, "INSERT INTO mecha.reach VALUES ('public.advance_grant', 'advance_id', 'public.advance_reach', 'public.group_member', 'group_id', 'user_id')");
+  assertStringIncludes(policies, "INSERT INTO mecha.reach VALUES ('public.expense_type', 'company_id', 'public.company_reach', 'public.group_member', 'group_id', 'user_id')");
   // A grant holds one of the two roles, and the role's helper is not an RPC.
   assertStringIncludes(tables, `CHECK ("role" IN (''reader'', ''writer''))`);
   assertStringIncludes(policies, "AND s.role = 'reader')");
@@ -111,4 +116,14 @@ app: state: mecha: rows: GrantRules: {
 `);
   const machines = files["services/database/migrations/010_machines.sql"].text;
   assertStringIncludes(machines, "to_jsonb(NEW) - ARRAY['txid', 'scope_id', 'group_finance'] = to_jsonb(OLD) - ARRAY['txid', 'scope_id', 'group_finance']");
+});
+
+// Regression: two groups named by one column wrote it twice into the
+// trigger's column list, which Postgres refuses.
+Deno.test("a column that names several groups is watched once", async () => {
+  const twice = driveEntities.replace(`groups: [{group: "finance", of: "company_id", role: "reader"}]`, `groups: [{group: "finance", of: "company_id", role: "reader"}, {group: "audit", of: "company_id", role: "reader"}]`);
+  assert(twice !== driveEntities);
+  const policies = (await emitFiles(driveProgram(twice)))["services/database/migrations/006_policies.sql"].text;
+  assertStringIncludes(policies, "CREATE TRIGGER advance_reach_row AFTER INSERT OR UPDATE OF owner_id, company_id ON advance");
+  assertStringIncludes(policies, "SELECT r.company_id::text || ':audit' FROM advance r");
 });

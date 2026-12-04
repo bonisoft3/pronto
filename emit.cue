@@ -2004,6 +2004,154 @@ _sqlType: {
 			])
 		}
 
+		// Who a row is shared with, one edge per audience, a subject's own id a
+		// group of one (`user:<id>`): its owner, each group it names, each
+		// grant. The sync path and the row's readers ask one question of it
+		// (docs/access.md, "Reach"), where the owner, the group columns and
+		// the grant table would each be a clause. Kept by triggers as the facts
+		// it restates change, and refilled whole by the migration that states it.
+		_reachFacts: list.Concat([
+			["SELECT 'user:' || r.\(P._owner)::text FROM \(P._t) r WHERE r.\(P._pkOf) = rid AND r.\(P._owner) IS NOT NULL"],
+			[if P._grouped for g in P.e.access.groups {
+				"SELECT r.\([if g.of != _|_ {g.of}, P._pkOf][0])::text || ':\(g.group)' FROM \(P._t) r WHERE r.\(P._pkOf) = rid AND r.\([if g.of != _|_ {g.of}, P._pkOf][0]) IS NOT NULL"
+			}],
+			[if P.e.access.shared != _|_ {
+				"SELECT 'user:' || s.\(P.e.access.shared.user)::text FROM \(P.e.access.shared.via) s WHERE s.\(P.e.access.shared.on) = rid\(P._viaCast) AND s.\(P.e.access.shared.user) IS NOT NULL"
+			}],
+			[if P._granted {
+				"SELECT s.\(P.e.access.shared.group) FROM \(P.e.access.shared.via) s WHERE s.\(P.e.access.shared.on) = rid\(P._viaCast) AND s.\(P.e.access.shared.group) IS NOT NULL"
+			}],
+		])
+		// The columns a row's edges are read from, each once: several groups
+		// may be named by one.
+		_reachColumns: {
+			(P._owner): true
+			if P._grouped for g in P.e.access.groups if g.of != _|_ {(g.of): true}
+		}
+		_reach: [
+			// The catalog a reach is stated in comes with the policies that
+			// state one (mecha's rls/reach.sql says why not with the floor).
+			if P._isShared {strings.TrimSuffix(mecha.#ReachSql, "\n")},
+			if P._isShared {
+				"""
+					CREATE TABLE IF NOT EXISTS \(P._t)_reach (
+					  row_id \(_sqlType[P._pkType]) NOT NULL REFERENCES \(P._t) (\(P._pkOf)) ON DELETE CASCADE,
+					  group_id text NOT NULL,
+					  PRIMARY KEY (row_id, group_id)
+					);
+					CREATE INDEX IF NOT EXISTS \(P._t)_reach_group ON \(P._t)_reach (group_id);
+					ALTER TABLE \(P._t)_reach ENABLE ROW LEVEL SECURITY;
+					CREATE OR REPLACE FUNCTION \(P._t)_reach_mine() RETURNS text[]
+					LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+					  SELECT ARRAY['user:' || auth_uid()::text]\([if len(P._members) == 1 {" || ARRAY(SELECT m.\(P._members[0].access.group)::text FROM \(P._members[0].table) m WHERE m.\(P._members[0].access.user) = auth_uid())"}, ""][0])
+					$$;
+					REVOKE ALL ON FUNCTION \(P._t)_reach_mine() FROM PUBLIC;
+					GRANT EXECUTE ON FUNCTION \(P._t)_reach_mine() TO app_user, service;
+					GRANT SELECT ON \(P._t)_reach TO app_user;
+					\((#policy & {name: "\(P._t)_reach_app_user_select", table: "\(P._t)_reach", rest: "FOR SELECT TO app_user USING (group_id = ANY ((SELECT \(P._t)_reach_mine())::text[]))"}).out)
+					\((#policy & {name: "\(P._t)_reach_service_all", table: "\(P._t)_reach", rest: "FOR ALL TO service USING (true) WITH CHECK (true)"}).out)
+					INSERT INTO mecha.rls_exempt VALUES ('public.\(P._t)_reach', 'who a row of \(P._t) is shared with: read by the sync path and its policies, written by triggers alone') ON CONFLICT DO NOTHING;
+					CREATE OR REPLACE FUNCTION \(P._t)_reach_refresh(rid \(_sqlType[P._pkType])) RETURNS void
+					LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+					  -- One refresh of a row at a time: two that each withdrew a grant
+					  -- would each read the other's as standing, and keep its edge.
+					  -- The lock a write of the row's own columns takes, and no stronger:
+					  -- a grant's foreign key holds the row's key shared meanwhile.
+					  SELECT 1 FROM \(P._t) r WHERE r.\(P._pkOf) = rid FOR NO KEY UPDATE;
+					  WITH held(group_id) AS (
+					    \(strings.Join(P._reachFacts, "\n    UNION "))
+					  ), gone AS (
+					    DELETE FROM \(P._t)_reach x WHERE x.row_id = rid AND x.group_id NOT IN (SELECT group_id FROM held)
+					  )
+					  INSERT INTO \(P._t)_reach SELECT rid, group_id FROM held ON CONFLICT DO NOTHING
+					$$;
+					REVOKE ALL ON FUNCTION \(P._t)_reach_refresh(\(_sqlType[P._pkType])) FROM PUBLIC;
+					CREATE OR REPLACE FUNCTION \(P._t)_reach_row() RETURNS trigger
+					LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+					BEGIN
+					  PERFORM \(P._t)_reach_refresh(NEW.\(P._pkOf));
+					  RETURN NULL;
+					END $$;
+					-- Always: a row written with triggers set aside, as a bulk load
+					-- writes one, is read by its edges like any other.
+					DROP TRIGGER IF EXISTS \(P._t)_reach_row ON \(P._t);
+					CREATE TRIGGER \(P._t)_reach_row AFTER INSERT OR UPDATE OF \(strings.Join([for c, _ in P._reachColumns {c}], ", ")) ON \(P._t)
+					  FOR EACH ROW EXECUTE FUNCTION \(P._t)_reach_row();
+					ALTER TABLE \(P._t) ENABLE ALWAYS TRIGGER \(P._t)_reach_row;
+					"""
+			},
+			if P.e.access.shared != _|_ {
+				"""
+					CREATE OR REPLACE FUNCTION \(P._t)_reach_grant() RETURNS trigger
+					LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+					BEGIN
+					  IF TG_OP <> 'INSERT' THEN PERFORM \(P._t)_reach_refresh(OLD.\(P.e.access.shared.on)::\(_sqlType[P._pkType])); END IF;
+					  IF TG_OP <> 'DELETE' THEN PERFORM \(P._t)_reach_refresh(NEW.\(P.e.access.shared.on)::\(_sqlType[P._pkType])); END IF;
+					  RETURN NULL;
+					END $$;
+					DROP TRIGGER IF EXISTS \(P._t)_reach_grant ON \(P.e.access.shared.via);
+					CREATE TRIGGER \(P._t)_reach_grant AFTER INSERT OR UPDATE OR DELETE ON \(P.e.access.shared.via)
+					  FOR EACH ROW EXECUTE FUNCTION \(P._t)_reach_grant();
+					-- A truncate fires no row's trigger, and takes every grant.
+					CREATE OR REPLACE FUNCTION \(P._t)_reach_regrant() RETURNS trigger
+					LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+					BEGIN
+					  PERFORM \(P._t)_reach_refresh(r.\(P._pkOf)) FROM \(P._t) r;
+					  RETURN NULL;
+					END $$;
+					DROP TRIGGER IF EXISTS \(P._t)_reach_regrant ON \(P.e.access.shared.via);
+					CREATE TRIGGER \(P._t)_reach_regrant AFTER TRUNCATE ON \(P.e.access.shared.via)
+					  FOR EACH STATEMENT EXECUTE FUNCTION \(P._t)_reach_regrant();
+					ALTER TABLE \(P.e.access.shared.via) ENABLE ALWAYS TRIGGER \(P._t)_reach_grant;
+					ALTER TABLE \(P.e.access.shared.via) ENABLE ALWAYS TRIGGER \(P._t)_reach_regrant;
+					"""
+			},
+			// The rows a database already held when its program first stated
+			// their reach, before the policy that reads it stands, and every row
+			// again when a release states it otherwise: an edge of a group the
+			// program no longer names would go on admitting its members. What the
+			// edges were last filled from is kept on their table, so an apply
+			// that changes nothing reads no row and locks none. One that does
+			// waits out the writes begun under the statement before it.
+			if P._isShared {
+				let stated = hex.Encode(sha256.Sum256(strings.Join(P._reachFacts, "\n")))
+				"""
+					DO $$ BEGIN
+					  IF obj_description('\(P._t)_reach'::regclass, 'pg_class') IS DISTINCT FROM '\(stated)' THEN
+					    LOCK TABLE \(P._t) IN SHARE ROW EXCLUSIVE MODE;
+					    PERFORM \(P._t)_reach_refresh(r.\(P._pkOf)) FROM \(P._t) r;
+					    COMMENT ON TABLE \(P._t)_reach IS '\(stated)';
+					  END IF;
+					END $$;
+					"""
+			},
+			// `user:<id>` is a subject's own audience among the edges, so no
+			// group is named as one: its members would read what is that
+			// subject's alone.
+			if P._granted {
+				"""
+					DO $$ BEGIN
+					  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '\(P.e.access.shared.via)_group_is_no_subject' AND conrelid = '\(P.e.access.shared.via)'::regclass) THEN
+					    ALTER TABLE \(P.e.access.shared.via) ADD CONSTRAINT \(P.e.access.shared.via)_group_is_no_subject CHECK (\(P.e.access.shared.group) NOT LIKE 'user:%');
+					  END IF;
+					END $$;
+					"""
+			},
+			if P._isShared if len(P._members) == 1 {
+				"""
+					DO $$ BEGIN
+					  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '\(P._members[0].table)_group_is_no_subject' AND conrelid = '\(P._members[0].table)'::regclass) THEN
+					    ALTER TABLE \(P._members[0].table) ADD CONSTRAINT \(P._members[0].table)_group_is_no_subject CHECK (\(P._members[0].access.group) NOT LIKE 'user:%');
+					  END IF;
+					END $$;
+					"""
+			},
+			// Electric follows the edges as it follows the rows they reach.
+			if P._isShared {
+				"-- tier: container\n" + (#publication & {name: "electric_publication_default", tables: ["\(P._t)_reach"]}).out + "\nALTER TABLE \(P._t)_reach REPLICA IDENTITY FULL;\n-- tier: any"
+			},
+		]
+
 		// The helpers run as the migration superuser, so their read of the
 		// grant and membership tables bypasses RLS — the cycle-break
 		// #ownedUsing relies on. auth_uid() still reads the caller's session
@@ -2060,7 +2208,19 @@ _sqlType: {
 			},
 		]
 		_appUser: [
-			(#policy & {name: "\(P._t)_app_user_select", table: P._t, rest: "FOR SELECT TO app_user USING (\(P._using))"}).out,
+			// A reader is whoever the row's edges name, asked once a query and
+			// not once a row: the edges' own policy shows a subject theirs, the
+			// groups they are in read before the scan, and the rows they name
+			// are gathered once (over 50,000 rows a count took 2.3 s by the
+			// role asked per row, 0.25 s by an EXISTS per row and 0.04 s so).
+			// The owner by the row itself too: an insert answers its row
+			// before its edges are written.
+			if !P._isShared {
+				(#policy & {name: "\(P._t)_app_user_select", table: P._t, rest: "FOR SELECT TO app_user USING (\(P._using))"}).out
+			},
+			if P._isShared {
+				(#policy & {name: "\(P._t)_app_user_select", table: P._t, rest: "FOR SELECT TO app_user USING (\(P._t).\(P._owner) = auth_uid() OR \(P._t).\(P._pkOf) IN (SELECT x.row_id FROM \(P._t)_reach x))"}).out
+			},
 			(#policy & {name: "\(P._t)_app_user_insert", table: P._t, rest: "FOR INSERT TO app_user WITH CHECK (\(P._t).\(P.e.access.owner) = auth_uid()\(P._within))"}).out,
 			if !P._isShared {
 				(#policy & {name: "\(P._t)_app_user_update", table: P._t, rest: "FOR UPDATE TO app_user USING (\(P._using))"}).out
@@ -2145,7 +2305,7 @@ _sqlType: {
 				},
 			]
 			_appUser: [
-				(#policy & {name: "\(P._t)_app_user_select", table: P._t, rest: "FOR SELECT TO app_user USING (\(P._role) IS NOT NULL)"}).out,
+				(#policy & {name: "\(P._t)_app_user_select", table: P._t, rest: "FOR SELECT TO app_user USING (\(P._t).\(P.e.access.on)\(P._onCast) IN (SELECT x.row_id FROM \(P._parent.table)_reach x))"}).out,
 				(#policy & {name: "\(P._t)_app_user_insert", table: P._t, rest: "FOR INSERT TO app_user WITH CHECK (\(P._role) \(P._may))"}).out,
 				(#policy & {name: "\(P._t)_app_user_update", table: P._t, rest: "FOR UPDATE TO app_user USING (\(P._role) IS NOT NULL) WITH CHECK (\(P._role) \(P._may))"}).out,
 				(#policy & {name: "\(P._t)_app_user_delete", table: P._t, rest: "FOR DELETE TO app_user USING (\(P._role) IS NOT NULL)"}).out,
@@ -2195,49 +2355,31 @@ _sqlType: {
 		}
 	}
 
-	// A row the floor does not deliver reaches the sync path one shape at a
-	// time, keyed on a column mecha.shape_key declares (rls.sql says what
-	// declaring one asserts). Three edges, each a fact the policies above
-	// encode: a shared entity by its own key, its grant table by the sharee,
-	// a composition by its parent. Only where the parent is shared: a floored
-	// parent's children already carry its scope.
 	_pkName: [for f in P.e.fields if f.pk {f.name}][0]
-	_shapeKeys: list.Concat([
+	// The one question a shape over the table asks (mecha.reach, rls.sql): a
+	// shared entity by its own key, what is under it by the parent's.
+	_reachMembers: [if len(P._members) == 1 {", 'public.\(P._members[0].table)', '\(P._members[0].access.group)', '\(P._members[0].access.user)'"}, ", NULL, NULL, NULL"][0]
+	_reachOf: list.Concat([
 		[if P._isShared {
-			"INSERT INTO mecha.shape_key VALUES ('public.\(P._t)', '\(P._pkName)', 'public.\(P._t)', '\(P._pkName)') ON CONFLICT DO NOTHING;"
-		}],
-		[if P._isShared if P.e.access.shared != _|_ {
-			"INSERT INTO mecha.shape_key VALUES ('public.\(P.e.access.shared.via)', '\(P.e.access.shared.user)', 'subject', 'id') ON CONFLICT DO NOTHING;"
-		}],
-		// A group's grants are one shape over the grant table's group column,
-		// reached by whoever reads a membership row for the group. A column
-		// has one edge, which is why a user and a group each have a column.
-		[if P._granted {
-			"INSERT INTO mecha.shape_key VALUES ('public.\(P.e.access.shared.via)', '\(P.e.access.shared.group)', 'public.\(P._members[0].table)', '\(P._members[0].access.group)') ON CONFLICT DO NOTHING;"
-		}],
-		// A group the row names by another column: one shape over that
-		// column, reached by whoever reads a membership row for its value.
-		[if P._grouped for g in P.e.access.groups if g.of != _|_ {
-			"INSERT INTO mecha.shape_key VALUES ('public.\(P._t)', 'group_\(g.group)', 'public.\(P._members[0].table)', '\(P._members[0].access.group)') ON CONFLICT DO NOTHING;"
-		}],
-		[for g in P._above {
-			"INSERT INTO mecha.shape_key VALUES ('public.\(P._t)', 'group_\(g)', 'public.\(P._members[0].table)', '\(P._members[0].access.group)') ON CONFLICT DO NOTHING;"
+			"INSERT INTO mecha.reach VALUES ('public.\(P._t)', '\(P._pkName)', 'public.\(P._t)_reach'\(P._reachMembers)) ON CONFLICT (table_name) DO UPDATE SET key_column = EXCLUDED.key_column, reach_table = EXCLUDED.reach_table, members = EXCLUDED.members, members_group = EXCLUDED.members_group, members_user = EXCLUDED.members_user;"
 		}],
 		[if P._underShared {
-			"INSERT INTO mecha.shape_key VALUES ('public.\(P._t)', '\(P.e.access.on)', 'public.\(P._p.table)', '\([for f in P._p.fields if f.pk {f.name}][0])') ON CONFLICT DO NOTHING;"
+			"INSERT INTO mecha.reach VALUES ('public.\(P._t)', '\(P.e.access.on)', 'public.\(P._p.table)_reach'\(P._reachMembers)) ON CONFLICT (table_name) DO UPDATE SET key_column = EXCLUDED.key_column, reach_table = EXCLUDED.reach_table, members = EXCLUDED.members, members_group = EXCLUDED.members_group, members_user = EXCLUDED.members_user;"
 		}],
 	])
 
+	if P.e.access.scope != "private" {_reach: []}
 	out: strings.Join(list.Concat([
 		[if !P._ok {""}],
 		P._pre,
+		P._reach,
 		P._scopeTrigger,
 		// The floor's text lives in mecha's rls.sql and is called, never
 		// restated, so a generator cannot emit a subtly wrong one.
 		// Floored is what `_exempt` empty means, and this is the one place it
 		// is read for that.
 		[if P._exempt == "" {"CALL rls_protect('\(P._t)');"}],
-		P._shapeKeys,
+		P._reachOf,
 		// Everything the floor does not cover says so, because an audit that is
 		// permanently non-empty is one nobody reads. Two kinds of reason live
 		// here: a permanent one, where the visibility is genuinely not tenancy,
@@ -3620,6 +3762,13 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		}
 		floors: S.floors
 		server: S.server
+		// The door of a container serves a page's live polls as one request
+		// (mecha's docs/proxy.md). The page's and the edge's clusters do not,
+		// and no other release hands auth Electric's address, so the one
+		// shell an app's targets share batches only where docker is all of them.
+		if S.server if len(S.code.meta.targets) > 0 if len([for t in S.code.meta.targets if t != "docker" {t}]) == 0 {
+			batchLive: true
+		}
 		if len(S.native) > 0 {
 			native: S.native
 		}
@@ -5209,8 +5358,8 @@ _pgrollDir: "services/database/pgroll"
 
 	// A presenter reads its pinned scripts and files through its own seat, past
 	// the bundled document's shim, so a program with one cannot be bundled yet;
-	// one user shares with nobody, while the client opens a keyed shape per
-	// grant that the page's cluster does not serve; and a validation runs in plv8, which PGlite has none of.
+	// one user shares with nobody, and no test holds a shared entity's reach
+	// in the page's cluster to what the policies show; and a validation runs in plv8, which PGlite has none of.
 	// The pages target, and deno serving the same cluster, are refused rather
 	// than released broken.
 	_pagesBundle: {
@@ -5243,8 +5392,9 @@ _pgrollDir: "services/database/pgroll"
 
 	// A rewrite is the container door's; the page and the edge do not apply one
 	// yet, so those targets are refused rather than released without it.
-	// A shared entity syncs through keyed shapes, which the edge does not serve
-	// (mecha-edge's cluster.ts), so the target is refused as the page's is.
+	// The edge serves a shared entity's reach (mecha-edge's cluster.ts) and no
+	// test holds it there to what the policies show, so the target is refused
+	// until one does.
 	_sharedTargets: cloudflare: true & [if E._targetSet["cloudflare"] != _|_ {len([for _, e in E.code.state.entities if e.access != _|_ if (#isShared & {a: e.access}).out {e}]) == 0}, true][0]
 
 	_rewriteTargets: {
