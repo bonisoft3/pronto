@@ -12,7 +12,8 @@ COPY --from=served-source_build /omnishell /omnishell
 
 FROM busybox:musl@sha256:03db190ed4c1ceb1c55d179a0940e2d71d42130636a780272629735893292223 AS served-source_ctxs
 ARG BAYT_DIR
-WORKDIR /monorepo/${BAYT_DIR}
+WORKDIR /monorepo
+WORKDIR ./${BAYT_DIR}
 COPY --parents shell/index.html shell/shell.css shell/boot.js offline-first-sw.js shell/shell.yaml shell/shell.json shell/design.css shell/screens/counter.html shell/screens/counter.css shell/screens/todo.html shell/screens/todo.css shell/screens/grid.html shell/screens/grid.css shell/screens/timer.html shell/screens/timer.css shell/screens/cascade.html shell/screens/cascade.css shell/screens/difficulty.html shell/screens/difficulty.css shell/handlers/count.js shell/handlers/press.js shell/handlers/remove.js shell/handlers/roll.js shell/handlers/spread.js shell/handlers/tally.js shell/handlers/tick.js shell/handlers/wanted.js messages/en.json messages/pt-BR.json brief.md brief.html journal.html ir.html ir/card.css acceptance.md DESIGN.md ir/neighbourhood-app.svg ir/neighbourhood-cascade.svg ir/neighbourhood-counter.svg ir/neighbourhood-difficulty.svg ir/neighbourhood-grid.svg ir/neighbourhood-timer.svg ir/neighbourhood-todo.svg robots.txt sitemap.xml ./
 ARG SOURCE_DATE_EPOCH
 ARG BAYT_CLAMP=1
@@ -22,7 +23,8 @@ COPY --from=served-source_ctxs /monorepo /monorepo
 
 FROM busybox:musl@sha256:03db190ed4c1ceb1c55d179a0940e2d71d42130636a780272629735893292223 AS served-source_bayt_ctxs
 ARG BAYT_DIR
-WORKDIR /monorepo/${BAYT_DIR}
+WORKDIR /monorepo
+WORKDIR ./${BAYT_DIR}
 COPY --parents .bayt/compose.served-source.yaml .bayt/Dockerfile.served-source .bayt/bayt.served-source.json .bayt/Taskfile.yml .bayt/Taskfile.bayt.yml .bayt/process-compose.yaml ./
 ARG SOURCE_DATE_EPOCH
 ARG BAYT_CLAMP=1
