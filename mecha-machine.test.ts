@@ -1593,6 +1593,10 @@ app: state: effects: {
   assertEquals(actionReject.success, false);
   assertStringIncludes(actionReject.stderr, "outcome's actions reject");
 
+  const singleReject = await cue(["export", "-", "-e", "app"], buildProgram('{target: "settled", actions: {reject: "blocked"}}'));
+  assertEquals(singleReject.success, false);
+  assertStringIncludes(singleReject.stderr, "outcome's actions reject");
+
   const entryReject = await cue(["export", "-", "-e", "app"], buildProgram('"settled"', '[{reject: "blocked"}]'));
   assertEquals(entryReject.success, false);
   assertStringIncludes(entryReject.stderr, "outcome's entry or exit actions reject");
