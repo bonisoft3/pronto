@@ -1000,8 +1000,12 @@ What fixes its shape:
   `/cloudsql/<project>:<region>:<instance>`), though **Electric requires TCP**
   and refuses a Unix socket `PGHOST` at startup (run with a TCP proxy sidecar
   when using Cloud SQL). Schema initialization (`appliance-external-initdb.sh`)
-  supports managed non-superuser owner roles (`BYPASSRLS` on `PGUSER`, `SET`
-  grants on token roles, `REPLICATION` on `electric`, while keeping
+  supports managed non-superuser owner roles (`BYPASSRLS` on `PGUSER`, and
+  where the app runs the change feed, which reads the WAL as `PGUSER`,
+  `REPLICATION` too; on Amazon RDS and Aurora, which give replication by
+  `rds_replication` alone, initdb refuses an owner outside that role and names
+  the grant; `SET` grants on token
+  roles, `REPLICATION` on `electric`, while keeping
   `authenticator` `NOBYPASSRLS`) and re-runs idempotent definitions on start
   after first bootstrap. To run initial schema setup in a separate one-shot
   Job (for example over a Unix socket mount), run the image with entrypoint

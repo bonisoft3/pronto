@@ -177,7 +177,10 @@ broker's per-app subject (a provider names a person alike to every client
 of one project) and gains what only a client of the app's own origins can
 do: Google's own button (`credential: true`), the app's way in to Google
 with no redirect. The app registers its origins with its client at the
-provider (snapcards' is the Google Cloud project `snapcards-fun`).
+provider (snapcards' is the Google Cloud project `snapcards-fun`), and its
+deployment holds the client's secret (`OIDC_GOOGLE_CLIENT_SECRET`) for the
+redirect a browser without FedCM takes: the auth service refuses to start
+without it.
 
 **Google's native FedCM sign-in** keeps the panel's own styled "Google" button
 without rendering flips, and layers an invisible same-origin FedCM frame over

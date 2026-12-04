@@ -56,6 +56,9 @@ verbs are green:
    `signin: {providers: ["google"], clients: google: {client: "<id>.apps.googleusercontent.com", credential: true}}`
    draws Google's own button and its prompt, for a web client whose
    JavaScript origins are the app's (registered in the Google Cloud console).
+   Its deployment holds the client's secret too (`OIDC_GOOGLE_CLIENT_SECRET`),
+   for the redirect a browser without FedCM takes; the auth service refuses to
+   start without it.
    It has no redirect, so the program may name no native host. `bluesky` in
    `providers` needs no client and no broker (AT Protocol's client is the
    app's origin), only a public origin; it has no native sign-in yet.

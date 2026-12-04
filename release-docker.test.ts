@@ -1170,6 +1170,28 @@ Deno.test("appliance scripts handle Cloud SQL external initdb, readiness gate, a
   assertStringIncludes(jobInitdb, "/timer-check.sql");
 });
 
+Deno.test("external initdb gives the owner replication only where the appliance runs the change feed", async () => {
+  const docker = paymentProgram().replace("targets: []", 'targets: ["docker"]');
+  const initdb = async (code: string) => extractHeredoc((await releaseDocker(code)).dockerfile.epilogue, "/usr/local/bin/appliance-external-initdb.sh");
+  // Regression: an appliance with no feed asked a managed owner for a right
+  // it cannot give itself and never uses, and so never became ready.
+  const quiet = await initdb(docker);
+  assert(!quiet.includes("REPLICATION") && !quiet.includes("rds_replication"), quiet);
+  assertStringIncludes(quiet, "ALTER ROLE %I BYPASSRLS");
+
+  const feeding = await initdb(docker +
+    '\napp: state: entities: Total: {table: "total", durability: "live", fields: [{name: "id", type: "uuid", pk: true}, {name: "n", type: "int"}]}\n' +
+    'app: state: computations: totals: {to: ["Total"], risingwave: "duckstream/totals.risingwave.json"}\n');
+  // Regression: conduit opens its replication connection as PGUSER, and a
+  // managed owner such as Cloud SQL's postgres is no superuser, so the change
+  // feed looped on "insufficient privileges to start walsender".
+  assertStringIncludes(feeding, "ALTER ROLE %I REPLICATION");
+  // Regression: Amazon RDS and Aurora refuse that ALTER and give replication
+  // by rds_replication, which an owner under rds_superuser already holds, so
+  // an unconditional ALTER stopped every boot there.
+  assertStringIncludes(feeding, "ELSIF NOT pg_has_role(current_user, 'rds_replication', 'MEMBER') THEN\n      RAISE EXCEPTION");
+});
+
 Deno.test("integrate host action installs playwright without sudo --with-deps", async () => {
   const res = await exportJson("_build.project.targets.integrate.cmd.builtin.do", paymentProgram());
   assertEquals(res.success, true, res.stderr);

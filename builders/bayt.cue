@@ -1176,6 +1176,17 @@ import (
 				let _capture = B.cluster.capabilities.capture
 				let _compute = len(B.cluster.state.computations) > 0
 				let _risingwave = _compute && B.cluster.state.duckstreamEngine == "risingwave"
+				// External initdb's step for the owner, as whom the change feed
+				// reads the WAL.
+				let _ownerReplication = [if _capture {"\n" + """
+					  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND (rolsuper OR rolreplication)) THEN
+					    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rds_replication') THEN
+					      EXECUTE format('ALTER ROLE %I REPLICATION', current_user);
+					    ELSIF NOT pg_has_role(current_user, 'rds_replication', 'MEMBER') THEN
+					      RAISE EXCEPTION 'appliance: % reads the change feed, so it needs replication: GRANT rds_replication TO %', current_user, quote_ident(current_user);
+					    END IF;
+					  END IF;
+					"""}, ""][0]
 
 				// The transform runs the pipelines and the drains' streams.
 				let _streams = len(B.cluster.state.pipelines) > 0
@@ -1699,7 +1710,7 @@ import (
 								DO $$ BEGIN
 								  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
 								    EXECUTE format('ALTER ROLE %I BYPASSRLS', current_user);
-								  END IF;
+								  END IF;\#(_ownerReplication)
 								END $$;
 								SQL
 
