@@ -536,8 +536,10 @@ Deno.test("document splash precedes the app and ships CSS in development and rel
 });
 
 Deno.test("apps without a splash emit no splash assets or markers", async () => {
+  // The entry names the app in its card, so the app's name must not be the
+  // marker searched for.
   const res = await exportCue(`
-    meta: {name: "no-splash", description: "", ir: sha256: "", targets: [], clocks: [], decisions: {}, tests: {}}
+    meta: {name: "bare", description: "", ir: sha256: "", targets: [], clocks: [], decisions: {}, tests: {}}
   `);
   assertEquals(res.files["shell/splash.css"], undefined);
   assertEquals(res.terminalStatics.some((s) => s.file === "shell/splash.css"), false);

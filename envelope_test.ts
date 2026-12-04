@@ -733,7 +733,7 @@ Deno.test("single string preconnect and dnsPrefetch shorthand are accepted", asy
   assertStringIncludes(indexHtml, '<link rel="dns-prefetch" href="https://cdn.example.com">');
 });
 
-Deno.test("app with no envelope declarations preserves blank icon and emits no extra tags", async () => {
+Deno.test("app with no envelope declarations preserves blank icon and carries the default card", async () => {
   const res = await exportCue(`
     meta: {
       name: "bare-app"
@@ -749,8 +749,15 @@ Deno.test("app with no envelope declarations preserves blank icon and emits no e
   const indexHtml = res.files["shell/index.html"]?.text ?? "";
   assertEquals(indexHtml.includes('<link rel="manifest"'), false);
   assertEquals(indexHtml.includes('<meta name="theme-color"'), false);
-  assertEquals(indexHtml.includes('<meta property="og:'), false);
-  assertEquals(indexHtml.includes('<meta name="twitter:'), false);
+  // The card was opt-in, so a shared link to an app that declared none
+  // previewed as a bare address: the name and description every app states
+  // are the card's defaults, and only the image needs declaring.
+  assertStringIncludes(indexHtml, '<meta property="og:type" content="website">');
+  assertStringIncludes(indexHtml, '<meta property="og:title" content="bare-app">');
+  assertStringIncludes(indexHtml, '<meta property="og:description" content="app without envelope">');
+  assertStringIncludes(indexHtml, '<meta name="twitter:card" content="summary">');
+  assertEquals(indexHtml.includes("og:image"), false);
+  assertEquals(indexHtml.includes("twitter:image"), false);
   assertStringIncludes(indexHtml, '<link rel="icon" href="data:,">');
 });
 

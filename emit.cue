@@ -6269,14 +6269,9 @@ _pgrollDir: "services/database/pgroll"
 	_entry: {
 		_policy: string
 		let _parts = strings.Split(E.terminal.surface.assets.html, "<link rel=\"icon\" href=\"data:,\">")
-		_markerCheck: [if !E._envelope._hasEnvelopeInjections || len(_parts) == 2 {true}, "omnishell html asset must contain exactly one <link rel=\"icon\" href=\"data:,\"> marker, found \(len(_parts)-1)"][0] & true
+		_markerCheck: [if len(_parts) == 2 {true}, "omnishell html asset must contain exactly one <link rel=\"icon\" href=\"data:,\"> marker, found \(len(_parts)-1)"][0] & true
 		format:       "text"
-		_html: [
-			if E._envelope._hasEnvelopeInjections if len(_parts) == 2 {
-				_parts[0] + E._envelope.headLinks + _parts[1]
-			},
-			E.terminal.surface.assets.html,
-		][0]
+		_html:        _parts[0] + E._envelope.headLinks + _parts[1]
 		// The meta travels in the release's hashed bytes, including offline
 		// navigation, so changing resource authority changes its identity.
 		_escaped: strings.Replace(strings.Replace(_policy, "&", "&amp;", -1), "\"", "&quot;", -1)

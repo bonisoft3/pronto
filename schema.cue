@@ -4572,8 +4572,7 @@ import (
 	raw?: _
 	meta: _
 
-	_enabled: [if S.raw != _|_ {(S.raw & null) == _|_}, false][0]
-	_isObj:   [if _enabled {(S.raw & bool) == _|_ && (S.raw & {}) != _|_}, false][0]
+	_isObj: [if S.raw != _|_ {(S.raw & {}) != _|_}, false][0]
 
 	_title: [if _isObj if S.raw.title != _|_ {S.raw.title}, if S.meta.title != _|_ {S.meta.title}, S.meta.name][0]
 	_desc:  [if _isObj if S.raw.description != _|_ {S.raw.description}, S.meta.description][0]
@@ -4612,17 +4611,17 @@ import (
 	_imgEsc:   strings.Replace(strings.Replace(_imageUrl, "&", "&amp;", -1), "\"", "&quot;", -1)
 
 	tags: [
-		if _enabled {"<meta property=\"og:type\" content=\"\(_typeEsc)\">"},
-		if _enabled {"<meta property=\"og:title\" content=\"\(_titleEsc)\">"},
-		if _enabled {"<meta property=\"og:description\" content=\"\(_descEsc)\">"},
+		"<meta property=\"og:type\" content=\"\(_typeEsc)\">",
+		"<meta property=\"og:title\" content=\"\(_titleEsc)\">",
+		"<meta property=\"og:description\" content=\"\(_descEsc)\">",
 		if _hasImage && _imageUrl != "" {"<meta property=\"og:image\" content=\"\(_imgEsc)\">"},
 		if _isObj if S.raw.imageAlt != _|_ if _hasImage && _imageUrl != "" {
 			let altEsc = strings.Replace(strings.Replace(S.raw.imageAlt, "&", "&amp;", -1), "\"", "&quot;", -1)
 			"<meta property=\"og:image:alt\" content=\"\(altEsc)\">"
 		},
-		if _enabled {"<meta name=\"twitter:card\" content=\"\(_cardEsc)\">"},
-		if _enabled {"<meta name=\"twitter:title\" content=\"\(_titleEsc)\">"},
-		if _enabled {"<meta name=\"twitter:description\" content=\"\(_descEsc)\">"},
+		"<meta name=\"twitter:card\" content=\"\(_cardEsc)\">",
+		"<meta name=\"twitter:title\" content=\"\(_titleEsc)\">",
+		"<meta name=\"twitter:description\" content=\"\(_descEsc)\">",
 		if _hasImage && _imageUrl != "" {"<meta name=\"twitter:image\" content=\"\(_imgEsc)\">"},
 		if _isObj if S.raw.site != _|_ {
 			let sEsc = strings.Replace(strings.Replace(S.raw.site, "&", "&amp;", -1), "\"", "&quot;", -1)
@@ -4636,7 +4635,7 @@ import (
 	links: strings.Join(tags, "\n")
 
 	static: [
-		if _enabled && _hasImage && !_isHttp && !_hasDotDot && !_isProtocolRelative && !_isData {
+		if _hasImage && !_isHttp && !_hasDotDot && !_isProtocolRelative && !_isData {
 			file:   _cleanImage
 			target: "/srv/\(_cleanImage)"
 			watch:  true
@@ -5324,25 +5323,16 @@ import (
 		P.sitemap._errors,
 	])
 
-	_hasEnvelopeInjections: P.meta.favicon != _|_ || P.hints.links != "" || P.googleTag.tag != "" || P.manifest.links != "" || P.social.links != "" || P.sitemap.tag != ""
-
-	headLinks: [
-		if !_hasEnvelopeInjections {
-			"<link rel=\"icon\" href=\"data:,\">"
-		},
-		if _hasEnvelopeInjections {
-			strings.Join([
-				for s in [
-					P.hints.links,
-					P.googleTag.tag,
-					[if P.meta.favicon != _|_ {P.favicon.links}, "<link rel=\"icon\" href=\"data:,\">"][0],
-					P.manifest.links,
-					P.social.links,
-					P.sitemap.tag,
-				] if s != "" {s}
-			], "\n")
-		},
-	][0]
+	headLinks: strings.Join([
+		for s in [
+			P.hints.links,
+			P.googleTag.tag,
+			[if P.meta.favicon != _|_ {P.favicon.links}, "<link rel=\"icon\" href=\"data:,\">"][0],
+			P.manifest.links,
+			P.social.links,
+			P.sitemap.tag,
+		] if s != "" {s}
+	], "\n")
 
 	files: {
 		if P.favicon.svgFile != "" {
