@@ -1092,66 +1092,129 @@ import (
 #MechaSpawn: {machine: string & =~"^[a-z][a-z0-9_]*$", id: _, input: {[string]: _}, members: {[string]: _}}
 #MechaSend:  {machine: string & =~"^[a-z][a-z0-9_]*$", id: _, event: string, payload: {[string]: _}}
 
+// A single value or a list of them, normalised once to a list. cue 0.18 hangs
+// when a struct-or-list disjunction settled by a later conjunct is read through
+// a comprehension (cue-lang/cue#4603), so these fields are held open (`x?: _`)
+// and each reader takes `_xChecked`. The declaration refuses non-concrete values
+// itself and leaves abstract definitions valid under `cue vet -c=false`.
+#OneOrMany: {
+	in?: _
+	of:  _
+	// A value that fits both a list and a struct is a disjunction with a
+	// default (`*{reject: "x"} | []`); iterating it follows the default, so its
+	// keys say which arm was chosen. A default with no regular fields (`*{} |
+	// []`) has no keys and is read as an empty list. Scalars never reach the loop.
+	_list: [
+		if in != _|_ if (in & [...]) == _|_ {false},
+		if in != _|_ if (in & {...}) == _|_ {true},
+		if in != _|_ if (in & [...]) != _|_ if (in & {...}) != _|_ for k, _ in in {(k & int) != _|_},
+		if in != _|_ {true},
+		false,
+	][0]
+	out: [
+		if _list {[for x in in {x & of & {...}}]},
+		if in != _|_ if !_list {[in & of & {...}]},
+		[],
+	][0]
+}
+
 #MechaAction: {
 	spawn?:  #MechaSpawn
 	send?:   #MechaSend
 	lock?:   #MechaReadLock
 	assign?: {[string]: _}
-	effect?: #RelationalEffect | [...#RelationalEffect]
-	hatch?:  #SqlHatchCall | [...#SqlHatchCall]
-	raise?:  #MechaRaise | [...#MechaRaise]
+	effect?: _
+	hatch?:  _
+	raise?:  _
 	reject?: string
+	_effectChecked: (#OneOrMany & {of: #RelationalEffect, if effect != _|_ {in: effect}}).out
+	_hatchChecked:  (#OneOrMany & {of: #SqlHatchCall, if hatch != _|_ {in: hatch}}).out
+	_raiseChecked:  (#OneOrMany & {of: #MechaRaise, if raise != _|_ {in: raise}}).out
+	if effect != _|_ if json.Marshal(effect) != _|_ {
+		_effectConcrete: [if json.Marshal(_effectChecked) != _|_ {true}, "effect: every effect's required fields must be concrete"][0] & true
+	}
+	if hatch != _|_ if json.Marshal(hatch) != _|_ {
+		_hatchConcrete: [if json.Marshal(_hatchChecked) != _|_ {true}, "hatch: every call's required fields must be concrete"][0] & true
+	}
+	if raise != _|_ if json.Marshal(raise) != _|_ {
+		_raiseConcrete: [if json.Marshal(_raiseChecked) != _|_ {true}, "raise: every raise's required fields must be concrete"][0] & true
+	}
 }
 
 #MechaTransition: {
 	target?:  string
 	guard?:   string
-	actions?: #MechaAction | [...#MechaAction]
+	actions?: _
+	_actionsChecked: (#OneOrMany & {of: #MechaAction, if actions != _|_ {in: actions}}).out
+	if actions != _|_ if json.Marshal(actions) != _|_ {
+		_actionsConcrete: [if json.Marshal(_actionsChecked) != _|_ {true}, "actions: every action's required fields must be concrete"][0] & true
+	}
 }
-
-#MechaTransitionValue: string | #MechaTransition | [...#MechaTransition]
 
 // An arrow out of an invoking state. Its actions read the ledger's outcome as
 // the PL/pgSQL variable `outcome`: {target, kind, data, reconciled}, where kind
 // is done, failed or unknown.
-#OutcomeBranch:     {target: string, guard?: string, actions?: #MechaAction | [...#MechaAction]}
-#OutcomeTransition: string | #OutcomeBranch | [#OutcomeBranch, ...#OutcomeBranch]
+#OutcomeBranch: {
+	target:  string
+	guard?:  string
+	actions?: _
+	_actionsChecked: (#OneOrMany & {of: #MechaAction, if actions != _|_ {in: actions}}).out
+	if actions != _|_ if json.Marshal(actions) != _|_ {
+		_actionsConcrete: [if json.Marshal(_actionsChecked) != _|_ {true}, "actions: every action's required fields must be concrete"][0] & true
+	}
+}
 
 #MechaState: {
 	type?: "final" | "normal"
-	on?: [string]~(Event,_): #MechaTransitionValue
+	// A transition, a target, or a list of transitions; `_onChecked` holds each
+	// event's list of transitions.
+	on?: [string]~(Event,_): _
+	_onChecked: {if on != _|_ for ev, tv in on {(ev): (#OneOrMany & {of: #MechaTransition, in: [if (tv & string) != _|_ {{target: tv}}, tv][0]}).out}}
+	if on != _|_ if json.Marshal(on) != _|_ {
+		_onConcrete: [if json.Marshal(_onChecked) != _|_ {true}, "on: every transition's required fields must be concrete"][0] & true
+	}
 	// XState's after: a key is milliseconds, or a name the machine's delays
 	// gives.
-	after?: [=~"^(0|[1-9][0-9]{0,11}|[a-z][a-zA-Z0-9_]*)$"]: string | (#MechaTransition & {target!: string}) | [(#MechaTransition & {target!: string}), ...(#MechaTransition & {target!: string})]
+	after?: [=~"^(0|[1-9][0-9]{0,11}|[a-z][a-zA-Z0-9_]*)$"]: _
+	_afterChecked: {if after != _|_ for ms, tv in after {(ms): (#OneOrMany & {of: #MechaTransition & {target!: string}, in: [if (tv & string) != _|_ {{target: tv}}, tv][0]}).out & [_, ...]}}
+	if after != _|_ if json.Marshal(after) != _|_ {
+		_afterConcrete: [if json.Marshal(_afterChecked) != _|_ {true}, "after: every transition's required fields must be concrete"][0] & true
+	}
 	// XState's invoke, whose actor is an external effect's handler: entering
-	// the state claims the effect, and only its outcome leaves.
+	// the state claims the effect, and only its outcome leaves. Each outcome is
+	// a target, an arrow or a non-empty list of arrows.
 	invoke?: {
 		src:     string
-		onDone:  #OutcomeTransition
-		onError: #OutcomeTransition
+		onDone:  _
+		onError: _
 	}
-	// A single action or a list of them, checked without a disjunction: a disjunction here costs cue 0.17+
-	// tens of GB on an app with many machines. `entry` is held open, `_entryChecked` unifies each action
-	// with #MechaAction, and `_entryConcrete` refuses concrete entries that omit required fields while
-	// leaving abstract #MechaState definitions valid under `cue vet -c=false`.
+	_outcomeChecked: {if invoke != _|_ {
+		done:   (#OneOrMany & {of: #OutcomeBranch, in: [if (invoke.onDone & string) != _|_ {{target: invoke.onDone}}, invoke.onDone][0]}).out & [_, ...]
+		failed: (#OneOrMany & {of: #OutcomeBranch, in: [if (invoke.onError & string) != _|_ {{target: invoke.onError}}, invoke.onError][0]}).out & [_, ...]
+	}}
+	if invoke != _|_ if json.Marshal(invoke) != _|_ {
+		_outcomeConcrete: [if json.Marshal(_outcomeChecked) != _|_ {true}, "invoke: every outcome arrow's required fields must be concrete"][0] & true
+	}
 	entry?: _
-	_entryChecked: [
-		if entry != _|_ if (entry & [...]) != _|_ {[for a in entry {a & #MechaAction}]},
-		if entry != _|_ if (entry & [...]) == _|_ {[entry & #MechaAction]},
-		[],
-	][0]
+	_entryChecked: (#OneOrMany & {of: #MechaAction, if entry != _|_ {in: entry}}).out
 	if entry != _|_ if json.Marshal(entry) != _|_ {
 		_entryConcrete: [if json.Marshal(_entryChecked) != _|_ {true}, "entry: every action's required fields must be concrete"][0] & true
 	}
-	exit?: #MechaAction | [...#MechaAction]
+	exit?: _
+	_exitChecked: (#OneOrMany & {of: #MechaAction, if exit != _|_ {in: exit}}).out
+	if exit != _|_ if json.Marshal(exit) != _|_ {
+		_exitConcrete: [if json.Marshal(_exitChecked) != _|_ {true}, "exit: every action's required fields must be concrete"][0] & true
+	}
 }
 
 #LifecycleTransition: {
 	guard?:   string | [string, ...string]
-	actions?: #MechaAction | [...#MechaAction]
+	actions?: _
+	_actionsChecked: (#OneOrMany & {of: #MechaAction, if actions != _|_ {in: actions}}).out
+	if actions != _|_ if json.Marshal(actions) != _|_ {
+		_actionsConcrete: [if json.Marshal(_actionsChecked) != _|_ {true}, "actions: every action's required fields must be concrete"][0] & true
+	}
 }
-
-#LifecycleTransitionValue: #LifecycleTransition | #MechaAction | [...#MechaAction]
 
 #MechaMachine: {
 	let M = self
@@ -1164,31 +1227,31 @@ import (
 	_actions: list.Concat([
 		[for _, tr in M._on for act in tr.actions {act}],
 		[if M.states != _|_ for _, st in M.states for a in st._entryChecked {a}],
-		[if M.states != _|_ for _, st in M.states if st.exit != _|_ for a in [if (st.exit & [...]) != _|_ {st.exit}, [st.exit]][0] {a}],
-		// A lone arrow's actions are asked of the arrow itself: wrapped in a
-		// list first, a missing `actions` stalls CUE 0.18 without end
-		// when the machine is read under an inline (#emit & {...}).files.
-		[if M.states != _|_ for _, st in M.states if st.on != _|_ for _, tr in st.on for acts in [if (tr & string) != _|_ {[]}, if (tr & [...]) != _|_ {[for t in tr if t.actions != _|_ {t.actions}]}, if tr.actions != _|_ {[tr.actions]}, []][0] for a in [if (acts & [...]) != _|_ {acts}, [acts]][0] {a}],
-		[if M.states != _|_ for _, st in M.states if st.after != _|_ for _, tr in st.after for acts in [if (tr & string) != _|_ {[]}, if (tr & [...]) != _|_ {[for t in tr if t.actions != _|_ {t.actions}]}, if tr.actions != _|_ {[tr.actions]}, []][0] for a in [if (acts & [...]) != _|_ {acts}, [acts]][0] {a}],
-		[if M.states != _|_ for _, st in M.states if st.invoke != _|_ for _, tr in {done: st.invoke.onDone, failed: st.invoke.onError} for acts in [if (tr & string) != _|_ {[]}, if (tr & [...]) != _|_ {[for t in tr if t.actions != _|_ {t.actions}]}, if tr.actions != _|_ {[tr.actions]}, []][0] for a in [if (acts & [...]) != _|_ {acts}, [acts]][0] {a}],
+		[if M.states != _|_ for _, st in M.states for a in st._exitChecked {a}],
+		[if M.states != _|_ for _, st in M.states for _, ts in st._onChecked for t in ts for a in t._actionsChecked {a}],
+		[if M.states != _|_ for _, st in M.states for _, ts in st._afterChecked for t in ts for a in t._actionsChecked {a}],
+		[if M.states != _|_ for _, st in M.states for _, ts in st._outcomeChecked for t in ts for a in t._actionsChecked {a}],
 	])
 	hatches: list.SortStrings([for hn, _ in {
-		for a in M._actions if a.hatch != _|_
-		for h in [if (a.hatch & [...]) != _|_ {a.hatch}, [a.hatch]][0] {(h.name): true}
+		for a in M._actions for h in a._hatchChecked {(h.name): true}
 	} {hn}])
-	_on: {if M.on != _|_ for op, tr in M.on {
+	// A lifecycle's value is a transition with a guard or actions, one action, or a list of actions.
+	_on: {if on != _|_ for op, tr in on {
 		let transition = tr.guard != _|_ || tr.actions != _|_
 		(op): {
 			guard: [if transition if tr.guard != _|_ {[if (tr.guard & string) != _|_ {[tr.guard]}, tr.guard][0]}, []][0]
 			actions: [
-				if transition {[if tr.actions != _|_ {[if (tr.actions & [...]) != _|_ {tr.actions}, [tr.actions]][0]}, []][0]},
-				[if (tr & [...]) != _|_ {tr}, [tr]][0],
+				if transition {(tr & #LifecycleTransition)._actionsChecked},
+				(#OneOrMany & {of: #MechaAction, in: tr}).out,
 			][0]
 		}
 	}}
-	_timers: [if M.states != _|_ for sn, st in M.states if st.after != _|_
-	for ms, tr in st.after
-	for idx, t in [if (tr & string) != _|_ {[{target: tr}]}, if (tr & [...]) != _|_ {tr}, [tr]][0] {
+	if on != _|_ if json.Marshal(on) != _|_ {
+		_onConcrete: [if json.Marshal(_on) != _|_ {true}, "on: every action's required fields must be concrete"][0] & true
+	}
+	_timers: [if M.states != _|_ for sn, st in M.states
+	for ms, ts in st._afterChecked
+	for idx, t in ts {
 		state:    sn
 		"delay":  ms
 		"branch": idx
@@ -1206,9 +1269,9 @@ import (
 	initial?: string
 	states?: [string]~(StateName,_): #MechaState
 	on?: {
-		insert?: #LifecycleTransitionValue
-		update?: #LifecycleTransitionValue
-		delete?: #LifecycleTransitionValue
+		insert?: _
+		update?: _
+		delete?: _
 	}
 }
 
@@ -3674,15 +3737,14 @@ import (
 			others:  st.on != _|_ || st.after != _|_
 			final:   [if st.type != _|_ {st.type == "final"}, false][0]
 			states:      [for n, _ in m.states {n}]
-			exitRejects: [if st.exit != _|_ {st.exit.reject != _|_ || len([for k, a in st.exit if (k & int) != _|_ if a.reject != _|_ {true}]) > 0}, false][0]
-			fallbacks: [for tr in [st.invoke.onDone, st.invoke.onError] {
-				let choices = [if (tr & string) != _|_ {[{target: tr}]}, if (tr & [...]) != _|_ {tr}, [tr]][0]
+			exitRejects: len([for a in st._exitChecked if a.reject != _|_ {true}]) > 0
+			fallbacks: [for kind, choices in st._outcomeChecked {
 				guarded: choices[len(choices)-1].guard != _|_
 			}]
-			arrows: [for tr in [st.invoke.onDone, st.invoke.onError]
-			for t in [if (tr & string) != _|_ {[{target: tr}]}, if (tr & [...]) != _|_ {tr}, [tr]][0] {
+			arrows: [for kind, ts in st._outcomeChecked
+			for t in ts {
 				target:       t.target
-				rejects:      [if t.actions != _|_ {t.actions.reject != _|_ || len([for k, a in t.actions if (k & int) != _|_ if a.reject != _|_ {true}]) > 0}, false][0]
+				rejects:      len([for a in t._actionsChecked if a.reject != _|_ {true}]) > 0
 				entryRejects: len([if m.states[t.target] != _|_ for a in m.states[t.target]._entryChecked if a.reject != _|_ {true}]) > 0
 			}]
 
@@ -4083,7 +4145,7 @@ import (
 	_undeclaredStreams: [
 		for ma in _machineActions
 		for act in ma.actions
-		for eff in [if act.raise != _|_ {[if (act.raise & [...]) != _|_ {act.raise}, [act.raise]][0]}, []][0]
+		for eff in act._raiseChecked
 		if (eff & #StreamRaise) != _|_
 		if !list.Contains(_declaredStreams, eff.stream) {
 			machine: ma.machine
@@ -4097,14 +4159,13 @@ import (
 		for mName, m in A.state.mecha.rows {
 			machine: mName
 			actions: list.Concat([
-				[if m.on != _|_ if m.on.delete != _|_ for act in [if (m.on.delete & [...]) != _|_ {m.on.delete}, [m.on.delete]][0] {act}],
+				[if m._on.delete != _|_ for act in m._on.delete.actions {act}],
 				[
 					if m.states != _|_
 					for _, st in m.states
-					if st.on != _|_ if st.on.delete != _|_
-					for tr in [if (st.on.delete & string) != _|_ {[]}, if (st.on.delete & [...]) != _|_ {st.on.delete}, [st.on.delete]][0]
-					if tr.actions != _|_
-					for a in [if (tr.actions & [...]) != _|_ {tr.actions}, [tr.actions]][0] {a}
+					if st._onChecked.delete != _|_
+					for tr in st._onChecked.delete
+					for a in tr._actionsChecked {a}
 				],
 			])
 		}
