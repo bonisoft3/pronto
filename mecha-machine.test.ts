@@ -81,21 +81,41 @@ app: state: mecha: rows: PaymentMachine: states: pending: entry: ${entry}
   }
 });
 
+// The remaining list tests are the cortex and reducer charts', which are not
+// #MechaState fields; a new one fails here.
+const LIST_TESTS_ALLOWED = [
+  "(event): [for branch in [if (transition & string) != _|_ {[transition]}, if (transition & [...]) != _|_ {transition}, [transition]][0] {",
+  "[if st.on != _|_ for ev, tv in st.on if (tv & [...]) != _|_ if len(tv) != 1 {\"mecha \\(hName).\\(sName).on.\\(ev): an event names one transition; a guarded alternative belongs in the guard\"}],",
+  "}], [if A.state.mecha.reducers != _|_ for hName, h in A.state.mecha.reducers if h.machine.config.on != _|_ for ev, tv in h.machine.config.on if (tv & [...]) != _|_ if len(tv) != 1 {",
+  "(delay): [for t in [if (tv & [...]) != _|_ {tv}, [tv]][0] {(#reducerArrow & {value: t, setup: R._s, from: at}).out}]",
+  "for n, a in _s.actions if (a & [...]) == _|_ {(n): a}",
+  "if (A.value & [...]) != _|_ {[if len(A.value) == 1 {A.value[0]}, {}][0]},",
+  "_effect:  {for a in A._actions if A.setup.actions[a] != _|_ if (A.setup.actions[a] & [...]) != _|_ {(a): A.setup.actions[a]}}",
+];
+
 Deno.test("no field is declared as a struct or a list, and none is read by asking whether it is a list: cue 0.18 hangs on both", async () => {
-  const declared = /(#\w+)[^|\n]*\|\s*\[\s*(\.\.\.)?\s*\(?\1\b/;
-  const read = /\.(actions|exit|entry|effect|hatch|raise|onDone|onError|on|after)\s*&\s*\[\.\.\.\]/;
-  const dir = new URL(".", import.meta.url);
+  const declared = [/(#\w+)[^|\n]*\|\s*\[\s*(\.\.\.)?\s*\(?\1\b/, /\[\s*\.\.\.\s*(#\w+)\s*\]\s*\|\s*\(?\1\b/];
+  const read = /(?:\b(?:tr|tv|ts|acts|transition|value|a)|\.(?:actions|exit|entry|effect|hatch|raise|onDone|onError|on|after)(?:\[\w+\])?|\["(?:actions|exit|entry|effect|hatch|raise|onDone|onError|on|after)"\])\s*&\s*\[\.\.\.\]/;
+  const machine = ["schema.cue", "emit.cue", "writers.cue", "mecha-reducer.cue"];
   const found: string[] = [];
   let files = 0;
-  for await (const f of Deno.readDir(dir)) {
-    if (!f.name.endsWith(".cue")) continue;
-    files++;
-    const lines = (await Deno.readTextFile(new URL(f.name, dir))).split("\n");
-    lines.forEach((line, i) => {
-      if (declared.test(line)) found.push(`${f.name}:${i + 1}: ${line.trim()}`);
-      if (["schema.cue", "emit.cue", "writers.cue", "mecha-reducer.cue"].includes(f.name) && read.test(line)) found.push(`${f.name}:${i + 1}: ${line.trim()}`);
-    });
-  }
+  const scan = async (dir: URL, prefix: string) => {
+    for await (const f of Deno.readDir(dir)) {
+      if (f.isDirectory) {
+        if (!["cue.mod", "node_modules", ".git"].includes(f.name)) await scan(new URL(f.name + "/", dir), prefix + f.name + "/");
+        continue;
+      }
+      if (!f.name.endsWith(".cue")) continue;
+      files++;
+      const lines = (await Deno.readTextFile(new URL(f.name, dir))).split("\n");
+      lines.forEach((line, i) => {
+        const at = `${prefix}${f.name}:${i + 1}: ${line.trim()}`;
+        if (declared.some((re) => re.test(line))) found.push(at);
+        if (prefix === "" && machine.includes(f.name) && read.test(line) && !LIST_TESTS_ALLOWED.includes(line.trim())) found.push(at);
+      });
+    }
+  };
+  await scan(new URL(".", import.meta.url), "");
   assertEquals(files > 0, true);
   assertEquals(found, []);
 });
@@ -113,6 +133,7 @@ const placements: Record<string, [string, (x: string) => string]> = {
   on: ["pending", (x) => outcomes(`on: pay: {target: "charging", actions: ${x}}`)],
   after: ["pending", (x) => outcomes(`{after: "1000": {target: "failed", actions: ${x}}, on: pay: "charging"}`)],
   outcome: ["charging", (x) => outcomes(`on: pay: "charging"`, `invoke: {src: "charge", onDone: {target: "settled", actions: ${x}}, onError: "failed"}`)],
+  onError: ["charging", (x) => outcomes(`on: pay: "charging"`, `invoke: {src: "charge", onDone: "settled", onError: {target: "failed", actions: ${x}}}`)],
 };
 const machineSql = async (machine: string, extra = "") => (await emitFiles(paymentProgram({ machine }) + extra))["services/database/migrations/010_machines.sql"].text;
 
@@ -137,13 +158,30 @@ Deno.test("a single action and a list of one emit the same machine, wherever a m
   }
 });
 
-Deno.test("an action or a list of them is refused in each place it is taken, when it names a field the schema lacks or leaves a required one open", async () => {
+Deno.test("an action or a list of them is refused in each place it is taken, on the app and on the emit path", async () => {
+  const hatched = (x: string) => `{hatch: ${x}}`;
+  const bad: Record<string, string[]> = {
+    action: ["{bogus: 1}", "[{bogus: 1}]", `{raise: {notify: "trace"}}`, `[{raise: {notify: "trace"}}]`, "42", "null", `[[${ACTION}]]`],
+    effect: [`{effect: {notify: "payments", payload: "changed"}}`, `{effect: [{op: "create"}]}`],
+    hatch: [hatched(`{nam: "billing"}`), hatched(`[{nam: "billing"}]`)],
+    raise: [`{raise: {notify: "trace"}}`, `{raise: [{stream: 1}]}`],
+  };
   for (const [name, [state, machine]] of Object.entries(placements)) {
-    for (const x of ["{bogus: 1}", "[{bogus: 1}]", `{raise: {notify: "trace"}}`, `[{raise: {notify: "trace"}}]`, `{hatch: {nam: "billing"}}`, "42", "null", `[[${ACTION}]]`]) {
-      const res = await cue(["export", "-", "-e", "app"], paymentProgram({ machine: machine(x) }));
-      assertEquals(res.success, false, `${name}: ${x}`);
-      assertStringIncludes(res.stderr, `states.${state}`);
+    for (const x of Object.values(bad).flat()) {
+      for (const expr of ["app", "out"]) {
+        const res = await cue(["export", "-", "-e", expr], paymentProgram({ machine: machine(x) }));
+        assertEquals(res.success, false, `${name} ${expr}: ${x}`);
+        // Read through `out`, cue reports where the emitter read the action.
+        if (expr === "app") assertStringIncludes(res.stderr, `states.${state}`);
+      }
     }
+  }
+});
+
+Deno.test("an empty list of timers is refused as an empty list of outcomes is", async () => {
+  for (const expr of ["app", "out"]) {
+    const res = await cue(["export", "-", "-e", expr], paymentProgram({ machine: outcomes(`{after: "1000": [], on: pay: "charging"}`) }));
+    assertEquals(res.success, false, expr);
   }
 });
 
@@ -175,10 +213,11 @@ app: state: mecha: rows: PaymentMachine: states: {
 });
 
 Deno.test("signals are raises and SQL calls are hatches, never relational effects", async () => {
-  for (const effect of ['{notify: "payments", payload: "changed"}', '{stream: "payments"}', '{call: "bill"}']) {
+  for (const [effect, field] of [['{notify: "payments", payload: "changed"}', "notify"], ['{stream: "payments"}', "stream"], ['{call: "bill"}', "call"]]) {
     const res = await cue(["export", "-", "-e", "app"], paymentProgram() + `\napp: state: mecha: rows: PaymentMachine: states: pending: entry: effect: ${effect}`);
     assertEquals(res.success, false);
     assertStringIncludes(res.stderr, "states.pending");
+    assertStringIncludes(res.stderr, `${field}: field not allowed`);
   }
   const files = await emitFiles(paymentProgram().replace('onDone: "settled"', 'onDone: {target: "settled", actions: {raise: [{notify: "payments", payload: "done"}, {notify: "audit", payload: "paid"}]}}'));
   const sql = files["services/database/migrations/010_machines.sql"].text;

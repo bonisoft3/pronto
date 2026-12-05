@@ -1165,7 +1165,7 @@ import (
 	// XState's after: a key is milliseconds, or a name the machine's delays
 	// gives.
 	after?: [=~"^(0|[1-9][0-9]{0,11}|[a-z][a-zA-Z0-9_]*)$"]: _
-	_afterChecked: {if after != _|_ for ms, tv in after {(ms): (#OneOrMany & {of: #MechaTransition & {target!: string}, in: [if (tv & string) != _|_ {{target: tv}}, tv][0]}).out}}
+	_afterChecked: {if after != _|_ for ms, tv in after {(ms): (#OneOrMany & {of: #MechaTransition & {target!: string}, in: [if (tv & string) != _|_ {{target: tv}}, tv][0]}).out & [_, ...]}}
 	if after != _|_ if json.Marshal(after) != _|_ {
 		_afterConcrete: [if json.Marshal(_afterChecked) != _|_ {true}, "after: every transition's required fields must be concrete"][0] & true
 	}

@@ -756,8 +756,8 @@ _sqlType: {
 	table:  string
 	field:  string
 	name:   string
-	state:  #MechaState
-	states: [string]: #MechaState
+	state:  _
+	states: _
 	timed:  *false | bool
 	// The effect each invoking state of the machine claims on entry, and the
 	// states a signal's event enters.
@@ -778,7 +778,7 @@ _sqlType: {
 		"""
 
 	_onTransitions: [
-		for ev, ts in ST.state._onChecked
+		for ev, ts in ST.states[ST.name]._onChecked
 		for t in ts {
 			if t["target"] != _|_ {target: t.target}
 			event: ev
@@ -788,7 +788,7 @@ _sqlType: {
 	]
 
 	_afterTransitions: [
-		for d, ts in ST.state._afterChecked
+		for d, ts in ST.states[ST.name]._afterChecked
 		for idx, t in ts {
 			if t["target"] != _|_ {target: t.target}
 			event:   "after"
@@ -800,7 +800,7 @@ _sqlType: {
 	]
 
 	_invoking: ST.state["invoke"] != _|_
-	_invokeTransitions: list.Concat([if _invoking for kind, choices in ST.state._outcomeChecked {
+	_invokeTransitions: list.Concat([if _invoking for kind, choices in ST.states[ST.name]._outcomeChecked {
 		[for t in choices {
 			target:      t.target
 			delivery:    choices[len(choices)-1].target
@@ -826,7 +826,7 @@ _sqlType: {
 			[if t.delayMs != _|_ {" AND timer_delay = '\(t.delayMs)' AND timer_branch = \(t.branch)"}, " AND timer_delay IS NULL"][0]
 		}, ""][0]
 		_actionLines: [for a in t.actions {(#mechaActionSql & {action: a, op: "UPDATE"}).out}]
-		_exitActions: [for a in ST.state._exitChecked {
+		_exitActions: [for a in ST.states[ST.name]._exitChecked {
 			(#mechaActionSql & {action: a, op: "UPDATE"}).out
 		}]
 		_entryActions: [for a in ST.states[t.target]._entryChecked {
@@ -887,7 +887,7 @@ _sqlType: {
 		_kind:    [if t.outcomeKind == "done" {"outcome->>'kind' = 'done'"}, "outcome->>'kind' <> 'done'"][0]
 		_guard:   [if t.guard != _|_ {" AND (\(t.guard)) IS TRUE"}, ""][0]
 		_actions: [for a in t.actions {(#mechaActionSql & {action: a, op: "UPDATE"}).out}]
-		_exit:    [for a in ST.state._exitChecked {(#mechaActionSql & {action: a, op: "UPDATE"}).out}]
+		_exit:    [for a in ST.states[ST.name]._exitChecked {(#mechaActionSql & {action: a, op: "UPDATE"}).out}]
 		_entry:   [for a in ST.states[t.target]._entryChecked {(#mechaActionSql & {action: a, op: "UPDATE"}).out}]
 		_enter:   [if ST.invokes[t.target] != _|_ {(#invokeEnterSql & {effect: ST.invokes[t.target], state: t.target, pk: ST.pk, field: ST.field, signalled: ST.signalled[t.target] != _|_}).out}]
 		"""
