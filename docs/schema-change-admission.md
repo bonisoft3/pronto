@@ -29,8 +29,8 @@ or the reducers' step (`010_machines.sql` and `016_mecha_actors.sql`, or where
 `state.steps` places them), or as a declared Cortex source migration, replace
 those generated scripts. Each name may be declared once; its source is copied
 without regenerating it. Omitted entries keep the current generated or mecha-provided
-scripts, and a k8s or gcp release runs the re-runnable ones again on a database
-it already built: tables, policies, txid, publication, the row machines, the
+scripts, and a k8s or gcp release runs the re-runnable ones again when the
+initialization set changes on a database it already built: tables, policies, txid, publication, the row machines, the
 reducers' step and `802_signals.sql`. Carry changes to an applied baseline in a forward `state.migrations`
 pgroll migration; the ledger still refuses a changed digest. A machine added
 after `010_machines.sql` was pinned takes its guard from the same generator,

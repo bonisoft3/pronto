@@ -1096,7 +1096,7 @@ preview also deletes its setup marker so recreating it provisions resources.
 
 | compose | on GCP |
 |---|---|
-| database | Cloud SQL, PostgreSQL 18, `cloudsql.logical_decoding=on`; the app's database image builds the schema once as the Job `<app>-initdb`, over the socket Cloud Run mounts, and reapplies its re-runnable steps every release |
+| database | Cloud SQL, PostgreSQL 18, `cloudsql.logical_decoding=on`; the app's database image builds the schema once as the Job `<app>-initdb`, over the socket Cloud Run mounts, and reapplies its re-runnable steps when the initialization set changes |
 | migrate | where the app declares pgroll migrations, the same `<app>-initdb` job runs the cluster's migration runner after initdb, using a combined `schema` image; the former separate migration job is removed |
 | caddy, crud, auth, electric | containers of one Cloud Run service sharing localhost, beside the Cloud SQL Auth Proxy, caddy its ingress; at most one instance, since electric is one, and none at rest |
 | ticker | where the app runs one, one more container of the service, writing through crud with the service role's token (`<app>-service-jwt`, signed with the gateway's secret) |
@@ -1135,13 +1135,39 @@ What bit on a real instance:
   requests met "Rate exceeded".
 - **A schema initdb built is not rebuilt.** initdb runs once per database, and
   only pgroll's migrations reach one it built, with one exception: the steps
-  emit.cue writes re-runnable run again on every release. `005_create_tables`
+  emit.cue writes re-runnable run when their initialization set changes.
+  `005_create_tables`
   creates a new entity's table and leaves every other alone; `006_policies`,
   `007_txid` and `008_publication` restate every policy, trigger and
   publication; `016_mecha_actors`, or where `state.steps` places it, found
   by its suffix, replaces the mecha machines' functions and triggers, so a changed guard, rule or port reaches games already in play,
   keeping their instances, and refuses a new protocol `version`, whose
-  instances need a migration. A column added to an existing entity is still
+  instances need a migration. The initdb jobs and the Docker appliance with an
+  external database hash the names and contents of every file in
+  `/docker-entrypoint-initdb.d`, plus the ordered generated-step replay list. If that set changes, the whole
+  replay list runs in its existing order; otherwise those scripts are skipped.
+  This avoids their application-table locks on unchanged inputs, not locks
+  taken by later migration or reconciliation steps.
+
+  `_pronto_initdb.bundle` records the last successful set. Its schema and table
+  are restricted to the migration owner, and this single table is registered
+  in `mecha.rls_exempt` when the tenancy audit is installed. Other tables in
+  that schema remain subject to auditing. The hash check, replay and ledger
+  update share a session advisory lock. Another initializer waits up to
+  60 seconds before failing with an explicit contention error. Each script
+  retains its own transaction and table-lock timeouts. A failed replay does
+  not advance the hash, though earlier scripts may have committed; a retry
+  replays the idempotent set. This serializes generated replay, not whole
+  deployments or fresh database initialization.
+
+  Fresh initialization records the set after all initialization files succeed.
+  Existing databases without a set hash must apply it once; installed bytes
+  cannot be inferred safely. That first run and later changed inputs may need
+  a maintenance window. Hashes describe inputs, not database drift: a manual
+  database edit does not cause replay. Authored migrations must explicitly
+  update dependent objects when changing a database function or schema;
+  they must not rely on a later release replaying unchanged generated SQL.
+  A column added to an existing entity is still
   pgroll's: `CREATE TABLE IF NOT EXISTS` keeps the table's shape. When an app's initdb set changes
   in ways none carries (a framework upgrade restating its own steps, say),
   raising `GCP.sqlGeneration` starts it on a new, empty instance

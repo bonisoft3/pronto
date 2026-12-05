@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/bonisoft3/pronto/initdb"
 	core "github.com/bonisoft3/bayt/core:bayt"
 	deno "github.com/bonisoft3/bayt/stacks/deno"
 	sayt "github.com/bonisoft3/bayt/stacks/sayt"
@@ -1686,6 +1687,9 @@ import (
 								set -eu
 								export LC_ALL=C
 
+								pronto_initdb_psql() { psql "$PRONTO_ADMIN_DB_URL" "$@"; }
+								\#(initdb.#Functions)
+
 								i=0
 								until pg_isready -h "$PGHOST" -p "$PGPORT" -d "$PGDATABASE" -U "$PGUSER" >/dev/null 2>&1; do
 								  i=$((i + 1))
@@ -1714,14 +1718,20 @@ import (
 								END $$;
 								SQL
 
+								pronto_replay_generated() (
+								  mode=$1
+								  set --
+								  for f in /docker-entrypoint-initdb.d/005_create_tables.sql /docker-entrypoint-initdb.d/006_policies.sql /docker-entrypoint-initdb.d/007_txid.sql /docker-entrypoint-initdb.d/008_publication.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_mecha_actors.sql; do
+								    if [ -f "$f" ]; then
+								      set -- "$@" "$f"
+								    fi
+								  done
+								  pronto_generated_set "$mode" "$@"
+								)
 								marker=$(psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -XtAc "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()")
 								if [ "$marker" = "pronto initdb" ]; then
 								  echo "initdb: already built"
-								  for f in /docker-entrypoint-initdb.d/005_create_tables.sql /docker-entrypoint-initdb.d/006_policies.sql /docker-entrypoint-initdb.d/007_txid.sql /docker-entrypoint-initdb.d/008_publication.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_mecha_actors.sql; do
-								    if [ -f "$f" ]; then
-								      psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -Xq -f "$f"
-								    fi
-								  done
+								  pronto_replay_generated apply
 								  has_ledger=$(psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -XtAc "SELECT to_regclass('public._pronto_migrations') IS NOT NULL")
 								  if [ "$has_ledger" = "t" ]; then
 								    for f in /docker-entrypoint-initdb.d/*.sql; do
@@ -1761,6 +1771,7 @@ import (
 								        ;;
 								    esac
 								  done
+								  pronto_replay_generated record
 								  psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -X <<'SQL'
 								DO $$ BEGIN
 								  EXECUTE format('COMMENT ON DATABASE %I IS %L', current_database(), 'pronto initdb');

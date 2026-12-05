@@ -5,6 +5,7 @@ import (
 	"list"
 	"strings"
 
+	"github.com/bonisoft3/pronto/initdb"
 	"github.com/bonisoft3/pronto/resilience"
 )
 
@@ -251,6 +252,14 @@ import (
 				}]])
 				command: ["bash", "-c", """
 					set -euo pipefail
+					pronto_initdb_psql() { psql "$@"; }
+					\(initdb.#Functions)
+					# Applied bytes stay history; machine suffixes follow program placement.
+					replayed=()
+					for f in /docker-entrypoint-initdb.d/005_create_tables.sql /docker-entrypoint-initdb.d/006_policies.sql /docker-entrypoint-initdb.d/007_txid.sql /docker-entrypoint-initdb.d/008_publication.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_machines.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_mecha_actors.sql /docker-entrypoint-initdb.d/802_signals.sql; do
+					  case " \(strings.Join(release.database.applied, " ")) " in *" ${f##*/} "*) continue ;; esac
+					  if [ -f "$f" ]; then replayed+=("$f"); fi
+					done
 					marker=$(psql -XtAc "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()")
 					if [ "$marker" = "pronto initdb" ]; then
 					  echo "initdb: already built"
@@ -266,17 +275,6 @@ import (
 					      fi
 					    done
 					  done
-					  # Its re-runnable steps are the release's, though (emit.cue's), in
-					  # name order: a new entity's table, every policy, trigger and
-					  # publication, the row machines, the mecha machines and the signals
-					  # run again, keeping every row; the machine steps are found by their
-					  # suffix, wherever the program places them. A step the program holds
-					  # as applied bytes is history, carried on by its migrations.
-					  replayed=()
-					  for f in /docker-entrypoint-initdb.d/005_create_tables.sql /docker-entrypoint-initdb.d/006_policies.sql /docker-entrypoint-initdb.d/007_txid.sql /docker-entrypoint-initdb.d/008_publication.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_machines.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_mecha_actors.sql /docker-entrypoint-initdb.d/802_signals.sql; do
-					    case " \(strings.Join(release.database.applied, " ")) " in *" ${f##*/} "*) continue ;; esac
-					    if [ -f "$f" ]; then replayed+=("$f"); fi
-					  done
 					  # A timer interpreter the database runs changes only with its
 					  # deadlines' migration (emit.cue's timer check), which replaying the
 					  # step would pass by stamping the new one over deadlines it misreads.
@@ -290,12 +288,13 @@ import (
 					      fi
 					    done < <(grep '^COMMENT ON FUNCTION "[^"]*_timer_arm"() IS ' "$f")
 					  done
-					  for f in "${replayed[@]}"; do psql -v ON_ERROR_STOP=1 -Xq -f "$f"; done
+					  pronto_generated_set apply "${replayed[@]}"
 					  exit 0
 					fi
 					source /usr/local/bin/docker-entrypoint.sh
 					docker_process_sql() { psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --no-password --no-psqlrc --dbname "$POSTGRES_DB" "$@"; }
 					docker_process_init_files /docker-entrypoint-initdb.d/*
+					pronto_generated_set record "${replayed[@]}"
 					psql -XqAc "COMMENT ON DATABASE \\"$POSTGRES_DB\\" IS 'pronto initdb'"
 					"""]
 			}).out

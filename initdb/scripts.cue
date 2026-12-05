@@ -1,0 +1,78 @@
+package initdb
+
+// The caller supplies pronto_initdb_psql with its database connection and the
+// ordered replay list. All initialization inputs participate in invalidation.
+#Functions: #"""
+pronto_generated_set() (
+  set -eu
+  export LC_ALL=C
+  mode=$1
+  case "$mode" in apply|record) ;; *) echo "initdb: invalid replay mode" >&2; exit 1;; esac
+  shift
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  printf '%s\n' 'pronto-initdb-bundle-v1' "$@" > "$work/manifest"
+  for input in /docker-entrypoint-initdb.d/*; do
+    [ -f "$input" ] || continue
+    sha256sum "$input" >> "$work/manifest"
+  done
+  digest=$(sha256sum "$work/manifest")
+  digest=${digest%% *}
+  cat > "$work/apply.sql" <<'PRONTO_BUNDLE_SQL'
+SET statement_timeout = 0;
+DO $$
+DECLARE deadline timestamptz := clock_timestamp() + interval '60 seconds';
+BEGIN
+  WHILE NOT pg_try_advisory_lock(hashtextextended('pronto:initdb:generated', 0)) LOOP
+    IF clock_timestamp() >= deadline THEN
+      RAISE EXCEPTION 'initdb: another initializer is running (waited 60 seconds)' USING ERRCODE = '55P03';
+    END IF;
+    PERFORM pg_sleep(0.1);
+  END LOOP;
+END $$;
+RESET statement_timeout;
+SET client_min_messages = warning;
+CREATE SCHEMA IF NOT EXISTS _pronto_initdb;
+CREATE TABLE IF NOT EXISTS _pronto_initdb.bundle (singleton boolean PRIMARY KEY CHECK (singleton), sha256 text NOT NULL);
+DO $$
+DECLARE grantee_name text;
+BEGIN
+  REVOKE ALL ON SCHEMA _pronto_initdb FROM PUBLIC;
+  REVOKE ALL ON TABLE _pronto_initdb.bundle FROM PUBLIC;
+  FOR grantee_name IN
+    SELECT DISTINCT pg_get_userbyid(a.grantee)
+    FROM (
+      SELECT n.nspowner AS owner, n.nspacl AS acl FROM pg_namespace n WHERE n.nspname = '_pronto_initdb'
+      UNION ALL
+      SELECT c.relowner, c.relacl FROM pg_class c WHERE c.oid = '_pronto_initdb.bundle'::regclass
+    ) o CROSS JOIN LATERAL aclexplode(o.acl) a
+    WHERE a.grantee <> 0 AND a.grantee <> o.owner
+  LOOP
+    EXECUTE format('REVOKE ALL ON SCHEMA _pronto_initdb FROM %I', grantee_name);
+    EXECUTE format('REVOKE ALL ON TABLE _pronto_initdb.bundle FROM %I', grantee_name);
+  END LOOP;
+  IF to_regclass('mecha.rls_exempt') IS NOT NULL THEN
+    INSERT INTO mecha.rls_exempt (table_name, reason)
+    VALUES ('_pronto_initdb.bundle', 'initialization hashes: accessible only to the migration owner, never application roles')
+    ON CONFLICT (table_name) DO UPDATE SET reason = EXCLUDED.reason WHERE rls_exempt.reason IS DISTINCT FROM EXCLUDED.reason;
+  END IF;
+END $$;
+SELECT :'pronto_mode' = 'apply' AND NOT EXISTS (SELECT 1 FROM _pronto_initdb.bundle WHERE sha256 = :'pronto_digest') AS pronto_apply \gset
+\if :pronto_apply
+PRONTO_BUNDLE_SQL
+  for file in "$@"; do
+    printf '%s\n' "\i '$file'" 'RESET ROLE; RESET ALL; SET client_min_messages = warning;' >> "$work/apply.sql"
+  done
+  cat >> "$work/apply.sql" <<'PRONTO_BUNDLE_SQL'
+\endif
+INSERT INTO _pronto_initdb.bundle (singleton, sha256) VALUES (true, :'pronto_digest')
+ON CONFLICT (singleton) DO UPDATE SET sha256 = EXCLUDED.sha256 WHERE bundle.sha256 <> EXCLUDED.sha256;
+PRONTO_BUNDLE_SQL
+  pronto_initdb_psql -Xq -v ON_ERROR_STOP=1 -v pronto_digest="$digest" -v pronto_mode="$mode" -f "$work/apply.sql"
+  recorded=$(pronto_initdb_psql -XqAt -v ON_ERROR_STOP=1 -c 'SELECT sha256 FROM _pronto_initdb.bundle WHERE singleton')
+  if [ "$recorded" != "$digest" ]; then
+    echo 'initdb: initialization digest was not committed' >&2
+    exit 1
+  fi
+)
+"""#

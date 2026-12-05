@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bonisoft3/pronto/initdb"
 	"github.com/bonisoft3/pronto/resilience"
 )
 
@@ -644,8 +645,8 @@ import (
 	// The schema, as compose's database builds it on a fresh volume: the app's
 	// database image runs its initdb directory once against Cloud SQL, over the
 	// socket Cloud Run mounts, and a database comment marks it done (as the k8s
-	// release's initdb Job does). Its re-runnable steps and the roles' grant run
-	// every release.
+	// release's initdb Job does). Its re-runnable steps run when the initialization
+	// set changes; the roles' grant runs every release.
 	//
 	// Where the app has pgroll migrations, the same job then carries the schema
 	// forward with the cluster's pgroll runner, as compose's migrate step does
@@ -710,17 +711,19 @@ import (
 						image: [if R.migrate != _|_ {(imageOf & {svc: "schema"}).out}, (imageOf & {svc: "database"}).out][0]
 						command: ["bash", "-c", """
 							set -euo pipefail
+							pronto_initdb_psql() { psql "$@"; }
+							\(initdb.#Functions)
 							# Validation migrations and machine writers run as this owner
 							# under forced RLS; switched roles still meet every policy.
 							psql -v ON_ERROR_STOP=1 -XqAc "ALTER ROLE postgres BYPASSRLS"
+							# Replay selection matches the k8s release; applied bytes stay history.
+							replayed=()
+							for f in /docker-entrypoint-initdb.d/005_create_tables.sql /docker-entrypoint-initdb.d/006_policies.sql /docker-entrypoint-initdb.d/007_txid.sql /docker-entrypoint-initdb.d/008_publication.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_machines.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_mecha_actors.sql /docker-entrypoint-initdb.d/802_signals.sql; do
+							  case " \(strings.Join(R.database.applied, " ")) " in *" ${f##*/} "*) continue ;; esac
+							  if [ -f "$f" ]; then replayed+=("$f"); fi
+							done
 							marker=$(psql -XtAc "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()")
 							if [ "$marker" = "pronto initdb" ]; then echo "initdb: already built"
-							  # Its re-runnable steps are the release's, though (k8s.cue's list).
-							  replayed=()
-							  for f in /docker-entrypoint-initdb.d/005_create_tables.sql /docker-entrypoint-initdb.d/006_policies.sql /docker-entrypoint-initdb.d/007_txid.sql /docker-entrypoint-initdb.d/008_publication.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_machines.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_mecha_actors.sql /docker-entrypoint-initdb.d/802_signals.sql; do
-							    case " \(strings.Join(R.database.applied, " ")) " in *" ${f##*/} "*) continue ;; esac
-							    if [ -f "$f" ]; then replayed+=("$f"); fi
-							  done
 							  # A timer interpreter the database runs changes only with its
 							  # deadlines' migration (emit.cue's timer check), which replaying the
 							  # step would pass by stamping the new one over deadlines it misreads.
@@ -734,11 +737,12 @@ import (
 							      fi
 							    done < <(grep '^COMMENT ON FUNCTION "[^"]*_timer_arm"() IS ' "$f")
 							  done
-							  for f in "${replayed[@]}"; do psql -v ON_ERROR_STOP=1 -Xq -f "$f"; done
+							  pronto_generated_set apply "${replayed[@]}"
 							else
 							  source /usr/local/bin/docker-entrypoint.sh
 							  docker_process_sql() { psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --no-password --no-psqlrc --dbname "$POSTGRES_DB" "$@"; }
 							  docker_process_init_files /docker-entrypoint-initdb.d/*
+							  pronto_generated_set record "${replayed[@]}"
 							  psql -XqAc "COMMENT ON DATABASE \\"$POSTGRES_DB\\" IS 'pronto initdb'"
 							fi
 							# Cloud SQL's postgres is no superuser: crud and auth connect as it
