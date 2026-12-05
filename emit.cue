@@ -724,9 +724,7 @@ _sqlType: {
 		"PERFORM hybrid_\(call.machine).deliver(\((#sqlLit & {v: call.id}).out), jsonb_build_object('kind', \((#sqlLit & {v: call.event}).out), 'payload', \((#MechaJsonSql & {fields: call.payload}).out)), \(AC.at));"
 	}]
 	_locks: [if AC.action.lock != _|_ {(#mechaLockSql & {lock: AC.action.lock}).out}]
-	_effList: [if AC.action["effect"] != _|_ {
-		[if (AC.action.effect & [...]) != _|_ {AC.action.effect}, [AC.action.effect]][0]
-	}, []][0]
+	_effList: AC.action._effectChecked
 
 	_assigns: [if AC.action["assign"] != _|_ {[
 		for col, val in AC.action.assign {
@@ -740,10 +738,10 @@ _sqlType: {
 		},
 	]
 
-	_hatches: [if AC.action.hatch != _|_ for h in [if (AC.action.hatch & [...]) != _|_ {AC.action.hatch}, [AC.action.hatch]][0] {
+	_hatches: [for h in AC.action._hatchChecked {
 		(#mechaHatchSql & {hatch: h}).out
 	}]
-	_raises: [if AC.action.raise != _|_ for r in [if (AC.action.raise & [...]) != _|_ {AC.action.raise}, [AC.action.raise]][0] {
+	_raises: [for r in AC.action._raiseChecked {
 		(#mechaRaiseSql & {value: r, op: AC.op}).out
 	}]
 	_reject: [if AC.action.reject != _|_ {
@@ -758,8 +756,8 @@ _sqlType: {
 	table:  string
 	field:  string
 	name:   string
-	state:  _
-	states: _
+	state:  #MechaState
+	states: [string]: #MechaState
 	timed:  *false | bool
 	// The effect each invoking state of the machine claims on entry, and the
 	// states a signal's event enters.
@@ -779,37 +777,36 @@ _sqlType: {
 		    END IF;
 		"""
 
-	_onTransitions: [if ST.state["on"] != _|_ {[
-		for ev, tr in ST.state.on
-		for t in [if (tr & string) != _|_ {[{target: tr}]}, if (tr & [...]) != _|_ {tr}, [tr]][0] {
+	_onTransitions: [
+		for ev, ts in ST.state._onChecked
+		for t in ts {
 			if t["target"] != _|_ {target: t.target}
 			event: ev
 			if t["guard"] != _|_ {guard: t.guard}
-			actions: [if t["actions"] != _|_ {[if (t.actions & [...]) != _|_ {t.actions}, [t.actions]][0]}, []][0]
+			actions: t._actionsChecked
 		},
-	]}, []][0]
+	]
 
-	_afterTransitions: [if ST.state["after"] != _|_ {[
-		for d, tr in ST.state.after
-		for idx, t in [if (tr & string) != _|_ {[{target: tr}]}, if (tr & [...]) != _|_ {tr}, [tr]][0] {
+	_afterTransitions: [
+		for d, ts in ST.state._afterChecked
+		for idx, t in ts {
 			if t["target"] != _|_ {target: t.target}
 			event:   "after"
 			delayMs: d
 			branch:  idx
 			if t["guard"] != _|_ {guard: t.guard}
-			actions: [if t["actions"] != _|_ {[if (t.actions & [...]) != _|_ {t.actions}, [t.actions]][0]}, []][0]
+			actions: t._actionsChecked
 		},
-	]}, []][0]
+	]
 
 	_invoking: ST.state["invoke"] != _|_
-	_invokeTransitions: list.Concat([if _invoking for kind, tr in {done: ST.state.invoke.onDone, failed: ST.state.invoke.onError} {
-		let choices = [if (tr & string) != _|_ {[{target: tr}]}, if (tr & [...]) != _|_ {tr}, [tr]][0]
+	_invokeTransitions: list.Concat([if _invoking for kind, choices in ST.state._outcomeChecked {
 		[for t in choices {
 			target:      t.target
 			delivery:    choices[len(choices)-1].target
 			outcomeKind: kind
 			if t.guard != _|_ {guard: t.guard}
-			actions: [if t.actions != _|_ {[if (t.actions & [...]) != _|_ {t.actions}, [t.actions]][0]}, []][0]
+			actions: t._actionsChecked
 		}]
 	}])
 
@@ -829,10 +826,10 @@ _sqlType: {
 			[if t.delayMs != _|_ {" AND timer_delay = '\(t.delayMs)' AND timer_branch = \(t.branch)"}, " AND timer_delay IS NULL"][0]
 		}, ""][0]
 		_actionLines: [for a in t.actions {(#mechaActionSql & {action: a, op: "UPDATE"}).out}]
-		_exitActions: [if ST.state.exit != _|_ for a in [if (ST.state.exit & [...]) != _|_ {ST.state.exit}, [ST.state.exit]][0] {
+		_exitActions: [for a in ST.state._exitChecked {
 			(#mechaActionSql & {action: a, op: "UPDATE"}).out
 		}]
-		_entryActions: [for a in [if ST.states[t.target]._entryChecked != _|_ {ST.states[t.target]._entryChecked}, if ST.states[t.target].entry != _|_ {[if (ST.states[t.target].entry & [...]) != _|_ {ST.states[t.target].entry}, [ST.states[t.target].entry]][0]}, []][0] {
+		_entryActions: [for a in ST.states[t.target]._entryChecked {
 			(#mechaActionSql & {action: a, op: "UPDATE"}).out
 		}]
 		_enterLines: [if ST.invokes[t.target] != _|_ {(#invokeEnterSql & {effect: ST.invokes[t.target], state: t.target, pk: ST.pk, field: ST.field, signalled: ST.signalled[t.target] != _|_}).out}]
@@ -890,8 +887,8 @@ _sqlType: {
 		_kind:    [if t.outcomeKind == "done" {"outcome->>'kind' = 'done'"}, "outcome->>'kind' <> 'done'"][0]
 		_guard:   [if t.guard != _|_ {" AND (\(t.guard)) IS TRUE"}, ""][0]
 		_actions: [for a in t.actions {(#mechaActionSql & {action: a, op: "UPDATE"}).out}]
-		_exit:    [if ST.state.exit != _|_ for a in [if (ST.state.exit & [...]) != _|_ {ST.state.exit}, [ST.state.exit]][0] {(#mechaActionSql & {action: a, op: "UPDATE"}).out}]
-		_entry:   [for a in [if ST.states[t.target]._entryChecked != _|_ {ST.states[t.target]._entryChecked}, if ST.states[t.target].entry != _|_ {[if (ST.states[t.target].entry & [...]) != _|_ {ST.states[t.target].entry}, [ST.states[t.target].entry]][0]}, []][0] {(#mechaActionSql & {action: a, op: "UPDATE"}).out}]
+		_exit:    [for a in ST.state._exitChecked {(#mechaActionSql & {action: a, op: "UPDATE"}).out}]
+		_entry:   [for a in ST.states[t.target]._entryChecked {(#mechaActionSql & {action: a, op: "UPDATE"}).out}]
 		_enter:   [if ST.invokes[t.target] != _|_ {(#invokeEnterSql & {effect: ST.invokes[t.target], state: t.target, pk: ST.pk, field: ST.field, signalled: ST.signalled[t.target] != _|_}).out}]
 		"""
 			      IF NEW."\(ST.field)" = '\(t.delivery)' AND \(_kind)\(_guard) THEN
@@ -1032,7 +1029,7 @@ _sqlType: {
 		_entityName:    [if S.entities[S.machine.entity] != _|_ {S.machine.entity}, for en, e in S.entities if e.table == S.machine.entity {en}][0]
 		_pk:            [for f in S.entities[_entityName].fields if f.pk != _|_ if f.pk {f.name}]
 		_initialEnter:  [if _invokes[S.machine.initial] != _|_ {(#invokeEnterSql & {effect: _invokes[S.machine.initial], state: S.machine.initial, pk: _pk, field: _field, signalled: _signalled[S.machine.initial] != _|_}).out + "\n"}, ""][0]
-		_initialActions: [for a in [if S.machine.states[S.machine.initial]._entryChecked != _|_ {S.machine.states[S.machine.initial]._entryChecked}, if S.machine.states[S.machine.initial].entry != _|_ {[if (S.machine.states[S.machine.initial].entry & [...]) != _|_ {S.machine.states[S.machine.initial].entry}, [S.machine.states[S.machine.initial].entry]][0]}, []][0] {
+		_initialActions: [for a in S.machine.states[S.machine.initial]._entryChecked {
 			(#mechaActionSql & {action: a, op: "INSERT"}).out + "\n"
 		}]
 		// A row in an invoking state is the ledger's instance until its outcome
@@ -1121,10 +1118,10 @@ _sqlType: {
 			(name): {
 				if state.type != _|_ {type: state.type}
 				entry: list.Concat([
-					[for a in [if state._entryChecked != _|_ {state._entryChecked}, if state.entry != _|_ {[if (state.entry & [...]) != _|_ {state.entry}, [state.entry]][0]}, []][0] {(#mechaActionSql & {action: a, op: "UPDATE", track: true}).out}],
+					[for a in state._entryChecked {(#mechaActionSql & {action: a, op: "UPDATE", track: true}).out}],
 					[if _invokes[name] != _|_ {(#invokeEnterSql & {effect: _invokes[name], state: name, pk: _pk, field: _field, signalled: _signalled[name] != _|_}).out}],
 				])
-				exit: [if state.exit != _|_ for a in [if (state.exit & [...]) != _|_ {state.exit}, [state.exit]][0] {(#mechaActionSql & {action: a, op: "UPDATE", track: true}).out}]
+				exit: [for a in state._exitChecked {(#mechaActionSql & {action: a, op: "UPDATE", track: true}).out}]
 			}
 		}}
 		_statesSql: [for sName, sBody in S.machine.states {
@@ -7231,8 +7228,8 @@ _pgrollDir: "services/database/pgroll"
 					table:   ent.table
 					field:   m.field
 					state:   sName
-					onDone:  [if (st.invoke.onDone & string) != _|_ {st.invoke.onDone}, if (st.invoke.onDone & [...]) != _|_ {st.invoke.onDone[len(st.invoke.onDone)-1].target}, st.invoke.onDone.target][0]
-					onError: [if (st.invoke.onError & string) != _|_ {st.invoke.onError}, if (st.invoke.onError & [...]) != _|_ {st.invoke.onError[len(st.invoke.onError)-1].target}, st.invoke.onError.target][0]
+					onDone:  st._outcomeChecked.done[len(st._outcomeChecked.done)-1].target
+					onError: st._outcomeChecked.failed[len(st._outcomeChecked.failed)-1].target
 					row:     [for f in ent.fields if f.pk != _|_ if f.pk {f.name}]
 				},
 			]

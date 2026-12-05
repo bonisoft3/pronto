@@ -25,8 +25,8 @@ import "list"
 	// raises have no inferred write set.
 	_machineEffects: {for x in A._machineActions {
 		(x.machine): [
-			for a in x.actions if a.effect != _|_
-			for e in [if (a.effect & [...]) != _|_ {a.effect}, [a.effect]][0] if e.op != _|_ {table: e.table, op: e.op},
+			for a in x.actions
+			for e in a._effectChecked if e.op != _|_ {table: e.table, op: e.op},
 		]
 	}}
 	// Every chart every screen carries, named as the bijection claims it
