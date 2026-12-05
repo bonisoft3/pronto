@@ -193,6 +193,10 @@ Pronto is not restricted to greenfield projects. It can act as a black box micro
 
 Pronto brings some truly novel ideas to the field, but a lot of it is a careful combination of ideas that have been around for a few years or a few decades. Check [`PHILOSOPHY.md`](PHILOSOPHY.md) to understand where the magic comes from and where we are headed.
 
+## Proof
+
+A system made only of algebras is one you can prove things about. [`LEAN.md`](LEAN.md) walks from the philosophy to the engineering and ends in a proof, checked in Lean 4, of what Pronto promises and what it assumes.
+
 ## Documents
 
 [`docs/index.md`](docs/index.md) lists every document, with its type and status.

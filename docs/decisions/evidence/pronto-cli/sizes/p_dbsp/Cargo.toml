@@ -1,0 +1,14 @@
+[package]
+name = "p_dbsp"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+dbsp = "=0.391.0"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

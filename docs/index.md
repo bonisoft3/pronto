@@ -21,6 +21,7 @@ Open one when a gate or a lint names it; the idioms already show what each descr
 
 * [Pronto](../README.md) - concept: A programming language whose source is markdown and whose compiler is an LLM, targeting an architecture in which whole classes of bugs cannot exist.
 * [Philosophy](../PHILOSOPHY.md) - concept: The thesis that software is a loop of moving data, transforming data and updating invariants, and the classical works each part of pronto stands on.
+* [Lean](../LEAN.md) - concept: Why a system made only of algebras suits LLMs and admits proof, and the theorem checked in Lean 4: a failed check is shown at its commit and stays shown, effects settle at most once, propagation ends by fuel.
 * [Writing a pronto app](../GUIDE.md) - howto: The app author's tour — starting an app and running a change, the layout, the build loop, data modelling, screens, i18n, the capability bar, testing and release.
 * [Pronto artifact spec](../SPEC.md) - reference: What a conforming brief.md, ir.html and program.cue contain, and the lints that enforce it.
 * [The pronto prelude](../prelude.md) - reference: The component knowledge implicit in every brief-to-ir compilation — entities, durability, pipelines, screens, capability, identity, hatches, the team, the loop, tiers and tests.
@@ -62,6 +63,11 @@ How pronto works inside, what it decided and what it superseded.
 * [Monorepo mode](monorepo.md) - reference: How an app runs against the platform's trees in the monorepo and the releases it pins in its mirror — `mise.local.toml`, `mise where`, the platform links its tests import through, the image switch, the escape rule, and sync's mirror gate.
 
 ## Decisions
+
+* [[decisions/2026-11-21-time-machine|The time machine]] — proposed, not scheduled: state keyed by its history and forked, tests as a prefix trie and a maintained view, deterministic interleavings across tiers, bayt executing, and pronto running its own loop.
+* [[decisions/2026-11-21-model-factory|The model factory]] — proposed, not scheduled: pronto as the control plane for post-training domain specialists on GPU islands up to about $1M plus CPUs; every app a gym, experts as build artifacts, frontier teachers as budgeted effects.
+* [[decisions/2026-11-21-proven-cortex|A proven Cortex]] — proposed, not scheduled: one framework theorem in Lean over a model that assumes maintained views, local obligations per app for z3, what pronto must build for the assumptions to hold, and the durable Mecha step as the first model.
+* [[decisions/2026-11-27-pronto-cli|The pronto CLI]] — proposed, not scheduled: utilities of a few megabytes, with views, functions and charts compiled at generation time; purity from import-free WebAssembly through `wasm2c` (measured within 2× of C, faster than GNU uniq; QuickJS 129× slower), SQLite with generated IVM triggers, Turso once its IVM is stable.
 
 * [[archive/2026-11-07-direct-presentation-sync|Direct presentation synchronization]] — built: declared development capabilities and source sync; live contract in [[pronto-hmr]].
 

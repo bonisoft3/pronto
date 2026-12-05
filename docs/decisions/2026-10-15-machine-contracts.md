@@ -187,8 +187,9 @@ glibc builds and no musl one, and would take the obligations as SMT-LIB.
   come from the real database and declarations, not from models of them.
 - **Emitting Rust, SPARK or Lean.** Each brings a native toolchain to every
   machine and checks no more than the walks above do over the same
-  declarations while the rules stay opaque; SPARK's prover is Z3 underneath. A model of the generic row protocol in Lean or
-  TLA+ stays possible later, for the protocol alone.
+  declarations while the rules stay opaque; SPARK's prover is Z3 underneath. A model of the
+  generic row protocol in Lean is [[2026-11-21-proven-cortex|proposed]], for
+  the protocol alone.
 - **Translating Jessie to SMT.** Unnecessary once actions declare their
   contracts and the runtime enforces them.
 - **A generated language in place of SQL for locking.** Unnecessary: every
