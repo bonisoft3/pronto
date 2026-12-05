@@ -5922,70 +5922,149 @@ _pgrollDir: "services/database/pgroll"
 		:where(body > nav .shell-chip-label) { font-size: 0.85em; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 		:where(body > nav .shell-chip-label:empty) { display: none; }
 		:where(body > nav .shell-lock) { flex: none; width: 14px; height: 14px; }
-		/* The account's popover stays compact: identity rows, security dialog trigger, and sign out. */
-		:where(body > nav .shell-account) { gap: 2px; padding: var(--sp-sm, 8px); }
+		/* The account's popover: each entry one height, a mark and a word. */
 		:where(body > nav .shell-signin-panel :is(.shell-account-page, .shell-rename, .shell-account-security, .shell-signout, .shell-guest-signout)) { font: inherit; color: inherit; background: none;
 		  border: 0; border-radius: var(--r-md, 8px); cursor: pointer; text-align: start; text-decoration: none;
-		  display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 2px;
-		  min-height: 44px; padding: 6px var(--sp-sm, 12px); box-sizing: border-box; font-weight: 600; white-space: normal; }
-		:where(body > nav .shell-signin-panel .shell-account-security) { flex-direction: row; align-items: center; justify-content: space-between; width: 100%; }
+		  display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 12px; width: 100%;
+		  min-height: 44px; padding: 0 10px; box-sizing: border-box; font-weight: 400; white-space: normal; }
+		:where(body > nav .shell-signin-panel .shell-menu-icon) { flex: none; width: 18px; height: 18px; stroke-width: 1.8; }
+		:where(body > nav .shell-signin-panel .shell-menu-label) { flex: 1; }
 		:where(body > nav .shell-signin-panel .shell-account-security[hidden], body > nav .shell-account-badge[hidden]) { display: none; }
 		:where(body > nav .shell-account-badge) { width: 8px; height: 8px; border-radius: 50%; background: var(--accent, currentColor); flex: none; }
 		:where(body > nav .shell-signin-panel :is(.shell-account-page, .shell-rename, .shell-account-security, .shell-signout, .shell-guest-signout):hover) {
-		  background: color-mix(in srgb, currentColor 7%, transparent); text-decoration: none; }
-		:where(body > nav .shell-signin-panel .shell-signout) { border-block-start: 1px solid var(--shell-rule); border-radius: 0; }
-		/* Account & security / recovery modal dialog. */
-		:where(dialog.shell-account-dialog) { box-sizing: border-box; width: min(28rem, calc(100vw - 2 * var(--sp-md, 16px)));
-		  max-width: calc(100vw - 2 * var(--sp-md, 16px)); max-height: min(85svh, 42rem); overflow: auto;
+		  background: var(--surface-muted, color-mix(in srgb, currentColor 7%, transparent)); text-decoration: none; }
+		:where(body > nav .shell-signin-panel .shell-signout) { margin-block-start: 6px; border-block-start: 1px solid var(--shell-rule); border-radius: 0 0 var(--r-md, 8px) var(--r-md, 8px); }
+		/* Account & security: a modal over the page, a sheet from the bottom on a phone. */
+		:where(dialog.shell-account-dialog) { box-sizing: border-box; width: min(30rem, calc(100vw - 2 * var(--sp-md, 16px)));
+		  max-width: calc(100vw - 2 * var(--sp-md, 16px)); max-height: min(90svh, 48rem); overflow: auto;
 		  padding: var(--sp-lg, 24px); margin: auto; border: 1px solid var(--shell-rule); border-radius: var(--r-lg, 16px);
-		  background: var(--shell-panel-bg, var(--shell-bg, var(--surface))); color: var(--shell-fg, var(--primary));
-		  box-shadow: 0 16px 40px color-mix(in srgb, var(--shell-fg) 18%, transparent); font: inherit; }
-		:where(dialog.shell-account-dialog::backdrop) { background: color-mix(in srgb, var(--shell-fg, #000) 45%, transparent); }
-		:where(dialog.shell-account-dialog .shell-dialog-head) { display: flex; align-items: center; justify-content: space-between;
-		  gap: var(--sp-sm, 8px); margin-block-end: var(--sp-md, 16px); }
-		:where(dialog.shell-account-dialog .shell-dialog-title) { margin: 0; font-size: 1.125rem; font-weight: 700; }
-		:where(dialog.shell-account-dialog .shell-signin-close) { font: inherit; color: inherit; background: none;
-		  border: 1px solid var(--shell-rule); border-radius: 999px; cursor: pointer; min-height: 36px; padding: 4px 12px; }
-		:where(dialog.shell-account-dialog .shell-signin-close:hover) { background: color-mix(in srgb, currentColor 7%, transparent); }
-		/* Ways to sign in, recovery, and isolated danger zone. */
-		:where(:is(body > nav, dialog.shell-account-dialog) .shell-ways) { display: flex; flex-direction: column; gap: var(--sp-sm, 8px); }
-		:where(body > nav .shell-ways) { padding: var(--sp-sm, 8px) var(--sp-sm, 12px); border-block-start: 1px solid var(--shell-rule); }
-		:where(:is(body > nav, dialog.shell-account-dialog) .shell-ways-title) { margin: 0; font-size: 0.85em; font-weight: 600; opacity: 0.7; }
-		:where(:is(body > nav, dialog.shell-account-dialog) .shell-recovery) { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: var(--sp-sm, 10px);
-		  border-radius: var(--r-md, 8px); background: color-mix(in srgb, var(--accent, currentColor) 10%, transparent); }
-		:where(:is(body > nav, dialog.shell-account-dialog) .shell-way-list) { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-		:where(:is(body > nav, dialog.shell-account-dialog) .shell-way) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 36px; }
-		:where(:is(body > nav, dialog.shell-account-dialog) .shell-way-name) { font-weight: 600; }
-		:where(:is(body > nav, dialog.shell-account-dialog) .shell-way-detail) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.7; font-size: 0.9em; }
-		:where(:is(body > nav, dialog.shell-account-dialog) .shell-way-add) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-block-start: 4px; }
-		:where(:is(body > nav, dialog.shell-account-dialog) .shell-way-add-title) { flex-basis: 100%; font-size: 0.85em; opacity: 0.7; }
-		:where(:is(body > nav, dialog.shell-account-dialog) :is(.shell-way-manage, .shell-way-remove, .shell-way-reauth, .shell-later, .shell-way-passkey, .shell-way-provider, .shell-recovery-start, .shell-recovery-cancel, .shell-recovery-codes-generate, .shell-recovery-codes-revoke, .shell-recovery-codes-copy, .shell-recovery-codes-download)) {
-		  font: inherit; color: inherit; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center;
-		  min-height: 36px; padding: 4px 12px; border: 1px solid var(--shell-rule); border-radius: 999px; background: none; box-sizing: border-box; }
-		:where(:is(body > nav, dialog.shell-account-dialog) :is(.shell-way-manage, .shell-way-remove, .shell-way-reauth, .shell-later, .shell-way-passkey, .shell-way-provider, .shell-recovery-start, .shell-recovery-cancel, .shell-recovery-codes-generate, .shell-recovery-codes-revoke, .shell-recovery-codes-copy, .shell-recovery-codes-download):hover) {
-		  background: color-mix(in srgb, currentColor 7%, transparent); text-decoration: none; }
-		:where(:is(body > nav, dialog.shell-account-dialog) .shell-ways-note) { margin: 0; font-size: 0.9em; opacity: 0.8; }
-		:where(dialog.shell-account-dialog .shell-recovery-codes) { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-sm, 8px);
-		  padding-block-start: var(--sp-sm, 8px); border-block-start: 1px solid var(--shell-rule); }
-		:where(dialog.shell-account-dialog .shell-recovery-codes-title) { margin: 0; font-size: 0.85em; font-weight: 600; opacity: 0.7; }
-		:where(dialog.shell-account-dialog .shell-recovery-codes-status, dialog.shell-account-dialog .shell-recovery-codes-hint) { margin: 0; font-size: 0.9em; }
+		  background: var(--shell-panel-bg, var(--surface, var(--shell-bg))); color: var(--primary, var(--shell-fg));
+		  box-shadow: 0 24px 64px color-mix(in srgb, var(--shell-fg) 22%, transparent), 0 2px 6px color-mix(in srgb, var(--shell-fg) 8%, transparent); font: inherit; }
+		:where(dialog.shell-account-dialog[open]) { display: flex; flex-direction: column; gap: var(--sp-lg, 24px); }
+		:where(dialog.shell-account-dialog::backdrop) { background: color-mix(in srgb, var(--shell-fg, CanvasText) 42%, transparent); }
+		:where(dialog.shell-account-dialog .shell-sr) { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+		:where(dialog.shell-account-dialog svg) { flex: none; fill: none; stroke: currentColor; }
+		:where(dialog.shell-account-dialog .shell-dialog-head) { display: flex; align-items: flex-start; gap: 14px; }
+		:where(dialog.shell-account-dialog .shell-dialog-badge) { flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+		  color: var(--accent, currentColor); background: color-mix(in srgb, var(--accent, currentColor) 12%, transparent); }
+		:where(dialog.shell-account-dialog .shell-dialog-badge svg) { width: 22px; height: 22px; stroke-width: 1.8; }
+		:where(dialog.shell-account-dialog .shell-dialog-titles) { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+		:where(dialog.shell-account-dialog :is(.shell-dialog-title, .shell-delete-title)) { margin: 0; font-family: var(--shell-heading-font, ui-serif, Georgia, serif);
+		  font-size: 1.375rem; font-weight: 600; line-height: 1.2; }
+		:where(dialog.shell-account-dialog .shell-dialog-who) { margin: 0; font-size: 0.875rem; color: var(--secondary, inherit); overflow-wrap: anywhere; }
+		:where(dialog.shell-account-dialog .shell-dialog-who strong) { color: var(--primary, inherit); font-weight: 600; }
+		:where(dialog.shell-account-dialog :is(.shell-signin-close, .shell-delete-back)) { flex: none; width: 44px; height: 44px; padding: 0; display: grid; place-items: center;
+		  font: inherit; color: var(--secondary, inherit); background: none; border: 0; border-radius: 10px; cursor: pointer; }
+		:where(dialog.shell-account-dialog .shell-signin-close) { margin-block-start: -6px; margin-inline-end: -8px; }
+		:where(dialog.shell-account-dialog .shell-delete-back) { margin-block-start: -6px; margin-inline-start: -8px; }
+		:where(dialog.shell-account-dialog :is(.shell-signin-close, .shell-delete-back) svg) { width: 20px; height: 20px; stroke-width: 2; }
+		:where(dialog.shell-account-dialog :is(.shell-signin-close, .shell-delete-back):hover) { color: var(--primary, inherit); background: var(--surface-muted, color-mix(in srgb, currentColor 7%, transparent)); }
+		/* Ways to sign in: one bordered list, the ways to add beneath it, then the recovery codes. */
+		:where(dialog.shell-account-dialog .shell-ways) { display: flex; flex-direction: column; gap: 10px; }
+		:where(dialog.shell-account-dialog :is(.shell-ways-title, .shell-recovery-codes-title)) { margin: 0; font-size: 0.75rem; font-weight: 600;
+		  letter-spacing: 0.06em; text-transform: uppercase; color: var(--secondary, inherit); }
+		:where(dialog.shell-account-dialog .shell-recovery) { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 12px; padding: var(--sp-md, 16px); margin-block-end: 14px;
+		  border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent, currentColor) 35%, transparent);
+		  background: color-mix(in srgb, var(--accent, currentColor) 8%, var(--surface, transparent));
+		  color: color-mix(in srgb, var(--accent, currentColor) 72%, var(--primary, currentColor)); }
+		:where(dialog.shell-account-dialog .shell-recovery-icon) { width: 20px; height: 20px; margin-block-start: 2px; stroke-width: 2; color: var(--accent, currentColor); }
+		:where(dialog.shell-account-dialog .shell-recovery-text) { display: flex; flex-direction: column; gap: 4px; font-size: 0.875rem; line-height: 1.5; }
+		:where(dialog.shell-account-dialog .shell-recovery-text strong) { font-size: 0.9375rem; font-weight: 600; line-height: 1.3; }
+		:where(dialog.shell-account-dialog .shell-recovery-actions) { grid-column: 2; display: flex; flex-wrap: wrap; gap: 8px; }
+		:where(dialog.shell-account-dialog :is(.shell-recovery-add, .shell-later)) { font: inherit; font-size: 0.875rem; min-height: 40px; padding: 0 16px;
+		  border: 0; border-radius: 10px; cursor: pointer; box-sizing: border-box; }
+		:where(dialog.shell-account-dialog .shell-recovery-add) { font-weight: 600; color: var(--surface, Canvas); background: var(--primary, CanvasText); }
+		:where(dialog.shell-account-dialog .shell-later) { font-weight: 500; color: inherit; background: none; }
+		:where(dialog.shell-account-dialog .shell-later:hover) { background: color-mix(in srgb, currentColor 8%, transparent); }
+		:where(dialog.shell-account-dialog .shell-pending-recovery) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
+		  padding: 12px 14px; border-radius: 12px; background: var(--surface-muted, color-mix(in srgb, currentColor 6%, transparent)); font-size: 0.875rem; }
+		:where(dialog.shell-account-dialog .shell-way-list) { list-style: none; margin: 0; padding: 0; border: 1px solid var(--shell-rule); border-radius: 12px; overflow: hidden; }
+		:where(dialog.shell-account-dialog .shell-way-list:empty) { display: none; }
+		:where(dialog.shell-account-dialog .shell-way) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; min-height: 44px; }
+		:where(dialog.shell-account-dialog .shell-way + .shell-way) { border-block-start: 1px solid var(--shell-rule); }
+		:where(dialog.shell-account-dialog .shell-way-icon) { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center;
+		  background: var(--surface-muted, color-mix(in srgb, currentColor 6%, transparent)); font-weight: 700; }
+		:where(dialog.shell-account-dialog .shell-way-icon svg) { width: 18px; height: 18px; stroke-width: 1.8; }
+		:where(dialog.shell-account-dialog .shell-way-text) { flex: 1 1 9rem; min-width: 0; display: flex; flex-direction: column; }
+		/* Too narrow for the way and its pill and actions on one line, those wrap under it, kept to the end. */
+		:where(dialog.shell-account-dialog .shell-way-text + *) { margin-inline-start: auto; }
+		:where(dialog.shell-account-dialog .shell-way-name) { font-size: 0.9375rem; font-weight: 600; }
+		:where(dialog.shell-account-dialog .shell-way-detail) { font-size: 0.8125rem; color: var(--secondary, inherit); white-space: normal; overflow-wrap: anywhere; }
+		:where(dialog.shell-account-dialog .shell-way-detail:empty) { display: none; }
+		:where(dialog.shell-account-dialog .shell-way-current) { flex: none; font-size: 0.75rem; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+		  color: var(--secondary, inherit); background: var(--surface-muted, color-mix(in srgb, currentColor 6%, transparent)); }
+		:where(dialog.shell-account-dialog .shell-way-add) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+		:where(dialog.shell-account-dialog .shell-way-add-title) { font-size: 0.8125rem; color: var(--secondary, inherit); margin-inline-end: 4px; }
+		:where(dialog.shell-account-dialog :is(.shell-way-manage, .shell-way-remove, .shell-way-reauth, .shell-way-passkey, .shell-way-provider, .shell-recovery-start, .shell-recovery-cancel, .shell-recovery-codes-generate, .shell-recovery-codes-revoke, .shell-recovery-codes-copy, .shell-recovery-codes-download)) {
+		  font: inherit; font-size: 0.875rem; font-weight: 500; color: var(--primary, inherit); text-decoration: none; cursor: pointer;
+		  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
+		  min-height: 36px; padding: 0 14px; border: 1px solid var(--shell-rule); border-radius: 10px; background: var(--surface, transparent); box-sizing: border-box; }
+		:where(dialog.shell-account-dialog :is(.shell-way-passkey, .shell-way-provider)) { padding-inline-start: 10px; border-style: dashed;
+		  border-color: color-mix(in srgb, var(--secondary, currentColor) 40%, var(--shell-rule)); }
+		:where(dialog.shell-account-dialog :is(.shell-way-passkey, .shell-way-provider) svg) { width: 16px; height: 16px; stroke-width: 2; }
+		:where(dialog.shell-account-dialog :is(.shell-way-manage, .shell-way-remove, .shell-way-reauth, .shell-way-passkey, .shell-way-provider, .shell-recovery-start, .shell-recovery-cancel, .shell-recovery-codes-generate, .shell-recovery-codes-revoke, .shell-recovery-codes-copy, .shell-recovery-codes-download):hover) {
+		  background: var(--surface-muted, color-mix(in srgb, currentColor 7%, transparent)); text-decoration: none; }
+		:where(dialog.shell-account-dialog :is(.shell-way-reauth, .shell-recovery-start)) { align-self: flex-start; }
+		:where(dialog.shell-account-dialog .shell-ways-note) { margin: 0; font-size: 0.875rem; color: var(--secondary, inherit); }
+		:where(dialog.shell-account-dialog .shell-recovery-codes) { display: flex; flex-direction: column; gap: 10px; margin-block-start: 14px; }
+		:where(dialog.shell-account-dialog .shell-recovery-codes-row) { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px;
+		  background: var(--surface-muted, color-mix(in srgb, currentColor 6%, transparent)); }
+		:where(dialog.shell-account-dialog .shell-recovery-codes-text) { flex: 1 1 14rem; min-width: 0; display: flex; flex-direction: column; }
+		:where(dialog.shell-account-dialog .shell-recovery-codes-status) { margin: 0; font-size: 0.9375rem; font-weight: 600; }
+		:where(dialog.shell-account-dialog .shell-recovery-codes-about) { font-size: 0.8125rem; color: var(--secondary, inherit); }
+		:where(dialog.shell-account-dialog .shell-recovery-codes-actions) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+		:where(dialog.shell-account-dialog .shell-recovery-codes-revealed) { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-sm, 8px); }
+		:where(dialog.shell-account-dialog .shell-recovery-codes-hint) { margin: 0; font-size: 0.875rem; }
 		:where(dialog.shell-account-dialog .shell-recovery-codes-list) { list-style: none; margin: 0; padding: 0; width: 100%;
 		  display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 6px; }
 		:where(dialog.shell-account-dialog .shell-recovery-codes-list code) { display: block; padding: 6px 10px; border-radius: var(--r-sm, 6px);
-		  background: color-mix(in srgb, currentColor 6%, transparent); font-size: 0.9em; text-align: center; }
-		:where(dialog.shell-account-dialog .shell-danger-zone) { margin-block-start: var(--sp-lg, 24px); padding: var(--sp-md, 16px);
-		  border: 1px solid color-mix(in srgb, var(--danger, #b91c1c) 35%, transparent); border-radius: var(--r-md, 12px);
-		  display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-sm, 8px); }
-		:where(dialog.shell-account-dialog .shell-danger-title) { margin: 0; font-size: 0.85em; font-weight: 600; color: var(--danger, #b91c1c); }
-		:where(dialog.shell-account-dialog .shell-danger-actions) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-sm, 8px); }
-		:where(dialog.shell-account-dialog .shell-delete) { font: inherit; color: var(--danger, #b91c1c); background: none; cursor: pointer;
-		  min-height: 40px; padding: 6px 14px; border: 1px solid color-mix(in srgb, var(--danger, #b91c1c) 45%, transparent);
-		  border-radius: var(--r-md, 8px); font-weight: 600; }
-		:where(dialog.shell-account-dialog .shell-delete[data-confirm]) { background: var(--danger, #b91c1c); color: var(--surface, #fff); border-color: transparent; }
+		  background: var(--surface-muted, color-mix(in srgb, currentColor 6%, transparent)); font-size: 0.9em; text-align: center; }
+		/* Deleting: one quiet row, whose first press asks in the dialog's place. */
+		:where(dialog.shell-account-dialog .shell-danger-zone) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+		  padding-block-start: var(--sp-md, 16px); border-block-start: 1px solid var(--shell-rule); }
+		:where(dialog.shell-account-dialog .shell-danger-about) { flex: 1; min-width: 12rem; display: flex; flex-direction: column; }
+		:where(dialog.shell-account-dialog .shell-danger-about strong) { font-size: 0.875rem; font-weight: 600; }
+		:where(dialog.shell-account-dialog .shell-danger-about span) { font-size: 0.8125rem; color: var(--secondary, inherit); }
+		:where(dialog.shell-account-dialog .shell-delete-step) { display: none; }
+		:where(dialog.shell-account-dialog .shell-danger-actions) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+		:where(dialog.shell-account-dialog :is(.shell-delete, .shell-delete-cancel)) { font: inherit; font-size: 0.875rem; cursor: pointer; box-sizing: border-box;
+		  min-height: 36px; padding: 0 14px; border-radius: 10px; background: var(--surface, transparent); }
+		:where(dialog.shell-account-dialog .shell-delete) { font-weight: 600; color: var(--danger, currentColor); border: 1px solid color-mix(in srgb, var(--danger, currentColor) 35%, transparent); }
+		:where(dialog.shell-account-dialog .shell-delete:hover) { background: color-mix(in srgb, var(--danger, currentColor) 8%, var(--surface, transparent)); }
+		:where(dialog.shell-account-dialog .shell-delete-cancel) { font-weight: 500; color: var(--primary, inherit); border: 1px solid var(--shell-rule); }
+		:where(dialog.shell-account-dialog .shell-delete-cancel:hover) { background: var(--surface-muted, color-mix(in srgb, currentColor 7%, transparent)); }
 		:where(dialog.shell-account-dialog .shell-delete:not([data-confirm]) .shell-delete-confirm, dialog.shell-account-dialog .shell-delete[data-confirm] .shell-delete-ask) { display: none; }
-		:where(dialog.shell-account-dialog .shell-delete:not([data-confirm]) + .shell-delete-cancel, dialog.shell-account-dialog .shell-delete-cancel[hidden]) { display: none; }
-		:where(dialog.shell-account-dialog .shell-delete-cancel) { font: inherit; color: inherit; background: none; cursor: pointer;
-		  min-height: 40px; padding: 6px 14px; border: 1px solid var(--shell-rule); border-radius: var(--r-md, 8px); }
+		:where(dialog.shell-account-dialog:has(.shell-delete[data-confirm]) :is(.shell-dialog-head, .shell-ways, .shell-danger-about)) { display: none; }
+		:where(dialog.shell-account-dialog:has(.shell-delete[data-confirm]) .shell-danger-zone) { flex-direction: column; align-items: stretch; gap: 20px; padding: 0; border: 0; }
+		:where(dialog.shell-account-dialog:has(.shell-delete[data-confirm]) .shell-delete-step) { display: flex; align-items: flex-start; gap: 14px; }
+		:where(dialog.shell-account-dialog .shell-delete-question) { display: flex; flex-direction: column; gap: 6px; }
+		:where(dialog.shell-account-dialog .shell-delete-body) { margin: 0; font-size: 0.9375rem; line-height: 1.5; color: var(--secondary, inherit); }
+		:where(dialog.shell-account-dialog .shell-delete[data-confirm]) { order: 2; color: var(--surface, Canvas); background: var(--danger, CanvasText); border-color: transparent; }
+		:where(dialog.shell-account-dialog .shell-delete[data-confirm]:hover) { background: color-mix(in srgb, var(--danger, CanvasText) 88%, var(--primary, CanvasText)); }
+		:where(dialog.shell-account-dialog .shell-delete-cancel) { order: 1; }
+		:where(dialog.shell-account-dialog:has(.shell-delete[data-confirm]) :is(.shell-delete, .shell-delete-cancel)) { min-height: 44px; padding: 0 18px; font-size: 0.9375rem; }
+		:where(dialog.shell-account-dialog :is(button, a):focus-visible) { outline: 3px solid var(--accent, currentColor); outline-offset: 2px; }
+		@media (max-width: 639.98px) {
+		  :where(dialog.shell-account-dialog) { width: 100%; max-width: 100%; max-height: 92svh; margin: auto 0 0;
+		    padding: 10px 20px calc(28px + env(safe-area-inset-bottom, 0px)); border-width: 1px 0 0; border-radius: 20px 20px 0 0;
+		    box-shadow: 0 -12px 40px color-mix(in srgb, var(--shell-fg) 18%, transparent); }
+		  :where(dialog.shell-account-dialog[open]) { gap: 22px; }
+		  :where(dialog.shell-account-dialog[open])::before { content: ""; flex: none; align-self: center; width: 40px; height: 4px; border-radius: 2px;
+		    background: var(--shell-rule); margin-block-end: -12px; }
+		  :where(dialog.shell-account-dialog .shell-dialog-head) { align-items: center; gap: 12px; }
+		  :where(dialog.shell-account-dialog .shell-dialog-badge) { width: 40px; height: 40px; }
+		  :where(dialog.shell-account-dialog .shell-dialog-badge svg) { width: 20px; height: 20px; }
+		  :where(dialog.shell-account-dialog :is(.shell-dialog-title, .shell-delete-title)) { font-size: 1.25rem; }
+		  :where(dialog.shell-account-dialog .shell-signin-close) { margin-block-start: 0; }
+		  :where(dialog.shell-account-dialog :is(.shell-way-manage, .shell-way-remove, .shell-way-reauth, .shell-way-passkey, .shell-way-provider, .shell-recovery-start, .shell-recovery-cancel, .shell-recovery-codes-generate, .shell-recovery-codes-revoke, .shell-recovery-codes-copy, .shell-recovery-codes-download, .shell-recovery-add, .shell-later, .shell-delete, .shell-delete-cancel)) { min-height: 44px; }
+		  :where(dialog.shell-account-dialog .shell-way-add) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+		  :where(dialog.shell-account-dialog .shell-way-add-title) { grid-column: 1 / -1; }
+		  :where(dialog.shell-account-dialog .shell-recovery-codes-row) { flex-direction: column; align-items: stretch; }
+		  :where(dialog.shell-account-dialog .shell-recovery-codes-text) { flex: none; }
+		  :where(dialog.shell-account-dialog .shell-recovery-codes-actions > *) { flex: 1; }
+		  :where(dialog.shell-account-dialog .shell-danger-zone) { flex-direction: column; align-items: stretch; }
+		  :where(dialog.shell-account-dialog .shell-danger-actions > *) { flex: 1; }
+		}
 		:where(:is(body > nav, dialog.shell-account-dialog) [hidden]) { display: none; }
 		/* Asking a name in place of the ways in, and renaming in place of the chip. */
 		:where(body > nav .shell-name-form) { display: flex; flex-direction: column; gap: var(--sp-sm, 10px); }
@@ -6030,6 +6109,12 @@ _pgrollDir: "services/database/pgroll"
 		  :where(body > nav .shell-me:has(> .shell-signin-panel:not([hidden]))) { flex: 1 0 100%; flex-wrap: wrap; justify-content: flex-end;
 		    margin-inline-start: 0; padding-inline-start: 0; border-inline-start: 0; }
 		  :where(body > nav .shell-signin-panel) { position: static; flex: 1 0 100%; width: 100%; order: \(E._signinPhoneOrder); box-shadow: none; }
+		}
+		/* A person's popover is a menu, its entries carrying their own padding;
+		   on a phone it opens in the strip, whose keyline keeps the panel's. */
+		:where(body > nav .shell-signin-panel.shell-account) { gap: 2px; }
+		@media (min-width: 640px) {
+		  :where(body > nav .shell-signin-panel.shell-account) { padding: 6px; }
 		}
 		:where(body > nav .shell-signin-head) { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-sm, 8px); }
 		:where(body > nav .shell-signin-title) { font-size: 1.05em; font-weight: 700; }
