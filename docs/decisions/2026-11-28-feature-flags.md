@@ -110,7 +110,7 @@ refreshed snapshot, so no flag answer crosses a server-response boundary the
 recorder would see. The runtime records each resolved value, with its variant and
 its position among the session's inputs, at the evaluation boundary, and a replay
 feeds them back through an in-memory provider in the same order. The session
-recorder ([omnishell's Sessions](https://github.com/bonisoft3/omnishell/blob/v0.46.0/PENDING.md#sessions)) is
+recorder ([omnishell's Sessions](https://github.com/bonisoft3/omnishell/blob/v0.47.0/PENDING.md#sessions)) is
 unbuilt, so this is a prerequisite and not an existing guarantee.
 
 **Events carry the variant.** An experiment is read in Rill by splitting events
