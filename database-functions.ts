@@ -4,7 +4,7 @@
 // plv8 under SES, as it runs a Mecha reducer's rules; the edge object runs the same
 // instrumented module through pgl_step (mecha-edge's machines.ts).
 import { jessieFacts, splitCompletion } from "./jessie.ts";
-import { sesLockdownGuard, type Terminal } from "./mecha-reducer.ts";
+import { cachedCompartment, sesLockdownGuard, type Terminal } from "./mecha-reducer.ts";
 
 export const FUNCTION_NAME = /^[a-z][a-z0-9_]{0,30}$/;
 /** The schema holding each tier's engine; `public.fn_<name>` is the name callers use. */
@@ -41,25 +41,24 @@ export const PLAIN = `(value, where = 'answer') => {
   throw new TypeError(where + ' is not JSON')
 }`;
 
-/** The module as a compartment evaluates it to the function: what the plv8
- * engine runs, and what `.pronto/functions.json` carries for the app's tests to
- * run in omnishell's executor (test/function-local.ts). */
+/** The module as a compartment evaluates it to the function, in the form
+ * `.pronto/functions.json` carries for the app's tests to run in omnishell's
+ * executor (test/function-local.ts). The plv8 engine runs the factory
+ * compileFunction builds from the same module instead. */
 export function functionScript(spec: DatabaseFunction, source: string, terminal: Pick<Terminal, "instrument">): string {
   const module = functionModule(spec, source, terminal);
   return `${module.statements}\n(${module.completion})`;
 }
 
 export function compileFunction(spec: DatabaseFunction, source: string, terminal: Terminal): string {
-  const script = functionScript(spec, source, terminal);
+  const module = functionModule(spec, source, terminal);
+  // A factory, so the module's top-level statements run (and are metered) on every call.
+  const script = `() => {\n${module.statements}\nreturn (${module.completion});\n}`;
   const body = `
 "use strict";
 ${sesLockdownGuard(terminal.ses)}
 const plain = ${PLAIN};
-let spent = 0;
-const meter = harden(() => { if (++spent > ${spec.fuel}) throw new RangeError('function ${spec.name}: fuel exhausted'); });
-const cage = new Compartment();
-Object.defineProperty(cage.globalThis, '__fuel', {value: meter, writable: false, configurable: false});
-const fn = cage.evaluate(${JSON.stringify(script)});
+${cachedCompartment({identity: `${FUNCTION_SCHEMA}.${spec.name}`, script, fuel: spec.fuel, message: `function ${spec.name}: fuel exhausted`, binding: 'fn'})}
 return plain(fn(harden(JSON.parse(JSON.stringify(input)))));
 `;
   let tag = "$function$";
