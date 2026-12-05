@@ -113,7 +113,7 @@ say:
         priority: -1
         stop: true
   self:
-    version: v0.49.7
+    version: v0.50.0
   doctor:
     do: >-
       use tools.nu [run-mise]; run-mise exec -- cue version; run-mise exec -- deno

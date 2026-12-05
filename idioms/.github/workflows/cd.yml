@@ -35,9 +35,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # The released sayt at the version the toolchain pins, its mise cached.
-      - uses: bonisoft3/sayt/.github/actions/sayt/install@v0.49.7
+      - uses: bonisoft3/sayt/.github/actions/sayt/install@v0.50.0
         with:
-          version: v0.49.7
+          version: v0.50.0
       - run: sayt setup
         working-directory: .
       - run: sayt release@pages --snapshot --base="/${GITHUB_REPOSITORY##*/}"
@@ -65,9 +65,9 @@ jobs:
           tar -xf "${{ runner.temp }}/pages-artifact/artifact.tar" -C dist/browser
           rm -rf "${{ runner.temp }}/pages-artifact"
         working-directory: .
-      - uses: bonisoft3/sayt/.github/actions/sayt/install@v0.49.7
+      - uses: bonisoft3/sayt/.github/actions/sayt/install@v0.50.0
         with:
-          version: v0.49.7
+          version: v0.50.0
       - run: sayt setup
         working-directory: .
       - run: sayt verify@pages --target="${{ steps.deploy.outputs.page_url }}"
