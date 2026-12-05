@@ -3633,6 +3633,9 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				if f.immutable != _|_ if f.immutable {immutable: true}
 				if f.default != _|_ {
 					defaulted: true
+					// The session's subject, which the store states on a row
+					// the session inserts (omnishell's data-sync.js).
+					if strings.TrimSpace(f.default) == "auth_uid()" {subject: true}
 					let literal = #literalDefault & {sql: f.default, type: f.type}
 					if literal.admitted != _|_ if literal.admitted {default: literal.value}
 				}
