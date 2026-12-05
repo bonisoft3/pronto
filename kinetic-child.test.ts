@@ -31,6 +31,7 @@ import "bonisoft.org/plugins/pronto"
 
 app: pronto.#App & {
   meta: {
+    ${targets.includes("k8s") ? `deployments: k8s: {target: "k8s", tier: "production", domain: "app.example"}` : ""}
     name: "test-kinetic"
     description: "test"
     ir: sha256: ""

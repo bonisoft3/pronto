@@ -279,7 +279,7 @@ Deno.test("launch reaches the dev tier's stand-in and release@docker its product
     'sink: {origin: "https://api.acquirer.example", idempotent: true}',
     "sink: {idempotent: false}\n      reentry: \"repeat\"",
   ) +
-    `\napp: capabilities: hatches: transport: {kind: "container", note: "the acquirer, played locally"}\napp: state: bridges: fetch: {container: "transport", standIn: true}\n` +
+    `\napp: capabilities: hatches: transport: {kind: "container", note: "the acquirer, played locally"}\napp: state: bridges: fetch: {container: "transport", simulator: true}\n` +
     `_cluster: surface: targets: transport: {activate: "", dockerfile: {from: name: "alpine:3.22"}, compose: {}}\n` +
     `app: meta: tiers: {\n  dev: effects: charge: sink: bridge: "fetch"\n  production: effects: charge: sink: origin: "https://api.acquirer.example"\n}\n`;
   const config = (await emitFiles(code))["config.json"].data;

@@ -8,6 +8,18 @@ import (
 	"github.com/bonisoft3/pronto/resilience"
 )
 
+// The app's own host on its gateway, and the address a browser reaches it
+// at: https where the gateway terminates TLS for it, else its HTTP listener.
+#GatewayAddress: {
+	release: #ReleaseSpec
+	env:     #Environment
+	host: [
+		if release.gateway.host != _|_ {release.gateway.host},
+		"\(release.name).\(env.domainSuffix)",
+	][0]
+	url: "\([if release.gateway.tls.enabled {"https"}, "http"][0])://\(host)"
+}
+
 // #BuildManifests maps a ReleaseSpec and Environment into standard Kubernetes manifests.
 #BuildManifests: {
 	release: #ReleaseSpec
@@ -19,10 +31,7 @@ import (
 		"app.kubernetes.io/instance":   release.name
 		"app.kubernetes.io/managed-by": "cue"
 	}
-	let gatewayHostname = [
-		if release.gateway.host != _|_ {release.gateway.host},
-		"\(release.name).\(targetEnv.domainSuffix)",
-	][0]
+	let gatewayHostname = (#GatewayAddress & {"release": release, "env": targetEnv}).host
 	// The app's host and each realm subdomain's under it, all answered by
 	// caddy's door, which tells a realm's documents by their Host.
 	let appHosts = list.Concat([[{realm: "", host: gatewayHostname}], [for r in release.realms {realm: r, host: "\(r).\(gatewayHostname)"}]])

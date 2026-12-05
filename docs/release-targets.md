@@ -104,7 +104,7 @@ meta: tiers: {
 
 Every deployment names one sink for every effect, a layer's naming exactly
 one of `origin`, `bridge` and `ai`. A bridge a layer names is one its
-deployment runs: one with a simulator or its own stand-in on the dev tier,
+deployment runs: one with a simulator on the dev tier,
 else one naming the deployment's target ([container bridges](container-bridges.md#targets)). A
 bridge the program names is settled not deployed where it does not run.
 
@@ -196,7 +196,11 @@ defaults to the app's: its namespace's and every resource's in it. A gcp release
 `GCP.deployment`: its Cloud Run service's, Cloud SQL instance's, jobs',
 secrets' and account's (`<name>-run`, so the name is 2 to 26 characters), its images
 being the app's (`GCP.name`). So a sandbox and production of either run apart.
-Its `domain` is the edge's `--domain` and a k8s release's gateway host; on gcp
+Its `domain` is the edge's `--domain` and a k8s release's gateway host, which
+every k8s deployment states, so `k8s` in `meta.targets` needs a declared
+deployment: unstated, the host would be `<name>.<domainSuffix>` of whichever
+cluster environment the release was given, which its verify cannot know
+without asking the cluster. On gcp
 the deployment running as `GCP.name` is served as `GCP.service` at release.cue's
 `GCP.domain` and its aliases, any other by its own name at its run.app address
 alone, and a gcp deployment stating a domain is refused. Another deployment's
@@ -226,11 +230,14 @@ nothing wakes fails silently. Compose runs the cluster's own clock, and the
 cloudflare release writes its own ([below](#cloudflare)).
 
 `verify@<target>` checks a live deployment. Pages, Cloudflare, and Kubernetes
-use the HTTP and browser verification runner. GCP defaults to the compose
-integration drivers that read `APP_URL`, built and run in Cloud Build against
-the released service or a named preview. An explicit `--target`, `APP_URL`,
-`--tier`, `--headless`, or `--session` selects the HTTP and browser runner for
-GCP too. See [[release-targets#gcp]].
+use the HTTP and browser verification runner, at the deployment's domain on
+Kubernetes. GCP defaults to the compose integration drivers that read
+`APP_URL`, built and run in Cloud Build against the released service or a
+named preview. An explicit `--target`, `--domain` or `APP_URL` selects the
+HTTP and browser runner for GCP at that address, and `--tier`, `--headless` or
+`--session` selects it at the deployment's own (`gcp/verify.nu address`): the
+address the drivers are run against, or on GKE its Gateway's host. See
+[[release-targets#gcp]].
 
 ## A release is its entry
 
@@ -1060,7 +1067,8 @@ development and CI.
 `verify@<target>` against the release's address, or a preview's with
 `--preview`: every service of the app's compose project that reads `APP_URL`,
 built as integrate builds it and run as integrate runs it, with `APP_URL` at
-the service's `run.app` address and nothing else of the stack up, all at once.
+the address the release configured the service for, the domain mapped to it or
+else its own `run.app` address, and nothing else of the stack up, all at once.
 They run in Cloud Build in the target's project, on 32 vCPUs, since a driver's browser
 renders in software and a 2-CPU runner timed a 3D page out; a machine whose
 network refuses `run.app` verifies all the same. A check that reads no

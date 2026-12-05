@@ -577,7 +577,7 @@ const bridged = (bridges: string, sink = `sink: {bridge: "mail", idempotent: fal
     .replace("effects: charge:", `${bridges}\n    effects: charge:`) + `\napp: capabilities: hatches: smtp: {kind: "container", note: "SMTP transport outside confinement"}\n_cluster: surface: targets: smtp: {cmd: builtin: null, activate: "", dockerfile: from: name: "bridge-fixture:1", compose: {}}\n`;
 const MAIL_BRIDGE = `bridges: mail: {container: "smtp", port: 8080}`;
 // Run by the compose stack itself, so the dev deployment reaches it.
-const LOCAL_MAIL = `bridges: mail: {container: "smtp", port: 8080, standIn: true}`;
+const LOCAL_MAIL = `bridges: mail: {container: "smtp", port: 8080, simulator: true}`;
 
 Deno.test("an origin that takes no JSON declares its media type, and only an origin may", async () => {
   const program = paymentProgram().replace(

@@ -4783,12 +4783,12 @@ _pgrollDir: "services/database/pgroll"
 			// them by default.
 			effects: [if D.code.state.effects != _|_ for n, x in D.code.state.effects {
 				name: n
-				// The compose stack runs the dev deployment, whose sink a stand-in
-				// bridge takes fake keys for.
+				// The compose stack runs the dev deployment, whose bridge simulators
+				// take fake keys.
 				let at = D.code._deployments._resolved.dev.effects[n].at
 				if at != null {at}
 				if x.request != _|_ {read: true}
-				if at != null if at.bridge != _|_ if D.code._deployments._runs.dev[at.bridge] {standIn: true}
+				if at != null if at.bridge != _|_ if D.code._deployments._runs.dev[at.bridge] {simulator: true}
 				if at != null if at.bridge != _|_ if D.code._deployments._runs.dev[at.bridge] != _|_ if !D.code._deployments._runs.dev[at.bridge] {deployed: false}
 
 				// The credential's variable is required of the environment with

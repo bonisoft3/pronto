@@ -389,7 +389,7 @@ def dialed [url: string]: nothing -> record {
 export def airlock-services [compose: record, facts: record, deployment: record]: nothing -> record {
 	if "airlock" not-in $compose.services { return {} }
 	let section = $deployment.section
-	let stand_ins = ($section.tier == "dev")
+	let simulators = ($section.tier == "dev")
 	let keys = ($facts.deploymentKeys? | default {} | get -o $deployment.name)
 	if $keys == null {
 		error make {msg: $".pronto/cluster.json names no keys for deployment ($deployment.name): generate the app before releasing it"}
@@ -400,18 +400,18 @@ export def airlock-services [compose: record, facts: record, deployment: record]
 	let gateway = ($reached | where {|e| "ai" in $e.s } | get n)
 	# generate refuses a k8s deployment's; a gcp one runs here on GKE alone,
 	# which generate cannot tell from Cloud Run.
-	if $section.target == "gcp" and not $stand_ins and ($gateway | is-not-empty) {
+	if $section.target == "gcp" and not $simulators and ($gateway | is-not-empty) {
 		error make {msg: $"effect ($gateway | str join ', ') reaches the AI gateway in deployment ($deployment.name), and a GKE release runs it only among a dev-tier deployment's stand-ins: give the deployment another sink for it"}
 	}
-	let own = ($runtime_supported | append [database crud electric auth caddy render migrate initdb airlock airlock-mesh airlock-upgrade vector lake] | append (if $stand_ins { [] } else { [tsbifrost] }))
-	let bridges = if $stand_ins {
+	let own = ($runtime_supported | append [database crud electric auth caddy render migrate initdb airlock airlock-mesh airlock-upgrade vector lake] | append (if $simulators { [] } else { [tsbifrost] }))
+	let bridges = if $simulators {
 		let called = ($reached | where {|e| "url" in $e.s } | each {|e| dialed $e.s.url }
 			| each {|u| {container: $u.host, port: ($u.port | into int), build: $u.host} } | uniq)
 		let unbuilt = ($called | where {|b| $b.build not-in $compose.services } | get build)
 		if ($unbuilt | is-not-empty) {
 			error make {msg: $"deployment ($deployment.name) reaches ($unbuilt | str join ', '), which the compose project does not run: generate the app before releasing it"}
 		}
-		stand-in-bridges $compose $called $own
+		simulator-bridges $compose $called $own
 	} else {
 		let named = ($reached | where {|e| "bridge" in $e.s } | get s.bridge | uniq)
 		let declared = ($facts.bridges? | default [])
@@ -434,7 +434,7 @@ export def airlock-services [compose: record, facts: record, deployment: record]
 		error make {msg: $"deployment ($deployment.name) reaches a bridge the compose project builds no ($unbuilt | str join ', ') to release it from"}
 	}
 	{
-		standIns: $stand_ins
+		simulators: $simulators
 		deployment: $deployment.name
 		target: $section.target
 		env: ($vars | pick $airlock_wiring)
@@ -461,7 +461,7 @@ export def airlock-services [compose: record, facts: record, deployment: record]
 # are deployed with it (the mail simulator's Mailpit). The AI gateway alone
 # goes out, to the models it fronts. A simulator compose hands ORIGIN serves
 # a browser, which reaches it through the gateway at its own host.
-export def stand-in-bridges [compose: record, called: list, own: list<string>]: nothing -> list {
+export def simulator-bridges [compose: record, called: list, own: list<string>]: nothing -> list {
 	let services = ($compose.services | columns)
 	let named = {|svc|
 		$compose.services | get $svc | get -o environment | default {} | values | each {|v| $v | into string }
@@ -494,7 +494,7 @@ export def stand-in-bridges [compose: record, called: list, own: list<string>]: 
 # compose's own defaults, the simulators' values, which a dev-tier
 # deployment's airlock is handed. A key the host exports under the same name,
 # a sandbox's or a live one, never reaches its stand-ins, which would refuse it.
-export def stand-in-env [app_dir: string, secrets: list<string>]: nothing -> record {
+export def simulator-env [app_dir: string, secrets: list<string>]: nothing -> record {
 	do { hide-env -i AIRLOCK_SEAL_KEY AIRLOCK_SEAL_KEY_PREVIOUS ...$secrets; cd $app_dir; docker compose --profile "*" config --format json } | from json | get services.airlock.environment
 }
 
@@ -509,11 +509,11 @@ export def airlock-secrets [compose: record, airlock: record]: nothing -> record
 	# handed as its credential. A dev-tier deployment's sinks are the
 	# stand-ins, which take compose's values, the ads simulator's fixture key
 	# among them.
-	let source = if $airlock.standIns { $compose.services.airlock.environment } else { $env }
+	let source = if $airlock.simulators { $compose.services.airlock.environment } else { $env }
 	let keys = ($airlock.secrets | append ($airlock.meshSecrets | where {|k| $k not-in $airlock.meshSupplied }) | uniq)
 	let missing = ($keys | where {|k| ($source | get -o $k | default "") == "" })
 	if ($missing | is-not-empty) {
-		error make {msg: $"deployment ($airlock.deployment) requires ($missing | str join ', '), which (if $airlock.standIns { "the compose project's airlock does" } else { "this release's environment does" }) not set"}
+		error make {msg: $"deployment ($airlock.deployment) requires ($missing | str join ', '), which (if $airlock.simulators { "the compose project's airlock does" } else { "this release's environment does" }) not set"}
 	}
 	let secrets = ($keys | reduce -f {} {|k, acc| $acc | insert $k ($source | get $k) }
 		| merge ($airlock.meshSupplied | reduce -f {} {|k, acc| $acc | insert $k ($env | get $k) })
@@ -607,7 +607,7 @@ export def render-manifests [
 	let events = if "vector" in $compose.services { {events: {}} } else { {} }
 	# The deployment's domain is its gateway's host.
 	let host = if $deployment == null or ($deployment.section.domain? | is-empty) { {} } else { {gateway: {host: $deployment.section.domain}} }
-	{App: ({database: {tokenRoles: $facts.tokenRoles, declaredRoles: ($facts.declaredRoles? | default []), applied: $applied}, runtime: $runtime, replays: ($facts.replays? | default []), doors: ($facts.doors? | default []), realms: ($facts.realms? | default [])} | merge (if ($airlock | is-empty) { {} } else { {airlock: ($airlock | reject standIns meshSupplied)} }) | merge $auth | merge $events | merge $host | merge (if $name == null { {} } else { {name: $name} }))} | to json | save -f $roles_file
+	{App: ({database: {tokenRoles: $facts.tokenRoles, declaredRoles: ($facts.declaredRoles? | default []), applied: $applied}, runtime: $runtime, replays: ($facts.replays? | default []), doors: ($facts.doors? | default []), realms: ($facts.realms? | default [])} | merge (if ($airlock | is-empty) { {} } else { {airlock: ($airlock | reject simulators meshSupplied)} }) | merge $auth | merge $events | merge $host | merge (if $name == null { {} } else { {name: $name} }))} | to json | save -f $roles_file
 	let inputs = [$cue_file $roles_file] | append (if ($data | is-not-empty) { [($data | path expand)] } else { [] })
 	let res = (do { cd $app_dir; cue export --expression $expr --out text ...$inputs } | complete)
 	rm $roles_file
@@ -1328,8 +1328,8 @@ export def main [
 		if $checked.exit_code != 0 { error make { msg: $"TRUSTED_JWKS is refused: ($checked.stderr | str trim)" } }
 		{jwks: $jwks, digest: ($jwks | hash sha256), audience: ($env.TRUSTED_AUDIENCE? | default "")}
 	}
-	let airlock_secrets = if not $has_airlock { {} } else if $airlock.standIns {
-		airlock-secrets ($compose | update services.airlock.environment (stand-in-env $app_source_dir ($airlock.secrets | append $airlock.meshSecrets))) $airlock
+	let airlock_secrets = if not $has_airlock { {} } else if $airlock.simulators {
+		airlock-secrets ($compose | update services.airlock.environment (simulator-env $app_source_dir ($airlock.secrets | append $airlock.meshSecrets))) $airlock
 	} else { airlock-secrets $compose $airlock }
 	let airlock_digests = if $has_airlock {
 		{airlock: {

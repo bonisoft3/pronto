@@ -3,38 +3,38 @@
 # simulator's fixture key and the gateway the developer's own.
 services:
   airlock:
-    image: stand-ins-airlock:test
+    image: simulators-airlock:test
     environment:
       AIRLOCK_DIR: /airlock
       MESH_URL: http://airlock-mesh:3500
       PORT: "9997"
       META_CAPI_TOKEN: ${META_CAPI_TOKEN:-simulator}
   airlock-mesh:
-    image: stand-ins-airlock-mesh:test
+    image: simulators-airlock-mesh:test
   airlock-upgrade:
-    image: stand-ins-airlock-upgrade:test
+    image: simulators-airlock-upgrade:test
   ads-simulator:
-    image: stand-ins-ads-simulator:test
+    image: simulators-ads-simulator:test
     environment:
       PORT: "8080"
   # A provider's hosted page a browser opens, and its webhooks to the door.
   checkout-simulator:
-    image: stand-ins-checkout-simulator:test
+    image: simulators-checkout-simulator:test
     environment:
       PORT: "8080"
       ORIGIN: http://localhost:30826
       WEBHOOK_URL: http://caddy:8080/signal/stripe
   # Mail handed to an inbox of its own, which runs beside it.
   mail-simulator:
-    image: stand-ins-mail-simulator:test
+    image: simulators-mail-simulator:test
     environment:
       PORT: "8080"
       MAILPIT_URL: http://mailpit:8025
   mailpit:
-    image: stand-ins-mailpit:test
+    image: simulators-mailpit:test
   caddy:
-    image: stand-ins-caddy:test
+    image: simulators-caddy:test
   tsbifrost:
-    image: stand-ins-tsbifrost:test
+    image: simulators-tsbifrost:test
     environment:
       GEMINI_API_KEY: the-developers-own

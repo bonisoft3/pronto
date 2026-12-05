@@ -111,7 +111,7 @@ Deno.test("each deployment's section holds its whole configuration, its layers' 
 // generated and its airlock called production's. Its daprd renders its
 // section's now (k8s/release.nu), as compose's does.
 Deno.test("a k8s deployment's section names the sinks its layers state", async () => {
-  const kube = snapcards.replace(`targets: ["cloudflare"]`, `targets: ["cloudflare", "k8s"]`).replace(`app: meta: deployments: {`, `app: meta: deployments: {\n  kube: {target: "k8s", tier: "sandbox"}`)
+  const kube = snapcards.replace(`targets: ["cloudflare"]`, `targets: ["cloudflare", "k8s"]`).replace(`app: meta: deployments: {`, `app: meta: deployments: {\n  kube: {target: "k8s", tier: "sandbox", domain: "kube.example"}`)
     .replace(`sandbox: effects: charge: sink: origin: "https://api.acquirer.example"`, `sandbox: effects: charge: sink: origin: "https://api.sandbox.acquirer.example"`);
   const emitted = await config(kube);
   assertEquals((emitted.deployments.kube.effects as Record<string, unknown>).charge, { origin: "https://api.sandbox.acquirer.example" });
@@ -221,8 +221,8 @@ Deno.test("a production deployment reaches only a bridge its target runs", async
 // release runs, and a production one beside it names its origins.
 Deno.test("a dev-tier deployment runs where its stand-ins run, and reaches them there", async () => {
   const preview = (target: string) =>
-    snapcards.replace(`targets: ["cloudflare"]`, `targets: ["cloudflare", "k8s", "docker"]`)
-      .replace("app: meta: deployments: {", `app: meta: deployments: {\n  preview: {target: "${target}", tier: "dev"}\n  live: {target: "docker", tier: "production"}`);
+    snapcards.replace(`targets: ["cloudflare"]`, `targets: ["cloudflare", "docker"${target === "k8s" ? `, "k8s"` : ""}]`)
+      .replace("app: meta: deployments: {", `app: meta: deployments: {\n  preview: {target: "${target}", tier: "dev", domain: "preview.example"}\n  live: {target: "docker", tier: "production"}`);
   for (const target of ["cloudflare", "docker"]) {
     await refused(preview(target), `deployment preview is of tier dev, whose sinks are stand-ins, and ${target} runs none: a dev-tier deployment runs on k8s`);
   }
@@ -240,7 +240,7 @@ Deno.test("a deployment's keys are those of the effects it reaches, and its sink
   const keyed = paymentProgram().replace("targets: []", `targets: ["k8s", "gcp"]`)
     .replace('sink: {origin: "https://api.acquirer.example", idempotent: true}', 'sink: {credential: {scheme: "Bearer", secret: "ACQUIRER_KEY"}, idempotent: true}') +
     `app: meta: tiers: {dev: effects: charge: sink: origin: "\${ACQUIRER_ORIGIN:-https://sandbox.acquirer.example}", production: effects: charge: sink: origin: "\${ACQUIRER_ORIGIN}"}\n` +
-    `app: meta: deployments: {live: {target: "gcp", tier: "production"}, kind: {target: "k8s", tier: "dev"}}\n`;
+    `app: meta: deployments: {live: {target: "gcp", tier: "production"}, kind: {target: "k8s", tier: "dev", domain: "kind.localhost"}}\n`;
   const files = await emitFiles(keyed);
   const keys = (files[".pronto/cluster.json"].data as { deploymentKeys: Record<string, unknown> }).deploymentKeys;
   assertEquals(keys, {
@@ -304,13 +304,13 @@ Deno.test("a deployment on a target running no sign-in service carries no identi
 // them, whose stage-3 refusal of the layer is lifted.
 Deno.test("a deployment's identity layer reaches its section on every target running sign-in", async () => {
   const layered = (target: string, tier: string) =>
-    `providers: ["google", "apple"], conversions: false, meta: {targets: ["${target}"], deployments: live: {target: "${target}", tier: "${tier}", with: identity: providers: ["apple"]}}`;
+    `providers: ["google", "apple"], conversions: false, meta: {targets: ["${target}"], deployments: live: {target: "${target}", tier: "${tier}", ${target === "k8s" ? `domain: "live.example", ` : ""}with: identity: providers: ["apple"]}}`;
   for (const target of ["docker", "k8s", "gcp"]) {
     const { violations, config: emitted } = await evaluated(layered(target, "sandbox"));
     assertEquals(violations, []);
     assertEquals(emitted.deployments.live.identity, { providers: ["apple"] });
   }
-  const tiered = await evaluated(`providers: ["google"], conversions: false, meta: {targets: ["k8s"], tiers: production: identity: broker: "https://id.example.test"}`);
+  const tiered = await evaluated(`providers: ["google"], conversions: false, meta: {targets: ["k8s"], deployments: k8s: {target: "k8s", tier: "production", domain: "app.example"}, tiers: production: identity: broker: "https://id.example.test"}`);
   assertEquals(tiered.violations, []);
   assertEquals(tiered.config.deployments.k8s.identity, { providers: ["google"], broker: "https://id.example.test" });
   // The dev tier's sign-in is a default an app may turn on.
@@ -323,8 +323,8 @@ Deno.test("a deployment's identity layer reaches its section on every target run
 Deno.test("a k8s deployment off the dev tier reaching the AI gateway is refused at generate", async () => {
   const ai = paymentProgram().replace("targets: []", `targets: ["k8s"]`)
     .replace('sink: {origin: "https://api.acquirer.example", idempotent: true}', 'sink: {ai: "text", idempotent: true}') + `app: capabilities: ai: text: ["cheap"]\n`;
-  await refused(ai, "deployment k8s reaches the AI gateway for effect charge, and a k8s release runs it only among a dev-tier deployment's stand-ins");
-  const kind = await config(ai + `app: meta: deployments: kind: {target: "k8s", tier: "dev"}\n`);
+  await refused(ai + `app: meta: deployments: k8s: {target: "k8s", tier: "production", domain: "app.example"}\n`, "deployment k8s reaches the AI gateway for effect charge, and a k8s release runs it only among a dev-tier deployment's stand-ins");
+  const kind = await config(ai + `app: meta: deployments: kind: {target: "k8s", tier: "dev", domain: "kind.localhost"}\n`);
   assertEquals((kind.deployments.kind.effects as Record<string, unknown>).charge, { ai: "text", tier: "cheap", url: "${TSBIFROST_URL:-http://tsbifrost:8090}" });
 });
 
@@ -343,7 +343,7 @@ Deno.test("a deployment runs as <app>-<deployment> unless named, and two of one 
 // k8s and gcp releases take as App.name and GCP.deployment.
 Deno.test("k8s and gcp deployments run as their names, several of each", async () => {
   const { deployments, violations } = await evaluated(`providers: [], conversions: false, meta: {targets: ["k8s", "gcp"], deployments: {
-    staging: {target: "k8s", tier: "sandbox"}, live: {target: "k8s", tier: "production", name: "app"},
+    staging: {target: "k8s", tier: "sandbox", domain: "staging.example"}, live: {target: "k8s", tier: "production", name: "app", domain: "app.example"},
     run: {target: "gcp", tier: "sandbox"}, served: {target: "gcp", tier: "production", name: "app"}}}`);
   assertEquals(violations, []);
   assertEquals(Object.fromEntries(Object.entries(deployments).map(([n, d]) => [n, d.name ?? null])), { dev: null, staging: "app-staging", live: "app", run: "app-run", served: "app" });
@@ -516,7 +516,7 @@ Deno.test("a layer reaches only the AI tiers capabilities.ai declares and the br
   await refused(perTarget + `app: capabilities: ai: text: ["cheap"]\napp: meta: tiers: dev: effects: charge: sink: {ai: "text", tier: "heavy"}\n`, "tiers.dev: effect charge reaches AI text tier heavy, which is not declared in capabilities.ai.text");
   await refused(
     perTarget + `app: capabilities: hatches: transport: {kind: "container", note: "the acquirer"}\napp: state: bridges: fetch: {container: "transport", port: 3000}\n_cluster: surface: targets: transport: {activate: "", dockerfile: {from: name: "alpine:3.22"}, compose: {}}\napp: meta: tiers: dev: effects: charge: sink: bridge: "fetch"\n`,
-    "deployment dev reaches bridge fetch for effect charge, which has no simulator and is not its own stand-in",
+    "deployment dev reaches bridge fetch for effect charge, which has no simulator",
   );
 });
 
@@ -537,6 +537,20 @@ Deno.test("the launched auth service is handed the variables its sign-in names",
   const res = await cue(["export", "-", "-e", "_cluster.surface.targets.auth.entrypoint.env", "--out", "json"], brokered);
   assert(res.success, res.stderr);
   assertEquals(JSON.parse(res.stdout).BROKER_ORIGIN, "${BROKER_ORIGIN:-}");
+});
+
+// verify@<k8s deployment> stating no domain checked meta.domain, the app's
+// public host, while its release served the gateway at <name>.<domainSuffix>
+// of the cluster environment it was handed, which verify does not know.
+Deno.test("a k8s deployment states its domain, meta.targets' shorthand included", async () => {
+  const { violations } = await evaluated(`providers: [], conversions: false, meta: {targets: ["k8s", "cloudflare"], deployments: {
+    staging: {target: "k8s", tier: "sandbox"}, live: {target: "k8s", tier: "production", domain: "app.example"}}}`);
+  assertEquals(violations, ["deployment staging states no domain, the host a k8s release serves its gateway at and its verify checks: state it with `domain`"]);
+  // Codex: an empty domain passed, and the release fell back to the suffix's.
+  const { violations: empty } = await evaluated(`providers: [], conversions: false, meta: {targets: ["k8s"], deployments: k8s: {target: "k8s", tier: "production", domain: ""}}`);
+  assertEquals(empty, ["deployment k8s states no domain, the host a k8s release serves its gateway at and its verify checks: state it with `domain`"]);
+  const { violations: shorthand } = await evaluated(`providers: [], conversions: false, meta: {targets: ["k8s"]}`);
+  assertEquals(shorthand, ["deployment k8s states no domain, the host a k8s release serves its gateway at and its verify checks: declare it in meta.deployments with `domain`"]);
 });
 
 // Codex on stage 4: the k8s and gcp releases registered clients against a

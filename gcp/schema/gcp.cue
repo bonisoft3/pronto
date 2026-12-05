@@ -269,6 +269,9 @@ import (
 	_rpId:   _host
 
 	names: {
+		// What every name below starts with, for a resource of an app's own
+		// that is the deployment's and preview's alone, such as a secret.
+		id:         R._id
 		instance:   "\(R._id)-db" + [if R.sqlGeneration > 1 {"-\(R.sqlGeneration)"}, ""][0]
 		connection: "\(R._project):\(R.region):\(instance)"
 		database:             R.name

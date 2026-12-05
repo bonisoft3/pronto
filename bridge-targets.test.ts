@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
-import { cue, edgeTargets, emitFiles, paymentProgram } from "./effects-fixtures.ts";
+import { cue, edgeTargets, emitFiles, K8S_DEPLOYMENT, paymentProgram } from "./effects-fixtures.ts";
 
 const BUILT = '{activate: "", dockerfile: {from: name: "alpine:3.22"}, compose: {}}';
 const program = (bridge: string, transport = BUILT) =>
@@ -149,7 +149,7 @@ Deno.test("a cloudflare deployment's bridge is the one its layers name", async (
 // An effect whose sink only the dev tier's layer names a bridge is settled by
 // that bridge where it does not run: the dev deployment without its
 // simulator.
-Deno.test("an effect bridged on the dev tier alone is settled not deployed where the bridge has no stand-in", async () => {
+Deno.test("an effect bridged on the dev tier alone is settled not deployed where the bridge has no simulator", async () => {
   type Emitted = Record<string, { data: { deployments: Record<string, { effects?: Record<string, unknown> }> } }>;
   const stood = (bridge: string) =>
     cue(["export", "-", "-e", "out", "--out", "json"],
@@ -159,8 +159,8 @@ Deno.test("an effect bridged on the dev tier alone is settled not deployed where
       ) + `\napp: meta: tiers: dev: effects: charge: sink: bridge: "fetch"\napp: capabilities: hatches: transport: {kind: "container", note: "a native transport"}\napp: state: bridges: fetch: ${bridge}\n_cluster: surface: targets: transport: ${BUILT}\n`,
     );
   const bare = await stood('{container: "transport"}');
-  assert(!bare.success, "a dev layer reaching a bridge with no stand-in was accepted");
-  assertStringIncludes(bare.stderr, "deployment dev reaches bridge fetch for effect charge, which has no simulator and is not its own stand-in");
+  assert(!bare.success, "a dev layer reaching a bridge with no simulator was accepted");
+  assertStringIncludes(bare.stderr, "deployment dev reaches bridge fetch for effect charge, which has no simulator");
   const simulated = await stood('{container: "transport", simulator: dockerfile: from: name: "alpine:3.22"}');
   assert(simulated.success, simulated.stderr);
   assertEquals((JSON.parse(simulated.stdout) as Emitted)["config.json"].data.deployments.dev.effects, { charge: { bridge: "fetch", url: "${BRIDGE_FETCH_URL:-http://transport:8080}" } });
@@ -172,7 +172,7 @@ Deno.test("an effect bridged on the dev tier alone is settled not deployed where
 // process the image's.
 Deno.test("a bridge on k8s ships its built container, which the daprd there reaches by name", async () => {
   type Emitted = Record<string, { data: { effects?: Record<string, { bridge?: unknown }>; bridges?: unknown; deployments?: Record<string, { effects?: unknown }>; targets?: Record<string, unknown> } }>;
-  const k8s = await emitFiles(program('{container: "transport", targets: ["k8s"]}').replace("targets: []", 'targets: ["k8s"]')) as unknown as Emitted;
+  const k8s = await emitFiles(program('{container: "transport", targets: ["k8s"]}').replace("targets: []", 'targets: ["k8s"]') + K8S_DEPLOYMENT) as unknown as Emitted;
   assertEquals(k8s[".pronto/cluster.json"].data.bridges, [{ name: "fetch", container: "transport", port: 8080, targets: ["k8s"], build: "transport-appliance" }]);
   assertEquals(k8s["config.json"].data.deployments!.k8s.effects, { charge: { bridge: "fetch", url: "${BRIDGE_FETCH_URL:-http://transport:8080}" } });
   assert((k8s["bayt.json"].data.targets as Record<string, unknown>)["transport-appliance"] !== undefined, "the k8s release has no target to bake the bridge's image from");
@@ -197,7 +197,7 @@ Deno.test("a k8s deployment's sink is its layers'", async () => {
   const layered = (production: string) => program('{container: "transport", simulator: dockerfile: from: name: "alpine:3.22"}').replace(
     'sink: {bridge: "fetch", idempotent: false}',
     "sink: idempotent: false",
-  ).replace("targets: []", 'targets: ["docker", "k8s"]') + `app: meta: tiers: {dev: effects: charge: sink: bridge: "fetch", production: effects: charge: sink: ${production}}\n`;
+  ).replace("targets: []", 'targets: ["docker", "k8s"]') + K8S_DEPLOYMENT + `app: meta: tiers: {dev: effects: charge: sink: bridge: "fetch", production: effects: charge: sink: ${production}}\n`;
   const origin = await emitFiles(layered('origin: "https://api.acquirer.example"')) as unknown as Record<string, Config>;
   const deployments = origin["config.json"].data.deployments;
   assertEquals(deployments.k8s.effects, { charge: { origin: "https://api.acquirer.example" } });

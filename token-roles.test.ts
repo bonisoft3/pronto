@@ -2,11 +2,11 @@
 // granted to PostgREST's login and holding nothing of its own, and crud
 // verifying an issuer's token by the release's keys for its own audience alone.
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
-import { cue, emitFiles, paymentProgram } from "./effects-fixtures.ts";
+import { cue, emitFiles, K8S_DEPLOYMENT, paymentProgram } from "./effects-fixtures.ts";
 import { tokenRolesRemoval } from "./role-removal.ts";
 
 const served = (roles: string, targets = "[]") =>
-  paymentProgram().replace("    effects: charge:", `    tokenRoles: ${roles}\n    effects: charge:`).replace("targets: []", `targets: ${targets}`);
+  paymentProgram().replace("    effects: charge:", `    tokenRoles: ${roles}\n    effects: charge:`).replace("targets: []", `targets: ${targets}`) + (targets.includes("k8s") ? K8S_DEPLOYMENT : "");
 
 async function refusal(program: string): Promise<string> {
   const res = await cue(["vet", "-c", "-"], `${program}\n_whole: pronto.#emit & {code: app, cluster: _cluster, terminal: _terminal, loop: _loop, build: _build}\n`);

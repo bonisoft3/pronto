@@ -47,13 +47,13 @@ Deno.test("Activepieces declarations emit paths and action-scoped binding", asyn
 		"./pieces/mail/send.input.schema.json",
 	);
 	type Config = { data: { deployments: { dev: { effects: unknown } } } };
-	// The dev deployment runs no container for a bridge without a simulator or stand-in.
+	// The dev deployment runs no container for a bridge without a simulator.
 	assertEquals(
 		(files["config.json"] as unknown as Config).data.deployments.dev.effects,
 		{ charge: { bridge: "mail", deployed: false } },
 	);
 	// A deployment running it calls the action's path on the container.
-	const run = await emitFiles(program(declaration, '{container: "smtp", action: "sendMail", standIn: true}'));
+	const run = await emitFiles(program(declaration, '{container: "smtp", action: "sendMail", simulator: true}'));
 	assertEquals(
 		(run["config.json"] as unknown as Config).data.deployments.dev.effects,
 		{ charge: { bridge: "mail", url: "${BRIDGE_MAIL_URL:-http://smtp:8080/actions/sendMail}" } },

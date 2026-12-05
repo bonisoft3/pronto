@@ -4,7 +4,7 @@
 // mean is refused at vet.
 
 import { assertEquals, assertStringIncludes } from "@std/assert";
-import { bridgedReadProgram, cue, emitFiles, paymentProgram, RATE, readProgram, signalledReadProgram } from "./effects-fixtures.ts";
+import { bridgedReadProgram, cue, emitFiles, K8S_DEPLOYMENT, paymentProgram, RATE, readProgram, signalledReadProgram } from "./effects-fixtures.ts";
 
 // The hatch `vendor` as an Activepieces runner, whose actions take a POST.
 const ACTIVEPIECES = `
@@ -114,7 +114,7 @@ Deno.test("a cluster with a read runs its airlock as any effect's, with no handl
 // container, and each deployment's configuration says whether it runs it.
 Deno.test("a read's sink may be a bridge, its own or the one a tier names, and each deployment says whether it runs it", async () => {
   const emitted = async (code: string) => {
-    const files = await emitFiles(code.replace("targets: []", `targets: ["k8s"]`));
+    const files = await emitFiles(code.replace("targets: []", `targets: ["k8s"]`) + K8S_DEPLOYMENT);
     const config = JSON.parse(JSON.stringify(files["config.json"])).data;
     const read = JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data.reads.rate;
     return { bridge: read.bridge, credential: read.credential, compose: config.deployments.dev.effects.rate, k8s: config.deployments.k8s.effects.rate };
@@ -147,7 +147,7 @@ Deno.test("a read's sink may be a bridge, its own or the one a tier names, and e
   );
   // An isolate hatch's bridge is handed the request as its module is any.
   const isolate = readProgram({ rate: RATE.replace(/sink: \{.*\}\}/, `sink: {bridge: "rates"}`) }) +
-    `\napp: capabilities: hatches: quotes: {kind: "isolate", note: "answers rates from a table", entrypoint: "isolates/quotes/main.ts", files: ["isolates/quotes/main.ts"]}\napp: state: bridges: rates: {isolate: "quotes", standIn: true}\n`;
+    `\napp: capabilities: hatches: quotes: {kind: "isolate", note: "answers rates from a table", entrypoint: "isolates/quotes/main.ts", files: ["isolates/quotes/main.ts"]}\napp: state: bridges: rates: {isolate: "quotes", simulator: true}\n`;
   assertEquals((await emitted(isolate)).compose, { bridge: "rates", url: "${BRIDGE_RATES_URL:-http://quotes:8080}" });
 });
 
@@ -155,7 +155,7 @@ Deno.test("a cluster runs a read's bridge as a write's: the daprd waits on its s
   const res = await cue(["export", "-", "-e", "_cluster.state.effects", "--out", "json"], bridgedReadProgram());
   if (!res.success) throw new Error(res.stderr);
   const effects = JSON.parse(res.stdout) as Record<string, unknown>[];
-  assertEquals(effects.map((e) => [e.name, e.read, e.bridge, e.standIn, e.secrets]), [["rate", true, "rates", true, ["RATES_KEY"]]]);
+  assertEquals(effects.map((e) => [e.name, e.read, e.bridge, e.simulator, e.secrets]), [["rate", true, "rates", true, ["RATES_KEY"]]]);
   const targets = await cue(["export", "-", "-e", "_build.project.targets", "--out", "json"], bridgedReadProgram());
   if (!targets.success) throw new Error(targets.stderr);
   const t = JSON.parse(targets.stdout);

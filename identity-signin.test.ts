@@ -3,7 +3,7 @@
 // secret of a provider's reaches the program: the app is a public client named
 // by its origin.
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
-import { cue, paymentProgram } from "./effects-fixtures.ts";
+import { cue, K8S_DEPLOYMENT, paymentProgram } from "./effects-fixtures.ts";
 
 // As an app embeds it: at the package's root, where `code` is the program
 // (here the fixture's `app`) and `cluster` what the app adds to its cluster.
@@ -93,7 +93,7 @@ Deno.test("a provider name or broker address that is not one is refused", async 
 // on, so the terminal draws none there, beside a release that does.
 Deno.test("every target admits social sign-in providers, pages among them", async () => {
   for (const target of ["pages", "cloudflare", "gcp", "k8s", "docker"]) {
-    const program = signin(BROKER).replace("targets: []", `targets: ["${target}"]`);
+    const program = signin(BROKER).replace("targets: []", `targets: ["${target}"]`) + (target === "k8s" ? K8S_DEPLOYMENT : "");
     const res = await cue(["export", "-", "-e", "out", "--out", "json"], program);
     assertEquals(res.success, true, res.stderr);
   }

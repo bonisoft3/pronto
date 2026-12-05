@@ -9,6 +9,10 @@ export const APP_USER =
 // A program around one Payment machine whose `charging` state invokes `charge`;
 // `effect`, `entity` and `vendored` are spliced into the effect, the entities
 // and the vendored units, `machine` replaces the machine's states.
+// The k8s deployment a program naming k8s in meta.targets declares, since a
+// k8s deployment states the domain its verify checks.
+export const K8S_DEPLOYMENT = `\napp: meta: deployments: k8s: {target: "k8s", tier: "production", domain: "app.example"}\n`;
+
 export function paymentProgram({ effect = "", machine = "", entity = "", vendored = "" } = {}): string {
   return `
 package test

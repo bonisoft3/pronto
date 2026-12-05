@@ -2,6 +2,7 @@
 // containers share localhost, beside Cloud SQL, and the Job that builds its
 // schema. Rendered here as release@gcp renders them, so no project is touched.
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
+import { fileURLToPath } from "node:url";
 import { cue, paymentProgram } from "./effects-fixtures.ts";
 
 const digest = (c: string) => "sha256:" + c.repeat(64);
@@ -793,4 +794,41 @@ Deno.test("extra databases and sidecars with secrets, dependencies, extra ports 
   assertEquals(hydra.env.filter((e: { name: string }) => e.name === "DSN").length, 1);
   assertEquals(hydra.env.find((e: { name: string }) => e.name === "DSN").valueFrom.secretKeyRef.name, "broker-hydra-dsn");
   assert(!plan.value.serviceYaml.includes("postgres://"));
+});
+
+// A browser verify of gcp checked meta.domain, the app's public host,
+// whatever deployment or preview it named. It is handed the address the
+// release configured the deployment for: the domain mapped to the one that
+// runs as GCP.name, another's or a preview's own run.app address.
+Deno.test("a gcp deployment's browser address is its mapped domain or its run.app address", async () => {
+  const stub = await Deno.makeTempDir();
+  await Deno.writeTextFile(`${stub}/gcloud`, "#!/bin/sh\necho 123456\n");
+  await Deno.chmod(`${stub}/gcloud`, 0o755);
+  const nu = async (script: string, cwd = new URL(".", import.meta.url)) => {
+    const out = await new Deno.Command("nu", {
+      args: ["-c", `$env.PATH = ($env.PATH | prepend '${stub}'); ${script}`], cwd, stdout: "piped", stderr: "piped",
+    }).output();
+    assertEquals(out.success, true, new TextDecoder().decode(out.stderr));
+    return new TextDecoder().decode(out.stdout).trim();
+  };
+  assertEquals(await nu(`use gcp/verify.nu [address-of]; address-of {project: "p", region: "us-central1", service: "app", domain: "app.example"}`), "https://app.example");
+  assertEquals(await nu(`use gcp/verify.nu [address-of]; address-of {project: "p", region: "us-central1", service: "app-staging--pr-3"}`), "https://app-staging--pr-3-123456.us-central1.run.app");
+  await Deno.remove(stub, { recursive: true });
+});
+
+// Codex on #2780: the GKE address rendered the release's manifests, whose
+// compose config expands every service's required variables, so a verify
+// without the release's secrets failed; and it named https where the gateway
+// serves plain HTTP. The fixtures hold release.cue alone, no compose or facts.
+Deno.test("a GKE deployment's browser address is its gateway's host, https only where the gateway terminates TLS", async () => {
+  const address = async (fixture: string) => {
+    const out = await new Deno.Command("nu", {
+      args: [fileURLToPath(new URL("./gcp/verify.nu", import.meta.url)), "address", "--name", "shop-staging"],
+      cwd: new URL(`./k8s/testdata/gke-address/${fixture}/`, import.meta.url), stdout: "piped", stderr: "piped",
+    }).output();
+    assertEquals(out.success, true, new TextDecoder().decode(out.stderr));
+    return new TextDecoder().decode(out.stdout).trim();
+  };
+  assertEquals(await address("tls"), "https://shop-staging.example.test");
+  assertEquals(await address("plain"), "http://shop-staging.example.test");
 });

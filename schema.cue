@@ -2180,7 +2180,7 @@ import (
 				note: "Meta de-duplicates event_id between its pixel and the server, not between two server sends: a duplicate costs one doubled count"
 			}
 		}
-		bridges: ads: {container: "ads-simulator", port: 8080, standIn: true}
+		bridges: ads: {container: "ads-simulator", port: 8080, simulator: true}
 		// Each network's API from a deployment that sends, the ads simulator
 		// standing in for both on the dev tier.
 		let origins = {

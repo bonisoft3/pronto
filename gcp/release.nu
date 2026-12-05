@@ -3,7 +3,7 @@
 
 use ../k8s/release.nu [resolve-app deployment-name named-as registered-clients migrate-env read-config release-deployment]
 use ../release-schema.nu [fresh-schema-runtime]
-use verify.nu [start-drivers go-drivers finish-drivers drivers-log cancel-drivers plan-of]
+use verify.nu [start-drivers go-drivers finish-drivers drivers-log cancel-drivers plan-of declares-gke]
 use build.nu [builder stamp gc exists build-account push-images]
 use ../k8s/release.nu
 alias release-gke = release
@@ -672,11 +672,7 @@ export def main [
 	let dry_run = ($dry_run or (do $given DRY_RUN))
 	let snapshot = ($snapshot or (do $given SNAPSHOT))
 	let no_gate = ($no_gate or (do $given NO_GATE))
-	let gke = (do { ^cue export --expression GKE --out json $app_info.cue_path } | complete)
-	if $gke.exit_code != 0 and not ($gke.stderr | str contains 'reference "GKE" not found') {
-		error make {msg: $"($app_info.cue_path): ($gke.stderr)"}
-	}
-	if $gke.exit_code == 0 {
+	if (declares-gke $app_info.cue_path) {
 		if $delete or ($preview | is-not-empty) {
 			error make {msg: "GKE releases do not support Cloud Run preview lifecycle flags"}
 		}

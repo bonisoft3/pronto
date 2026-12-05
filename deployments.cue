@@ -41,7 +41,7 @@ import (
 // The targets that run the stand-ins, the compose stack's simulators, in a
 // vendor's place: the dev cycle's, and k8s, which runs them as bridges. A
 // dev-tier deployment reaches stand-ins, so it runs on one of these.
-#StandInTargets: ["compose", "host", "k8s"]
+#SimulatorTargets: ["compose", "host", "k8s"]
 
 // What one deployment may set apart from another of the same target: its runtime
 // configuration, never its code. A layer holds nothing else, so every deployment of
@@ -198,9 +198,9 @@ import (
 		for n, d in C._declared if n != "dev" {(n): d, (n): name: *"\(C.meta.name)-\(n)" | string}
 	}
 	// Whether a deployment runs a declared bridge: a dev-tier one, where the
-	// bridge has a simulator or is its own stand-in; any other, where its
-	// target is one of the bridge's.
-	_runs: {for cn, c in C.deployments {(cn): {for b, x in C.bridges {(b): [if c.tier == "dev" {x.simulator != _|_ || x.standIn != _|_}, list.Contains(x.targets, c.target)][0]}}}}
+	// bridge has a simulator; any other, where its target is one of the
+	// bridge's.
+	_runs: {for cn, c in C.deployments {(cn): {for b, x in C.bridges {(b): [if c.tier == "dev" {x.simulator != _|_}, list.Contains(x.targets, c.target)][0]}}}}
 
 	// Each layer once, by where it is written.
 	_layers: {
@@ -387,6 +387,11 @@ import (
 		if len((#References & {s: v}).out) > 0 {
 			"deployments.\(n).\(f) is a reference, which a \(sec.target) release, reading it before anything it runs could expand it, does not: write it out"
 		}],
+		// A k8s release's gateway host is otherwise <name>.<domainSuffix> of
+		// the cluster environment it is handed, which its verify cannot know.
+		[for n, d in C.deployments if d.target == "k8s" if [if d.domain != _|_ {d.domain}, ""][0] == "" {
+			"deployment \(n) states no domain, the host a k8s release serves its gateway at and its verify checks: \([if C._declared[n] != _|_ {"state it"}, "declare it in meta.deployments"][0]) with `domain`"
+		}],
 		// Cloud Run maps the domain release.cue's GCP names.
 		[for n, d in C._declared if d.target == "gcp" if d.domain != _|_ {
 			"deployment \(n) names a domain, which a gcp release maps from release.cue's GCP.domain: state it there"
@@ -395,8 +400,8 @@ import (
 		[for n, s in C.config.deployments if s.target == "k8s" if s.tier != "dev" if s.effects != _|_ for e, at in s.effects if at != null if at.ai != _|_ {
 			"deployment \(n) reaches the AI gateway for effect \(e), and a k8s release runs it only among a dev-tier deployment's stand-ins: give the deployment another sink for it"
 		}],
-		[for n, d in C._declared if d.tier == "dev" if !list.Contains(#StandInTargets, d.target) {
-			"deployment \(n) is of tier dev, whose sinks are stand-ins, and \(d.target) runs none: a dev-tier deployment runs on \(strings.Join([for t in #StandInTargets if (t & #Target) != _|_ {t}], " or "))"
+		[for n, d in C._declared if d.tier == "dev" if !list.Contains(#SimulatorTargets, d.target) {
+			"deployment \(n) is of tier dev, whose sinks are stand-ins, and \(d.target) runs none: a dev-tier deployment runs on \(strings.Join([for t in #SimulatorTargets if (t & #Target) != _|_ {t}], " or "))"
 		}],
 		[for n, d in C._declared if d.with.identity != _|_ if list.Contains(C._authless, d.target) {
 			"deployments.\(n).with names identity, but \(d.target) runs no sign-in service"
@@ -437,11 +442,10 @@ import (
 			"deployment \(cn): effect \(n) reaches undeclared bridge: \(e.at.bridge)"
 		}],
 		// A bridge a layer names is one the deployment runs: on the stand-ins,
-		// one with a simulator or its own stand-in; elsewhere, one naming the
-		// deployment's target.
+		// one with a simulator; elsewhere, one naming the deployment's target.
 		[for cn, r in C._resolved for n, e in r.effects if e.fromLayer if e.at.bridge != _|_ if C._runs[cn][e.at.bridge] != _|_ if !C._runs[cn][e.at.bridge] {
 			[
-				if C.deployments[cn].tier == "dev" {"deployment \(cn) reaches bridge \(e.at.bridge) for effect \(n), which has no simulator and is not its own stand-in"},
+				if C.deployments[cn].tier == "dev" {"deployment \(cn) reaches bridge \(e.at.bridge) for effect \(n), which has no simulator"},
 				"deployment \(cn) reaches bridge \(e.at.bridge) for effect \(n) on \(C.deployments[cn].target), which \(e.at.bridge) does not name in its targets",
 			][0]
 		}],

@@ -92,8 +92,8 @@ _cluster: cluster.#Cluster & {
 			{name: "pinned", origin: "https://sink.mecha.test:8443", handler: "effects/pinned.js", secrets: ["PIX_KEY"], secretFields: true},
 		]
 		effectInterpreters: ${JSON.stringify(interpreters.join("\n\n"))}
-		// The runner itself is the local stand-in: the test points its SMTP inside the stack.
-		bridges: [{name: "mail", container: "bridge-mail", action: "sendMail", standIn: true}]
+		// The runner itself is its simulator: the test points its SMTP inside the stack.
+		bridges: [{name: "mail", container: "bridge-mail", action: "sendMail", simulator: true}]
 	}
 	capabilities: auth: true
 	surface: targets: "bridge-mail": (cluster.#ActivepiecesContainer & {

@@ -5,7 +5,7 @@
 // Worker of its own (bundle/edge-dispatcher_test.ts).
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
 import { parse } from "jsr:@std/yaml@1.0.5";
-import { cue, emitFiles, paymentProgram } from "./effects-fixtures.ts";
+import { cue, emitFiles, K8S_DEPLOYMENT, paymentProgram } from "./effects-fixtures.ts";
 
 const HATCH = '{kind: "isolate", note: "renders documents", entrypoint: "isolates/pdf/main.ts", files: ["isolates/pdf/main.ts", "isolates/pdf/deno.json", "isolates/pdf/add.wasm", "isolates/pdf/add.wasm.js"], memory: 96}';
 
@@ -215,7 +215,7 @@ Deno.test("a published isolate is pronto's module, written into the app", async 
 // bundle on the bridge's port, which the airlock's daprd dials by the hatch's
 // name.
 Deno.test("an isolate on k8s runs its hatch's image, reached by the hatch's name", async () => {
-  const files = await emitFiles(program('{isolate: "pdf", targets: ["k8s"]}', HATCH, '["k8s"]')) as unknown as Emitted & Record<string, { data: { deployments?: Record<string, { effects?: unknown }> } }>;
+  const files = await emitFiles(program('{isolate: "pdf", targets: ["k8s"]}', HATCH, '["k8s"]') + K8S_DEPLOYMENT) as unknown as Emitted & Record<string, { data: { deployments?: Record<string, { effects?: unknown }> } }>;
   assertEquals(files["config.json"].data.deployments!.k8s.effects, { charge: { bridge: "fetch", url: "${BRIDGE_FETCH_URL:-http://pdf:8080}" } });
   const target = (files["bayt.json"].data as unknown as { targets: Record<string, { entrypoint: { do: string }; dockerfile: { workdir: string } }> }).targets["pdf-appliance"];
   assertEquals(target.entrypoint.do, `exec deno 'run' '--no-config' '--allow-net' '--allow-read' '--allow-run' '--allow-sys=networkInterfaces' '.isolate/pdf/host.js' '.isolate/pdf/entry.js' "$PORT" '50000' '96'`);

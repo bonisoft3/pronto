@@ -84,11 +84,12 @@ A simulator is the expected local default: it answers the bridge's contract
 from fixtures, so a launched app shows plausible data and a check drives the
 real Airlock path against known answers, one fixture path per case. It states
 its image, its own `dockerfile`. A bridge whose container is already a
-stand-in, or reaches nothing outside the stack, such as a runner a test points
-at a local SMTP server, is its own instead, `standIn: true`, and the local
-stack runs the container as it is; it states no simulator. Snapcards' checkout,
-Prodigi, Cloudprinter and mail containers are their own stand-ins
-(`program_commerce.cue`), as pronto's ads simulator is.
+simulator, or reaches nothing outside the stack, such as a runner a test points
+at a local SMTP server, is its own, `simulator: true`: the local stack and a
+dev-tier deployment run the container as it is, and a release deploys it only
+on the `targets` it names, so a fixture-backed simulator names none.
+Snapcards' checkout, Prodigi, Cloudprinter and mail containers are their own
+simulators (`program_commerce.cue`), as pronto's ads simulator is.
 
 ## Targets
 
@@ -103,7 +104,7 @@ their layers' ([[release-targets#Layers]]), and a bridge a layer names must
 run on its deployment's target, or is refused. Every runtime reads which from
 its deployment's section of `config.json`, where a bridge it does not run is
 `{bridge, deployed: false}`. A dev-tier deployment runs the bridge's
-simulator or stand-in instead, wherever it runs ([[release-targets#Effects on k8s]]).
+simulator instead, wherever it runs ([[release-targets#Effects on k8s]]).
 
 ### k8s
 
