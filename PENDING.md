@@ -225,10 +225,6 @@ at every rung ([omnishell's `cel:` line](https://github.com/bonisoft3/omnishell/
 **The owner is stamped by a column default**
 ([owner stamping](docs/decisions/2026-08-31-owner-stamping.md)).
 
-**`public` names no owner**
-([access](docs/access.md#the-browsers-mirror)); an `owner`
-on `public` would let the emitter write both the arms and the stamp.
-
 **The store refuses no write a role refuses**
 ([access](docs/access.md#the-browsers-mirror)); the reader's role is in the
 grant rows and membership rows the store already holds, so `write` could

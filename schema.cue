@@ -559,12 +559,17 @@ import (
 // A grant names a user or, where `shared.group` names a second column of the
 // grant table, a group: the membership list's group id as it is written. A
 // grant row fills one of the two columns, and which one is the grantee's type.
+//
+// `anyone: "reader"` is Drive's general access on an owned row, as a file
+// anyone finds and views: every visitor reads every row, and a row is still
+// written by its owner alone.
 #Access: {
 	scope: "private" | "folder" | "public" | "internal" | "group"
 	if scope == "private" {
 		close({
 			scope:   "private"
 			owner:   string
+			anyone?: "reader"
 			shared?: {via: string, on: string, user: string, group?: string, role?: string, writersCanShare?: bool}
 			groups?: [#GroupGrant, ...#GroupGrant]
 		})
@@ -597,6 +602,14 @@ import (
 }
 
 #Role: "reader" | "writer"
+
+// Whether every visitor reads every row of an entity with this access.
+#readByAnyone: {
+	a:   _
+	out: *false | bool
+	if a.scope == "public" {out: true}
+	if a.scope == "private" if a.anyone != _|_ {out: true}
+}
 
 // A row shared with a group it names: the group `<value of "of">:<group>`,
 // where `of` is a column of the row and its key when omitted, as Drive's
@@ -2782,14 +2795,14 @@ import (
 				_topRestricted: [
 					for read in S.reads if read.kind == "live" && !read.nested
 					let en = A._entityByTable[read.table]
-					let e = A.state.entities[en] if e.server if e.access != _|_ if e.access.scope != "public" {
+					let e = A.state.entities[en] if e.server if e.access != _|_ if !(#readByAnyone & {a: e.access}).out {
 						"\(en) (\(e.access.scope))"
 					},
 				]
 				_publicServerReads: [
 					for read in S.reads if read.kind == "live"
 					let en = A._entityByTable[read.table]
-					let e = A.state.entities[en] if e.server if e.access != _|_ if e.access.scope == "public" {
+					let e = A.state.entities[en] if e.server if e.access != _|_ if (#readByAnyone & {a: e.access}).out {
 						en
 					},
 				]
@@ -3649,6 +3662,18 @@ import (
 	]
 	// A row handed to another owner leaves the previous one a grant, which the
 	// cluster writes from the row alone: its key, the grantee and the role.
+	// What anyone reads is not also shared, and nothing is composed under it:
+	// a grant, a group and a child each state a narrower reach than everyone.
+	_anyoneViolations: [
+		for n, e in A.state.entities if e.access != _|_ if e.access.scope == "private" if e.access.anyone != _|_ if e.access.shared != _|_ || e.access.groups != _|_ {
+			"entity \(n): anyone reads it, so it names no grant table and no group"
+		},
+		for n, e in A.state.entities if e.access != _|_ if e.access.scope == "folder"
+		for m, p in A.state.entities if m == e.access.parent if p.access != _|_ if p.access.scope == "private" if p.access.anyone != _|_ {
+			"entity \(n): its parent \(m) is read by anyone, and a composition takes a parent only its owner and grantees read"
+		},
+	]
+	_anyoneRefusal: [if len(_anyoneViolations) == 0 {true}, _anyoneViolations[0]][0] & true
 	_handoverViolations: [
 		if len(_groupViolations)+len(_grantViolations) == 0
 		for n, e in A.state.entities if e.access != _|_ if e.access.scope == "private" if e.access.shared != _|_
@@ -4695,7 +4720,7 @@ import (
 		if L.state != _|_ if L.state.entities != _|_
 		for eName, ent in L.state.entities
 		let entAccess = [for k, v in ent if k == "access" {v}, {scope: ""}][0]
-		if entAccess.scope == "public" {
+		if (#readByAnyone & {a: entAccess}).out {
 			eName
 		}
 	]

@@ -397,8 +397,14 @@ _sqlType: {
 		// a shape predicate names and what a child's trigger copies. So `shared`
 		// gets the column and stays out of `rls_protect`; the exemption below
 		// says so, and the permissive share policies keep governing CRUD.
-		[if T.e.access != _|_ if T.e.access.scope == "private" {
+		[if T.e.access != _|_ if T.e.access.scope == "private" if T.e.access.anyone == _|_ {
 			"  \"scope_id\" TEXT GENERATED ALWAYS AS ('user:' || \"\(T.e.access.owner)\") STORED NOT NULL"
+		}],
+		// A row anyone reads is in the scope every subject holds, so the floor
+		// and the sync path deliver it as they do a public row; who writes it
+		// is its owner, by the permissive policies.
+		[if T.e.access != _|_ if T.e.access.scope == "private" if T.e.access.anyone != _|_ {
+			"  \"scope_id\" TEXT GENERATED ALWAYS AS ('public:') STORED NOT NULL"
 		}],
 		// A child of a composition takes its parent's scope. Not GENERATED: a
 		// generated column cannot reach another table, so a trigger defends it
@@ -1977,6 +1983,7 @@ _sqlType: {
 		_within: strings.Join([if P._grouped for g in P.e.access.groups if g.of != _|_ for f in P.e.fields if f.name == g.of if f.ref != _|_ for _, x in P.entities if x.table == f.ref if x.access != _|_ if x.access.scope == "private" {
 			[
 				if (#isShared & {a: x.access}).out {" AND (\(P._t).\(g.of) IS NULL OR \(x.table)_role(\(P._t).\(g.of)) IS NOT NULL)"},
+				if x.access.anyone != _|_ {""},
 				// An unshared row is read by its owner alone.
 				" AND (\(P._t).\(g.of) IS NULL OR EXISTS (SELECT 1 FROM \(x.table) x WHERE x.id = \(P._t).\(g.of) AND x.\(x.access.owner) = auth_uid()))",
 			][0]
@@ -2215,8 +2222,14 @@ _sqlType: {
 			// role asked per row, 0.25 s by an EXISTS per row and 0.04 s so).
 			// The owner by the row itself too: an insert answers its row
 			// before its edges are written.
-			if !P._isShared {
+			if !P._isShared if P.e.access.anyone == _|_ {
 				(#policy & {name: "\(P._t)_app_user_select", table: P._t, rest: "FOR SELECT TO app_user USING (\(P._using))"}).out
+			},
+			if P.e.access.anyone != _|_ {
+				(#policy & {name: "\(P._t)_app_user_select", table: P._t, rest: "FOR SELECT TO app_user USING (true)"}).out
+			},
+			if P.e.access.anyone != _|_ if !P.authRequired {
+				(#policy & {name: "\(P._t)_anon_select", table: P._t, rest: "FOR SELECT TO anon USING (true)"}).out
 			},
 			if P._isShared {
 				(#policy & {name: "\(P._t)_app_user_select", table: P._t, rest: "FOR SELECT TO app_user USING (\(P._t).\(P._owner) = auth_uid() OR \(P._t).\(P._pkOf) IN (SELECT x.row_id FROM \(P._t)_reach x))"}).out
@@ -3671,7 +3684,9 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	_groupMembers: [for _, m in S.code.state.entities if m.access != _|_ if m.access.scope == "group" {table: m.table, group: m.access.group, user: m.access.user}]
 	_access: {for _, e in S.code.state.entities if S._tables[e.table] != _|_ if e.access != _|_ {
 		(e.table): {
-			scope: e.access.scope
+			// What anyone reads is public to the terminal, which still states
+			// its owner on a row it inserts.
+			scope: [if (#readByAnyone & {a: e.access}).out {"public"}, e.access.scope][0]
 			if e.access.scope == "private" {
 				owner: e.access.owner
 				if e.access.shared != _|_ {
@@ -4298,7 +4313,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 							for _, e in D.code.state.entities if e.durability == "live" {(e.table): true}
 							for _, c in D.code.state.computations for entity in c.to {(D.code.state.entities[entity].table): true}
 							for _, c in D.code.state.computations if c.declaredReads != _|_ for table in c.declaredReads {(table): true}
-						} if len([for _, e in D.code.state.entities if e.table == table if e.access != _|_ if e.access.scope == "private" || e.access.scope == "internal" {true}]) == 0 {table}])
+						} if len([for _, e in D.code.state.entities if e.table == table if e.access != _|_ if e.access.scope == "private" || e.access.scope == "internal" if !(#readByAnyone & {a: e.access}).out {true}]) == 0 {table}])
 						streams: list.SortStrings([for n, _ in D._streams {"\(D.code.meta.name)-\(n)"}])
 					}
 				}

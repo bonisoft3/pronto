@@ -175,6 +175,8 @@ say:
           # The compute batch machine, run by mecha's snapshot coordinator over
           # PGlite: claims, captures, publication and materialization.
           - do: "mise exec -- deno test --parallel --config deno.json --allow-read --allow-write --allow-env mecha-snapshot.test.ts mecha-snapshot-materialize.test.ts"
+          # Rows anyone reads and their owner writes, as PostgREST enters PGlite.
+          - do: "mise exec -- deno test --config deno.json --allow-read --allow-write --allow-env --allow-run=cue anyone-reader.test.ts"
           - do: "mise exec -- deno test --parallel --config deno.json --frozen --allow-read --allow-write --allow-env --allow-run=cue cortex-machine.test.ts cortex-sources.test.ts cortex-conformance.test.ts cortex-validation.test.ts"
           - do: "mise exec -- deno test --parallel --config deno.json --allow-read --allow-write --allow-run=cue ir-render_test.ts ir-machine.test.ts"
       # What each Jessie role may be granted, held against both cages and the schema.

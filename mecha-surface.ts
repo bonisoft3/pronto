@@ -11,7 +11,7 @@ import { exactBounds } from "./bounds.ts";
 import { parseCel } from "./cel.ts";
 
 type Field = { name: string; type: string; pk?: boolean; cel?: string };
-export type SurfaceEntity = { table: string; durability: string; access?: { scope: string; owner?: string }; fields: Field[]; indexes?: { on: string }[] };
+export type SurfaceEntity = { table: string; durability: string; access?: { scope: string; owner?: string; anyone?: string }; fields: Field[]; indexes?: { on: string }[] };
 
 const ALIAS: Record<string, string> = { text: "string", int: "int32", bigint: "int64", timestamptz: "timestamp" };
 // A seat's view, a command's request and an open's input hold a value of the
@@ -96,7 +96,7 @@ export function surfaceOf(m: MechaReducerMachine, entities: Record<string, Surfa
     if (!entity) throw new Error(`${m.name}: its ${part} surface needs an entity on table ${table}`);
     const spec = PARTS[part];
     if (entity.durability !== "live") throw new Error(`${table}: a machine's surface is live`);
-    if (entity.access?.scope !== spec.scope || (spec.scope === "private" && entity.access.owner !== "actor")) {
+    if (entity.access?.scope !== spec.scope || (spec.scope === "private" && (entity.access.owner !== "actor" || entity.access.anyone !== undefined))) {
       throw new Error(`${table}: access must be ${spec.scope}${spec.scope === "private" ? " owned by actor" : ""}`);
     }
     const declared = new Map(entity.fields.map((f) => [f.name, f]));

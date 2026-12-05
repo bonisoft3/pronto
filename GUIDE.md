@@ -182,7 +182,9 @@ The model is Google Drive's. `private` rows belong to their `owner` column,
 optionally shared through a table (`via`, joined on `on`, granting `user`, or
 the group its `group` column names, the Drive role its `role` column holds,
 `reader` or `writer`) and, every row of the entity, with declared groups
-(`<value of "of">:<group>`, the row's key where `of` is omitted); `folder` rows
+(`<value of "of">:<group>`, the row's key where `of` is omitted), or read by
+everyone and still written by their owner alone (`anyone: "reader"`, a
+comment section); `folder` rows
 inherit a private parent's access through `on`, role included; `public` is
 read-only to anyone; `internal` is reachable by backend services alone;
 `group` is the membership list, which a member reads and the service writes.

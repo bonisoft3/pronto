@@ -27,6 +27,7 @@ table:
 |---|---|---|---|
 | `private` (`owner`) | `'user:' \|\| owner`, generated | `rls_protect` | select, update and delete rows where `owner = auth_uid()`; insert only with that check |
 | `private` with `shared` (`via`, `on`, `user`, `group`, `role`) or `groups` (`group`, `of`, `role`) | the same | exempt: the floor is restrictive, and a grantee holds no scope the owner's row carries | the above, or what [the role](#roles) a grant gives them allows, through a `SECURITY DEFINER` helper so the tables' policies do not recurse |
+| `private` with `anyone: "reader"` | `'public:'`, generated | `rls_protect` | select every row, as `anon` does unless `auth.required`; insert, update and delete as plain `private` |
 | `folder` (`parent`, `on`) | the parent's, copied by `mecha.scope_from_parent` | as its parent | everything on a row whose unshared `private` parent they may see; under a shared parent, what their role on the parent allows |
 | `public` | `'public:'`, generated | `rls_protect` | select; `write: true` also grants all writes; `write: "update"` permits updates to non-key fields only |
 | `internal` | none; `app_user`'s is its own id | exempt | nothing, except `app_user` reading its own row |
@@ -387,13 +388,23 @@ then refused by the cluster
 ([pending](../PENDING.md#access)).
 
 So a policy added in raw SQL widens what a subject reads through the CRUD
-path and nothing they sync, which is the reach; it may narrow freely. `#Access` has no "everyone reads, the owner
-writes" mode, because `public` names no owner and its optional write arm applies to everyone:
-realworld's `011_owner_writes.sql` hand-writes owner-gated arms for `article`
-and `comment` and restates their owners
-([pending](../PENDING.md#access)). Declaring such a table `private` and
-widening its SELECT in SQL instead would make it mean "mine" to the browser
-and "everyone's" to the server.
+path and nothing they sync, which is the reach; it may narrow freely.
+
+"Everyone reads, the owner writes" (a comment section, a guestbook) is
+`private` with `anyone: "reader"`, Drive's general access on an owned file
+that anyone finds. `public` cannot say it: it names no owner, and its write
+arm applies to everyone. The row's scope is `public:`, so the floor, the
+shape and a public screen deliver it as they do a public row, and the
+terminal is told `scope: "public"` with the `owner` it states on an insert.
+Widening a plain `private` table's SELECT in SQL instead would make it mean
+"mine" to the browser and "everyone's" to the server. An entity anyone reads
+names no grant table or group and is no composition's parent: each states a
+narrower reach than everyone. An edit window and a second party who removes
+others' rows (Drive's file owner over its comments) are not expressed;
+`immutable` on a field freezes it for its author too
+([field behaviour](#field-behaviour)). realworld's `article` and `comment`
+use the mode; a comment's author holds its UPDATE arm, and `immutable` on its
+article and its words is what leaves them nothing to edit.
 
 ## Who the owner is
 

@@ -301,7 +301,7 @@ async function exportEntitySeeds(appDir: string): Promise<Record<string, Exporte
         (e.table): {
           fields: [for f in e.fields {name: f.name, pk: [if f.pk != _|_ {f.pk}, false][0]}]
           durability: e.durability
-          scope: [if e.access != _|_ if e.access.scope != _|_ {e.access.scope}, "public"][0]
+          scope: [if e.access != _|_ if e.access.scope == "private" if e.access.anyone != _|_ {"public"}, if e.access != _|_ if e.access.scope != _|_ {e.access.scope}, "public"][0]
           seed: [if e.seed != _|_ {e.seed}, []][0]
         }
       }

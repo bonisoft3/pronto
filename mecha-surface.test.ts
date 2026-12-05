@@ -28,6 +28,8 @@ Deno.test("a machine's surface is the entities its parts need, each held to the 
   assertThrows(() => surfaceOf(machine, { S: seat(spec.name, [{ name: "invented", type: "text" }]), C: command(spec.name) }), Error, "neither the protocol's nor a field of the view");
   assertThrows(() => surfaceOf(machine, { S: { ...seat(spec.name), durability: "server" }, C: command(spec.name) }), Error, "live");
   assertThrows(() => surfaceOf(machine, { S: { ...seat(spec.name), access: { scope: "public" } }, C: command(spec.name) }), Error, "private owned by actor");
+  // A seat anyone reads would show every actor's view.
+  assertThrows(() => surfaceOf(machine, { S: { ...seat(spec.name), access: { scope: "private", owner: "actor", anyone: "reader" } }, C: command(spec.name) }), Error, "private owned by actor");
   // A view is the machine's value, held as json under the shape's cel; text would hand a handler a string to parse.
   const asText = seat(spec.name).fields.map((f) => f.name === "view" ? { ...f, type: "text" } : f);
   assertThrows(() => surfaceOf(machine, { S: { ...seat(spec.name), fields: asText }, C: command(spec.name) }), Error, "the protocol's is json");
