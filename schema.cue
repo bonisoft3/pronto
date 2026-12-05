@@ -1100,9 +1100,20 @@ import (
 #OneOrMany: {
 	in?: _
 	of:  _
+	// A value that fits both a list and a struct is a disjunction with a
+	// default (`*{reject: "x"} | []`); iterating it follows the default, so its
+	// keys say which arm was chosen. A default with no regular fields (`*{} |
+	// []`) has no keys and is read as an empty list. Scalars never reach the loop.
+	_list: [
+		if in != _|_ if (in & [...]) == _|_ {false},
+		if in != _|_ if (in & {...}) == _|_ {true},
+		if in != _|_ if (in & [...]) != _|_ if (in & {...}) != _|_ for k, _ in in {(k & int) != _|_},
+		if in != _|_ {true},
+		false,
+	][0]
 	out: [
-		if in != _|_ if (in & [...]) != _|_ {[for x in in {x & of & {...}}]},
-		if in != _|_ if (in & [...]) == _|_ {[in & of & {...}]},
+		if _list {[for x in in {x & of & {...}}]},
+		if in != _|_ if !_list {[in & of & {...}]},
 		[],
 	][0]
 }
