@@ -123,7 +123,7 @@ Deno.test('a window starts at a UTC midnight and spans less than 90 days', () =>
 })
 
 Deno.test('the view casts every column EVENTS_COLUMNS declares', () => {
-  assert.equal(eventProjection(EVENTS_COLUMNS), 'message_id::VARCHAR AS message_id, type::VARCHAR AS type, name::VARCHAR AS name, anonymous_id::VARCHAR AS anonymous_id, user_id::VARCHAR AS user_id, "at"::TIMESTAMPTZ AS "at", properties::JSON AS properties, received_at::TIMESTAMPTZ AS received_at')
+  assert.equal(eventProjection(EVENTS_COLUMNS), 'message_id::VARCHAR AS message_id, type::VARCHAR AS type, name::VARCHAR AS name, anonymous_id::VARCHAR AS anonymous_id, user_id::VARCHAR AS user_id, "at"::TIMESTAMPTZ AS "at", properties::JSON AS properties, received_at::TIMESTAMPTZ AS received_at, flags::JSON AS flags')
 })
 
 Deno.test('a window over the byte or object budget is refused before any object is read', async () => {

@@ -73,6 +73,10 @@ operator 403, an app without Admin 404.
   draws it for the days Analytics shows: totals per conversion, destination
   and outcome, then each day.
 
+## Feature flags
+
+Apps with flag declarations expose the flags section to enrolled operators. See [[feature-flags#Operator overrides]] for selecting a variant, editing or restoring its value, and auditing a change.
+
 ## Analytics
 
 The browser draws; the app's DuckDB query Worker reads and queries, next to

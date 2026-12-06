@@ -66,6 +66,7 @@ export type Effect = { ir: string; sink: { origin?: string; bridge?: string; ai?
 export type Unit = { isolation: string; ports: { reads: string[]; raises: Record<string, unknown> }; memo?: { entity: string; key: string[] } };
 export type Screen = { ir: string; title: string; hatches?: string[]; reads: { table: string; embeds?: string[] }[] };
 export type Program = {
+  hasFlags?: boolean;
   state: {
     entities: Record<string, Entity>;
     mecha?: { rows?: Record<string, MechaMachine>; reducers?: Record<string, unknown> };
@@ -143,6 +144,7 @@ export function screenNeighbourhood(program: Program, screenName: string, screen
   const byTable = new Map(Object.entries(program.state.entities).map(([name, entity]) => [entity.table, { name, entity }]));
   const names = new Set<string>();
   for (const read of screen.reads) {
+    if (read.table === "flags" && program.hasFlags) continue;
     const root = byTable.get(read.table);
     if (root === undefined) throw new Error(`screen ${screenName} reads ${read.table}, the table of no declared entity`);
     names.add(root.name);

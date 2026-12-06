@@ -48,6 +48,7 @@ import (
 // one target runs one asset, and moving it from sandbox to production changes
 // configuration alone.
 #DeploymentLayer: {
+	flags?: [string]: string
 	effects?: [string]: sink?: {
 		origin?: mechaCluster.#Origin | #OriginReference
 		bridge?: string
@@ -107,6 +108,7 @@ import (
 #LayerLeaves: {
 	layer: _
 	out: {
+		if layer.flags != _|_ for k, v in layer.flags {"flags.\(k)": v}
 		if layer.effects != _|_ for n, e in layer.effects if e.sink != _|_ for f, v in e.sink {"effects.\(n).sink.\(f)": v}
 		if layer.identity != _|_ for f, v in layer.identity {"identity.\(f)": v}
 		if layer.conversions != _|_ {conversions: layer.conversions}
@@ -171,6 +173,7 @@ import (
 	meta:    _
 	effects: _
 	bridges: _
+	flags?: [string]: _
 	// capabilities.auth.providers.
 	providers: [...string]
 	// Whether capabilities.ai is declared.
@@ -284,6 +287,11 @@ import (
 				if c.domain != _|_ {domain: c.domain}
 				if c.ssrOrigin != _|_ {ssrOrigin: c.ssrOrigin}
 				if c.secrets != _|_ {secrets: c.secrets}
+				if C.flags != _|_ {flags: {for k, f in C.flags {
+					let v = r.leaves["flags.\(k)"]
+					if v != _|_ {(k): v}
+					if v == _|_ {(k): f.defaultVariant}
+				}}}
 				if len(sinks) > 0 {effects: sinks}
 				if len(C.providers) > 0 if !list.Contains(C._authless, c.target) {identity: r.identity}
 				if C.conversions {conversions: r.conversions}
@@ -348,6 +356,8 @@ import (
 	])
 
 	violations: list.Concat([
+		[for w, l in C._layers if l.flags != _|_ for k, v in l.flags if C.flags[k] == _|_ {"\(w): unknown flag \(k)"}],
+		[for w, l in C._layers if l.flags != _|_ for k, v in l.flags if C.flags[k] != _|_ if C.flags[k].variants[v] == _|_ {"\(w): flag \(k) has no variant \(v)"}],
 		[for n, _ in C._declared if n == "dev" {
 			"deployment dev is reserved: it is the deployment launch and integrate run"
 		}],
@@ -470,6 +480,14 @@ import (
 		// stack's is fixed when it starts.
 		[for cn, r in C._resolved if C.deployments[cn].target != "cloudflare" for m, ts in r.ai for t, v in ts if (v & string) == _|_ if v.secret != _|_ {
 			"deployment \(cn) routes ai.\(m).\(t) by \(v.secret), and only a cloudflare deployment's dispatcher reads a setting per call: name one model"
+		}],
+		[for cn, r in C._resolved for m, ts in r.ai for t, v in ts if (v & string) == _|_ if v.requestRoute != _|_ {
+			if C.deployments[cn].target != "cloudflare" {
+				"deployment \(cn): ai.\(m).\(t) request routes need a cloudflare deployment"
+			}
+			if v.routes[v.requestRoute] == _|_ {
+				"deployment \(cn): ai.\(m).\(t) has no default route \(v.requestRoute)"
+			}
 		}],
 		// A dev-tier deployment's keys are the program's: launch sets no
 		// variable.

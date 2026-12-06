@@ -13,8 +13,8 @@ const event = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-Deno.test("the shape is the lake writer's event: seven keys, two types", () => {
-  assertEquals(KEYS, ["message_id", "type", "name", "anonymous_id", "user_id", "at", "properties"]);
+Deno.test("the shape is the lake writer's event: optional flag variants and two types", () => {
+  assertEquals(KEYS, ["message_id", "type", "name", "anonymous_id", "user_id", "at", "properties", "flags"]);
   assertEquals(TYPES, ["page", "track"]);
   assertEquals([MAX_EVENTS, MAX_BYTES], [100, 64 * 1024]);
 });
@@ -26,6 +26,7 @@ Deno.test("a batch of valid events passes whole", () => {
 
 Deno.test("each refusal names the first bad field", () => {
   const refused = (body: unknown, message: string) => assertThrows(() => validate(body), Error, message);
+  refused({ batch: [event({type: "track", name: "flag_override"})] }, "reserved for operator changes");
   refused([event()], "body must be {batch: [event, ...]}");
   refused({ batch: [] }, "body must be {batch: [event, ...]}");
   refused({ batch: [event()], extra: 1 }, "body must be {batch: [event, ...]}");

@@ -24,7 +24,7 @@ export async function clusterPayload(
   app: string,
   mecha: string,
   shell: { migrations: string[]; tables: string[]; seedBlobs?: { dir: string } },
-  opts: { derived?: string; clock: 'ticker' | 'disabled' },
+  opts: { derived?: string; clock: 'ticker' | 'disabled'; flagSql?: string },
 ): Promise<ClusterPayload> {
   // The scripts the edge's data directory is built from, so this database is
   // the same: mecha's schedule table before the seed among them.
@@ -32,7 +32,7 @@ export async function clusterPayload(
   const steps = [...scripts.map((f) => f.name), ...(opts.derived ? [opts.derived] : [])]
   // No blob storage stands behind this cluster, so a seed object's URL is its bytes.
   const seedInlined = shell.seedBlobs && scripts.length > 0 ? await seedBlobInliner(path.join(app, shell.seedBlobs.dir)) : (text: string) => text
-  const sql = [...scripts.map((f) => f.sql), ...(opts.derived ? [await Deno.readTextFile(path.resolve(opts.derived))] : [])].map(seedInlined)
+  const sql = [...scripts.map((f) => opts.flagSql && f.name === "009_flags.sql" ? opts.flagSql : f.sql), ...(opts.derived ? [await Deno.readTextFile(path.resolve(opts.derived))] : [])].map(seedInlined)
   // A publication and a replica identity are a WAL reader's, which this tier
   // has none of: the cluster skips them by the fence the emitter and an author
   // write, read here by the cluster's own grammar, so one outside a fence is refused.

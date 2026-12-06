@@ -8,8 +8,7 @@ import { hatchEnvironment, refuseMissingHatchSecrets } from './edge-hatches.ts'
 // Secrets put after a deploy are a version of their own, which a request in
 // between does not see. The load resumes a partial one and leaves a complete
 // directory, live data, alone, unless --reset replaces it: the object answers
-// 503 from the reset until the new directory is complete. A directory left
-// alone is handed this release's migrations (edge.ts's migrations.json), and
+// 503 from the reset until the new directory is complete. The directory is handed this release's migrations (edge.ts's migrations.json), and
 // the object applies the ones its ledger lacks; one it refuses — built before
 // the ledger existed, or holding a file this release changed — fails the
 // publish and attempts to restore every Worker's previous version. A Durable
@@ -317,7 +316,7 @@ if (airlock) {
     else console.log(await runWrangler(['queues', 'create', airlock.queue]))
   }
 }
-await releaseEvents(out, config, (args, { attended } = { attended: false }) => run(wrangler, args, { env, told: true, attended }), { dryRun, log: line => console.log(`publish-edge: ${line}`) })
+await releaseEvents(out, config, (args, { attended } = { attended: false }) => run(wrangler, args, { env, told: true, attended }), { dryRun, databaseConfig: authConfig, log: line => console.log(`publish-edge: ${line}`) })
 const archive = await prepareArchive()
 if (dryRun) Deno.exit(0)
 const secretsDir = await Deno.makeTempDir({ prefix: 'publish-edge-' })
@@ -422,7 +421,8 @@ const { load } = await import(String(pathToFileURL(path.join(workerd, 'load.ts')
 const { isSeedScript } = await import(String(pathToFileURL(path.join(workerd, 'scripts.ts')))) as { isSeedScript: (name: string) => boolean }
 const loaded = await load(path.join(out, 'pgdata'), send, { reset })
 await prepareStorage(send, status => console.log(JSON.stringify({ storage: status })))
-if ('skipped' in loaded) {
+{
+  const headers = { 'content-type': 'application/json', 'x-pronto-flag-release': (await Deno.readTextFile(path.join(out, 'flags-release'))).trim() }
   let migrationsBody: string
   try {
     const scripts = (JSON.parse(await Deno.readTextFile(path.join(out, 'migrations.json'))) as { name: string; sql: string | null }[])
@@ -434,11 +434,11 @@ if ('skipped' in loaded) {
   }
   let lost = false
   const migrated = await migrateKeptDirectory(async () => {
-    let response = await send('migrate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: migrationsBody })
+    let response = await send('migrate', { method: 'POST', headers, body: migrationsBody })
     for (let attempt = 0; attempt < 5 && response.status === 401; attempt++) {
       await response.body?.cancel()
       await new Promise(resolve => setTimeout(resolve, 2000))
-      response = await send('migrate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: migrationsBody })
+      response = await send('migrate', { method: 'POST', headers, body: migrationsBody })
     }
     return response
   }, () => settled('the migration'), message => { lost = true; console.error(`publish-edge: ${message}`) })

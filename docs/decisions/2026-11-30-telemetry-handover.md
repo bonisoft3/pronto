@@ -9,7 +9,7 @@ status: live
 
 The design and its reasons are [[2026-11-22-telemetry-tags-and-consent]]; the
 investigations beside it are [[../session-replay-investigation|session
-replay]] and [[2026-11-28-feature-flags|feature flags]]. This page is only where
+replay]] and [[../feature-flags|feature flags]]. This page is only where
 the work stands and what is next.
 
 ## On main

@@ -7,7 +7,7 @@ for_each(batch) -> |n, raw| {
   assert!(is_object(raw), "batch[" + i + "] must be an object")
   e = object!(raw)
   for_each(keys(e)) -> |_, k| {
-    assert!(includes(["anonymous_id","at","message_id","name","properties","type","user_id"], k), "batch[" + i + "]." + k + " is not a field of an event")
+    assert!(includes(["anonymous_id","at","flags","message_id","name","properties","type","user_id"], k), "batch[" + i + "]." + k + " is not a field of an event")
   }
   assert!(is_string(e.message_id) && match(string!(e.message_id), r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'), "batch[" + i + "].message_id must be a UUID")
   assert!(includes(["page","track"], e.type), "batch[" + i + "].type must be \"page\" or \"track\"")
@@ -16,5 +16,8 @@ for_each(batch) -> |n, raw| {
   assert!(exists(e.user_id) && (is_null(e.user_id) || (is_string(e.user_id) && match(string!(e.user_id), r'^[^\x00]+$'))), "batch[" + i + "].user_id must be a non-empty string without NUL or null")
   assert!(is_string(e.at) && match(string!(e.at), r'^([1-9]\d{3})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):([0-5]\d)(\.\d{1,9})?(Z|[+-](0\d|1[0-5]):([0-5]\d))$') && !is_null(parse_timestamp(string!(e.at), "%+") ?? null), "batch[" + i + "].at must be RFC 3339 with an offset")
   assert!(is_object(e.properties), "batch[" + i + "].properties must be an object")
+  assert!(!exists(e.flags) || is_object(e.flags), "batch[" + i + "].flags must be an object of variant names")
+  assert!(e.type != "track" || e.name != "flag_override", "batch[" + i + "].name is reserved for operator changes")
+  if exists(e.flags) { for_each(object!(e.flags)) -> |_, variant| { assert!(is_string(variant) && length(string!(variant)) > 0, "flags must hold variant names") } }
 }
 . = batch

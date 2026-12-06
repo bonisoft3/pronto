@@ -155,7 +155,7 @@ export function analyticsOf(db: AdminEngine, queries: AdminQueries, from: Date, 
       buffers.forEach((bytes, i) => db.registerFileBuffer(files[i], bytes))
       const window = (column: string) => `${column} >= TIMESTAMPTZ ${quote(from.toISOString())} AND ${column} <= TIMESTAMPTZ ${quote(to.toISOString())}`
       connection.query(files.length
-        ? `CREATE VIEW lake.events AS SELECT ${eventProjection(queries.columns)} FROM read_parquet([${files.map(quote).join(',')}], hive_partitioning=false, union_by_name=true) WHERE ${window('"at"')} AND ${window('received_at')}`
+        ? `CREATE VIEW lake.events AS SELECT ${eventProjection(queries.columns)} FROM (SELECT * FROM read_parquet([${files.map(quote).join(',')}], hive_partitioning=false, union_by_name=true) UNION ALL BY NAME SELECT NULL::JSON AS flags WHERE false) WHERE ${window('"at"')} AND ${window('received_at')}`
         : `CREATE TABLE lake.events (${queries.columns})`)
       connection.query(`CREATE TEMP TABLE events_dedup AS ${queries.dedup.trim().replace(/;$/, '')}`)
     } finally {

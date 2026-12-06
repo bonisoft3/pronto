@@ -2237,6 +2237,17 @@ import (
 
 #App: {
 	let A = self
+	flagsRetired?: true
+	flagDefinitions?: {
+		flags: [string]: {
+			state: "ENABLED" | "DISABLED"
+			variants: [string]: _
+			defaultVariant: or([for k, _ in variants {k}])
+			metadata?: {flagSetId?: "client", ...}
+			...
+		}
+		...
+	}
 	_entityFieldNames: {for en, e in A.state.entities {(en): {for f in e.fields {(f.name): true}}}}
 	_targetSet:        {for t in A.meta.targets {(t): true}}
 	_clockSet:         {for c in A.meta.clocks {(c): true}}
@@ -2803,13 +2814,16 @@ import (
 				]
 				_topRestricted: [
 					for read in S.reads if read.kind == "live" && !read.nested
+					if A._entityByTable[read.table] != _|_
 					let en = A._entityByTable[read.table]
 					let e = A.state.entities[en] if e.server if e.access != _|_ if !(#readByAnyone & {a: e.access}).out {
 						"\(en) (\(e.access.scope))"
 					},
 				]
 				_publicServerReads: [
+					if A.flagDefinitions != _|_ for read in S.reads if read.kind == "live" && read.table == "flags" {"flags"},
 					for read in S.reads if read.kind == "live"
+					if A._entityByTable[read.table] != _|_
 					let en = A._entityByTable[read.table]
 					let e = A.state.entities[en] if e.server if e.access != _|_ if (#readByAnyone & {a: e.access}).out {
 						en
@@ -3367,7 +3381,8 @@ import (
 	// for capabilities.auth and for any server or accessed entity, whose
 	// readers hold a guest session (emit.cue _authOn).
 	_authPlane: [if (A.capabilities & null) == _|_ if A.capabilities.auth != _|_ {true}, false][0] ||
-		len([for _, e in A.state.entities if e.server || e.access != _|_ {e}]) > 0
+		len([for _, e in A.state.entities if e.server || e.access != _|_ {e}]) > 0 ||
+		len([if A.flagDefinitions != _|_ for t in A.meta.targets if t != "pages" {t}]) > 0
 	_appUsers: [if _authPlane for _, e in A.state.entities if e.table == "app_user" {e}]
 	_authUserViolations: list.Concat([
 		[if _authPlane if len(_appUsers) == 0 {
@@ -4097,6 +4112,7 @@ import (
 	_deployments: #Deployments & {
 		meta:        A.meta
 		effects:     _effects
+		if A.flagDefinitions != _|_ {flags: A.flagDefinitions.flags}
 		bridges:     _declaredBridges
 		providers:   [if A.capabilities.auth != _|_ if A.capabilities.auth.providers != _|_ for p in A.capabilities.auth.providers {p}]
 		ai:          A.capabilities.ai != _|_

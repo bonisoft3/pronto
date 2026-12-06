@@ -565,3 +565,16 @@ Deno.test("a k8s or gcp deployment names its broker and domain as they are, and 
   await refused(on("gcp", `domain: "shop.example"`), "deployment live names a domain, which a gcp release maps from release.cue's GCP.domain");
   assertEquals((await config(on("k8s", `domain: "shop.example"`))).deployments.live.domain, "shop.example");
 });
+
+Deno.test("flag defaults belong to a deployment and must name declared variants", async () => {
+  const flags = `
+app: flagDefinitions: flags: banner: {state: "ENABLED", variants: {red: true, blue: false}, defaultVariant: "red"}
+app: meta: tiers: sandbox: flags: banner: "blue"
+`;
+  const sections = (await config(snapcards + flags)).deployments;
+  assertEquals(sections.production.flags, { banner: "red" });
+  assertEquals(sections.cloudflare.flags, { banner: "blue" });
+  await refused(snapcards + flags + 'app: meta: deployments: cloudflare: with: flags: banner: "red"', "tiers.sandbox states flags.banner");
+  await refused(snapcards + flags + 'app: meta: tiers: production: flags: banner: "green"', "flag banner has no variant green");
+  await refused(snapcards + flags + 'app: meta: tiers: dev: flags: missing: "red"', "unknown flag missing");
+});

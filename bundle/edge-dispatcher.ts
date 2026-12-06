@@ -78,7 +78,8 @@ export async function writeEdgeDispatcher(out: string, mecha: string, app: strin
   const front = await read(main)
   // The keys are tsbifrost's own resolution of the deployment's models on
   // cloudflare, its section's `ai`, key aliases included.
-  const { providerKeyGroups, routedSettings } = await import(String(pathToFileURL(path.join(mecha, 'services/airlock/ai-models.ts')))) as {
+  const { providerKeyGroups, optionalProviderKeys, routedSettings } = await import(String(pathToFileURL(path.join(mecha, 'services/airlock/ai-models.ts')))) as {
+    optionalProviderKeys: (config: unknown, target: 'cloudflare') => string[]
     providerKeyGroups: (config: unknown, target: 'cloudflare') => string[][]
     routedSettings: (config: unknown, target: 'cloudflare') => Record<string, Record<string, string[][]>>
   }
@@ -86,7 +87,8 @@ export async function writeEdgeDispatcher(out: string, mecha: string, app: strin
   const routes = routedSettings(deployment.section.ai, 'cloudflare')
   const effectsManifest = await Deno.readTextFile(path.join(app, 'services/airlock/effects.json'))
   const { references } = await import(String(pathToFileURL(path.join(mecha, 'services/airlock/expand.ts')))) as { references: References }
-  const { required: secrets, optional } = dispatcherSecrets(effectsManifest, routes, deployment, references)
+  const { required: secrets, optional: optionalRefs } = dispatcherSecrets(effectsManifest, routes, deployment, references)
+  const optional = [...new Set([...optionalRefs, ...optionalProviderKeys(deployment.section.ai, 'cloudflare')])].sort()
   const mechaEdge = (file: string) => {
     const rel = path.relative(path.join(out, 'src'), path.join(mecha, 'packages/mecha-edge/src', file)).replaceAll('\\', '/')
     return rel.startsWith('.') ? rel : `./${rel}`

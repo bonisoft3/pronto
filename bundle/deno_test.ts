@@ -24,7 +24,7 @@ Deno.test({ name: 'a deno release serves its cluster and its page from one datab
   try {
     await write('shell/shell.json', JSON.stringify({
       routes: [{ files: { css: 'shell/screens/home.css' } }],
-      migrations: ['m/001.sql', 'm/900_seed.sql'], tables: ['tally'],
+      migrations: ['m/001.sql', 'm/009_flags.sql', 'm/900_seed.sql'], tables: ['tally', 'pronto_client_flags', 'flag_read'], flags: ['banner'],
       schema: { tally: { durability: 'live' } },
     }))
     for (const p of ['shell/shell.css', 'shell/design.css', 'shell/screens/home.css']) await write(p, '')
@@ -33,9 +33,18 @@ Deno.test({ name: 'a deno release serves its cluster and its page from one datab
       'CREATE TABLE app_user (id uuid PRIMARY KEY, handle text NOT NULL);',
       "CREATE TABLE tally (id text PRIMARY KEY, n int NOT NULL, scope_id text GENERATED ALWAYS AS ('public:') STORED);",
       // The role the door writes as, which an emitted app's migrations create.
-      'CREATE ROLE app_user NOLOGIN; GRANT USAGE ON SCHEMA public TO app_user; GRANT SELECT, INSERT ON tally TO app_user;',
+      'CREATE ROLE anon NOLOGIN; CREATE ROLE app_user NOLOGIN; GRANT USAGE ON SCHEMA public TO app_user; GRANT SELECT, INSERT ON tally TO app_user;',
     ].join('\n'))
-    await write('m/900_seed.sql', "INSERT INTO tally VALUES ('seeded', 1);")
+    await write('m/009_flags.sql', await Deno.readTextFile(path.join(here, '../flags/store.sql')))
+    await write('flags.flagd.json', JSON.stringify({ flags: {
+      banner: { state: 'ENABLED', variants: { on: true, off: false }, defaultVariant: 'off', metadata: { flagSetId: 'client' } },
+      internal: { state: 'ENABLED', variants: { privateVariant: 'private value' }, defaultVariant: 'privateVariant' },
+    } }))
+    await write('config.json', JSON.stringify({ deployments: {
+      demo: { target: 'deno', flags: { banner: 'on', internal: 'privateVariant' } },
+      alternate: { target: 'deno', flags: { banner: 'off', internal: 'privateVariant' } },
+    } }))
+    await write('m/900_seed.sql', "INSERT INTO tally VALUES ('seeded', 1); CREATE TABLE flag_read (id text PRIMARY KEY, scope_id text GENERATED ALWAYS AS ('public:') STORED, value jsonb DEFAULT pronto_flags.value('banner')); GRANT INSERT, SELECT ON flag_read TO app_user;")
     await write('.pronto/cluster.json', JSON.stringify({ server: true, computations: [], drains: [] }))
 
     const out = path.join(app, 'dist/deno')
@@ -47,7 +56,7 @@ Deno.test({ name: 'a deno release serves its cluster and its page from one datab
       stderr: 'inherit',
     }).output()
     assert.equal(built.success, true, 'deno.ts failed')
-    assert.equal(await Deno.readTextFile(path.join(out, 'Dockerfile')), dockerfile())
+    assert.equal(await Deno.readTextFile(path.join(out, 'Dockerfile')), dockerfile(true))
     // Booting from initdb and the migrations held a fake's PGlite at 635 MB and
     // 2.7 s; from the data directory the release dumps, 430 MB and 0.8 s. The
     // migrations ran at release, so the server carries none.
@@ -61,7 +70,7 @@ Deno.test({ name: 'a deno release serves its cluster and its page from one datab
     // The server runs as the image's CMD does, its /app being this directory
     // and its /tls the test certificate's.
     const serve = async (env: Record<string, string>) => {
-      const cmd = (JSON.parse(/^CMD (.+)$/m.exec(dockerfile())![1]) as string[]).map((a) => a.replaceAll('/app', out).replaceAll('/tls', path.join(here, 'testdata')))
+      const cmd = (JSON.parse(/^CMD (.+)$/m.exec(dockerfile(true))![1]) as string[]).map((a) => a.replaceAll('/app', out).replaceAll('/tls', path.join(here, 'testdata')))
       const port = 18000 + Math.floor(Math.random() * 2000)
       const child = new Deno.Command(Deno.execPath(), { args: cmd, env: { PORT: String(port), HOST: '127.0.0.1', ...env }, stdout: 'null', stderr: 'piped' }).spawn()
       servers.push(child)
@@ -76,7 +85,12 @@ Deno.test({ name: 'a deno release serves its cluster and its page from one datab
       return port
     }
 
-    const base = `http://127.0.0.1:${await serve({})}`
+    const base = `http://127.0.0.1:${await serve({ PRONTO_DEPLOYMENT: 'demo' })}`
+    const flagRequest = { method: 'POST', headers: { 'content-type': 'application/json', prefer: 'return=representation' }, body: JSON.stringify({ id: 'check' }) }
+    const flag = await fetch(`${base}/crud/flag_read?select=value`, flagRequest)
+    assert.deepEqual(await flag.json(), [{ id: 'check', scope_id: 'public:', value: true }])
+    const visible = await fetch(`${base}/crud/pronto_client_flags?select=id`)
+    assert.deepEqual(await visible.json(), [{ id: 'banner' }])
     const rows = async () => (await (await fetch(`${base}/crud/tally?select=id,n&order=id`)).json()) as { id: string; n: number }[]
     assert.deepEqual(await rows(), [{ id: 'seeded', n: 1 }])
     const created = await fetch(`${base}/crud/tally`, {
@@ -94,11 +108,13 @@ Deno.test({ name: 'a deno release serves its cluster and its page from one datab
     // connections a browser allows an origin: Truco's writes queued behind
     // them and no hand was ever dealt. Given a certificate the door speaks
     // HTTP/2, and a client allowed nothing else still reaches it.
-    const tlsPort = await serve({ TLS_CERT_FILE: path.join(here, 'testdata/localhost.crt'), TLS_KEY_FILE: path.join(here, 'testdata/localhost.key') })
+    const tlsPort = await serve({ PRONTO_DEPLOYMENT: 'alternate', TLS_CERT_FILE: path.join(here, 'testdata/localhost.crt'), TLS_KEY_FILE: path.join(here, 'testdata/localhost.key') })
     const client = Deno.createHttpClient({ caCerts: [await Deno.readTextFile(path.join(here, 'testdata/ca.crt'))], http1: false, http2: true })
     const h2 = await fetch(`https://127.0.0.1:${tlsPort}/crud/tally?select=id&order=id`, { client })
     // A fresh process boots from the migrations and seed alone: a fake is ephemeral.
     assert.deepEqual(await h2.json(), [{ id: 'seeded' }])
+    const alternate = await fetch(`https://127.0.0.1:${tlsPort}/crud/flag_read?select=value`, { ...flagRequest, client })
+    assert.deepEqual(await alternate.json(), [{ id: 'check', scope_id: 'public:', value: false }])
     client.close()
   } finally {
     for (const server of servers) {

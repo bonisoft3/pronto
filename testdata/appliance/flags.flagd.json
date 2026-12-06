@@ -1,0 +1,11 @@
+{
+  "flags": {
+    "receipt": {
+      "state": "ENABLED",
+      "defaultVariant": "standard",
+      "variants": {
+        "standard": "release receipt"
+      }
+    }
+  }
+}

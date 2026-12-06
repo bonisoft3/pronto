@@ -45,6 +45,9 @@ export function copySql(o: EventsSource & { extensions: string; catalog: string;
   // The secret takes a host alone: anything else on the URL would be dropped, not used.
   if (endpoint.pathname !== '/' || endpoint.search || endpoint.hash || endpoint.username || endpoint.password) throw new Error(`the endpoint ${o.endpoint} holds more than a scheme, host and port`)
   const fields = streamSchema(o.columns).fields
+  const parquet = `read_parquet(${literal(`s3://${o.bucket}/${o.prefix}/**/*.parquet`)}, hive_partitioning = false, union_by_name = true)`
+  const source = fields.some(field => field.name === 'flags')
+    ? `(SELECT * FROM ${parquet} UNION ALL BY NAME SELECT NULL::JSON AS flags WHERE false)` : parquet
   return [
     `SET extension_directory = ${literal(o.extensions)};`,
     'SET autoinstall_known_extensions = false;',
@@ -55,7 +58,7 @@ export function copySql(o: EventsSource & { extensions: string; catalog: string;
     `CREATE TEMPORARY SECRET basin (TYPE S3, KEY_ID ${literal(o.keyId)}, SECRET ${literal(o.secret)}, REGION 'auto', ENDPOINT ${literal(endpoint.host)}, URL_STYLE 'path', USE_SSL ${endpoint.protocol === 'https:'}, SCOPE ${literal(`s3://${o.bucket}/`)});`,
     `ATTACH ${literal(`ducklake:${o.catalog}`)} AS lake (DATA_PATH ${literal(`${o.data}/`)}, DATA_INLINING_ROW_LIMIT 0);`,
     `CREATE TABLE lake.events (${o.columns});`,
-    `INSERT INTO lake.events SELECT ${fields.map((f) => `CAST("${f.name}" AS ${LAKE_TYPES[f.type]})`).join(', ')} FROM read_parquet(${literal(`s3://${o.bucket}/${o.prefix}/**/*.parquet`)}, hive_partitioning = false, union_by_name = true);`,
+    `INSERT INTO lake.events SELECT ${fields.map((f) => `CAST("${f.name}" AS ${LAKE_TYPES[f.type]})`).join(', ')} FROM ${source};`,
     "SELECT 'events ' || count(*) FROM lake.events;",
     'DETACH lake;',
     '',

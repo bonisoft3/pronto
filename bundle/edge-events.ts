@@ -125,7 +125,9 @@ export function eventsPlan(worker: string, columns: string): EventsPlan {
   const base = worker.replaceAll('-', '_')
   // Unquoted in the pipeline's SQL, so a name a digit leads is no identifier.
   if (!/^[a-z]/.test(base)) throw new Error(`the worker name ${worker} starts with no letter, which the events pipeline's SQL names cannot: rename the worker`)
-  return { bucket, path: 'events', partitioning: 'year=%Y/month=%m/day=%d', stream: `${base}_events`, sink: `${base}_events_parquet`, pipeline: `${base}_events_to_lake`, limits: namespaceOf(worker), schema: streamSchema(columns) }
+  const schema = streamSchema(columns)
+  const version = schema.fields.some(field => field.name === 'flags') ? '_v2' : ''
+  return { bucket, path: 'events', partitioning: 'year=%Y/month=%m/day=%d', stream: `${base}_events${version}`, sink: `${base}_events${version}_parquet`, pipeline: `${base}_events${version}_to_lake`, limits: namespaceOf(worker), schema }
 }
 
 export type EventsBindings = {
@@ -156,7 +158,7 @@ export async function releaseEvents(
   out: string,
   config: string,
   wrangler: Wrangler,
-  { dryRun, log }: { dryRun: boolean; log: (line: string) => void },
+  { dryRun, log, databaseConfig }: { dryRun: boolean; log: (line: string) => void; databaseConfig?: string },
 ): Promise<void> {
   let plan: EventsPlan
   try {
@@ -169,11 +171,14 @@ export async function releaseEvents(
   if (!dryRun) await Deno.writeTextFile(schemaFile, JSON.stringify(plan.schema))
   const { streamId } = await provisionEvents(plan, wrangler, { dryRun, schemaFile, log })
   if (dryRun || !streamId) return
-  const written = JSON.parse(await Deno.readTextFile(config)) as { pipelines?: { binding: string; stream: string }[] }
-  const binding = written.pipelines?.find((p) => p.binding === 'EVENTS')
-  if (!binding) throw new Error(`${config} binds no EVENTS stream: rebuild it with this pronto's edge.ts`)
-  binding.stream = streamId
-  await Deno.writeTextFile(config, JSON.stringify(written, null, 2) + '\n')
+  for (const file of new Set([config, ...(databaseConfig ? [databaseConfig] : [])])) {
+    const written = JSON.parse(await Deno.readTextFile(file)) as { pipelines?: { binding: string; stream: string }[] }
+    const binding = written.pipelines?.find(p => p.binding === 'EVENTS')
+    if (!binding && file !== config) continue
+    if (!binding) throw new Error(`${file} binds no EVENTS stream: rebuild it with this pronto's edge.ts`)
+    binding.stream = streamId
+    await Deno.writeTextFile(file, JSON.stringify(written, null, 2) + '\n')
+  }
 }
 
 /** wrangler with the publish's account; throws on a non-zero exit, the error

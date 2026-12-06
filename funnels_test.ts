@@ -61,7 +61,7 @@ async function lake() {
   const con = await (await DuckDBInstance.create(":memory:")).connect();
   await con.run("SET TimeZone = 'UTC'; ATTACH ':memory:' AS lake");
   await con.run(`CREATE TABLE lake.events (${EVENTS_COLUMNS})`);
-  await con.run(`INSERT INTO lake.events VALUES ${
+  await con.run(`INSERT INTO lake.events (message_id, type, name, anonymous_id, user_id, "at", properties, received_at) VALUES ${
     rows.map(([id, type, name, anonymous, user, at, received, deck]) =>
       `(${literal(id)}, ${literal(type)}, ${literal(name)}, ${literal(anonymous)}, ${literal(user)}, ${stamp(at)}, ${
         literal(JSON.stringify(deck ? { deck } : {}))

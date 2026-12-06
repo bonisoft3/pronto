@@ -508,7 +508,7 @@ def deploy [app_info: record, preview: string, dry_run: bool, snapshot: bool, fr
 	}
 	let number = if $snapshot { "000000000000" } else { (gc projects describe $plan0.project --format "value(projectNumber)" | str trim) }
 	let data_file = (mktemp -t gcp.XXXXXX.json | str trim)
-	let migrate = if $has_migrate { {migrate: {env: (migrate-env $compose)}} } else { {} }
+	let migrate = if $has_migrate { {migrate: {env: (migrate-env $compose $deployment.name)}} } else { {} }
 	let render_cfg = if $has_render { {render: {enabled: true}} } else { {} }
 	# compose's airlock holds the seal key where an effect reads a secret field.
 	let has_seal = $has_airlock and ("AIRLOCK_SEAL_KEY" in ($compose.services.airlock.environment? | default {}))

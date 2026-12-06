@@ -38,12 +38,15 @@ import (
 )
 
 #File: {
-	format: "sql" | "cortex-sql" | "local-handler" | "mecha-reducer-sql" | "mecha-reducer-local" | "function-sql" | "function-local" | "type-sql" | "type-aggregates-sql" | "carrier-sql" | "seed-sql" | "proto" | "yaml" | "json" | "caddyfile" | "html" | "css" | "cue" | "bloblang" | "jessie" | "js" | "text" | "toml" | "document"
+	format: "flag-release" | "sql" | "cortex-sql" | "local-handler" | "mecha-reducer-sql" | "mecha-reducer-local" | "function-sql" | "function-local" | "type-sql" | "type-aggregates-sql" | "carrier-sql" | "seed-sql" | "proto" | "yaml" | "json" | "caddyfile" | "html" | "css" | "cue" | "bloblang" | "jessie" | "js" | "text" | "toml" | "document"
 	text?:  string // raw formats, writer-materialized
 	data?:  _      // structured formats, writer-serialized
 	src?:   string // assembly file authored in place; writer verifies presence
 }
 
+_flagReconcile: string @embed(file="flags/reconcile.sql",type=text)
+_flagRetire: string @embed(file="flags/retire.sql",type=text)
+_flagStore: string @embed(file="flags/store.sql",type=text)
 _caddyfileAsset:   _ @embed(file="assets/Caddyfile", type=text)
 _privateBlobDoor: _ @embed(file="assets/Caddyfile-private-blobs", type=text)
 // What events/shape.ts renders (events/render.ts): Vector's decoder, and
@@ -2552,7 +2555,7 @@ _sqlType: {
 	// The `service` role alone also stands where a schedule or an effect is
 	// declared: the ticker writes its ticks as it.
 	_serviceOn: len(M._timedMachineNames) > 0 || M._authOn || len(M.code.state.schedules) > 0 || [if M.code.state.effects != _|_ {len(M.code.state.effects) > 0}, false][0]
-	_serverOn:  (#serverOn & {servers: [for _, e in M.code.state.entities {e.server}], auth: M.code.capabilities.auth != _|_}).out
+	_serverOn:  (#serverOn & {servers: [for _, e in M.code.state.entities {e.server}, if M.code.flagDefinitions != _|_ {true}], auth: M.code.capabilities.auth != _|_}).out
 	// The roles a token may name beside the cluster's own, in one order
 	// (#TokenRole).
 	_declaredRoles: list.SortStrings([if M.code.state.tokenRoles != _|_ for n, _ in M.code.state.tokenRoles {n}])
@@ -3892,7 +3895,14 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				keep: s.keep
 			}
 		}]
-		tables: list.SortStrings([for t, _ in S._tables if S._local[t] == _|_ {t}])
+		tables: list.SortStrings([for t, _ in S._tables if S._local[t] == _|_ {t}, if S.code.flagDefinitions != _|_ {"pronto_client_flags"}])
+		if S.code.flagDefinitions != _|_ {
+			flags: [for k, f in S.code.flagDefinitions.flags if f.metadata.flagSetId != _|_ if f.metadata.flagSetId == "client" {k}]
+			if !(#serverOn & {servers: [for _, e in S.code.state.entities {e.server}], auth: S.code.capabilities.auth != _|_}).out {
+				flagsOnlyDatabase: true
+			}
+			access: pronto_client_flags: scope: "public"
+		}
 		if len(S._local) > 0 {
 			local: S._local
 		}
@@ -4173,7 +4183,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	// The cluster copies this list into its database image, so it follows the
 	// predicate that emits the database: a migration named without one would be
 	// a copy into a target that was never emitted.
-	_server: (#serverOn & {servers: [for _, e in M.code.state.entities {e.server}], auth: M.code.capabilities.auth != _|_}).out
+	_server: (#serverOn & {servers: [for _, e in M.code.state.entities {e.server}, if M.code.flagDefinitions != _|_ {true}], auth: M.code.capabilities.auth != _|_}).out
 	list:    [for f in M._all if M._server {f}]
 	_all: [
 		// A live baseline keeps the extensions it applied; one an entity later
@@ -4188,12 +4198,13 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		if len(M.accessed) > 0 if len([for r in M.raw if r.name == "006_policies.sql" {r}]) == 0 {"services/database/migrations/006_policies.sql"},
 		"services/database/migrations/007_txid.sql",
 		if len([for r in M.raw if r.name == "008_publication.sql" {r}]) == 0 {"services/database/migrations/008_publication.sql"},
+		if M.code.flagDefinitions != _|_ {"services/database/migrations/009_flags.sql"},
 		if M.code.state.functions != _|_ if len([for r in M.raw if r.name == "009_functions.sql" {r}]) == 0 {"services/database/migrations/009_functions.sql"},
 		if len(M._validatedTables) > 0 {"services/database/migrations/009_validations.sql"},
 		if len(M.machines) > 0 if len([for r in M.raw if r.name == M._steps.machines {r}]) == 0 {"services/database/migrations/\(M._steps.machines)"},
 		if M.code.state.signals != _|_ if len([for r in M.raw if r.name == "802_signals.sql" {r}]) == 0 {"services/database/migrations/802_signals.sql"},
 		if M.code.capabilities.blobs {"services/database/migrations/803_blob_claims.sql"},
-		if M.code.meta.privacy != _|_ if (#serverOn & {servers: [for _, e in M.code.state.entities {e.server}], auth: M.code.capabilities.auth != _|_}).out {"services/database/migrations/804_telemetry.sql"},
+		if M.code.meta.privacy != _|_ if (#serverOn & {servers: [for _, e in M.code.state.entities {e.server}, if M.code.flagDefinitions != _|_ {true}], auth: M.code.capabilities.auth != _|_}).out {"services/database/migrations/804_telemetry.sql"},
 		"services/database/migrations/805_type_aggregates.sql",
 		if len(M.code.state.mecha.reducers) > 0 if len([for r in M.raw if r.name == M._steps.actors {r}]) == 0 {"services/database/migrations/\(M._steps.actors)"},
 		for r in M.raw {"services/database/migrations/\(r.name)"},
@@ -4216,7 +4227,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	code!: _
 	// mecha's rule for the change feed (#Cluster's capabilities.capture).
 	_capture:     len(L.code.state.pipelines)+len(L.code.state.computations)+len(L.code.state.schedules) > 0
-	_authOn:      (#serverOn & {servers: [for _, e in L.code.state.entities {e.server}], auth: L.code.capabilities.auth != _|_}).out || len([for _, e in L.code.state.entities if e.access != _|_ {e}]) > 0
+	_authOn:      (#serverOn & {servers: [for _, e in L.code.state.entities {e.server}, if L.code.flagDefinitions != _|_ {true}], auth: L.code.capabilities.auth != _|_}).out || len([for _, e in L.code.state.entities if e.access != _|_ {e}]) > 0
 	_authRequired: [if L.code.capabilities.auth != _|_ {L.code.capabilities.auth.required}, false][0]
 	_pub:         "\(strings.Replace(L.code.meta.name, "-", "_", -1))_cdc"
 	_effects: [if L.code.state.effects != _|_ {L.code.state.effects}, {}][0]
@@ -4566,7 +4577,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	// that draws nothing until then is refused there (render-documents.ts).
 	_prerendered: [
 		for n, s in D.code.surface.screens if s.prerender
-		let rows = list.SortStrings([for e, _ in {for r in s.reads let en = D.code._entityByTable[r.table] if D.code.state.entities[en].server {(en): true}} {e}]) {
+		let rows = list.SortStrings([for e, _ in {for r in s.reads if D.code._entityByTable[r.table] != _|_ let en = D.code._entityByTable[r.table] if D.code.state.entities[en].server {(en): true}} {e}]) {
 			[
 				if len(rows) > 0 {error("screen \(n) is prerendered over rows the server holds (\(strings.Join(rows, ", "))): its document is drawn before they land and moves when they do; declare ssr: \"ssr\" (plugins/pronto/docs/screens.md#how-a-routes-first-document-is-rendered)")},
 				if s.access == "private" {error("screen \(n) is private and declares prerender; a document written at generate is served to everyone")},
@@ -4737,6 +4748,18 @@ _pgrollDir: "services/database/pgroll"
 					(#laterEntityMigrations & {code: D.code, later: _appMigrations.later}).out
 				}
 				if len([if D.code.state.migrations != _|_ for _, m in D.code.state.migrations {m}])+len(_appMigrations.later) > 0 {pgrollDir: _pgrollDir}
+			}
+			if _model._serverOn if D.code.flagDefinitions != _|_ || D.code.flagsRetired != _|_ {
+				reconcileFiles: "flags.release": ".pronto/flags-release"
+				if D.code.flagDefinitions != _|_ {
+					reconcileFiles: {
+						"flags.config": "config.json"
+						"flags.document": "flags.flagd.json"
+						"flags.schema": ".pronto/flags.schema.sql"
+					}
+					reconcile: flags: _flagReconcile
+				}
+				if D.code.flagDefinitions == _|_ {reconcile: flags: _flagRetire}
 			}
 			reconcile: {
 				let updateOnlyNames = [for n, e in D.code.state.entities if e.access != _|_ if e.access.scope == "public" if e.access["write"] != _|_ if e.access.write == "update" {n}]
@@ -6955,6 +6978,7 @@ _pgrollDir: "services/database/pgroll"
 			data: {
 				version:       1
 				terminal:      true
+				if E.code.flagDefinitions != _|_ {flags: [for k, _ in E.code.flagDefinitions.flags {k}]}
 				types:         {types: #types, aliases: #typeAlias}
 				entities:      E.code.state.entities
 				reducers:      {if len(E.code.state.mecha.reducers) > 0 for n, h in E.code.state.mecha.reducers {(n): h.reducer}}
@@ -7262,6 +7286,12 @@ _pgrollDir: "services/database/pgroll"
 			for path, local in E._composedHandlers {
 				"\(path)": {format: "local-handler", data: local}
 			}
+			if E.code.flagDefinitions != _|_ {
+				let schema = "-- tier: any\n" + _flagStore + "\n-- tier: container\nALTER TABLE public.pronto_client_flags REPLICA IDENTITY FULL;\n" + mecha.#FlagdPostgres + "\n" + (#publication & {name: "electric_publication_default", tables: ["pronto_client_flags"]}).out + "\n-- tier: any\n"
+				".pronto/flags.schema.sql":                  {format: "sql", text: schema}
+				"services/database/migrations/009_flags.sql": {format: "sql", text: schema}
+			}
+			if E._serverOn {".pronto/flags-release": {format: "flag-release"}}
 			if E.code.state.functions != _|_ if len([for r in E._raw if r.name == "009_functions.sql" {r}]) == 0 {
 				"services/database/migrations/009_functions.sql": {format: "function-sql", data: functions: E.code.state.functions}
 			}

@@ -23,6 +23,7 @@ const event = (over: Record<string, unknown> = {}) => ({
 
 const CASES: [string, Record<string, unknown>][] = [
   ["valid", event()],
+  ["reserved operator event", event({ type: "track", name: "flag_override" })],
   ["second 60", event({ at: "2026-11-27T12:00:60Z" })],
   ["year 0050", event({ at: "0050-01-01T00:00:00Z" })],
   ["year 0999", event({ at: "0999-12-31T23:59:59Z" })],

@@ -355,6 +355,8 @@ What the bundler holds to:
   which ends parsing of the rest of the file as markup; anywhere else it
   installs the CSP `<meta>` before anything after it is parsed. The policy is
   therefore not in the static markup, and only inert data precedes it.
+- A standalone page embeds the selected Pages deployment's client flag defaults. Screens, handlers and SQL read those values offline. Publishing a new page changes them. The artifact omits targeting rules, other variants, server flags and override controls.
+
 - **`--base` mounts the page under a path prefix**, as a GitHub Pages project
   site needs: the shell takes the prefix off every address it matches and puts
   it on every address it composes, and the document is also written as
@@ -454,6 +456,11 @@ receive callbacks. A duckstream is neither a stream nor a computation, so
 nothing in the page fills its sink.
 
 ## deno
+
+A Deno image with [[feature-flags|feature flags]] reads `PRONTO_DEPLOYMENT` at startup. Set it to a
+Deno deployment in the image’s `config.json`. Each process seeds its snapshot
+with that deployment’s defaults before serving SQL reads or Electric shapes.
+The page syncs the client definitions from that process.
 
 `sayt release@deno` runs [`deno.ts`](../bundle/deno.ts), which writes
 `dist/deno` and builds an image from it, tagged with the app directory's name

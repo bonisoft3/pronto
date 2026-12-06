@@ -99,6 +99,7 @@ say:
       distribution:
         priority: -1
         cmds:
+          - do: "deno test --parallel --config deno.json --allow-read --allow-env flags/"
           - do: "deno test --parallel --config deno.json --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 bootstrap_test.ts installed_test.ts layout_test.ts derive-input.test.ts derive-dedup.test.ts project-config.test.ts write_test.ts terminal-corpus_test.ts checkout_test.ts"
       types:
         priority: -1
@@ -245,7 +246,7 @@ say:
         platform: edge
         priority: -1
         cmds:
-          - do: "mise exec -- deno test -A --config bundle/deno.json bundle/mecha-edge-compute_test.ts bundle/mecha-edge-retention_test.ts bundle/mecha-edge-compression_test.ts bundle/edge-isolate-workerd_test.ts"
+          - do: "mise exec -- deno test -A --config bundle/deno.json bundle/mecha-edge-compute_test.ts bundle/mecha-edge-retention_test.ts bundle/mecha-edge-compression_test.ts bundle/edge-isolate-workerd_test.ts bundle/edge-flags.integration.test.ts"
           # unaccent in PostgreSQL, npm PGlite and the edge object, whose
           # PGlite links it in; Docker beside wrangler dev, on that job's runner.
           - do: "mise exec -- deno test -A --config bundle/deno.json unaccent.integration.test.ts"
@@ -255,7 +256,7 @@ say:
       bundle:
         priority: -1
         cmds:
-          - do: "mise exec -- deno test --parallel --config bundle/deno.json --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 --allow-sys=uid bundle/bundle_test.ts bundle/edge-scripts_test.ts bundle/edge-addresses_test.ts bundle/edge-deployment_test.ts bundle/edge-jwt_test.ts bundle/edge-seal_test.ts bundle/edge-hatches_test.ts bundle/edge-ssr_test.ts bundle/edge-machines_test.ts bundle/edge-static_test.ts bundle/edge-functions_test.ts mecha-reducer.test.ts database-functions.test.ts bundle/edge-dispatcher_test.ts bundle/edge-bridges_test.ts bundle/edge-events_test.ts bundle/rill-cloudflare_test.ts bundle/deno_test.ts bundle/edge-admin-events_test.ts bundle/edge-admin-queries_test.ts"
+          - do: "mise exec -- deno test --parallel --config bundle/deno.json --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 --allow-sys=uid bundle/bundle_test.ts bundle/edge-scripts_test.ts bundle/edge-addresses_test.ts bundle/edge-deployment_test.ts bundle/edge-jwt_test.ts bundle/edge-seal_test.ts bundle/edge-hatches_test.ts bundle/edge-ssr_test.ts bundle/edge-machines_test.ts bundle/edge-static_test.ts bundle/edge-functions_test.ts mecha-reducer.test.ts database-functions.test.ts bundle/edge-dispatcher_test.ts bundle/edge-bridges_test.ts bundle/edge-events_test.ts bundle/rill-cloudflare_test.ts bundle/pages-flags_test.ts bundle/deno_test.ts bundle/edge-admin-events_test.ts bundle/edge-admin-queries_test.ts"
       # The door's language rule against the terminal's, over an emitted
       # Caddyfile: two runtimes that cannot share code and must not disagree.
       negotiation:

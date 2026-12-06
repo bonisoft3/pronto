@@ -42,14 +42,15 @@ export function dispatcherSecrets(
     const sink = deployment.effects[name];
     return sink !== null && !("deployed" in sink);
   });
-  // A model's references are its model's and endpoint's, which the gateway
-  // expands; a route's only where its setting selects it, so optional.
+  // The gateway expands the default model and endpoint at discovery; other
+  // routes need their variables only when a request or secret selects them.
   const expanded = (o: unknown): string[] =>
     typeof o === "string" ? [o] : typeof o === "object" && o !== null ? [(o as { model?: unknown }).model, (o as { endpoint?: unknown }).endpoint].filter((x): x is string => typeof x === "string") : [];
   const tiers = Object.values(((deployment.section?.ai as { models?: Record<string, Record<string, unknown>> } | undefined)?.models) ?? {}).flatMap((m) => Object.values(m));
-  const routed = (o: unknown): o is { routes: Record<string, unknown> } => typeof o === "object" && o !== null && "routes" in o;
-  const models = tiers.filter((o) => !routed(o)).flatMap(expanded).flatMap(references);
-  const routes = tiers.filter(routed).flatMap((o) => Object.values(o.routes).flatMap(expanded)).flatMap(references).map((r) => ({ ...r, required: false }));
+  const routed = (o: unknown): o is { routes: Record<string, unknown>; requestRoute?: string } => typeof o === "object" && o !== null && "routes" in o;
+  const models = tiers.flatMap(o => !routed(o) ? expanded(o) : o.requestRoute ? expanded(o.routes[o.requestRoute]) : []).flatMap(references);
+  const routes = tiers.filter(routed).flatMap(o => Object.entries(o.routes).filter(([name]) => name !== o.requestRoute)
+    .flatMap(([, route]) => expanded(route))).flatMap(references).map(r => ({ ...r, required: false }));
   const named = [
     ...reached.flatMap((name) => Object.values(deployment.effects[name]!).flatMap((v) => typeof v === "string" ? references(v) : [])),
     ...models,
@@ -61,8 +62,9 @@ export function dispatcherSecrets(
 }
 
 /** Names a target's own listing holds, or throws what is missing. */
-export function requireSecrets(declared: string[], held: string[]): void {
-  const missing = declared.filter((name) => !held.includes(name));
+export function requireSecrets(declared: string[], held: string[], groups: string[][] = []): void {
+  const missing = [...declared.filter((name) => !held.includes(name)),
+    ...groups.filter(group => !group.some(name => held.includes(name))).map(group => group.join(" or "))];
   if (missing.length > 0) throw new Error(`the deployment holds no ${missing.join(", ")}, which its effects declare`);
 }
 

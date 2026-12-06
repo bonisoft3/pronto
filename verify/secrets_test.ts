@@ -75,9 +75,20 @@ Deno.test("the variables a deployment's models name are the dispatcher's, as its
   assertEquals(dispatcherSecrets(JSON.stringify({ effects: {} }), {}, deployment, references), { required: ["TEXT_MODEL"], optional: ["GEMINI_IMAGE", "HEAVY_MODEL"] });
 });
 
+Deno.test("the default image route requires its model reference while other routes carry theirs when available", () => {
+  const heavy = { requestRoute: "google", routes: {
+    google: { provider: "google", model: "${GOOGLE_MODEL}" }, cloudflare: { model: "${CF_MODEL}" },
+  } };
+  const deployment = { name: "live", effects: {}, section: { ai: { models: { image: { heavy } } } } };
+  assertEquals(dispatcherSecrets(JSON.stringify({ effects: {} }), {}, deployment, references),
+    { required: ["GOOGLE_MODEL"], optional: ["CF_MODEL"] });
+});
+
 // Regression: a missing key reached the edge's sink as a 401 on the first order.
 Deno.test("a declared secret the target lacks is named, and a value is never asked for", () => {
   requireSecrets(["A"], ["A", "B"]);
+  requireSecrets([], ["GOOGLE_API_KEY"], [["GEMINI_API_KEY", "GOOGLE_API_KEY"]]);
+  assertThrows(() => requireSecrets([], [], [["GEMINI_API_KEY", "GOOGLE_API_KEY"]]), Error, "GEMINI_API_KEY or GOOGLE_API_KEY");
   assertThrows(() => requireSecrets(["A", "C"], ["A"]), Error, "holds no C");
 });
 

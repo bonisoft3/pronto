@@ -71,6 +71,7 @@ export async function writeEdgeSsr(out: string, omnishell: string, mecha: string
     try { return (await Deno.stat(p)).isFile }
     catch (e) { if (e instanceof Deno.errors.NotFound) return false; throw e }
   }
+  const hasFlags = await fileExists(path.join(out, 'src/flags.flagd.json'))
   const hasMachines = await fileExists(path.join(out, 'src/machines.js'))
   const hasEffects = await fileExists(path.join(out, 'src/effects.js'))
   await Deno.writeTextFile(path.join(out, 'src/render.ts'), `
@@ -85,7 +86,7 @@ export default { fetch() { return new Response(null, { status: 404 }) } }
 import { RpcTarget } from 'cloudflare:workers'
 import { edgeObject, DataDirectoryLoading } from '${fromSrc(path.join(edge, 'object.ts'))}'
 ${separate ? `import { pokeCluster } from '${fromSrc(path.join(edge, 'clock.ts'))}'\n` : ''}import { PublicSnapshotCapacity } from '${fromSrc(path.join(edge, 'public-snapshot.ts'))}'
-${hasMachines ? "import machines from './machines.js'\n" : ''}${hasEffects ? "import effects, { bridges } from './effect-declarations.js'\n" : ''}import config from './config.json'
+${hasFlags ? "import declaration from './flags.flagd.json'\nimport store from './flags-store.json'\n" : ''}${hasMachines ? "import machines from './machines.js'\n" : ''}${hasEffects ? "import effects, { bridges } from './effect-declarations.js'\n" : ''}import config from './config.json'
 import pgliteWasm from '../pglite/pglite.wasm'
 import initdbWasm from '../pglite/initdb.wasm'
 import pgliteData from '../pglite/pglite.data'
@@ -100,6 +101,7 @@ class SnapshotReader extends RpcTarget {
   [Symbol.dispose]() { this.finish() }
 }
 const Base = edgeObject({
+  ${hasFlags ? "flags: { declaration, store }," : ""}
   ${admin ? `admin: ${JSON.stringify(admin)},` : ''}
   ${recovery ? `recovery: ${JSON.stringify(recovery)},` : ''}
   clock: ${JSON.stringify(clock)},
@@ -391,6 +393,7 @@ ${cfg.auth?.guests === false ? '    if (found) return await entryShell()\n' : ''
   const triggers = config.triggers
   delete config.triggers
   const databaseConfig = {
+    ...(hasFlags && admin && config.pipelines ? { pipelines: config.pipelines } : {}),
     ...common, name: database, main: 'src/database.ts', workers_dev: false,
     ...(compute ? { services: compute.services } : {}),
     ...(separate && triggers ? { triggers } : {}),

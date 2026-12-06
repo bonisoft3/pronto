@@ -13,6 +13,7 @@
 package mecha
 
 import (
+	"github.com/bonisoft3/mecha/packages/flagd"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -278,3 +279,5 @@ published: impl.#Published & {
 #IsolateDeadlineMs:     impl.#IsolateDeadlineMs
 #IsolateBuild:          impl.#IsolateBuild
 #BridgePort:            impl.#BridgePort
+
+#FlagdPostgres: flagd.#Postgres

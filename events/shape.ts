@@ -18,7 +18,7 @@ const str = (s: string) => JSON.stringify(s);
 
 /**
  * Vector's `vrl` decoder over the whole body, which is `.` in the source's Vector log namespace: it leaves one log
- * event per batch member, each exactly the seven keys, or fails, which the
+ * event per valid batch member, or fails, which the
  * http_server source answers with a 400 naming the failed assertion.
  */
 export function vrl(): string {
@@ -30,6 +30,7 @@ export function vrl(): string {
     user_id: `exists(e.user_id) && (is_null(e.user_id) || (is_string(e.user_id) && match(string!(e.user_id), r'${TEXT}')))`,
     at: `is_string(e.at) && match(string!(e.at), r'${RFC3339}') && !is_null(parse_timestamp(string!(e.at), "%+") ?? null)`,
     properties: `is_object(e.properties)`,
+    flags: `!exists(e.flags) || is_object(e.flags)`,
   };
   const sorted = [...KEYS].sort();
   return [
@@ -45,6 +46,8 @@ export function vrl(): string {
     `    assert!(includes(${JSON.stringify(sorted)}, k), "batch[" + i + "]." + k + " is not a field of an event")`,
     `  }`,
     ...KEYS.map((k) => `  assert!(${checks[k]}, "batch[" + i + "].${k} must be ${MUST[k].replaceAll('"', '\\"')}")`),
+    `  assert!(e.type != "track" || e.name != "flag_override", "batch[" + i + "].name is reserved for operator changes")`,
+    `  if exists(e.flags) { for_each(object!(e.flags)) -> |_, variant| { assert!(is_string(variant) && length(string!(variant)) > 0, "flags must hold variant names") } }`,
     `}`,
     `. = batch`,
     ``,

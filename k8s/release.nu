@@ -279,8 +279,9 @@ export def run-job [manifest: string, name: string, namespace: string, --timeout
 # lake role's secret, which the Job reads from it; LAKE_READER_PASSWORD has no
 # secret until a release runs a reader, and without it the reconcile leaves
 # lake_reader no password.
-export def migrate-env [compose: record]: nothing -> record {
-	$compose.services.migrate.environment? | default {} | reject -o DATABASE_URL LAKE_PASSWORD LAKE_READER_PASSWORD
+export def migrate-env [compose: record, deployment?: string]: nothing -> record {
+	let values = ($compose.services.migrate.environment? | default {} | reject -o DATABASE_URL LAKE_PASSWORD LAKE_READER_PASSWORD)
+	if "PRONTO_DEPLOYMENT" in $values and $deployment != null { $values | upsert PRONTO_DEPLOYMENT $deployment } else { $values }
 }
 
 # The deployments a release waits on. Each `meshed` one must run beside its
@@ -1308,7 +1309,7 @@ export def main [
 	} | reduce -f {} {|it, acc| $acc | insert $it.svc $it.ref })
 	# What compose gives the migrate service beyond the database it names.
 	let migrate = if $has_migrate {
-		{migrate: {env: (migrate-env (do { cd $app_source_dir; docker compose --profile "*" config --format json } | from json))}}
+		{migrate: {env: (migrate-env (do { cd $app_source_dir; docker compose --profile "*" config --format json } | from json) $deployment.name)}}
 	} else { {} }
 	# The deployment's providers, and each one's client compose gives the auth
 	# service: compose refuses to render a provider whose client is unset.

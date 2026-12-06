@@ -40,7 +40,7 @@ if (import.meta.main) {
   if (clock !== 'ticker' && clock !== 'disabled') fail('--clock must be ticker or disabled')
 
   const shell = JSON.parse(await Deno.readTextFile(path.join(app, 'shell/shell.json'))) as {
-    migrations: string[]; tables: string[]; schema?: Record<string, unknown>; seedBlobs?: { dir: string }
+    flags?: string[]; migrations: string[]; tables: string[]; schema?: Record<string, unknown>; seedBlobs?: { dir: string }
   }
   if (shell.migrations.length === 0) fail('a deno release serves a cluster, and this app has no migration')
   if ((await computationPackages(app, mecha)).length) fail('a deno release runs no computations yet; release the app to pages or cloudflare')
@@ -49,14 +49,18 @@ if (import.meta.main) {
   await Deno.mkdir(path.join(out, 'assets'), { recursive: true })
 
   const page = await new Deno.Command(Deno.execPath(), {
-    args: ['run', '-A', '--config', path.join(here, 'deno.json'), path.join(here, 'bundle.ts'), app, '--omnishell', omnishell, '--mecha', mecha, '--out', path.join(out, 'public'), '--no-cluster'],
+    args: ['run', '-A', '--config', path.join(here, 'deno.json'), path.join(here, 'bundle.ts'), app, '--omnishell', omnishell, '--mecha', mecha, '--out', path.join(out, 'public'), '--external-cluster'],
     stdout: 'inherit',
     stderr: 'inherit',
   }).output()
   if (!page.success) fail('bundle.ts failed')
 
   const cluster = await clusterPayload(app, mecha, shell, { derived: flags['--derived'], clock })
-  await Deno.writeTextFile(path.join(out, 'payload.json'), JSON.stringify({ ...cluster, schema: shell.schema ?? {} }))
+  const payload = { ...cluster, schema: shell.schema ?? {}, ...(shell.flags && {
+    flagDocument: JSON.parse(await Deno.readTextFile(path.join(app, 'flags.flagd.json'))),
+  }) }
+  if (shell.flags) await Deno.copyFile(path.join(app, 'config.json'), path.join(out, 'config.json'))
+  await Deno.writeTextFile(path.join(out, 'payload.json'), JSON.stringify(payload))
   // The page's map, for Deno instead of a browser: the cluster's pins rebased
   // from where they are written, the bundler's own, and mecha's browser package.
   const rebase = (file: string, imports: Record<string, string>) =>
@@ -68,14 +72,27 @@ if (import.meta.main) {
     imports: {
       ...rebase(clusterPins(mecha), pins(clusterPins(mecha))),
       ...rebase(path.join(here, 'deno.json'), pins(path.join(here, 'deno.json'))),
+      'mecha-airlock/config.ts': pathToFileURL(path.join(mecha, 'services/airlock/config.ts')).href,
+      'mecha-edge/machines.ts': pathToFileURL(path.join(mecha, 'packages/mecha-edge/src/machines.ts')).href,
+      'mecha-flagd/host.ts': pathToFileURL(path.join(mecha, 'packages/flagd/host.ts')).href,
       'mecha-browser/': String(pathToFileURL(path.join(mecha, 'packages/mecha-browser') + '/')),
     },
   }
   const assets = assetPaths(map.imports)
-  for (const k of Object.keys(ASSET_FILES) as (keyof DatabaseAssets)[]) await Deno.copyFile(assets[k], path.join(out, 'assets', ASSET_FILES[k].file))
-
   const work = await Deno.makeTempDir({ prefix: 'deno-release-' })
   try {
+    if (shell.flags) {
+      const workerd = path.join(mecha, 'packages/pglite-workerd')
+      const dist = path.join(work, 'pglite')
+      const pull = await new Deno.Command('docker', {
+        args: ['buildx', 'bake', `--allow=fs.read=${workerd}`, `--allow=fs.write=${work}`, '-f', 'compose.yaml', '--set', `pull.output=type=local,dest=${dist}`, 'pull'],
+        cwd: path.join(workerd, '.bayt'), stdout: 'inherit', stderr: 'inherit',
+      }).output()
+      if (!pull.success) fail('could not export the pinned PGlite host for SQL flags')
+      Object.assign(map.imports, { '@electric-sql/pglite': String(pathToFileURL(path.join(dist, 'index.js'))) })
+      for (const k of ['wasm', 'data', 'initdb'] as const) assets[k] = path.join(dist, ASSET_FILES[k].file)
+    }
+    for (const k of Object.keys(ASSET_FILES) as (keyof DatabaseAssets)[]) await Deno.copyFile(assets[k], path.join(out, 'assets', ASSET_FILES[k].file))
     const mapFile = path.join(work, 'imports.json')
     await Deno.writeTextFile(mapFile, JSON.stringify(map))
     const bundled = await new Deno.Command(Deno.execPath(), {
@@ -99,24 +116,24 @@ if (import.meta.main) {
     stderr: 'inherit',
   }).output()
   if (!dumped.success) fail('the server could not dump its data directory')
-  await Deno.writeTextFile(path.join(out, 'payload.json'), JSON.stringify({ ...cluster, sql: [], schema: shell.schema ?? {} }))
+  await Deno.writeTextFile(path.join(out, 'payload.json'), JSON.stringify({ ...payload, sql: [] }))
 
-  await Deno.writeTextFile(path.join(out, 'Dockerfile'), dockerfile())
+  await Deno.writeTextFile(path.join(out, 'Dockerfile'), dockerfile(!!shell.flags))
   console.error(`deno: ${out}, ${cluster.sql.length} sql${flags['--derived'] ? ', derived rows last' : ''}`)
 }
 
 /** Layers by how often they change: Deno, then the pinned assets, then the app. */
-export function dockerfile(): string {
+export function dockerfile(flags = false): string {
   return [
     `FROM ${DENO_IMAGE}`,
     'WORKDIR /app',
     'COPY assets/ assets/',
-    'COPY server.js payload.json snapshot.tar.gz ./',
+    `COPY server.js payload.json snapshot.tar.gz${flags ? ' config.json' : ''} ./`,
     'COPY public/ public/',
     'ENV PORT=8080',
     'EXPOSE 8080',
     // A certificate mounted at /tls makes the door HTTP/2 (serve.ts).
-    'CMD ["run", "--allow-net", "--allow-env=PORT,HOST,TLS_CERT_FILE,TLS_KEY_FILE", "--allow-read=/app,/tls", "/app/server.js"]',
+    'CMD ["run", "--allow-net", "--allow-env=PORT,HOST,TLS_CERT_FILE,TLS_KEY_FILE,PRONTO_DEPLOYMENT", "--allow-read=/app,/tls", "/app/server.js"]',
     '',
   ].join('\n')
 }

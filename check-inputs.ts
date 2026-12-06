@@ -3,6 +3,8 @@ import type { TypeTable } from "./portable-types.ts";
 export type CheckInputs<Entity = unknown, Hatch = unknown, DuckStream = unknown, Machine = unknown> = {
   version: 1;
   terminal?: boolean;
+  flags?: string[];
+  effects?: Record<string, { precondition?: { sql: string } }>;
   types: TypeTable;
   entities: Record<string, Entity>;
   // The Mecha machines, as the compilers read them.

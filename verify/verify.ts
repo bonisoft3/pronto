@@ -244,11 +244,12 @@ export async function verifiedDeployment(appDir: string, name: string): Promise<
  * Secret Manager. */
 async function verifyEdgeSecrets(appDir: string, mecha: string, name: string | undefined, manifest: string | null, deploymentName: string | undefined) {
   if (manifest === null) return;
-  const { routedSettings } = await import(pathToFileURL(path.join(mecha, "services/airlock/ai-models.ts")).href);
+  const { providerKeyGroups, routedSettings } = await import(pathToFileURL(path.join(mecha, "services/airlock/ai-models.ts")).href);
   const { references } = await import(pathToFileURL(path.join(mecha, "services/airlock/expand.ts")).href) as { references: References };
   const deployment = await edgeDeployment(appDir, mecha, deploymentName);
   const declared = dispatcherSecrets(manifest, routedSettings(deployment.section.ai, "cloudflare"), deployment, references).required;
-  if (declared.length === 0) return;
+  const providers = providerKeyGroups(deployment.section.ai, "cloudflare");
+  if (declared.length === 0 && providers.length === 0) return;
   if (name === undefined) throw new Error("--name names the deployment's Worker, whose airlock holds the effects' secrets");
   const workerd = path.join(mecha, "packages/pglite-workerd");
   const mise = Deno.env.get("SAYT_MISE_BIN") ?? "mise";
@@ -271,8 +272,8 @@ async function verifyEdgeSecrets(appDir: string, mecha: string, name: string | u
     stderr: "inherit",
   }).output();
   if (!listed.success) throw new Error(`wrangler secret list exited ${listed.code}`);
-  requireSecrets(declared, wranglerSecretNames(new TextDecoder().decode(listed.stdout)));
-  console.log(`  - ${declared.length} declared dispatcher secrets are held`);
+  requireSecrets(declared, wranglerSecretNames(new TextDecoder().decode(listed.stdout)), providers);
+  console.log(`  - deployment dispatcher credentials are held`);
 }
 
 export async function main(argv = Deno.args) {

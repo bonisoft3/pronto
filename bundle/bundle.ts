@@ -28,6 +28,7 @@ import * as path from 'node:path'
 import { computationPackages, computationDefinitions, computationMachine, browserComputations } from './compute.ts'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { assetPaths, clusterPayload, clusterPins, pins } from './cluster-payload.ts'
+import { pageDefaults, pageFlagSql } from './pages-flags.ts'
 import { ASSET_FILES } from './database-assets.ts'
 
 function fail(msg: string): never {
@@ -41,7 +42,7 @@ const app = path.resolve(args.shift() ?? fail('usage: bundle.ts <appDir> --omnis
 const flags: Record<string, string> = {}
 while (args.length) {
   const flag = args.shift()!
-  if (flag === '--no-cluster' || flag === '--update-lock') {
+  if (flag === '--no-cluster' || flag === '--external-cluster' || flag === '--update-lock') {
     flags[flag] = 'true'
   } else {
     flags[flag] = args.shift() ?? fail(`${flag} takes a value`)
@@ -52,13 +53,17 @@ const mecha = path.resolve(flags['--mecha'] ?? fail('--mecha names the mecha roo
 const base = (flags['--base'] ?? '').replace(/\/$/, '')
 if (base && !base.startsWith('/')) fail(`--base is a path from the site root, such as /truco, not ${base}`)
 const out = path.resolve(flags['--out'] ?? path.join(app, 'dist/browser'))
-for (const flag of Object.keys(flags)) if (!['--omnishell', '--mecha', '--base', '--derived', '--out', '--no-cluster', '--clock', '--update-lock'].includes(flag)) fail(`unknown flag ${flag}`)
+for (const flag of Object.keys(flags)) if (!['--omnishell', '--mecha', '--base', '--derived', '--out', '--no-cluster', '--external-cluster', '--clock', '--update-lock', '--deployment'].includes(flag)) fail(`unknown flag ${flag}`)
 // A frozen archive's page runs no clock over the schedules it keeps.
 const clock = flags['--clock'] ?? 'ticker'
 if (clock !== 'ticker' && clock !== 'disabled') fail('--clock must be ticker or disabled')
 
 const read = (p: string) => Deno.readTextFile(path.join(app, p))
 const shell = JSON.parse(await read('shell/shell.json')) as {
+  flagsOnlyDatabase?: boolean
+  flags?: string[]
+  staticFlags?: ReturnType<typeof pageDefaults>
+  access?: Record<string, unknown>
   seedBlobs?: { dir: string }
   routes: { files: Record<string, string | string[]>; ssr?: string }[]
   i18n?: { locales: Record<string, unknown> }
@@ -130,6 +135,15 @@ for (const [name, unit] of Object.entries(shell.units ?? {})) {
   realms[name] = doc
   unit.self = true
 }
+if (shell.flags && !flags['--external-cluster']) {
+  const { flags: definitions } = JSON.parse(await read('flags.flagd.json'))
+  const { deployments } = JSON.parse(await read('config.json'))
+  shell.staticFlags = pageDefaults(definitions, deployments, flags['--deployment'] ?? Deno.env.get('PRONTO_DEPLOYMENT') ?? 'pages')
+  if (shell.flagsOnlyDatabase) shell.migrations = []
+  delete shell.flagsOnlyDatabase
+  shell.tables = shell.tables.filter(table => table !== 'pronto_client_flags')
+  if (shell.access) delete shell.access.pronto_client_flags
+}
 if (base) shell.prefix = base
 for (const route of shell.routes) route.ssr = 'spa'
 files['shell/shell.json'] = JSON.stringify(shell)
@@ -199,10 +213,10 @@ for (const p of Object.keys(files)) if (p.endsWith('.css')) files[p] = inline(p,
 
 // An app with no migration has no cluster to boot: its document carries the
 // files alone, and the page runs the shell without PGlite.
-const clustered = !flags['--no-cluster'] && shell.migrations.length > 0
+const clustered = !flags['--external-cluster'] && !flags['--no-cluster'] && shell.migrations.length > 0
 const derived = flags['--derived']
 if (derived && !clustered) fail('--derived names rows for a cluster, and this app has no migration')
-const cluster = clustered ? await clusterPayload(app, mecha, shell, { derived, clock }) : undefined
+const cluster = clustered ? await clusterPayload(app, mecha, shell, { derived, clock, flagSql: shell.staticFlags && pageFlagSql(shell.staticFlags.values) }) : undefined
 const programs = clustered ? await computationPackages(app, mecha) : []
 const compute = programs.length ? { ...await browserComputations(programs, mecha), computations: computationDefinitions(programs) } : undefined
 
@@ -254,6 +268,7 @@ try {
   const bundled = new Deno.Command(Deno.execPath(), {
     args: [
       'bundle', '--config', config, '--platform', 'browser', '--format', 'esm', '--packages', 'bundle',
+      ...(!shell.flags?.length || shell.staticFlags ? ['--external', './feature-flags.js'] : []),
       '--lock', pageLock, ...(flags['--update-lock'] ? [] : ['--frozen']), '--output', jsFile, path.join(here, 'page.ts'),
     ],
     env: { DENO_NO_PACKAGE_JSON: '' },

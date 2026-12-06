@@ -40,7 +40,7 @@ it('Admin draws server results under a CSP with no engine, and distinguishes ref
   const dir = await Deno.makeTempDir({ prefix: 'admin-browser-' })
   let server: Deno.HttpServer | undefined
   try {
-    await writeEdgeAdmin(`${dir}/public`)
+    await writeEdgeAdmin(`${dir}/public`, true)
     const headerRules = await Deno.readTextFile(`${dir}/public/_headers`)
     for await (const file of Deno.readDir(`${dir}/public/admin`)) assertEquals(/duckdb|\.wasm|queries\.json/.test(file.name), false, file.name)
     let access: 'guest' | 'denied' | 'operator' = 'operator'
@@ -72,9 +72,28 @@ it('Admin draws server results under a CSP with no engine, and distinguishes ref
       { day, name: 'deck_created', destination: 'meta', status: 'skipped:consent', count: 1 },
     ])
     const conversionsAsked: { from: string, to: string }[] = []
+    const flag = {
+      key: 'illustrationModel', variants: ['google', 'cloudflare'], declared: 'google', deployment_default: 'cloudflare',
+      declared_values: { google: { provider: 'google', model: 'released-model' }, cloudflare: { provider: 'cloudflare', model: 'another-model' } },
+      override_variant: null as string | null, value_overrides: {} as Record<string, unknown>,
+    }
+    const flagChanges: unknown[] = []
     server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, async req => {
       const url = new URL(req.url)
       if (url.pathname === '/admin/analytics') return route(req)
+      if (url.pathname === '/auth/admin/flags') {
+        if (req.headers.get('cookie') !== 'session=fixture') return new Response(null, { status: 401 })
+        if (access === 'denied') return new Response(null, { status: 403 })
+        const change = await req.json()
+        if (Object.hasOwn(change, 'key')) {
+          if (change.value?.model === 'refused') return Response.json({ error: 'value must match the declared variant type' }, { status: 400 })
+          flagChanges.push(change)
+          if (!Object.hasOwn(change, 'value')) flag.override_variant = change.variant
+          else if (change.value === null) delete flag.value_overrides[change.variant]
+          else flag.value_overrides[change.variant] = change.value
+        }
+        return Response.json({ rows: [flag] })
+      }
       if (url.pathname === '/auth/admin/conversions') {
         const window = await req.json()
         conversionsAsked.push(window)
@@ -117,6 +136,29 @@ it('Admin draws server results under a CSP with no engine, and distinguishes ref
       await page.waitForFunction(() => !['Reading analytics…', 'Checking access…'].includes(document.querySelector('#status')!.textContent!), undefined, { timeout: 60000 })
       assertEquals(await page.locator('#status').textContent(), 'Analytics ready.', errors.join('\n'))
       assertEquals(posted, ['{"days":7}'])
+      const google = page.getByRole('group', { name: 'illustrationModel · google' })
+      const cloudflare = page.getByRole('group', { name: 'illustrationModel · cloudflare' })
+      await google.getByLabel('model', { exact: true }).fill('refused')
+      await google.getByRole('button', { name: 'Save value' }).click()
+      await page.getByText('value must match the declared variant type').waitFor()
+      assertEquals(await google.getByLabel('model', { exact: true }).inputValue(), 'refused')
+      await cloudflare.getByLabel('model', { exact: true }).fill('next-draft')
+      await google.getByLabel('model', { exact: true }).fill('new-model')
+      await google.getByRole('button', { name: 'Save value' }).click()
+      await google.getByRole('button', { name: 'Restore release value' }).waitFor()
+      assertEquals(await cloudflare.getByLabel('model', { exact: true }).inputValue(), 'next-draft')
+      assertEquals(flagChanges, [{ key: flag.key, variant: 'google', value: { provider: 'google', model: 'new-model' } }])
+      const selection = page.getByRole('combobox', { name: flag.key })
+      assertEquals(await selection.locator('option:checked').innerText(), 'Deployment default (cloudflare)')
+      await selection.selectOption('google')
+      await page.getByRole('button', { name: 'Apply', exact: true }).click()
+      await page.getByText('File: google · Live: google', { exact: true }).waitFor()
+      await google.getByRole('button', { name: 'Restore release value' }).click()
+      await google.getByRole('button', { name: 'Restore release value' }).waitFor({ state: 'detached' })
+      assertEquals(await google.getByLabel('model', { exact: true }).inputValue(), 'released-model')
+      assertEquals(await selection.inputValue(), 'google')
+      assertEquals(await cloudflare.getByLabel('model', { exact: true }).inputValue(), 'next-draft')
+      assertEquals(flagChanges.slice(1), [{ key: flag.key, variant: 'google' }, { key: flag.key, variant: 'google', value: null }])
       // Conversions ask for the very UTC days Analytics drew, and add the days up.
       assertEquals(conversionsAsked.at(-1), { from: asked.at(-1)!.from.slice(0, 10), to: asked.at(-1)!.to.slice(0, 10) })
       assertEquals(await page.locator('#conversions').isVisible(), true)

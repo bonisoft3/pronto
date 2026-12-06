@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import type { AdminQueries } from './edge-admin-queries.ts'
 
 /** The page that draws Admin's results; it holds no engine and no query. */
-export async function writeEdgeAdmin(publicDir: string) {
+export async function writeEdgeAdmin(publicDir: string, flags = false) {
   const source = fileURLToPath(new URL('../admin/', import.meta.url))
   const dest = path.join(publicDir, 'admin')
   await Deno.mkdir(dest, { recursive: true })
@@ -14,7 +14,9 @@ export async function writeEdgeAdmin(publicDir: string) {
     ...['/admin/chart', '/admin/chart.html'].map(route => `${route}\n  Content-Security-Policy: sandbox allow-scripts; frame-ancestors 'self'\n`),
   ].join('\n')
   await Deno.writeTextFile(path.join(publicDir, '_headers'), '\n' + headers, { append: true })
-  for (const file of ['index.html', 'admin.css']) await Deno.copyFile(path.join(source, file), path.join(dest, file))
+  const index = await Deno.readTextFile(path.join(source, 'index.html'))
+  await Deno.writeTextFile(path.join(dest, 'index.html'), flags ? index.replace('<body>', '<body data-flags>') : index)
+  await Deno.copyFile(path.join(source, 'admin.css'), path.join(dest, 'admin.css'))
   await Deno.writeTextFile(path.join(dest, 'plotly-LICENSE.txt'), plotlyLicense)
   for (const file of ['main.js', 'chart.js']) {
     const result = await new Deno.Command(Deno.execPath(), { args: ['bundle', '--platform', 'browser', '--format', file === 'chart.js' ? 'iife' : 'esm', '--config', fileURLToPath(new URL('./deno.json', import.meta.url)), '--frozen', '--output', path.join(dest, file), path.join(source, file)], stdout: 'inherit', stderr: 'inherit' }).output()

@@ -125,6 +125,27 @@ Deno.test("a settled build preserves outputs and still follows new template read
       await gate(),
       'Task "bayt:generate:default" is up to date',
     );
+    const flagsPath = join(app, "flags.flagd.json");
+    await Deno.writeTextFile(flagsPath, JSON.stringify({ flags: {
+      banner: { state: "ENABLED", variants: { on: true, off: false }, defaultVariant: "off", metadata: { flagSetId: "client" } },
+    } }));
+    const boundScreen = join(app, "screens.cue");
+    const originalScreen = await Deno.readTextFile(boundScreen);
+    await Deno.writeTextFile(boundScreen, originalScreen.replace('<section class="screen" data-screen="main">', '<section class="screen" data-screen="main"><div data-live="flags"><span data-premium="{banner}"></span></div>'));
+    await build();
+    const withFlags = JSON.parse(await Deno.readTextFile(join(app, "config.json")));
+    assertEquals(withFlags.deployments.dev.flags, { banner: "off" });
+    const recipe = JSON.parse(await Deno.readTextFile(join(app, "bayt.json"))).targets.migrate.dockerfile;
+    const [schema] = recipe.copy.find((file: { dst: string }) => file.dst === "/pgroll/flags.schema").srcs;
+    // The runner owns the transaction that installs the schema and keeps its ON COMMIT DROP seed inputs alive.
+    const raw = await Deno.readTextFile(join(app, schema));
+    assertStringIncludes(raw, "FUNCTION pronto_flags.seed(");
+    assert(!/^(?:COMMIT|BEGIN);$/m.test(raw));
+    assertStringIncludes(await Deno.readTextFile(join(app, "services/database/migrations/009_flags.sql")), "\nCOMMIT;\n");
+    await Deno.writeTextFile(boundScreen, originalScreen);
+    await Deno.remove(flagsPath);
+    await build();
+    assertEquals(JSON.parse(await Deno.readTextFile(join(app, "config.json"))).deployments.dev.flags, undefined);
     const before = await outputs();
     const screen = join(app, "shell/screens/main.html");
     const mtime = (await Deno.stat(screen)).mtime;
@@ -314,6 +335,9 @@ Deno.test("facts name the program and ir as minting left them", async () => {
   }
   try {
     await copyJsfb(app);
+    await Deno.writeTextFile(join(app, "flags.flagd.json"), JSON.stringify({
+      flags: { banner: { state: "ENABLED", defaultVariant: "on", variants: { on: true } } },
+    }));
     await build();
     const programPath = join(app, "program.cue");
     const minted = '{ordinal: 3, name: "picked", type: "string", required: false},';
@@ -322,6 +346,8 @@ Deno.test("facts name the program and ir as minting left them", async () => {
     await Deno.writeTextFile(programPath, program.replace(minted, minted.replace("ordinal: 3, ", "")));
     await build();
     assertEquals(await Deno.readTextFile(programPath), program);
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await Deno.readFile(join(app, ".pronto/facts.json"))));
+    assertEquals((await Deno.readTextFile(join(app, ".pronto/flags-release"))).trim(), digest.toHex());
     const facts = JSON.parse(await Deno.readTextFile(join(app, ".pronto/facts.json")));
     for (const row of facts.artifact as { path: string; sha256: string }[]) {
       if (row.path !== "program.cue" && row.path !== "ir.html") continue;

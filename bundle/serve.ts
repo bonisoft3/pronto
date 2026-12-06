@@ -7,6 +7,9 @@
 // `server.js --dump <file>` is the release's own step: it applies the
 // migrations as createCluster does and writes the data directory, which every
 // boot then loads instead of running initdb and the migrations again.
+import { deploymentNamed, parseConfig } from 'mecha-airlock/config.ts'
+import { installEngines, installHostStep } from 'mecha-edge/machines.ts'
+import { flagHost } from 'mecha-flagd/host.ts'
 import { createCluster } from 'mecha-browser/cluster.ts'
 import { browserTier } from 'mecha-browser/fence.ts'
 import { exact, openDatabase } from './database.ts'
@@ -14,14 +17,16 @@ import { ASSET_FILES, type DatabaseBytes } from './database-assets.ts'
 import type { ClusterPayload } from './cluster-payload.ts'
 
 const root = new URL('.', import.meta.url)
-const payload = JSON.parse(await Deno.readTextFile(new URL('payload.json', root))) as ClusterPayload & { schema: Record<string, { durability?: string }> }
+const payload = JSON.parse(await Deno.readTextFile(new URL('payload.json', root))) as ClusterPayload & { flagDocument?: { flags: Record<string, unknown> }; schema: Record<string, { durability?: string }> }
 const bytes = Object.fromEntries(await Promise.all(Object.entries(ASSET_FILES).map(async ([k, { file }]) =>
   [k, exact(await Deno.readFile(new URL(`assets/${file}`, root)))]))) as DatabaseBytes
 
+if (payload.flagDocument) installHostStep({}, {}, flagHost())
 const dump = Deno.args[0] === '--dump' ? Deno.args[1] ?? (() => { throw new Error('--dump names the file to write') })() : undefined
 if (dump) {
   const db = await openDatabase(bytes)
   for (const sql of payload.sql) await db.exec(browserTier(sql))
+  if (payload.flagDocument) await installEngines(db, {}, [], true)
   await Deno.writeFile(dump, new Uint8Array(await (await db.dumpDataDir('gzip')).arrayBuffer()))
   await db.close()
   Deno.exit(0)
@@ -29,8 +34,14 @@ if (dump) {
 
 // A change the cluster lost leaves a table no read can trust again, so the
 // server dies of it rather than answer from it.
+const db = await openDatabase(bytes, new Blob([await Deno.readFile(new URL('snapshot.tar.gz', root))]))
+if (payload.flagDocument) {
+  const config = parseConfig(await Deno.readTextFile(new URL('config.json', root)), 'config.json')
+  const deployment = deploymentNamed(config, Deno.env.get('PRONTO_DEPLOYMENT'), 'deno')
+  await db.query('SELECT pronto_flags.seed($1,$2,$3)', [deployment.name, payload.flagDocument, deployment.section.flags])
+}
 const cluster = await createCluster({
-  db: await openDatabase(bytes, new Blob([await Deno.readFile(new URL('snapshot.tar.gz', root))])), sql: [], tables: payload.tables, schema: payload.schema, drains: payload.drains, clock: payload.clock,
+  db, sql: [], tables: payload.tables, schema: payload.schema, drains: payload.drains, clock: payload.clock,
   log: console.error,
   fail: (e) => {
     console.error(`serve: ${e.message}`)

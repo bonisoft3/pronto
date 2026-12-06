@@ -301,7 +301,7 @@ export async function checkDuckStreams(
 }
 
 async function main(appDir: string) {
-  const { hatches, rawMigrations: raw, duckstreams } = await readCheckInputs<unknown, Hatch, DuckStream>(appDir);
+  const { hatches, rawMigrations: raw, duckstreams, flags = [], effects = {} } = await readCheckInputs<unknown, Hatch, DuckStream>(appDir);
 
   const skip = withheld(hatches, raw);
   const all = await sqlFiles(appDir);
@@ -327,6 +327,23 @@ async function main(appDir: string) {
 
   const duckFindings = [...await checkDuckStreams(duckstreams, appDir), ...(rill.length > 0 ? await checkRillModels(appDir, rill, await lakeColumns(appDir)) : [])];
 
+  const flagFindings: Finding[] = [];
+  const known = new Set(flags);
+  const checkFlags = async (path: string, sql: string) => {
+    if (!/pronto_flags/i.test(sql)) return;
+    const { sqlFlagKeys } = await import("./flags/sql-refs.ts");
+    for (const key of await sqlFlagKeys(sql)) if (!known.has(key)) {
+      flagFindings.push({ severity: "error", path, message: `pronto_flags.value reads undeclared flag ${JSON.stringify(key)}` });
+    }
+  };
+  for (const path of read) {
+    // The framework migration embeds the entire plv8 evaluator and defines the SQL API itself.
+    if (path !== "services/database/migrations/009_flags.sql") await checkFlags(path, await Deno.readTextFile(resolve(appDir, path)));
+  }
+  for (const [name, effect] of Object.entries(effects)) {
+    if (effect.precondition) await checkFlags(`program.cue: effects.${name}.precondition`, effect.precondition.sql);
+  }
+
   let squawkReported: Squawk[] = [];
   if (read.length > 0) {
     const out = await new Deno.Command("mise", {
@@ -345,7 +362,7 @@ async function main(appDir: string) {
     squawkReported = stdout === "" ? [] : JSON.parse(stdout);
   }
 
-  const found = [...findings(squawkReported, appDir, raw), ...duckFindings];
+  const found = [...findings(squawkReported, appDir, raw), ...duckFindings, ...flagFindings];
   console.log(JSON.stringify(found, null, 2));
   if (found.some((f) => f.severity === "error")) Deno.exit(1);
 }

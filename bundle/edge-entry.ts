@@ -15,7 +15,7 @@ export const entrySpecifier = (out: string, p: string): string => {
   return rel.startsWith('.') ? rel : `./${rel}`
 }
 
-export function clusterEntry({ out, name, mecha, omnishell, app, blobs, eventsCode, admin, recovery, compute, reader, hatches, containerHatches = [], raster, clock, shell, drains, realmDocuments, subdomainArgs, iceServers, machines, functions, effects }: {
+export function clusterEntry({ out, name, mecha, omnishell, app, blobs, eventsCode, admin, recovery, compute, reader, hatches, containerHatches = [], raster, clock, shell, drains, realmDocuments, subdomainArgs, iceServers, machines, functions, effects, flags }: {
   out: string
   name: string
   mecha: string
@@ -38,6 +38,7 @@ export function clusterEntry({ out, name, mecha, omnishell, app, blobs, eventsCo
   iceServers: unknown
   machines: boolean
   functions: boolean
+  flags?: boolean
   effects: boolean
 }): string {
   const from = (p: string) => entrySpecifier(out, p)
@@ -53,7 +54,7 @@ import hints from './hints.json'
 ${admin ? `import { adminAnalyticsRoute, adminEventAuthorization } from '${from(path.join(here, "edge-admin-events.ts"))}'\n` : ''}${eventsCode.imports}${compute ? `import { computeCoordinator } from '${from(path.join(mecha, "packages/mecha-edge/src/compute-coordinator.ts"))}'\nexport class ComputeCoordinator extends computeCoordinator(undefined, ${JSON.stringify(compute.paged ?? [])}, ${JSON.stringify(compute.services[0].service)}) {}\n` : ''}
 ${compute ? "import computeMachines from './compute-machine.js'\n" : ''}
 ${workerHatches.map((h, i) => `import { createHatch as hatch${i} } from '${from(path.join(app, h.edge.src))}'`).join('\n')}
-${machines ? "import machines from './machines.js'\n" : ''}${functions ? "import functions from './functions.js'\n" : ''}${effects ? "import effects, { bridges } from './effect-declarations.js'\n" : ''}import config from './config.json'
+${flags ? "import declaration from './flags.flagd.json'\nimport store from './flags-store.json'\n" : ''}${machines ? "import machines from './machines.js'\n" : ''}${functions ? "import functions from './functions.js'\n" : ''}${effects ? "import effects, { bridges } from './effect-declarations.js'\n" : ''}import config from './config.json'
 import pgliteWasm from '../pglite/pglite.wasm'
 import initdbWasm from '../pglite/initdb.wasm'
 import pgliteData from '../pglite/pglite.data'
@@ -70,6 +71,7 @@ export const Cluster = edgeObject({
   schema: ${JSON.stringify(shell.schema ?? {})},
   ${compute ? 'compute: { computations: ' + JSON.stringify(compute.definitions) + ', machine: computeMachines.compute_batch, physicalSnapshots: true, reader: ' + JSON.stringify(reader!.script_name) + ' },' : ''}
   drains: ${JSON.stringify(drains)},${machines ? '\n  machines,' : ''}${functions ? '\n  functions,' : ''}${effects ? '\n  effects, bridges,' : ''}
+  ${flags ? "flags: { declaration, store }," : ""}
   config,
 })
 export default {

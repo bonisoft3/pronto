@@ -98,7 +98,7 @@ const effect = (declaration, mod) => {
   harden(declaration)
   return {
     declaration,
-    issue: (input, sink, secrets) => mod.issue(harden(input), harden(sink), harden(secrets)),
+    issue: (input, sink, secrets, flags) => mod.issue(harden(input), harden(sink), harden(secrets), harden(flags)),
     ...(typeof mod.reconcile === 'function'
       ? { reconcile: (input, sink, secrets) => mod.reconcile(harden(input), harden(sink), harden(secrets)) }
       : {}),

@@ -71,20 +71,21 @@ Deno.test("the dispatcher's provider keys are tsbifrost's resolution of the depl
   }
 })
 
-// Level 3 was compiled to Gemini, so every deployment of one release needed
-// a Gemini key. Snapcards' level 3 is each deployment's AI_IMAGE_HEAVY: a
-// secret the publish carries or finds held, and the key only of its route.
-Deno.test("an AI setting is the dispatcher's secret, and its route's key is the route's", async () => {
-  const out = await Deno.makeTempDir()
-  try {
-    await Deno.mkdir(path.join(out, 'src'))
-    await front(out, 'snapcards', 'production')
-    const release = await writeEdgeDispatcher(out, mecha, snapcards, await deployed(snapcards, 'production'))
-    assert.ok(release.secrets.includes('AI_IMAGE_HEAVY'))
-    assert.deepEqual(release.providers, [])
-    assert.deepEqual(release.routes, { AI_IMAGE_HEAVY: { cloudflare: [], google: [['GEMINI_API_KEY', 'GOOGLE_API_KEY']] } })
-  } finally {
-    await Deno.remove(out, { recursive: true })
+Deno.test("Snapcards' default illustration route provides the publish-time key obligation", async () => {
+  for (const name of ["production", "cloudflare"]) {
+    const out = await Deno.makeTempDir()
+    try {
+      await Deno.mkdir(path.join(out, 'src'))
+      await front(out, 'snapcards', name)
+      const release = await writeEdgeDispatcher(out, mecha, snapcards, await deployed(snapcards, name))
+      assert.ok(!release.secrets.includes('AI_IMAGE_HEAVY'))
+      assert.deepEqual(release.routes, {})
+      const google = ['GEMINI_API_KEY', 'GOOGLE_API_KEY']
+      assert.deepEqual(release.providers, name === 'production' ? [google] : [])
+      if (name === 'cloudflare') assert.ok(google.every(key => release.optional.includes(key)))
+    } finally {
+      await Deno.remove(out, { recursive: true })
+    }
   }
 })
 
@@ -119,9 +120,9 @@ Deno.test('a sandbox deployment needs neither conversion key, and production sti
   assert.deepEqual(off.release.secrets, on.release.secrets.filter((name: string) => !conversionKeys.includes(name)))
   // The publish carries every other secret, each AI setting on its cloudflare
   // route, and the dispatcher holds none.
-  const carried = (secrets: string[]) => (name: string) => !secrets.includes(name) || conversionKeys.includes(name) ? undefined : name in on.release.routes ? 'cloudflare' : 'set'
+  const carried = (secrets: string[]) => (name: string) => secrets.includes(name) && !conversionKeys.includes(name) ? 'set' : undefined
   assert.deepEqual(await missingDispatcherSecrets(off.release, carried(off.release.secrets), async () => []), [])
-  assert.deepEqual(await missingDispatcherSecrets(on.release, carried(on.release.secrets), async () => []), conversionKeys)
+  assert.deepEqual(await missingDispatcherSecrets(on.release, carried(on.release.secrets), async () => ['GOOGLE_API_KEY']), conversionKeys)
   for (const name of ['conversion-google-ads', 'conversion-meta']) {
     assert.equal(notDeployed(on.deployment, name, 'failed'), null)
     assert.deepEqual(notDeployed(off.deployment, name, 'failed')?.data, { deployment: 'cloudflare', reason: 'not deployed' })

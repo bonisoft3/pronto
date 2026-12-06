@@ -90,6 +90,10 @@ Deno.test({ name: "the docker appliance migrates, runs effects through an embedd
       }, (value) => value === "XDG_DATA_HOME=/var/lib/caddy", 30);
     });
 
+    await t.step("the migration runner seeds and evaluates a release flag before services start", async () => {
+      assertEquals(await psql("SELECT pronto_flags.value('receipt') #>> '{}'"), "release receipt");
+      await psql(`UPDATE pronto_flags.definitions SET value_overrides = '{"standard":"operator receipt"}' WHERE key = 'receipt'`);
+    });
     let shapeHandle = "";
     await t.step("Electric serves the live rows", async () => {
       await psql(`INSERT INTO ping (id, status) VALUES ('${id(6)}', 'pending')`);
@@ -108,6 +112,7 @@ Deno.test({ name: "the docker appliance migrates, runs effects through an embedd
       await must("docker", ["rm", "-f", container]);
       await must("docker", ["run", "-d", "--name", container, "-v", `${volume}:/var/lib/pgsql/data`, "-v", `${bus}:/var/lib/redis`, image]);
       await up();
+      assertEquals(await psql("SELECT pronto_flags.value('receipt') #>> '{}'"), "operator receipt");
       const shape = await must("docker", ["exec", container, "curl", "-fsSi", "http://127.0.0.1:3002/v1/shape?table=ping&offset=-1&secret=dev-electric-secret"]);
       assertStringIncludes(shape, id(6));
       assertStringIncludes(shape, `electric-handle: ${shapeHandle}`);
@@ -205,6 +210,7 @@ Deno.test({ name: "the docker appliance migrates, runs effects through an embedd
       await must("docker", ["rm", container]);
       await must("docker", ["run", "-d", "--name", container, "-v", `${volume}:/var/lib/pgsql/data`, "-v", `${bus}:/var/lib/redis`, image]);
       await up();
+      assertEquals(await psql("SELECT pronto_flags.value('receipt') #>> '{}'"), "operator receipt");
       const shape = await must("docker", ["exec", container, "curl", "-fsSi", "http://127.0.0.1:3002/v1/shape?table=ping&offset=-1&secret=dev-electric-secret"]);
       assertStringIncludes(shape, id(6));
       assertStringIncludes(shape, `electric-handle: ${shapeHandle}`);

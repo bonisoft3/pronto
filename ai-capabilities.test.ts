@@ -165,6 +165,14 @@ Deno.test("a routed AI tier is a cloudflare deployment's, emitted as declared, a
     secret: "AI_IMAGE_HEAVY",
     routes: { google: { provider: "google", model: "gemini-3.1-flash-lite-image" }, cloudflare: "@cf/black-forest-labs/flux-1-schnell" },
   });
+  const request = code.replace('secret: "AI_IMAGE_HEAVY"', 'requestRoute: "google"');
+  const explicit = await cue(["vet", "-c", "-"], request);
+  assert(explicit.success, explicit.stderr);
+  const unknown = await cue(["vet", "-c", "-"], request.replace('requestRoute: "google"', 'requestRoute: "missing"'));
+  assertEquals(unknown.success, false);
+  assertStringIncludes(unknown.stderr, "has no default route missing");
+  const ambiguous = await cue(["vet", "-c", "-"], request.replace('requestRoute: "google"', 'requestRoute: "google", secret: "AI_IMAGE_HEAVY"'));
+  assertEquals(ambiguous.success, false);
   const pages = await cue(["vet", "-c", "-"], aiProgram({ ai: `{text: ["cheap"], image: ["cheap", "heavy"]}` }) + `app: meta: tiers: production: ai: image: heavy: ${routed}\n`);
   assertEquals(pages.success, false);
   assertStringIncludes(pages.stderr, "deployment pages routes ai.image.heavy by AI_IMAGE_HEAVY, and only a cloudflare deployment's dispatcher reads a setting per call");

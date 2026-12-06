@@ -11,12 +11,14 @@
 // writes them as migrations.json; one list, so the names a directory records
 // are the names a publish sends.
 import * as path from 'node:path'
+import { migrationSql } from '../migration-sql.ts'
 import { pathToFileURL } from 'node:url'
 
 export interface Script { name: string; sql: string | null }
 export interface ReleaseScripts {
   /** The files, each to be applied through the browser tier's fence. */
   files: { name: string; sql: string }[]
+  flagStore?: string
   pgroll: Script[]
   /** Both, in the order a directory applies them: what it records, and what a carry is handed. */
   scripts: Script[]
@@ -83,10 +85,20 @@ export async function releaseFiles(app: string, mecha: string, migrations: strin
   return await Promise.all(files.map(async ({ name, read }) => ({ name, sql: await read() })))
 }
 
-export async function releaseScripts(app: string, mecha: string, migrations: string[], pgroll: Record<string, { operations: Record<string, unknown>[] }>, steps: Steps = {}): Promise<ReleaseScripts> {
+export async function releaseScripts(app: string, mecha: string, migrations: string[], pgroll: Record<string, { operations: Record<string, unknown>[] }>, steps: Steps = {}, hasFlags = false): Promise<ReleaseScripts> {
   const files = await releaseFiles(app, mecha, migrations, steps)
   const set = (await scripts(mecha)).pgrollScripts(pgroll)
-  return { files, pgroll: set, scripts: [...files, ...set] }
+  if (!hasFlags) return { files, pgroll: set, scripts: [...files, ...set] }
+  const store = await Deno.readTextFile(new URL('../flags/store.sql', import.meta.url))
+  const { browserTier } = await import(String(pathToFileURL(path.join(mecha, 'packages/mecha-browser/fence.ts'))))
+  const bootstrap = files.find(f => f.name === '009_flags.sql')
+  // Only the compiler's bootstrap moves outside the immutable ledger. Every retained
+  // directory reconciles that same store before applying its pending migrations.
+  if (!migrations.includes('services/database/migrations/009_flags.sql') || !bootstrap ||
+      browserTier(bootstrap.sql) !== migrationSql(`-- tier: any\n${store}\n`)) {
+    throw new Error('009_flags.sql differs from the generated flag store: regenerate the app')
+  }
+  return { files, flagStore: store, pgroll: set, scripts: [...files.filter(f => f !== bootstrap), ...set] }
 }
 
 /** The drain table the emitter writes into an app's .pronto/cluster.json,
