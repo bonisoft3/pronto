@@ -818,13 +818,42 @@ Deno.test("an outcome that could never be delivered is refused", async () => {
     await refusal(paymentProgram({ machine: machine(`invoke: {src: "charge", onDone: "settled", onError: {target: "failed", actions: {reject: "no"}}}`) })),
     "an outcome's actions reject",
   );
-  for (const action of ['charging: exit: reject: "no"', 'charging: exit: [{raise: {notify: "trace", payload: "left"}}, {reject: "no"}]', 'settled: entry: reject: "no"']) {
+  for (const action of [
+    'charging: exit: reject: "no"',
+    'settled: entry: reject: "no"',
+    'charging: exit: [{assign: {failure: "failed"}}, {reject: "no"}]',
+    'charging: exit: [{raise: {notify: "trace", payload: "left"}}, {reject: "no"}]',
+    'failed: entry: [{assign: {failure: "failed"}}, {reject: "no"}]',
+  ]) {
     assertStringIncludes(await refusal(paymentProgram() + `\napp: state: mecha: rows: PaymentMachine: states: ${action}`), "an outcome's entry or exit actions reject");
   }
   const files = await emitFiles(paymentProgram({ machine: machine(`invoke: {src: "charge", onDone: {target: "failed", actions: [{assign: {failure: "done"}}]}, onError: {target: "failed", actions: [{assign: {failure: "failed"}}]}}`) }));
   const sql = files["services/database/migrations/010_machines.sql"].text;
   assertStringIncludes(sql, "outcome->>'kind' = 'done'");
   assertStringIncludes(sql, "outcome->>'kind' <> 'done'");
+});
+
+Deno.test("invoke validation projects rejection facts without copying native action graphs", async () => {
+  const actions = `[
+    {assign: {failure: {raw: "outcome->>'kind'"}}},
+    {effect: {op: "ensure", table: "audit_log", key: ["payment_id"], values: {payment_id: {raw: "NEW.id"}, message: "completed"}}},
+  ]`;
+  const branches = Array.from({ length: 20 }, (_, n) => `{guard: "NEW.total = ${n}", target: "settled", actions: ${actions}}`).join(",\n");
+  const program = paymentProgram({ machine: `
+    pending: on: pay: "charging"
+    charging: {
+      entry: ${actions}
+      exit: {lock: {table: "payment", key: "id", values: [{raw: "NEW.id"}]}}
+      invoke: {src: "charge", onDone: [${branches}, {target: "failed"}], onError: "failed"}
+    }
+    settled: {type: "final", entry: ${actions}}
+    failed: {type: "final", entry: ${actions}}
+  ` });
+  const result = await cue(["export", "-", "-e", "app.state.mecha.rows.PaymentMachine"], program);
+  assertEquals(result.success, true, result.stderr);
+  const machine = JSON.parse(result.stdout);
+  assertEquals(machine.states.charging.invoke.onDone.length, 21);
+  assertEquals(machine.states.settled.entry[1].effect.values.message, "completed");
 });
 
 Deno.test("invoke reject checks follow the selected action default", async () => {

@@ -4,6 +4,7 @@
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { containerHatchClass, type EdgeContainerHatchSpec, type EdgeHatchSpec, isWorkerHatch } from './edge-hatches.ts'
+import { bridgeBinding } from './edge-bridges.ts'
 import { rasterBridgeClass, type ClusterRaster } from './edge-raster.ts'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -30,7 +31,7 @@ export function clusterEntry({ out, name, mecha, omnishell, app, blobs, eventsCo
   containerHatches?: EdgeContainerHatchSpec[]
   raster?: ClusterRaster
   clock: string
-  shell: { tables: string[]; schema?: Record<string, unknown>; presenter?: { scripted: string[] } }
+  shell: { auth?: { guests?: boolean }; tables: string[]; schema?: Record<string, unknown>; presenter?: { scripted: string[] } }
   drains: unknown
   realmDocuments: unknown
   subdomainArgs: string
@@ -44,7 +45,7 @@ export function clusterEntry({ out, name, mecha, omnishell, app, blobs, eventsCo
   const needsBridge = Boolean(raster || containerHatches.length > 0)
   return `// Written by pronto's edge.ts for ${name}.
 import { edgeObject } from '${from(path.join(mecha, 'packages/mecha-edge/src/object.ts'))}'
-import { edgeWorker } from '${from(path.join(mecha, 'packages/mecha-edge/src/worker.ts'))}'
+import { ${shell.auth?.guests === false ? 'accountResources, ' : ''}edgeWorker } from '${from(path.join(mecha, 'packages/mecha-edge/src/worker.ts'))}'
 ${needsBridge ? `import { Bridge } from '${from(path.join(mecha, 'packages/mecha-edge/src/bridge.ts'))}'\n` : ''}import { edgeHints } from '${from(path.join(here, 'edge-hints.ts'))}'
 import { faviconFallback, originAssets } from '${from(path.join(here, 'edge-templates.ts'))}'
 ${blobs ? `import { edgeImage } from '${from(path.join(here, 'edge-images.ts'))}'\n` : ''}import { acceptedLanguages, IMAGE_WIDTHS, routeAt } from '${from(path.join(omnishell, 'interpreter/fragment.js'))}'
@@ -52,7 +53,7 @@ import hints from './hints.json'
 ${admin ? `import { adminAnalyticsRoute, adminEventAuthorization } from '${from(path.join(here, "edge-admin-events.ts"))}'\n` : ''}${eventsCode.imports}${compute ? `import { computeCoordinator } from '${from(path.join(mecha, "packages/mecha-edge/src/compute-coordinator.ts"))}'\nexport class ComputeCoordinator extends computeCoordinator(undefined, ${JSON.stringify(compute.paged ?? [])}, ${JSON.stringify(compute.services[0].service)}) {}\n` : ''}
 ${compute ? "import computeMachines from './compute-machine.js'\n" : ''}
 ${workerHatches.map((h, i) => `import { createHatch as hatch${i} } from '${from(path.join(app, h.edge.src))}'`).join('\n')}
-${machines ? "import machines from './machines.js'\n" : ''}${functions ? "import functions from './functions.js'\n" : ''}${effects ? "import effects from './effect-declarations.js'\n" : ''}import config from './config.json'
+${machines ? "import machines from './machines.js'\n" : ''}${functions ? "import functions from './functions.js'\n" : ''}${effects ? "import effects, { bridges } from './effect-declarations.js'\n" : ''}import config from './config.json'
 import pgliteWasm from '../pglite/pglite.wasm'
 import initdbWasm from '../pglite/initdb.wasm'
 import pgliteData from '../pglite/pglite.data'
@@ -62,12 +63,13 @@ export const Cluster = edgeObject({
   clock: ${JSON.stringify(clock)},
   ${admin ? `admin: ${JSON.stringify(admin)},` : ''}
   ${recovery ? `recovery: ${JSON.stringify(recovery)},` : ''}
-  hatches: [${workerHatches.map((h, i) => `{ route: ${JSON.stringify(h.edge.route)}, create: hatch${i} }`).join(',')}],
+  hatches: [${workerHatches.map((h, i) => `{ route: ${JSON.stringify(h.edge.route)}, ${h.edge.bridges?.length ? `bridgeBindings: ${JSON.stringify(h.edge.bridges.map(bridgeBinding))}, ` : ''}create: hatch${i} }`).join(',')}],
   assets: { pgliteWasm, initdbWasm, pgliteData, icu },
+  ${shell.auth?.guests === false ? 'accountsOnly: true,' : ''}
   tables: ${JSON.stringify(shell.tables)},
   schema: ${JSON.stringify(shell.schema ?? {})},
   ${compute ? 'compute: { computations: ' + JSON.stringify(compute.definitions) + ', machine: computeMachines.compute_batch, physicalSnapshots: true, reader: ' + JSON.stringify(reader!.script_name) + ' },' : ''}
-  drains: ${JSON.stringify(drains)},${machines ? '\n  machines,' : ''}${functions ? '\n  functions,' : ''}${effects ? '\n  effects,' : ''}
+  drains: ${JSON.stringify(drains)},${machines ? '\n  machines,' : ''}${functions ? '\n  functions,' : ''}${effects ? '\n  effects, bridges,' : ''}
   config,
 })
 export default {
@@ -77,6 +79,9 @@ export default {
     const icon = await faviconFallback(req, env.ASSETS)
     if (icon) return icon
     const reqPath = new URL(req.url).pathname
+${shell.auth?.guests === false ? `    const protectedResource = accountResources(req, env)
+    if (protectedResource) return protectedResource
+` : ''}
 ${workerHatches.length ? `    if (${JSON.stringify(workerHatches.map(h => h.edge.route))}.some(route => reqPath === route || reqPath.startsWith(route + '/'))) return env.CLUSTER.get(env.CLUSTER.idFromName('cluster')).fetch(req)\n` : ''}${containerHatches.map(h => `    if (reqPath === ${JSON.stringify(h.route)} || reqPath.startsWith(${JSON.stringify(h.route + '/')})) return env.${h.binding}.get(env.${h.binding}.idFromName(${JSON.stringify(h.name)})).fetch(req)\n`).join('')}${blobs ? '    const image = await edgeImage(req, env, caches.default, ctx, IMAGE_WIDTHS)\n    if (image) return image\n' : ''}
 ${shell.presenter ? `    // A presenter's module import of this origin is answered by a static
     // asset, which never reaches upstream dynamic handlers, or not at all: the cluster's

@@ -136,7 +136,7 @@ code: state: bridges: crawler: {
 }
 ```
 
-The dispatcher Worker ([mecha-edge](https://github.com/bonisoft3/mecha/blob/v0.47.0/packages/mecha-edge/README.md#effects))
+By default, the dispatcher Worker ([mecha-edge](https://github.com/bonisoft3/mecha/blob/v0.47.0/packages/mecha-edge/README.md#effects))
 owns the container as a Durable Object class, `Bridge<Name>` bound as
 `BRIDGE_<NAME>` (`fetch-pages` is `BridgeFetchPages`, `BRIDGE_FETCH_PAGES`;
 `bundle/edge-bridges.ts` decides both, and refuses two bridges meeting in one
@@ -152,6 +152,24 @@ each bridge is a class with a container of its own, and two would build two
 containers from one image. An Activepieces bridge cannot name `cloudflare`,
 since its mail action lowers to Email Routing there and its container would
 be built for nothing.
+
+**Keyed instances.** A Cloudflare-only container bridge can declare
+`instances: {key: "job_id", max: 2}`. The front Worker hosts its class and
+the dispatcher binds that same namespace. Every effect call uses the named
+field from its recorded input as the exact Durable Object name. Its value
+must contain 1–128 ASCII letters, digits, underscores or hyphens. The maximum
+caps the number of running containers.
+
+A container hatch can declare `edge.bridges: ["crawler"]` to receive
+`env.BRIDGE_CRAWLER`. Its route authenticates the caller and verifies
+ownership of the active job before invoking `getByName(jobId).fetch(request)`.
+A WebSocket upgrade can attach only while that instance is running.
+
+A keyed container can permanently retire its key by answering an idempotent
+effect with a successful JSON response and `X-Pronto-Bridge-Retire: 1`.
+The Durable Object persists the nonsecret receipt (up to 64 KiB), destroys
+the container, and returns the receipt on replay of that effect. Other calls
+to a retired key receive HTTP 410.
 
 **Failures.** What the container answers is the sink's answer, for the handler
 to judge as it judges any sink's. What the infrastructure fails at is not: no

@@ -2518,6 +2518,14 @@ import (
 		// byline. Omitted by an app that has no page for a person — and then
 		// the one identity always on screen leads nowhere.
 		auth?: {
+			guests?: bool
+			entry?: {
+				rpc:      string & =~"^[a-z][a-z0-9_]*$"
+				admit:    string
+				redirect: string & =~"^/[a-zA-Z0-9_./-]+$" & !~"^//"
+			}
+			if entry != _|_ {required: true}
+			if guests != _|_ if !guests {required: true}
 			required: bool
 			service:  string
 			mode:     *"passkey" | string
@@ -2639,8 +2647,9 @@ import (
 				secrets:          *[] | [...(string & =~"^[A-Z][A-Z0-9_]*$")]
 				publicAttributes: *{} | {[string & =~"^data-[a-z][a-z0-9-]*$"]: string}
 				if E.kind == "worker" {
-					src!:   string & =~"^[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)*\\.js$"
-					email?: {name: string & =~"^[A-Z][A-Z0-9_]*$", recipients: [string & =~"^[^@ ]+@[^@ ]+\\.[^@ ]+$", ...string]}
+					src!:     string & =~"^[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)*\\.js$"
+					bridges?: [...string]
+					email?:   {name: string & =~"^[A-Z][A-Z0-9_]*$", recipients: [string & =~"^[^@ ]+@[^@ ]+\\.[^@ ]+$", ...string]}
 				}
 				if E.kind == "container" {
 					port!:        int & >0 & <65536
@@ -3997,6 +4006,12 @@ import (
 
 	_declaredBridges: [if A.state.bridges != _|_ {A.state.bridges}, {}][0]
 	_bridgeViolations: list.Concat([
+		[for n, b in _declaredBridges if b.instances != _|_ if b.isolate != _|_ || b.targets != ["cloudflare"] {
+			"keyed bridge \(n) requires a Cloudflare container target"
+		}],
+		[for hn, h in A.capabilities.hatches if h.edge != _|_ if h.edge.bridges != _|_ for n in h.edge.bridges if _declaredBridges[n].instances == _|_ {
+			"hatch \(hn) names no keyed bridge \(n)"
+		}],
 		[for n, b in _declaredBridges if b.isolate == _|_ if A.capabilities.hatches[b.container] == _|_ {
 			"bridge \(n) names undeclared container hatch: \(b.container)"
 		}],

@@ -1,0 +1,29 @@
+  handle /blobs/* {
+    route {
+      @other not method GET HEAD
+      respond @other 403
+      forward_auth {$PRONTO_UPSTREAM_AUTH:auth:9999} {
+        uri /auth/blob/verify
+        header_up dapr-app-id auth
+        import bounded-auth
+      }
+      header {
+        Cache-Control "private, no-store"
+        Content-Type application/pdf
+        Content-Disposition "attachment; filename=documento.pdf"
+        Content-Security-Policy sandbox
+        X-Content-Type-Options nosniff
+        defer
+      }
+      uri strip_prefix /blobs
+      reverse_proxy {$PRONTO_UPSTREAM_RCLONE_S3:rclone-s3:3900} {
+        header_up -Cookie
+        header_up -Authorization
+        header_up dapr-app-id rclone-s3
+        import bounded-blobs
+      }
+    }
+  }
+  handle /img/* {
+    respond 403
+  }

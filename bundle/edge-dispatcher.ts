@@ -11,6 +11,9 @@ import { PRONTO_RUNTIME_CLOUDFLARE_WORKER_COMPATIBILITY_DATE } from './cloudflar
 
 interface Config {
   name: string
+  main?: string
+  containers?: object[]
+  exports?: Record<string, object>
   durable_objects?: { bindings: { name: string; class_name: string; script_name?: string }[] }
   services?: { binding: string; service: string }[]
   queues?: { producers?: { binding: string; queue: string }[]; consumers?: unknown[] }
@@ -88,12 +91,10 @@ export async function writeEdgeDispatcher(out: string, mecha: string, app: strin
     const rel = path.relative(path.join(out, 'src'), path.join(mecha, 'packages/mecha-edge/src', file)).replaceAll('\\', '/')
     return rel.startsWith('.') ? rel : `./${rel}`
   }
-  // The bridges on cloudflare, each a Bridge class of this Worker
-  // (edge-bridges.ts, mecha-edge's bridge.ts): one instance, asleep after ten
-  // idle minutes, with the environment bayt resolved for the container and
-  // the internet its hatch exists for.
   const onEdge = onCloudflare(await clusterBridges(app))
   const bridges = onEdge.filter(b => b.isolate === undefined)
+  const keyed = bridges.filter(b => b.instances)
+  const singletons = bridges.filter(b => !b.instances)
   // An isolate's bridge is a Worker of its own, bound by service: its isolate
   // bounds its memory and time, which a class of this Worker would share.
   const isolates = await Promise.all(onEdge.filter(b => b.isolate !== undefined).map(async b => {
@@ -101,23 +102,52 @@ export async function writeEdgeDispatcher(out: string, mecha: string, app: strin
     return { binding: bridgeBinding(b.name), service: name, deployment: await writeIsolateWorker(out, app, b, name) }
   }))
   const builds = new Map(await Promise.all(bridges.map(async b => [b.name, await bridgeBuild(app, b)] as const)))
-  const classes = bridges.map(b => `
-export class ${bridgeNames(b.name).className} extends Bridge {
+  const bridgeClass = (b: typeof bridges[number]) => `
+export class ${bridgeNames(b.name).className} extends ${b.instances ? 'KeyedBridge' : 'Bridge'} {
   defaultPort = ${b.port}
   sleepAfter = '10m'
   enableInternet = true
   envVars = ${JSON.stringify(builds.get(b.name)!.environment)}
 }
-`)
-  await Deno.writeTextFile(path.join(out, 'src/dispatcher.ts'), `// Written by pronto's edge.ts for ${host.name}: the airlock's dispatcher Worker.
-import { edgeDispatcher } from '${mechaEdge('dispatch.ts')}'
-${bridges.length ? `import { Bridge } from '${mechaEdge('bridge.ts')}'\n` : ''}import effects, { bridges } from './effects.js'
-import config from './config.json'
-export default edgeDispatcher({ effects, bridges, config })
-${classes.join('')}`)
+`
+  const binding = (b: typeof bridges[number]) => ({ name: bridgeBinding(b.name), class_name: bridgeNames(b.name).className })
+  const exported = (list: typeof bridges) => Object.fromEntries(list.map(b => [bridgeNames(b.name).className, { type: 'durable-object', storage: 'sqlite' }]))
   await Deno.mkdir(path.join(out, 'airlock'), { recursive: true })
   for (const b of bridges) await Deno.writeTextFile(path.join(out, 'airlock', `Dockerfile.${b.name}`), await bridgeDockerfile(app, b, builds.get(b.name)!))
-  const context = path.relative(path.join(out, 'airlock'), app).replaceAll('\\', '/') || '.'
+  const container = (b: typeof bridges[number], directory: string) => {
+    const { args } = builds.get(b.name)!
+    const dockerfile = path.relative(directory, path.join(out, 'airlock', `Dockerfile.${b.name}`)).replaceAll('\\', '/')
+    const context = path.relative(directory, app).replaceAll('\\', '/') || '.'
+    return { class_name: bridgeNames(b.name).className, image: `./${dockerfile}`, image_build_context: context, ...(Object.keys(args).length ? { image_vars: args } : {}), ...(b.instance_type ? { instance_type: b.instance_type } : {}), max_instances: b.instances?.max ?? 1 }
+  }
+  if (keyed.length) {
+    if (hostFile !== main || !front.durable_objects || front.main !== 'src/index.ts') throw new Error('keyed container bridges require a front Worker holding the cluster')
+    front.durable_objects.bindings.push(...keyed.map(binding))
+    front.containers = [...(front.containers ?? []), ...keyed.map(b => container(b, out))]
+    front.exports = { ...front.exports, ...exported(keyed) }
+    await Deno.writeTextFile(main, JSON.stringify(front, null, 2) + '\n')
+    await Deno.writeTextFile(path.join(out, front.main), `\nimport { KeyedBridge } from '${mechaEdge('bridge.ts')}'\n${keyed.map(bridgeClass).join('')}`, { append: true })
+  }
+  // Cloudflare retains the dispatcher's namespace when a singleton becomes
+  // keyed. Its old alarms and addresses can still reach the original export.
+  const retired = keyed.map(b => `
+export class ${bridgeNames(b.name).className} extends DurableObject {
+  async fetch() {
+    await this.alarm()
+    return new Response(null, { status: 410 })
+  }
+  async alarm() {
+    const container = this.ctx.container
+    if (container?.running) await container.destroy()
+  }
+}
+`).join('')
+  await Deno.writeTextFile(path.join(out, 'src/dispatcher.ts'), `// Written by pronto's edge.ts for ${host.name}: the airlock's dispatcher Worker.
+import { edgeDispatcher } from '${mechaEdge('dispatch.ts')}'
+${keyed.length ? `import { DurableObject } from 'cloudflare:workers'\n` : ''}${singletons.length ? `import { Bridge } from '${mechaEdge('bridge.ts')}'\n` : ''}import effects, { bridges } from './effects.js'
+import config from './config.json'
+export default edgeDispatcher({ effects, bridges, config })
+${singletons.map(bridgeClass).join('')}${retired}`)
   const blobUrl = front.vars?.BLOB_URL
   // A handler's sink.origin is the object's: the release's domain.
   const origin = front.vars?.ORIGIN
@@ -135,7 +165,8 @@ ${classes.join('')}`)
     durable_objects: {
       bindings: [
         { name: 'CLUSTER', class_name: 'Cluster', script_name: host.name },
-        ...bridges.map(b => ({ name: bridgeNames(b.name).binding, class_name: bridgeNames(b.name).className })),
+        ...singletons.map(binding),
+        ...keyed.map(b => ({ ...binding(b), script_name: front.name })),
       ],
     },
     // The object's lease on a run is what dispatches it again, so the queue
@@ -147,13 +178,10 @@ ${classes.join('')}`)
     // `wrangler deploy` builds each image for linux/amd64 with the publisher's
     // Docker (publish-edge.ts), under the container's own build args, and
     // pushes it to Cloudflare's registry.
-    ...(bridges.length ? {
-      containers: bridges.map(b => {
-        const { args } = builds.get(b.name)!
-        return { class_name: bridgeNames(b.name).className, image: `./Dockerfile.${b.name}`, image_build_context: context, ...(Object.keys(args).length ? { image_vars: args } : {}), ...(b.instance_type ? { instance_type: b.instance_type } : {}), max_instances: 1 }
-      }),
-      exports: Object.fromEntries(bridges.map(b => [bridgeNames(b.name).className, { type: 'durable-object', storage: 'sqlite' }])),
+    ...(singletons.length ? {
+      containers: singletons.map(b => container(b, path.join(out, 'airlock'))),
     } : {}),
+    ...(bridges.length ? { exports: exported(bridges) } : {}),
   }, null, 2) + '\n')
   const manifest = JSON.parse(effectsManifest) as { effects: Record<string, { secretFields?: string[] }> }
   const seal = Object.values(manifest.effects).some(e => (e.secretFields ?? []).length > 0)

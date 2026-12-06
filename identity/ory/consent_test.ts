@@ -83,12 +83,21 @@ Deno.test("an app whose origin the operator's TXT record vouches for is told the
   assertEquals(answered[0].body.session, { id_token: { email: "ada@example.test", email_verified: true } });
 });
 
+Deno.test("a registered wildcard hostname cannot expand the consent form policy", async () => {
+  const { serve } = admins({ subject: "ada", scope: ["openid"], redirect_uris: ["https://*.example.test/callback"] });
+  const page = await serve(new Request("https://consent.test/consent?consent_challenge=c1"));
+  assertEquals(page.headers.get("content-security-policy")?.split("; ").find((directive) => directive.startsWith("form-action")), "form-action 'self'");
+});
+
 Deno.test("any other app is named to the person, refuses GET mutation, requires POST + CSRF, and tells it only a subject of its own", async () => {
   // Registration is open to anyone, as the hand-written broker served anyone:
   // an app no record vouches for never learns the address.
   const { serve, answered } = admins({ subject: "ada", scope: ["openid", "email", "profile"], redirect_uris: ["https://stranger.test/auth/oidc/email/callback"] });
   const asked = await serve(new Request("https://consent.test/consent?consent_challenge=c1&go=1"));
   assertEquals(asked.status, 200);
+  // Chromium sends Origin: null on form POSTs from a no-referrer document.
+  assertEquals(asked.headers.get("referrer-policy"), "strict-origin");
+  assertEquals(asked.headers.get("content-security-policy")?.split("; ").find((directive) => directive.startsWith("form-action")), "form-action 'self' https://stranger.test");
   const text = await asked.text();
   assertEquals([text.includes("stranger.test"), text.includes("ada@example.test"), text.includes('<form method="post" action="/consent">')], [true, false, true]);
   assertEquals(answered, []);

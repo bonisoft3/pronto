@@ -1,6 +1,8 @@
+import { cp } from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { clusterEntry } from './edge-entry.ts'
 import { edgeBridges, renderEffects } from './edge-effects.ts'
 import { dispatcherName, writeEdgeDispatcher } from './edge-dispatcher.ts'
 import { missingDispatcherSecrets } from './publish-edge-secrets.ts'
@@ -256,6 +258,66 @@ Deno.test('a bridge with instance_type carries it into airlock/wrangler.jsonc', 
   } finally {
     await Deno.remove(out, { recursive: true })
     await Deno.remove(app, { recursive: true })
+  }
+})
+
+Deno.test('keyed containers belong to the front Worker and share their namespace with the dispatcher', async () => {
+  const out = await Deno.makeTempDir()
+  const app = path.join(out, 'fixture')
+  try {
+    await cp(bridged, app, { recursive: true })
+    const file = path.join(app, '.pronto/cluster.json')
+    const cluster = JSON.parse(await Deno.readTextFile(file))
+    cluster.bridges[0].instances = { key: 'job_id', max: 2 }
+    cluster.bridges[0].targets = ['cloudflare']
+    await Deno.writeTextFile(file, JSON.stringify(cluster))
+    await Deno.mkdir(path.join(out, 'src'))
+    const entry = clusterEntry({
+      out, name: 'front', mecha, omnishell: path.join(root, 'plugins/omnishell'), app, blobs: false,
+      eventsCode: { imports: '', route: '' }, hatches: [], clock: 'ticker', shell: { tables: [] },
+      drains: [], realmDocuments: [], subdomainArgs: '', iceServers: [], machines: false, functions: false, effects: true,
+    })
+    await Deno.writeTextFile(path.join(out, 'src/index.ts'), entry)
+    const config = path.join(out, 'wrangler.jsonc')
+    await Deno.writeTextFile(config, JSON.stringify({ name: 'front', main: 'src/index.ts', vars: { PRONTO_DEPLOYMENT: 'fixture' }, durable_objects: { bindings: [{ name: 'CLUSTER', class_name: 'Cluster' }] }, exports: { Cluster: { type: 'durable-object', storage: 'sqlite' } } }))
+    await writeEdgeDispatcher(out, mecha, app, await deployed(app, 'fixture'))
+    const front = JSON.parse(await Deno.readTextFile(config))
+    const dispatcher = JSON.parse(await Deno.readTextFile(path.join(out, 'airlock/wrangler.jsonc')))
+    const bound = { name: 'BRIDGE_FETCH_PAGES', class_name: 'BridgeFetchPages' }
+    assert.deepEqual(front.durable_objects.bindings[1], bound)
+    assert.deepEqual(dispatcher.durable_objects.bindings[1], { ...bound, script_name: 'front' })
+    assert.equal(dispatcher.containers, undefined)
+    assert.deepEqual(dispatcher.exports, { BridgeFetchPages: { type: 'durable-object', storage: 'sqlite' } })
+    const legacy = await Deno.readTextFile(path.join(out, 'src/dispatcher.ts'))
+    assert.match(legacy, /export class BridgeFetchPages extends DurableObject/)
+    const classes = legacy.slice(legacy.indexOf('export class BridgeFetchPages extends DurableObject'))
+    const module = await import('data:text/javascript,' + encodeURIComponent('class DurableObject {}\n' + classes))
+    const retired = new module.BridgeFetchPages()
+    let destroyed = 0
+    const container = { running: true, async destroy() { destroyed++; this.running = false } }
+    retired.ctx = { container }
+    await retired.alarm()
+    await retired.alarm()
+    assert.equal(destroyed, 1)
+    container.running = true
+    assert.equal((await retired.fetch()).status, 410)
+    assert.equal(destroyed, 2)
+    retired.ctx = {}
+    assert.equal((await retired.fetch()).status, 410)
+    assert.equal(front.containers[0].max_instances, 2)
+    assert.equal(front.containers[0].image_build_context, 'fixture')
+    await Deno.stat(path.join(out, front.containers[0].image))
+    assert.match(await Deno.readTextFile(path.join(out, 'src/index.ts')), /BridgeFetchPages extends KeyedBridge/)
+    const { effects, declarations } = await renderEffects('fixture', app, mecha, out)
+    const catalog = declarations.match(/^export const bridges = harden\((.+)\)$/m)?.[1]
+    assert.ok(catalog)
+    assert.equal(JSON.parse(catalog)['fetch-pages'].instanceKey, 'job_id')
+    assert.ok(effects.includes(`export const bridges = harden(${catalog})`))
+    assert.match(entry, /import effects, \{ bridges \} from '.\/effect-declarations.js'/)
+    assert.match(entry, /edgeObject\(\{[\s\S]*?effects, bridges,/)
+    assert.match(legacy, /edgeDispatcher\(\{ effects, bridges, config \}\)/)
+  } finally {
+    await Deno.remove(out, { recursive: true })
   }
 })
 

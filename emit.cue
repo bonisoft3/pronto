@@ -45,6 +45,7 @@ import (
 }
 
 _caddyfileAsset:   _ @embed(file="assets/Caddyfile", type=text)
+_privateBlobDoor: _ @embed(file="assets/Caddyfile-private-blobs", type=text)
 // What events/shape.ts renders (events/render.ts): Vector's decoder, and
 // the bound the door holds a request to.
 _eventsVrl:   _ @embed(file="events/validate.vrl", type=text)
@@ -4514,6 +4515,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	out: prontobuild.#Build & {
 		"cluster":       D.cluster
 		terminalStatics: [for s in D.terminal.surface.statics {file: s.file, target: s.target}]
+		accountsOnly: [if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.guests != _|_ if !D.code.capabilities.auth.guests {true}, false][0]
 		screenSources:   [for _, s in D.code.surface.screens for path in [s.files.html, s.files.css] {path}]
 		project: files: "checks.yaml": D.loop.surface.sayYaml
 		meta: {
@@ -6349,6 +6351,13 @@ _pgrollDir: "services/database/pgroll"
 		  box-sizing: border-box; width: 100%; margin: 0; padding-block: 40px;
 		  border-block: 1px solid var(--shell-rule);
 		}
+		.shell-login .shell-name-form { display: grid; gap: 12px; }
+		.shell-login .shell-name-form svg { width: 20px; height: 20px; flex: none; }
+		.shell-login .shell-name-form .shell-name-back { width: 44px; min-height: 44px; padding: 0; }
+		.shell-login .shell-name-form input { box-sizing: border-box; width: 100%; min-height: 48px; padding: 8px 12px;
+		  color: inherit; background: var(--surface); border: 1px solid var(--shell-rule); border-radius: var(--r-sm, 6px); font: inherit; }
+		.shell-login .shell-name-continue { gap: 10px; background: var(--primary, var(--shell-fg)); color: var(--surface); }
+		.shell-login form[hidden] { display: none; }
 		.shell-login .login-actions { display: grid; gap: 12px; }
 		.shell-login button, .shell-login .login-provider {
 		  box-sizing: border-box; display: flex; align-items: center; justify-content: center;
@@ -6909,6 +6918,7 @@ _pgrollDir: "services/database/pgroll"
 						port:      b.port
 						targets:   b.targets
 						if b.instance_type != _|_ {instance_type: b.instance_type}
+						if b.instances != _|_ {instances: b.instances}
 						build: "\(b.container)-appliance"
 						// An isolate ships as a Worker of its own: the bundle the edge
 						// makes from its entrypoint, the WebAssembly beside it.
@@ -7836,10 +7846,19 @@ _pgrollDir: "services/database/pgroll"
 			// than emitting a proxy that silently 404s every deep link.
 			// An app's seed assets are its own server's, in a cluster: not the blob plane's.
 			if E.code.capabilities.seedAssets != _|_ {_doorAnchored: true & strings.Contains(_caddyfileAsset, "  handle /blobs/* {")}
-			_door: [
+			_assetsDoor: [
 				if E.code.capabilities.seedAssets != _|_ {strings.Replace(_caddyfileAsset, "  handle /blobs/* {", "  handle /seed-assets/* {\n    reverse_proxy {$PRONTO_UPSTREAM_ASSETS:assets:8787}\n  }\n  handle /blobs/* {", 1)},
 				_caddyfileAsset,
 			][0]
+			_accountsOnly: [if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.guests != _|_ if !E.code.capabilities.auth.guests {true}, false][0]
+			_door: string
+			if !_accountsOnly {_door: _assetsDoor}
+			if _accountsOnly {
+				_blobPrefix: strings.SplitN(_assetsDoor, "  handle /blobs/* {", 2)[0]
+				_blobSuffix: strings.SplitN(_assetsDoor, "  handle /health {", 2)[1]
+				_personDoor: strings.Replace(_blobPrefix, "  handle /auth/* {", "  handle /auth/guest {\n    respond 403\n  }\n  handle /auth/* {", 1)
+				_door: strings.Replace(_personDoor, "@withoutAuthCookies not path /auth/*", "@withoutAuthCookies not path /auth/* /blobs/mecha-objects/effects/*.pdf", 1) + _privateBlobDoor + "  handle /health {" + _blobSuffix
+			}
 			_split: strings.SplitN(_door, _anchor, 2)
 			// A realm's document is its own protection domain behind an opaque
 			// origin (or a dedicated subdomain origin), under whatever policy it

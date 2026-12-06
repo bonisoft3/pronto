@@ -124,6 +124,7 @@ async function run(cmd: string, args: string[], cwd?: string, env?: Record<strin
 }
 
 const shell = JSON.parse(await Deno.readTextFile(path.join(app, 'shell/shell.json'))) as {
+  auth?: { guests?: boolean }
   app?: string
   native?: string[]
   ai?: Record<string, unknown>

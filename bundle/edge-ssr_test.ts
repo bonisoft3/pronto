@@ -59,11 +59,14 @@ Deno.test('SSR keeps the private compute service binding on the database Worker 
     await Deno.mkdir(path.join(out, 'public/shell'), { recursive: true })
     await Deno.writeTextFile(path.join(out, 'public/shell/shell.json'), JSON.stringify({ routes: [], tables: [], schema: {} }))
     await Deno.writeTextFile(path.join(out, 'src/compute.json'), JSON.stringify(compute))
+    await Deno.writeTextFile(path.join(out, 'src/effects.js'), 'export default {}')
     await securityHeaders(out)
     for (const mode of ['existing', 'separate'] as const) {
       await Deno.writeTextFile(path.join(out, 'wrangler.jsonc'), JSON.stringify({ assets: { directory: './public' }, services: compute.services }))
       await writeEdgeSsr(out, omnishell, mecha, 'app', 'https://app.example', [], mode)
       const source = await Deno.readTextFile(path.join(out, 'src/database.ts'))
+      assert.match(source, /import effects, \{ bridges \} from '.\/effect-declarations.js'/)
+      assert.match(source, /edgeObject\(\{[\s\S]*?effects, bridges,/)
       assert.match(source, /compute: \{ computations:.*"total".*machine: computeMachines\.compute_batch/)
       const entry = JSON.parse(await Deno.readTextFile(path.join(out, 'wrangler.jsonc')))
       if (mode === 'separate') {

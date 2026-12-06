@@ -20,6 +20,7 @@ export interface ClusterBridge {
   port: number
   targets: string[]
   instance_type?: BridgeInstanceType
+  instances?: { key: string; max: number }
   build: string
   /** An isolate hatch's bridge ([[../docs/isolate-hatches]]): on cloudflare a
    * Worker of its own, not a Container. */

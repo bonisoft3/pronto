@@ -598,6 +598,9 @@ import (
 	_runner: (_views & {#views: list.Concat([_toolchainViews, _imageViews])}) & {
 		dockerfile: {
 			preamble: [
+				if B.accountsOnly {
+					"ENV WEBAUTHN_RP_ID=caddy WEBAUTHN_ORIGIN=https://caddy:8443"
+				},
 				"ARG MONOREPO_COMPOSE_MODE",
 				"ENV MONOREPO_COMPOSE_MODE=$MONOREPO_COMPOSE_MODE",
 				"ARG BAYT_RUNTIME",
@@ -632,6 +635,7 @@ import (
 	// caddy without them would serve no interpreter.
 	terminalStatics: [_, ...{file: string, target: string, ...}]
 	screenSources:   [...string]
+	accountsOnly:    *false | bool
 	_runtimeStatics: [for s in B.terminalStatics if strings.HasPrefix(s.target, "/omnishell/") {s}]
 
 	_presentation: {
@@ -907,7 +911,7 @@ import (
 				// Image-only runtime dependencies keep its toolchain out of the visual checker.
 				deps: [":launch:outs"]
 				taskfile: incremental: false
-				srcs: globs:           list.Concat([["shell/shell.yaml"], B.screenSources])
+				srcs: globs:           list.Concat([["shell/shell.yaml"], [if B.accountsOnly {"tests/visual-session.ts"}], B.screenSources])
 				activate: ""
 				dockerfile: {
 					from: name: core.lock.images.playwright

@@ -85,7 +85,7 @@ export default { fetch() { return new Response(null, { status: 404 }) } }
 import { RpcTarget } from 'cloudflare:workers'
 import { edgeObject, DataDirectoryLoading } from '${fromSrc(path.join(edge, 'object.ts'))}'
 ${separate ? `import { pokeCluster } from '${fromSrc(path.join(edge, 'clock.ts'))}'\n` : ''}import { PublicSnapshotCapacity } from '${fromSrc(path.join(edge, 'public-snapshot.ts'))}'
-${hasMachines ? "import machines from './machines.js'\n" : ''}${hasEffects ? "import effects from './effect-declarations.js'\n" : ''}import config from './config.json'
+${hasMachines ? "import machines from './machines.js'\n" : ''}${hasEffects ? "import effects, { bridges } from './effect-declarations.js'\n" : ''}import config from './config.json'
 import pgliteWasm from '../pglite/pglite.wasm'
 import initdbWasm from '../pglite/initdb.wasm'
 import pgliteData from '../pglite/pglite.data'
@@ -104,9 +104,10 @@ const Base = edgeObject({
   ${recovery ? `recovery: ${JSON.stringify(recovery)},` : ''}
   clock: ${JSON.stringify(clock)},
   assets: { pgliteWasm, initdbWasm, pgliteData, icu },
+  ${cfg.auth?.guests === false ? 'accountsOnly: true,' : ''}
   tables: ${JSON.stringify(cfg.tables)},
   schema: ${JSON.stringify(cfg.schema ?? {})},
-  drains: ${JSON.stringify(drains)},${hasMachines ? '\n  machines,' : ''}${hasEffects ? '\n  effects,' : ''}
+  drains: ${JSON.stringify(drains)},${hasMachines ? '\n  machines,' : ''}${hasEffects ? '\n  effects, bridges,' : ''}
   config,
   ${compute ? 'compute: { computations: ' + JSON.stringify(compute.definitions) + ', machine: computeMachines.compute_batch, physicalSnapshots: true, reader: ' + JSON.stringify(compute.reader.script_name) + ' },' : ''}
   ${separate ? "storageFormat: { version: 1, blockSize: 131072, codec: 'deflate' }," : ''}
@@ -165,7 +166,7 @@ ${separate ? "// The Cron Trigger pokes the object from the Worker that holds it
   catch (error) { if (!(error instanceof Deno.errors.NotFound)) throw error }
   const eventsCode = eventsRelease(events, fromSrc(fileURLToPath(new URL('edge-events.ts', import.meta.url))), fromSrc(path.join(mecha, 'services/lake/event.ts')), 'request')
   await Deno.writeTextFile(path.join(out, 'src/index.ts'), `
-${admin ? `import { adminAnalyticsRoute, adminEventAuthorization } from '${fromSrc(fileURLToPath(new URL('edge-admin-events.ts', import.meta.url)))}'\n` : ''}${eventsCode.imports}import { edgeWorker } from '${fromSrc(path.join(edge, 'worker.ts'))}'
+${admin ? `import { adminAnalyticsRoute, adminEventAuthorization } from '${fromSrc(fileURLToPath(new URL('edge-admin-events.ts', import.meta.url)))}'\n` : ''}${eventsCode.imports}import { ${cfg.auth?.guests === false ? 'accountResources, ' : ''}edgeWorker } from '${fromSrc(path.join(edge, 'worker.ts'))}'
 import { edgeHints } from '${fromSrc(fileURLToPath(new URL('edge-hints.ts', import.meta.url)))}'
 import { faviconFallback, originAssets } from '${fromSrc(fileURLToPath(new URL('edge-templates.ts', import.meta.url)))}'
 ${images ? `import { edgeImage } from '${fromSrc(fileURLToPath(new URL('edge-images.ts', import.meta.url)))}'\n` : ''}import { acceptedLanguages, IMAGE_WIDTHS, routeAt, stripProgressiveReads } from '${fromSrc(path.join(omnishell, 'interpreter/fragment.js'))}'
@@ -186,7 +187,9 @@ ${separate ? '' : '  scheduled: edgeWorker.scheduled,\n'}
       const icon = await faviconFallback(request, env.ASSETS)
       if (icon) return icon
     }
-${images ? '    const image = await edgeImage(request, env, caches.default, ctx, IMAGE_WIDTHS)\n    if (image) return image\n' : ''}    const url = new URL(request.url)
+${cfg.auth?.guests === false ? `    const protectedResource = accountResources(request, env)
+    if (protectedResource) return protectedResource
+` : ''}${images ? '    const image = await edgeImage(request, env, caches.default, ctx, IMAGE_WIDTHS)\n    if (image) return image\n' : ''}    const url = new URL(request.url)
 ${admin ? `    if (url.pathname === '/admin/analytics') {
       const cluster = env.CLUSTER.get(env.CLUSTER.idFromName('cluster'))
       return adminAnalyticsRoute(env.QUERIES, adminEventAuthorization(req => cluster.fetch(req)))(request)
@@ -203,7 +206,7 @@ ${admin ? `    if (url.pathname === '/admin/analytics') {
       if (result.status === 200) result.headers.set('Link', edgeHints(request, hints, routeAt, preferred))
       return result
     }
-    if (found && found.route.ssr === 'ssr') {
+${cfg.auth?.guests === false ? '    if (found) return await entryShell()\n' : ''}    if (found && found.route.ssr === 'ssr') {
       const prefetch = request.headers.get('x-pronto-prefetch') === '1' || request.headers.get('purpose') === 'prefetch' || Boolean(request.headers.get('sec-purpose')?.includes('prefetch'))
       const linkHeader = prefetch ? null : edgeHints(request, hints, routeAt, preferred)
       const cache = globalThis.caches?.default

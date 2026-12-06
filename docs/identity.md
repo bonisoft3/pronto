@@ -51,6 +51,20 @@ One account per browser. Three postures, one control at the nav's end:
   reload, except in an app that requires a sign-in, which reloads into its
   gate.
 
+An app can require a regular account with `capabilities.auth: {required: true,
+guests: false}`. The web terminal then admits a passkey or provider session and
+discards previously issued guest sessions. An optional `auth.entry` names a
+`rpc`, the string result to `admit` and a same-origin `redirect` path. The
+terminal calls the RPC with the account bearer before mounting a screen,
+including when the reader follows a deep link. The app still owns its
+server-side row, file and action permissions.
+
+For a person-only app, the local visual check calls
+`visualSession(base, post)` from `tests/visual-session.ts`. The fixture registers
+a test account in its local cluster and returns the auth service session after
+any app-specific onboarding. Registration uses the supplied POST client so the browser also receives the device session cookies. The isolated compose runner uses its own door as
+the passkey relying party. Production credentials are unnecessary.
+
 ## The ways in today
 
 | Way | Where it runs | Release modes |

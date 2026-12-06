@@ -1,5 +1,5 @@
 import * as path from 'node:path'
-import { sliceTargetDockerfile, targetBuild } from './edge-bridges.ts'
+import { bridgeBinding, sliceTargetDockerfile, targetBuild } from './edge-bridges.ts'
 
 export type EdgeHatchInstanceType = 'lite' | 'basic' | 'standard-1' | 'standard-2' | 'standard-3' | 'standard-4'
 
@@ -9,6 +9,7 @@ export interface WorkerEdgeHatchConfig {
   kind?: 'worker'
   src: string
   route: string
+  bridges?: string[]
   environment?: string[]
   secrets?: string[]
   publicAttributes?: Record<string, string>
@@ -75,14 +76,19 @@ export function validateHatches(hatches: EdgeHatchSpec[]) {
   const reserved = new Set(['CLUSTER', 'ASSETS', 'CF_VERSION_METADATA', 'CLOUDFLARE_ACCOUNT_ID', 'IMPORT_TOKEN', 'JWT_SECRET', 'CLOUDFLARE_TURN_KEY_ID', 'CLOUDFLARE_TURN_KEY_TOKEN', 'RASTER'])
   const containerNames = new Map<string, string>()
   for (const hatch of hatches) {
-    if (!isContainerHatch(hatch)) continue
-    const names = containerHatchNames(hatch.name)
-    reserved.add(names.binding)
-    for (const id of [names.binding, names.className]) {
-      const other = containerNames.get(id)
-      if (other !== undefined) throw new Error(`Container hatches ${other} and ${hatch.name} are both ${id}: rename one`)
-      containerNames.set(id, hatch.name)
+    if (isContainerHatch(hatch)) {
+      const names = containerHatchNames(hatch.name)
+      reserved.add(names.binding)
+      for (const id of [names.binding, names.className]) {
+        const other = containerNames.get(id)
+        if (other !== undefined) throw new Error(`Container hatches ${other} and ${hatch.name} are both ${id}: rename one`)
+        containerNames.set(id, hatch.name)
+      }
+      continue
     }
+    const bridges = hatch.edge.bridges ?? []
+    if (new Set(bridges).size !== bridges.length) throw new Error('Duplicate hatch bridge')
+    for (const name of bridges) reserved.add(bridgeBinding(name))
   }
   const environment = new Set(hatches.flatMap(h => h.edge.environment ?? []))
   const secrets = new Set(hatches.flatMap(h => h.edge.secrets ?? []))

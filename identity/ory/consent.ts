@@ -101,7 +101,9 @@ export type Admin = {
   onSecurityEvent?: (event: SecurityEvent) => Promise<void>;
 };
 
-const CONSENT_PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+// Chromium checks form-action again when Hydra redirects to the registered tenant.
+// URL accepts host characters (including "*") that have policy syntax in CSP.
+const literalHttpsOrigin = /^https:\/\/(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::[0-9]+)?$/i;
 
 const isHttps = (req: Request, url: URL) =>
   url.protocol === "https:" || (req.headers.get("x-forwarded-proto") ?? "").split(",")[0].trim() === "https";
@@ -136,10 +138,12 @@ function equalToken(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function consentPage(title: string, body: string, cookie: string): Response {
+function consentPage(origin: string, title: string, body: string, cookie: string): Response {
   const res = page(title, body);
   const headers = new Headers(res.headers);
-  headers.set("content-security-policy", CONSENT_PAGE_CSP);
+  const destination = literalHttpsOrigin.test(origin) ? ` ${origin}` : "";
+  headers.set("content-security-policy", `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'${destination}; frame-ancestors 'none'; base-uri 'none'`);
+  headers.set("referrer-policy", "strict-origin");
   headers.append("set-cookie", cookie);
   return new Response(res.body, { status: res.status, headers });
 }
@@ -1429,6 +1433,7 @@ export function consent(admin: Admin): (req: Request) => Promise<Response> {
     const csrf = randomToken(16);
     const cookieName = await challengeCookieName(https, challenge);
     return consentPage(
+      origin,
       `Sign in to ${host}`,
       `<style>form{display:flex;gap:.75rem;flex-wrap:wrap;margin:1rem 0}button{font:inherit;min-height:48px;padding:0 20px;border-radius:12px;border:1px solid currentColor;background:transparent;color:inherit;font-weight:700;cursor:pointer}button.go{border:0;background:#1f4f9e;color:#fff}</style><h1>Sign in to <span class="origin">${esc(host)}</span></h1>
 <p>Only <span class="origin">${esc(origin)}</span> learns that it's you, and apps on other hosts can't tell it's you. It isn't told your address.</p>
