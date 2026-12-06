@@ -7850,7 +7850,7 @@ _pgrollDir: "services/database/pgroll"
 			if _accountsOnly {
 				_blobPrefix: strings.SplitN(_assetsDoor, "  handle /blobs/* {", 2)[0]
 				_blobSuffix: strings.SplitN(_assetsDoor, "  handle /health {", 2)[1]
-				_personDoor: strings.Replace(_blobPrefix, "  handle /auth/* {", "  handle /auth/guest {\n    respond 403\n  }\n  handle /auth/* {", 1)
+				_personDoor: strings.Replace(_blobPrefix, "  handle /auth/* {", "  handle /auth/* {\n    @guestRegistration path /auth/guest\n    respond @guestRegistration 403", 1)
 				_door: strings.Replace(_personDoor, "@withoutAuthCookies not path /auth/*", "@withoutAuthCookies not path /auth/* /blobs/mecha-objects/effects/*.pdf", 1) + _privateBlobDoor + "  handle /health {" + _blobSuffix
 			}
 			_split: strings.SplitN(_door, _anchor, 2)
