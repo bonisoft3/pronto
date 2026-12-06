@@ -61,14 +61,15 @@ app: state: mecha: rows: PaymentMachine: states: pending: entry: ${entry}
 app: state: mecha: rows: PaymentMachine: states: pending: entry: {rasie: {notify: "x", payload: "y"}}
 `);
   assertEquals(typoOut.success, false);
-  assertStringIncludes(typoOut.stderr, "states.pending");
+  assertStringIncludes(typoOut.stderr, "rasie: field not allowed");
   for (const entry of ['{raise: {notify: "trace"}}', '[{raise: {notify: "trace"}}]']) {
     for (const args of [["export", "-", "-e", "app"], ["vet", "-c", "-"], ["export", "-", "-e", "out"]]) {
       const res = await cue(args, paymentProgram() + `
 app: state: mecha: rows: PaymentMachine: states: pending: entry: ${entry}
 `);
       assertEquals(res.success, false);
-      assertStringIncludes(res.stderr, "states.pending");
+      // Read through `out`, cue reports where the emitter read the action.
+      if (args[3] !== "out") assertStringIncludes(res.stderr, "states.pending");
     }
   }
   for (const entry of ["42", "null", '[[{reject: "x"}]]']) {
@@ -78,6 +79,121 @@ app: state: mecha: rows: PaymentMachine: states: pending: entry: ${entry}
     assertEquals(res.success, false);
     assertStringIncludes(res.stderr, "states.pending");
   }
+});
+
+// The remaining list tests are the cortex and reducer charts', which are not
+// #MechaState fields; a new one fails here.
+const LIST_TESTS_ALLOWED = [
+  "(event): [for branch in [if (transition & string) != _|_ {[transition]}, if (transition & [...]) != _|_ {transition}, [transition]][0] {",
+  "[if st.on != _|_ for ev, tv in st.on if (tv & [...]) != _|_ if len(tv) != 1 {\"mecha \\(hName).\\(sName).on.\\(ev): an event names one transition; a guarded alternative belongs in the guard\"}],",
+  "}], [if A.state.mecha.reducers != _|_ for hName, h in A.state.mecha.reducers if h.machine.config.on != _|_ for ev, tv in h.machine.config.on if (tv & [...]) != _|_ if len(tv) != 1 {",
+  "(delay): [for t in [if (tv & [...]) != _|_ {tv}, [tv]][0] {(#reducerArrow & {value: t, setup: R._s, from: at}).out}]",
+  "for n, a in _s.actions if (a & [...]) == _|_ {(n): a}",
+  "if (A.value & [...]) != _|_ {[if len(A.value) == 1 {A.value[0]}, {}][0]},",
+  "_effect:  {for a in A._actions if A.setup.actions[a] != _|_ if (A.setup.actions[a] & [...]) != _|_ {(a): A.setup.actions[a]}}",
+];
+
+Deno.test("no field is declared as a struct or a list, and none is read by asking whether it is a list: cue 0.18 hangs on both", async () => {
+  const declared = [/(#\w+)[^|\n]*\|\s*\[\s*(\.\.\.)?\s*\(?\1\b/, /\[\s*\.\.\.\s*(#\w+)\s*\]\s*\|\s*\(?\1\b/];
+  const read = /(?:\b(?:tr|tv|ts|acts|transition|value|a)|\.(?:actions|exit|entry|effect|hatch|raise|onDone|onError|on|after)(?:\[\w+\])?|\["(?:actions|exit|entry|effect|hatch|raise|onDone|onError|on|after)"\])\s*&\s*\[\.\.\.\]/;
+  const machine = ["schema.cue", "emit.cue", "writers.cue", "mecha-reducer.cue"];
+  const found: string[] = [];
+  let files = 0;
+  const scan = async (dir: URL, prefix: string) => {
+    for await (const f of Deno.readDir(dir)) {
+      if (f.isDirectory) {
+        if (!["cue.mod", "node_modules", ".git"].includes(f.name)) await scan(new URL(f.name + "/", dir), prefix + f.name + "/");
+        continue;
+      }
+      if (!f.name.endsWith(".cue")) continue;
+      files++;
+      const lines = (await Deno.readTextFile(new URL(f.name, dir))).split("\n");
+      lines.forEach((line, i) => {
+        const at = `${prefix}${f.name}:${i + 1}: ${line.trim()}`;
+        if (declared.some((re) => re.test(line))) found.push(at);
+        if (prefix === "" && machine.includes(f.name) && read.test(line) && !LIST_TESTS_ALLOWED.includes(line.trim())) found.push(at);
+      });
+    }
+  };
+  await scan(new URL(".", import.meta.url), "");
+  assertEquals(files > 0, true);
+  assertEquals(found, []);
+});
+
+const ACTION = `{raise: {notify: "trace", payload: "p"}}`;
+const outcomes = (pending: string, charging = `invoke: {src: "charge", onDone: "settled", onError: "failed"}`) => `
+        pending: ${pending}
+        charging: ${charging}
+        settled: type: "final"
+        failed: type: "final"`;
+// Where a machine takes actions, as the state that holds them and the machine it makes.
+const placements: Record<string, [string, (x: string) => string]> = {
+  entry: ["pending", (x) => outcomes(`{entry: ${x}, on: pay: "charging"}`)],
+  exit: ["pending", (x) => outcomes(`{exit: ${x}, on: pay: "charging"}`)],
+  on: ["pending", (x) => outcomes(`on: pay: {target: "charging", actions: ${x}}`)],
+  after: ["pending", (x) => outcomes(`{after: "1000": {target: "failed", actions: ${x}}, on: pay: "charging"}`)],
+  outcome: ["charging", (x) => outcomes(`on: pay: "charging"`, `invoke: {src: "charge", onDone: {target: "settled", actions: ${x}}, onError: "failed"}`)],
+  onError: ["charging", (x) => outcomes(`on: pay: "charging"`, `invoke: {src: "charge", onDone: "settled", onError: {target: "failed", actions: ${x}}}`)],
+};
+const machineSql = async (machine: string, extra = "") => (await emitFiles(paymentProgram({ machine }) + extra))["services/database/migrations/010_machines.sql"].text;
+
+Deno.test("a single action and a list of one emit the same machine, wherever a machine takes actions", async () => {
+  for (const [name, [, machine]] of Object.entries(placements)) {
+    const single = await machineSql(machine(ACTION));
+    assertStringIncludes(single, "pg_notify('trace', 'p')");
+    assertEquals(await machineSql(machine(`[${ACTION}]`)), single, name);
+  }
+  const E = `{op: "create", table: "audit_log", values: {event: "e"}}`;
+  const hatches = `\napp: capabilities: hatches: billing: {kind: "sql", files: ["services/database/migrations/020_billing.sql"], note: "the billing function owns the write"}`;
+  const call = `{name: "billing", call: "bill", args: [{raw: "NEW.id"}]}`;
+  const raise = `{notify: "trace", payload: "p"}`;
+  for (const [field, value, marker] of [["effect", E, "audit_log"], ["hatch", call, "PERFORM bill(NEW.id)"], ["raise", raise, "pg_notify('trace', 'p')"]]) {
+    const single = await machineSql(placements.entry[1](`{${field}: ${value}}`), hatches);
+    assertStringIncludes(single, marker);
+    assertEquals(await machineSql(placements.entry[1](`{${field}: [${value}]}`), hatches), single, field);
+  }
+  const arrow = await machineSql(outcomes(`on: pay: "charging"`, `invoke: {src: "charge", onDone: "settled", onError: "failed"}`));
+  for (const [on, done] of [[`{target: "charging"}`, `{target: "settled"}`], [`[{target: "charging"}]`, `[{target: "settled"}]`]]) {
+    assertEquals(await machineSql(outcomes(`on: pay: ${on}`, `invoke: {src: "charge", onDone: ${done}, onError: "failed"}`)), arrow, on);
+  }
+});
+
+Deno.test("an action or a list of them is refused in each place it is taken, on the app and on the emit path", async () => {
+  const hatched = (x: string) => `{hatch: ${x}}`;
+  const bad: Record<string, string[]> = {
+    action: ["{bogus: 1}", "[{bogus: 1}]", `{raise: {notify: "trace"}}`, `[{raise: {notify: "trace"}}]`, "42", "null", `[[${ACTION}]]`],
+    effect: [`{effect: {notify: "payments", payload: "changed"}}`, `{effect: [{op: "create"}]}`],
+    hatch: [hatched(`{nam: "billing"}`), hatched(`[{nam: "billing"}]`)],
+    raise: [`{raise: {notify: "trace"}}`, `{raise: [{stream: 1}]}`],
+  };
+  for (const [name, [state, machine]] of Object.entries(placements)) {
+    for (const x of Object.values(bad).flat()) {
+      for (const expr of ["app", "out"]) {
+        const res = await cue(["export", "-", "-e", expr], paymentProgram({ machine: machine(x) }));
+        assertEquals(res.success, false, `${name} ${expr}: ${x}`);
+        // Read through `out`, cue reports where the emitter read the action.
+        if (expr === "app") assertStringIncludes(res.stderr, `states.${state}`);
+      }
+    }
+  }
+});
+
+Deno.test("an empty list of timers is refused as an empty list of outcomes is", async () => {
+  for (const expr of ["app", "out"]) {
+    const res = await cue(["export", "-", "-e", expr], paymentProgram({ machine: outcomes(`{after: "1000": [], on: pay: "charging"}`) }));
+    assertEquals(res.success, false, expr);
+  }
+});
+
+Deno.test("an abstract state with an open action is a valid definition", async () => {
+  const defs = `
+#Exit: pronto.#MechaState & {exit: {reject: string}}
+#On: pronto.#MechaState & {on: x: {actions: [{reject: string}]}}
+#After: pronto.#MechaState & {after: "100": {target: "a", actions: {hatch: {name: string, call: "f"}}}}
+#Invoke: pronto.#MechaState & {invoke: {src: "a", onDone: {target: "b", actions: {reject: string}}, onError: "c"}}
+`;
+  const res = await cue(["vet", "-c=false", "-"], paymentProgram() + defs);
+  assertEquals(res.success, true, res.stderr);
 });
 
 Deno.test("state actions run on entry and in exit-transition-entry order", async () => {
@@ -97,10 +213,11 @@ app: state: mecha: rows: PaymentMachine: states: {
 });
 
 Deno.test("signals are raises and SQL calls are hatches, never relational effects", async () => {
-  for (const effect of ['{notify: "payments", payload: "changed"}', '{stream: "payments"}', '{call: "bill"}']) {
+  for (const [effect, field] of [['{notify: "payments", payload: "changed"}', "notify"], ['{stream: "payments"}', "stream"], ['{call: "bill"}', "call"]]) {
     const res = await cue(["export", "-", "-e", "app"], paymentProgram() + `\napp: state: mecha: rows: PaymentMachine: states: pending: entry: effect: ${effect}`);
     assertEquals(res.success, false);
-    assertStringIncludes(res.stderr, "effect");
+    assertStringIncludes(res.stderr, "states.pending");
+    assertStringIncludes(res.stderr, `${field}: field not allowed`);
   }
   const files = await emitFiles(paymentProgram().replace('onDone: "settled"', 'onDone: {target: "settled", actions: {raise: [{notify: "payments", payload: "done"}, {notify: "audit", payload: "paid"}]}}'));
   const sql = files["services/database/migrations/010_machines.sql"].text;
@@ -264,7 +381,7 @@ Deno.test("a strict create emits a bare INSERT, and an op outside #RelationalOp 
   assertEquals(refused.success, false);
   // The refusal is the op's: cue names the field and the word, so a fixture
   // that fails elsewhere does not pass as a refused op.
-  assertStringIncludes(refused.stderr, 'effect.op: conflicting values "create" and "insert"');
+  assertStringIncludes(refused.stderr, 'op: conflicting values "create" and "insert"');
 });
 
 Deno.test("mecha machine compiles mutation lifecycle reducer with relational effects", async () => {
