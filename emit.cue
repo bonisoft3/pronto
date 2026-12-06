@@ -1282,8 +1282,7 @@ _sqlType: {
 			END $$;
 			"""
 	}, ""][0]
-	out:               _compiledSql + [if S.machine._timed {"\nCOMMENT ON FUNCTION \"\(_timerFunction)\"() IS '\(_signature)';"}, ""][0]
-	_effectUpgradeSql: strings.Join([if S.machine._timed {_timerCheck}, out], "\n\n")
+	out: _compiledSql + [if S.machine._timed {"\nCOMMENT ON FUNCTION \"\(_timerFunction)\"() IS '\(_signature)';"}, ""][0]
 }
 
 // A jsonb_build_object over a map of input values: "NEW.<col>"/"OLD.<col>"
@@ -4782,11 +4781,6 @@ _pgrollDir: "services/database/pgroll"
 				// Embedded as a struct, as the roles' are above, for the same reason.
 				let telemetryReconcile = {telemetry: #telemetrySql}
 				if D.code.meta.privacy != _|_ if _model._serverOn {telemetryReconcile}
-			}
-			if D.code.state.effects != _|_ if len(D.code.state.effects) > 0 {
-				effectInterpreters: strings.Join([for _, m in D.code.state.mecha.rows if m.states != _|_ if len([for _, st in m.states if st.invoke != _|_ {true}]) > 0 {
-					(#mechaMachineSql & {machine: m, entities: D.code.state.entities, effects: D.code.state.effects, signals: [if D.code.state.signals != _|_ {D.code.state.signals}, {}][0], step: _model._appMigrations._steps.machines})._effectUpgradeSql
-				}], "\n\n")
 			}
 			pipelines: [for n, kind in (#streams & {code: D.code}).out {
 				if kind == "drain" {group: "\(D.code.meta.name)-\(n)", replay: true}

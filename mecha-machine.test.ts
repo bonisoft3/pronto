@@ -926,9 +926,6 @@ Deno.test("a secret field reaches its effect's handler through the airlock's tab
   // The local stack says so, which alone lets the airlock take the development key.
   assertEquals(targets.airlock.compose.environment.AIRLOCK_SEAL_DEV, "local");
   assertEquals(targets.airlock.compose.environment.AIRLOCK_SEAL_KEY.startsWith("${AIRLOCK_SEAL_KEY:-MII"), true);
-  // The airlock brings its secret tables at its start (mecha's seal-tables.ts),
-  // so the cluster's upgrade and its steps are what they were.
-  assertEquals(targets["airlock-upgrade"].dockerfile.epilogue[0].includes("airlock.secret"), false);
 });
 
 Deno.test("a secret field touches nothing that keeps, derives or relates its value", async () => {

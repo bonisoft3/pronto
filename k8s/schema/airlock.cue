@@ -94,9 +94,6 @@ import (
 		// run, a bridge among them, and hold its Services, `default` the API
 		// server's, which a bridge's Service of the same name would take.
 		if list.Contains(["default", "kube-system", "kube-public", "kube-node-lease", "cnpg-system", "dapr-system", "observability", "external-secrets", "envoy-gateway-system"], app.namespace) {"the airlock's bridges would share namespace \(app.namespace) with the cluster's own, which admits its pods: release the app into its own"},
-		// Its Jobs' names, the longest the ledger's upgrade's, within the 63
-		// characters Kubernetes allows one.
-		if len("\(app.name)-airlock-upgrade") > 63 {"the app's name \(app.name) leaves its Job \(app.name)-airlock-upgrade past the 63 characters a Job's name takes: shorten it"},
 	] {r}]
 
 	objects: list.Concat([[for r in refused {error(r)}], [if app.airlock != _|_ for object in list.Concat([[

@@ -403,7 +403,7 @@ export def airlock-services [compose: record, facts: record, deployment: record]
 	if $section.target == "gcp" and not $simulators and ($gateway | is-not-empty) {
 		error make {msg: $"effect ($gateway | str join ', ') reaches the AI gateway in deployment ($deployment.name), and a GKE release runs it only among a dev-tier deployment's stand-ins: give the deployment another sink for it"}
 	}
-	let own = ($runtime_supported | append [database crud electric auth caddy render migrate initdb airlock airlock-mesh airlock-upgrade vector lake] | append (if $simulators { [] } else { [tsbifrost] }))
+	let own = ($runtime_supported | append [database crud electric auth caddy render migrate initdb airlock airlock-mesh vector lake] | append (if $simulators { [] } else { [tsbifrost] }))
 	let bridges = if $simulators {
 		let called = ($reached | where {|e| "url" in $e.s } | each {|e| dialed $e.s.url }
 			| each {|u| {container: $u.host, port: ($u.port | into int), build: $u.host} } | uniq)
@@ -1285,7 +1285,7 @@ export def main [
 	let deployment = (release-deployment $config (if $cluster_env == "gke" { "gcp" } else { "k8s" }))
 	let airlock = (airlock-services $compose (open ($app_source_dir | path join .pronto cluster.json)) $deployment)
 	let has_airlock = ($airlock | is-not-empty)
-	let airlock_svcs = if $has_airlock { ["airlock" "airlock-mesh" "airlock-upgrade"] | append ($airlock.bridges | values | get build | uniq) } else { [] }
+	let airlock_svcs = if $has_airlock { ["airlock" "airlock-mesh"] | append ($airlock.bridges | values | get build | uniq) } else { [] }
 	let events_svcs = if "vector" in $compose.services { ["vector" "lake"] } else { [] }
 	let build_svcs = ($runtime | columns) | append ["database" "crud" "electric" "auth" "caddy"] | append (if $has_migrate { ["migrate"] } else { [] }) | append (if $has_render { ["render"] } else { [] }) | append $airlock_svcs | append $events_svcs
 	print $"Building native Pronto services \(($build_svcs | str join ', ')\) for ($workload_name)..."
@@ -1389,7 +1389,7 @@ export def main [
 		sleep 3sec
 	}
 
-	for job in (["initdb"] | append (if $has_airlock { ["airlock-upgrade"] } else { [] }) | append (if $has_migrate { ["migrate"] } else { [] })) {
+	for job in (["initdb"] | append (if $has_migrate { ["migrate"] } else { [] })) {
 		let job_re = ($job | str escape-regex)
 		run-job ($jobs_yaml | where {|d| $d =~ $"\(?m\)^  name: ($workload_re)-($job_re)\\s*$" } | first) $"($workload_name)-($job)" $target_ns
 	}
@@ -1504,9 +1504,7 @@ export def main [
 	let exposed = if $has_airlock { $airlock.bridges | items {|c, b| {c: $c, e: ($b.exposed? | default false)} } | where e | get c } else { [] }
 	let unexposed = if ($exposed | is-empty) { "" } else { $",app.kubernetes.io/component notin \(($exposed | str join ',')\)" }
 	kubectl-ok delete httproute -n $target_ns -l $"app.kubernetes.io/name=($workload_name),pronto.dev/bridge=true($unexposed)" --ignore-not-found
-	if not $has_airlock {
-		kubectl-ok delete job $"($workload_name)-airlock-upgrade" -n $target_ns --ignore-not-found
-	}
+	kubectl-ok delete job -n $target_ns -l $"app.kubernetes.io/name=($workload_name),app.kubernetes.io/component=airlock-upgrade" --ignore-not-found
 	let rolled = (rollouts $runtime_names $has_render ("vector" in $compose.services))
 	let components = $rolled.meshed
 	for d in ($components | append $rolled.bare | each { $"deployment/($workload_name)-($in)" }) {

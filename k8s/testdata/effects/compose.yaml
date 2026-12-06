@@ -26,11 +26,6 @@ services:
       BRIDGE_ECHO_URL: http://echo:8080
       BRIDGE_FETCH_URL: http://transport:8080
       DAPR_HTTP_PORT: "3500"
-  airlock-upgrade:
-    image: effects-airlock-upgrade:test
-    environment:
-      PGHOST: database
-      PGPASSWORD: dev-password
   ticker:
     image: effects-ticker:test
     environment:

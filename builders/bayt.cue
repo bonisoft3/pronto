@@ -1291,10 +1291,6 @@ import (
 							}
 						}
 						if _effects {
-							"airlock-upgrade": {
-								command: (_command & {args: ["sh", "-c", "exec psql \"$${PRONTO_ADMIN_DB_URL:?appliance-entrypoint.sh sets it}\" -X --set=ON_ERROR_STOP=1 --single-transaction --file=/airlock-upgrade.sql"]}).out
-								depends_on: database: condition: "process_healthy"
-							}
 							for c, a in _containers {
 								(c): {
 									command:         (_command & {args: a.command, literal: true}).out
@@ -1324,8 +1320,8 @@ import (
 								// process-compose appends this list to the base's.
 								environment: ["DATABASE_URL=${PRONTO_ADMIN_DB_URL}", "MESH_URL=http://airlock-mesh:\(mecha.#AppliancePort.meshHttp)", "AIRLOCK_DIR=/airlock", "DENO_DIR=/airlock-deno-dir", "PORT=\(mecha.#AppliancePort.airlock)", "AIRLOCK_RELEASE=docker", "AIRLOCK_SEAL_DEV="]
 								depends_on: {
-									"airlock-upgrade": condition: "process_completed_successfully"
-									"airlock-mesh": condition:    "process_healthy"
+									database: condition: "process_healthy"
+									"airlock-mesh": condition: "process_healthy"
 								}
 								readiness_probe: _ready & {exec: command: "portcheck --port \(mecha.#AppliancePort.airlock)"}
 								availability:    {restart: "on_failure", exit_on_end: true}
@@ -1455,7 +1451,7 @@ import (
 						if B.cluster.meta.served != _|_ {[":served-release:outs"]},
 						if _renders {[":render:outs"]},
 						if B.cluster.capabilities.auth {[":auth:outs"]},
-						if _effects {[":airlock:outs", ":airlock-mesh:outs", ":airlock-upgrade:outs"]},
+						if _effects {[":airlock:outs", ":airlock-mesh:outs"]},
 						if _capture {[":mesh-events:outs", ":conduit:outs"]},
 						if _streams {[":transform:outs"]},
 						if _wakes {[":ticker:outs"]},
@@ -1530,10 +1526,7 @@ import (
 								{from: {ref: ":\(_pgroll.target)"}, srcs: ["/pgroll-history.sql"], dst: "/pgroll-history.sql"},
 								{from: {ref: ":\(_pgroll.target)"}, srcs: ["/usr/local/bin/pgroll"], dst: "/usr/local/bin/pgroll"},
 							]},
-							// The airlock's own Deno and cache, apart from auth's, the
-							// handlers and manifest, the compute core its handler cage
-							// imports, its daprd with the effects' bindings, and the
-							// ledger's upgrade.
+							// The airlock and auth carry separate Deno runtimes and caches.
 							if _effects {[
 								{from: {ref: ":airlock"}, srcs: ["/usr/bin/deno"], dst: "/usr/local/bin/airlock-deno"},
 								{from: {ref: ":airlock"}, srcs: ["/deno-dir"], dst: "/airlock-deno-dir"},
@@ -1542,7 +1535,6 @@ import (
 								{from: {ref: ":airlock"}, srcs: ["/packages"], dst: "/packages"},
 								{from: {ref: ":airlock-mesh"}, srcs: ["/daprd"], dst: "/daprd"},
 								{from: {ref: ":airlock-mesh"}, srcs: ["/dapr"], dst: "/dapr"},
-								{from: {ref: ":airlock-upgrade"}, srcs: ["/airlock-upgrade.sql"], dst: "/airlock-upgrade.sql"},
 							]},
 							// The change feed's binaries and mecha's files, where the processes'
 							// overrides name them, and the app's pipeline files beside its tree.
@@ -1817,9 +1809,6 @@ import (
 								  exit 1
 								fi
 								/usr/local/bin/appliance-external-initdb.sh
-								if [ -f /airlock-upgrade.sql ]; then
-								  psql "$PRONTO_ADMIN_DB_URL" -X --set=ON_ERROR_STOP=1 --single-transaction --file=/airlock-upgrade.sql
-								fi
 								if [ -f /migrate.sh ]; then
 								  DATABASE_URL="$PRONTO_ADMIN_DB_URL" REQUIRED_TABLES="${REQUIRED_TABLES:-\#(_requiredTables)}" bash /migrate.sh \#([if _pgroll != _|_ {_pgroll.dir}, "/pgroll"][0]) 00_initdb
 								fi
@@ -1849,7 +1838,7 @@ import (
 							// base airlock-mesh dependencies so process-compose's map-merge across
 							// -f files leaves only the overlay's docker-targeted bridge containers
 							// (never dev-only simulators such as providers).
-							#"RUN nu -c 'let f = "/.bayt/process-compose.yaml"; let doc = (open $f); let procs = ($doc.processes | items {|k, v| let e = ($v | get -o environment); let next = (if $e == null { $v } else if $k in ["auth" "migrate" "conduit" "compute" "airlock" "rclone-s3"] { $v | upsert environment ($e | where {|x| not ($x | str starts-with "DATABASE_URL=") } | append "DATABASE_URL=${PRONTO_ADMIN_DB_URL}") } else if $k == "electric" { $v | upsert environment ($e | where {|x| not (($x | str starts-with "ADMIN_DATABASE_URL=") or ($x | str starts-with "DATABASE_URL=")) } | append ["ADMIN_DATABASE_URL=${PRONTO_ADMIN_DB_URL}" "DATABASE_URL=${PRONTO_ELECTRIC_DB_URL}"]) } else if $k == "crud" { $v | upsert environment ($e | where {|x| not ($x | str starts-with "PGRST_DB_URI=") } | append "PGRST_DB_URI=${PRONTO_CRUD_DB_URI}") } else if $k in ["timer-check" "airlock-upgrade"] { $v | upsert environment ($e | where {|x| not (($x | str starts-with "PGHOST=") or ($x | str starts-with "PGPORT=") or ($x | str starts-with "PGDATABASE=") or ($x | str starts-with "PGUSER=") or ($x | str starts-with "PGPASSWORD=")) } | append ["PGHOST=${PRONTO_PGHOST}" "PGPORT=${PRONTO_PGPORT}" "PGDATABASE=${POSTGRES_DB}" "PGUSER=${POSTGRES_USER}" "PGPASSWORD=${POSTGRES_PASSWORD}"]) } else { $v }); {key: $k, val: $next} } | reduce -f {} {|it, acc| $acc | insert $it.key $it.val }); $doc | upsert processes $procs | reject -o processes.airlock-mesh.depends_on | to yaml | save -f $f'"#,
+							#"RUN nu -c 'let f = "/.bayt/process-compose.yaml"; let doc = (open $f); let procs = ($doc.processes | items {|k, v| let e = ($v | get -o environment); let next = (if $e == null { $v } else if $k in ["auth" "migrate" "conduit" "compute" "airlock" "rclone-s3"] { $v | upsert environment ($e | where {|x| not ($x | str starts-with "DATABASE_URL=") } | append "DATABASE_URL=${PRONTO_ADMIN_DB_URL}") } else if $k == "electric" { $v | upsert environment ($e | where {|x| not (($x | str starts-with "ADMIN_DATABASE_URL=") or ($x | str starts-with "DATABASE_URL=")) } | append ["ADMIN_DATABASE_URL=${PRONTO_ADMIN_DB_URL}" "DATABASE_URL=${PRONTO_ELECTRIC_DB_URL}"]) } else if $k == "crud" { $v | upsert environment ($e | where {|x| not ($x | str starts-with "PGRST_DB_URI=") } | append "PGRST_DB_URI=${PRONTO_CRUD_DB_URI}") } else if $k == "timer-check" { $v | upsert environment ($e | where {|x| not (($x | str starts-with "PGHOST=") or ($x | str starts-with "PGPORT=") or ($x | str starts-with "PGDATABASE=") or ($x | str starts-with "PGUSER=") or ($x | str starts-with "PGPASSWORD=")) } | append ["PGHOST=${PRONTO_PGHOST}" "PGPORT=${PRONTO_PGPORT}" "PGDATABASE=${POSTGRES_DB}" "PGUSER=${POSTGRES_USER}" "PGPASSWORD=${POSTGRES_PASSWORD}"]) } else { $v }); {key: $k, val: $next} } | reduce -f {} {|it, acc| $acc | insert $it.key $it.val }); $doc | upsert processes $procs | reject -o processes.airlock-mesh.depends_on | to yaml | save -f $f'"#,
 							// A bridge's port is no port an appliance process takes, the ones bayt
 							// assigns the app included, and no other bridge's.
 							if len(_bridges) > 0 {

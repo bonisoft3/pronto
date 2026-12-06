@@ -217,7 +217,8 @@ import (
 			apiVersion: "batch/v1"
 			kind:       "Job"
 			metadata: {
-				name:      "\(release.name)-\(component)"
+				name: "\(release.name)-\(component)"
+				if len(name) > 63 {error("Job name \(name) exceeds 63 characters: shorten the release name")}
 				namespace: release.namespace
 				labels:    appLabels & {"app.kubernetes.io/component": component}
 			}
@@ -298,12 +299,6 @@ import (
 					psql -XqAc "COMMENT ON DATABASE \\"$POSTGRES_DB\\" IS 'pronto initdb'"
 					"""]
 			}).out
-		},
-		// The ledger's upgrade, which compose runs between the database and
-		// migrate: a retained ledger brought up to its current column and job
-		// key, by the app's own image of it.
-		if release.type == "pronto" && release.airlock != _|_ {
-			(schemaJob & {component: "airlock-upgrade", svc: "airlock-upgrade", env: schemaEnv}).out
 		},
 		if release.type == "pronto" && release.migrate != _|_ {
 			(schemaJob & {

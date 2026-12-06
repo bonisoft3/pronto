@@ -909,9 +909,9 @@ What fixes its shape:
   `synchronous_commit`, and `full_page_writes`, overriding the development
   cluster settings. Mount `PGDATA` on persistent storage.
 - **Effects run as the compose stack runs them.** A program that declares
-  effects gets the airlock, its daprd with one binding per effect, and the
-  ledger's upgrade as processes in `/.bayt/process-compose.appliance.yaml`,
-  started after the database and before nothing else depends on them. They are
+  effects gets the airlock and its daprd with one binding per effect in
+  `/.bayt/process-compose.appliance.yaml`. The worker starts once the database
+  and its daprd are ready. The appliance packages
   the compose services' own image contents: the airlock's Deno, cache, handlers,
   manifest and `config.json`; the daprd binary and its bindings-only config.
   The appliance runs as the docker deployment `PRONTO_DEPLOYMENT` names:
@@ -920,8 +920,9 @@ What fixes its shape:
   on another target: its daprd's endpoints
   are rendered from that deployment's section at its start, a bridge it runs
   at its appliance port, so a release reaches the sinks its tier says, never
-  the dev deployment's stand-ins. Graphile's schema and the ledger arrive in the initdb sequence the
-  database image already stages, at their placed steps. Delivery is the
+  the dev deployment's stand-ins. Initdb installs Graphile, the ledger and the job-key
+  function at the program's numbered steps. For a retained database, see
+  [Mecha's schema and upgrade requirements](https://github.com/bonisoft3/mecha/blob/v0.47.0/docs/schema.md). Delivery is the
   airlock's: at-least-once, counted when a run starts, recovered from the ledger
   after a crash (the process restarts on failure).
 - **Forward migrations run as the migrate service runs them.** The appliance
@@ -1000,7 +1001,7 @@ What fixes its shape:
 - **External PostgreSQL (`PGHOST`).** When `PGHOST` is set, the appliance
   skips starting its in-container PostgreSQL server and skips mapping
   `database` to `127.0.0.1` in `/etc/hosts`, pointing every database consumer
-  (`crud`, `electric`, `auth`, `airlock`, `airlock-upgrade`, `timer-check`,
+  (`crud`, `electric`, `auth`, `airlock`, `timer-check`,
   `migrate`, `conduit`, `compute`, and `lake`) at the external instance.
   `PGHOST` accepts either a TCP host (such as `127.0.0.1` behind a Cloud SQL
   Auth Proxy sidecar) or a Unix socket directory (such as
@@ -1550,15 +1551,13 @@ upgrade and the bridges its deployment reaches
   holds, however it is spelled; the airlock, never told it is the local
   stack's (`AIRLOCK_SEAL_DEV`), refuses it too.
 - **A read goes out as an effect does**: its GET through the daprd, to the
-  sink the deployment's section names, inside the same wall; its journal is
-  created by the ledger's upgrade below, on a fresh database and an older one
-  alike.
+  sink the deployment's section names, inside the same wall; the worker
+  creates its read journal at startup.
 - **CRUD rolls after all schema Jobs complete**, even when its image and
   configuration are unchanged. The release waits for the fresh Deployment
   to pass PostgREST's `/ready` probe, which checks its connection and schema
   cache. A failed rollout fails the release.
-- **The ledger's upgrade is a Job** on its compose image, after initdb and
-  before migrate as compose orders them. A database built before the program
+- **Initdb checks the queue and ledger.** A database built before the program
   declared its first effect has no queue or ledger, which only a fresh
   database builds, so initdb refuses it, naming the cluster to delete.
 - **In the order the airlock goes out.** The bridges are applied with the

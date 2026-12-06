@@ -975,10 +975,8 @@ def test_airlock_manifests [] {
 	# A release's airlock, which refuses the development key by its id
 	# however the release spells it, where the byte check above sees bytes.
 	assert equal (do $value AIRLOCK_RELEASE) k8s
-	# The ledger's upgrade runs as a Job on its own image, after initdb.
 	let jobs = ($docs | where kind == Job | get metadata.name)
-	assert equal $jobs [effects-initdb effects-airlock-upgrade]
-	assert equal ($docs | where kind == Job and metadata.name == effects-airlock-upgrade | first | get spec.template.spec.containers.0.image) "localhost:5001/effects-airlock-upgrade:latest"
+	assert equal $jobs [effects-initdb]
 	# A bridge on k8s runs its container's image, a container bridge and an
 	# isolate alike, under the container's name; the docker-only one does not.
 	for b in [{c: echo, build: echo-appliance} {c: transport, build: transport-appliance}] {

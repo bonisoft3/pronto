@@ -61,7 +61,7 @@ const bridged = (bridge: string) =>
   `_cluster: surface: targets: transport: {activate: "", dockerfile: {from: name: "alpine:3.22"}, compose: {}}\n`;
 
 // The appliance's own processes, as process-compose reads the overlay.
-function overlayOf(rd: Target): { processes: Record<string, { command: string; availability?: { restart?: string }; environment?: string[]; shutdown?: {signal: number; timeout_seconds: number}; readiness_probe?: {failure_threshold: number; exec?: {command: string}} }> } {
+function overlayOf(rd: Target): { processes: Record<string, { command: string; availability?: { restart?: string; exit_on_end?: boolean }; environment?: string[]; shutdown?: {signal: number; timeout_seconds: number}; readiness_probe?: {failure_threshold: number; exec?: {command: string}} }> } {
   const heredoc = rd.dockerfile.preamble.find((l) => l.includes("/.bayt/process-compose.appliance.yaml"))!;
   return parse(heredoc.split("\n").slice(1, -1).join("\n")) as never;
 }
@@ -100,16 +100,17 @@ Deno.test("the appliance runs the patched Electric with storage on the database 
 
 // The appliance runs the airlock beside its database: a program with effects
 // once released an image whose invoking rows claimed their ledger and never ran.
-Deno.test("release-docker runs a program's effects: the airlock, its daprd and the ledger's upgrade as processes", async () => {
+Deno.test("release-docker runs a program's effects: the airlock and its daprd as processes", async () => {
   const rd = await releaseDocker(paymentProgram().replace("targets: []", 'targets: ["docker"]'));
-  for (const dep of [":airlock:outs", ":airlock-mesh:outs", ":airlock-upgrade:outs"]) assert(rd.deps.includes(dep), `${dep} missing from ${rd.deps}`);
+  for (const dep of [":airlock:outs", ":airlock-mesh:outs"]) assert(rd.deps.includes(dep), `${dep} missing from ${rd.deps}`);
   const copied = rd.dockerfile.copy.map((c) => `${c.from?.ref ?? ""}${c.srcs.join(",")}>${c.dst}`);
-  for (const c of [":airlock/usr/bin/deno>/usr/local/bin/airlock-deno", ":airlock/airlock>/airlock", ":airlock-mesh/daprd>/daprd", ":airlock-mesh/dapr>/dapr", ":airlock-upgrade/airlock-upgrade.sql>/airlock-upgrade.sql"]) {
+  for (const c of [":airlock/usr/bin/deno>/usr/local/bin/airlock-deno", ":airlock/airlock>/airlock", ":airlock-mesh/daprd>/daprd", ":airlock-mesh/dapr>/dapr"]) {
     assert(copied.includes(c), `${c} not copied: ${copied.join(" ")}`);
   }
   const overlay = rd.dockerfile.preamble.find((l) => l.includes("/.bayt/process-compose.appliance.yaml"));
   assert(overlay, "the airlock's processes are not written into the appliance");
-  for (const s of ["airlock-upgrade:", "airlock-mesh:", "airlock:", "main.ts", "DATABASE_URL=${PRONTO_ADMIN_DB_URL}", "PRONTO_AIRLOCK_ALLOW_NET", "process_completed_successfully"]) assertStringIncludes(overlay, s);
+  assert(!("airlock-upgrade" in overlayOf(rd).processes));
+  for (const s of ["airlock-mesh:", "airlock:", "main.ts", "DATABASE_URL=${PRONTO_ADMIN_DB_URL}", "PRONTO_AIRLOCK_ALLOW_NET"]) assertStringIncludes(overlay, s);
   // The deployment the image was built for, which its environment carries.
   for (const p of ["airlock-mesh", "airlock"]) assertEquals(overlayOf(rd).processes[p].environment?.filter((e) => e.startsWith("PRONTO_DEPLOYMENT=")), [], p);
   assertEquals(rd.dockerfile.cmd.slice(0, 6), ["/usr/local/bin/process-compose", "up", "-f", "/.bayt/process-compose.yaml", "-f", "/.bayt/process-compose.appliance.yaml"]);
@@ -120,7 +121,7 @@ Deno.test("release-docker runs a program's effects: the airlock, its daprd and t
 // Regression: a server out of restarts stayed dead while process-compose kept
 // the rest of the appliance running, so the container looked alive with a
 // component gone (golaberto's compute reached 14 of its 15 restarts).
-Deno.test("a server out of restarts ends the appliance, and a one-off does not", async () => {
+Deno.test("a server out of restarts ends the appliance", async () => {
   const rd = await releaseDocker(paymentProgram().replace("targets: []", 'targets: ["docker"]'));
   const heredoc = rd.dockerfile.preamble.find((l) => l.includes("/.bayt/process-compose.appliance.yaml"))!;
   const overlay = parse(heredoc.slice(heredoc.indexOf("\n") + 1, heredoc.lastIndexOf("APPLIANCE"))) as {
@@ -128,7 +129,6 @@ Deno.test("a server out of restarts ends the appliance, and a one-off does not",
   };
   const ending = Object.entries(overlay.processes).filter(([, p]) => p.availability?.exit_on_end === true).map(([n]) => n);
   for (const server of ["electric", "airlock-mesh", "airlock"]) assert(ending.includes(server), `${server} does not end the appliance: ${ending}`);
-  assert(!ending.includes("airlock-upgrade"), "a one-off ends the appliance");
 });
 
 // process-compose runs envsubst over the file text before YAML parsing:
@@ -153,12 +153,10 @@ Deno.test("the appliance overlay loads whatever the database password and electr
   // The admin URL arrives percent-encoded from appliance-entrypoint.sh.
   const env: Record<string, string> = { POSTGRES_USER: hostile, POSTGRES_PASSWORD: hostile, POSTGRES_DB: hostile, ELECTRIC_SECRET: hostile, PRONTO_ADMIN_DB_URL: `postgres://admin:${encodeURIComponent(hostile)}@db:5432/app` };
   const overlay = parse(expandLikeProcessCompose(text, env)) as { processes: Record<string, { command?: string }> };
-  for (const name of ["airlock-upgrade", "electric"]) {
-    const command = overlay.processes[name]?.command ?? "";
-    assert(!command.includes(hostile), `${name} got a secret pasted in at load: ${command}`);
-    assertStringIncludes(command, "${PRONTO_ADMIN_DB_URL:?");
-  }
-  assertStringIncludes(overlay.processes.electric.command!, "${ELECTRIC_SECRET:-");
+  const command = overlay.processes.electric.command!;
+  assert(!command.includes(hostile));
+  assertStringIncludes(command, "${PRONTO_ADMIN_DB_URL:?");
+  assertStringIncludes(command, "${ELECTRIC_SECRET:-");
 });
 
 // The base file's environment entries get the same pasting, as plain scalars: a password ending in `:` made its
@@ -631,8 +629,6 @@ Deno.test("the appliance's temporary server starts with the server's options", a
 Deno.test("a bridge's command reaches the shell as written, quotes and dollars included", async () => {
   const rd = await releaseDocker(bridged(`{container: "transport", targets: ["docker"], appliance: {srcs: ["/usr/local/bin/fetch"], command: ["sh", "-c", "exec fetch --name 'x' --port $PORT"], port: 8091}}`));
   assertEquals(overlayOf(rd).processes.transport.command, `'sh' '-c' 'exec fetch --name '\\''x'\\'' --port $$PORT'`);
-  // The appliance's own commands keep the expansion they rely on.
-  assertStringIncludes(overlayOf(rd).processes["airlock-upgrade"].command, "$${PRONTO_ADMIN_DB_URL:?");
 });
 
 // The base timer-check read .bayt/bayt.timer-check.json, which the appliance
@@ -641,6 +637,7 @@ Deno.test("a program with timers checks them from the image's script in the appl
   const code = paymentProgram({ machine: `pending: after: "1000": "expired"\n        expired: type: "final"` })
     .replace("targets: []", 'targets: ["docker"]').replace("clocks: []", 'clocks: ["docker"]').replace(/effects: charge: \{[\s\S]*?\n    \}\n/, "");
   const rd = await releaseDocker(code);
+  assert(!overlayOf(rd).processes["timer-check"].availability?.exit_on_end);
   assert(rd.deps.includes(":timer-check:outs"), `the timers' check is no dependency: ${rd.deps}`);
   assert(rd.dockerfile.copy.some((c) => c.from?.ref === ":timer-check" && c.srcs[0] === "/timer-check.sql" && c.dst === "/timer-check.sql"), "the timers' script is not copied");
   assertStringIncludes(overlayOf(rd).processes["timer-check"].command, "'--file=/timer-check.sql'");
@@ -1093,13 +1090,6 @@ Deno.test("epilogue rewrites base process-compose.yaml DB vars without dropping 
         "        condition: process_started",
         "      tsbifrost:",
         "        condition: process_started",
-        "  airlock-upgrade:",
-        "    environment:",
-        "    - PGHOST=127.0.0.1",
-        "    - PGPORT=5432",
-        "    - PGDATABASE=old",
-        "    - PGUSER=postgres",
-        "    - PGPASSWORD=postgres",
         "",
       ].join("\n"),
     );
@@ -1128,15 +1118,13 @@ Deno.test("epilogue rewrites base process-compose.yaml DB vars without dropping 
       "ADMIN_DATABASE_URL=${PRONTO_ADMIN_DB_URL}",
       "DATABASE_URL=${PRONTO_ELECTRIC_DB_URL}",
     ]);
-    for (const p of ["timer-check", "airlock-upgrade"]) {
-      assertEquals(parsed.processes[p].environment, [
-        "PGHOST=${PRONTO_PGHOST}",
-        "PGPORT=${PRONTO_PGPORT}",
-        "PGDATABASE=${POSTGRES_DB}",
-        "PGUSER=${POSTGRES_USER}",
-        "PGPASSWORD=${POSTGRES_PASSWORD}",
-      ]);
-    }
+    assertEquals(parsed.processes["timer-check"].environment, [
+      "PGHOST=${PRONTO_PGHOST}",
+      "PGPORT=${PRONTO_PGPORT}",
+      "PGDATABASE=${POSTGRES_DB}",
+      "PGUSER=${POSTGRES_USER}",
+      "PGPASSWORD=${POSTGRES_PASSWORD}",
+    ]);
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
@@ -1165,7 +1153,7 @@ Deno.test("appliance scripts handle Cloud SQL external initdb, readiness gate, a
 
   const jobInitdb = extractHeredoc(rd.dockerfile.epilogue, "/usr/local/bin/appliance-initdb.sh");
   assertStringIncludes(jobInitdb, "/usr/local/bin/appliance-external-initdb.sh");
-  assertStringIncludes(jobInitdb, "/airlock-upgrade.sql");
+  assert(!jobInitdb.includes("/airlock-upgrade.sql"));
   assertStringIncludes(jobInitdb, "/migrate.sh");
   assertStringIncludes(jobInitdb, "/timer-check.sql");
 });

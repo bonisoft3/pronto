@@ -107,70 +107,14 @@ Deno.test({ name: "an invoking state's interpreter claims, enqueues and admits o
       assertEquals(r.out, "settled");
     });
 
-    await t.step("a retained request ledger upgrades with its interpreters atomically and preserves pending claims", async () => {
-      const exported = await cue(["export", "-", "-e", `_cluster.surface.targets["airlock-upgrade"]`, "--out", "json"], paymentProgram());
-      if (!exported.success) throw new Error(exported.stderr);
-      const target = JSON.parse(exported.stdout);
-      assertEquals(target.dockerfile.cmd.includes("--single-transaction"), true);
-      assertEquals(target.compose.depends_on.database.condition, "service_healthy");
-      const heredoc = target.dockerfile.epilogue[0] as string;
-      const upgrade = heredoc.slice(heredoc.indexOf("\n") + 1, heredoc.lastIndexOf("\n"));
-      const three = "00000000-0000-0000-0000-000000000003";
-      const four = "00000000-0000-0000-0000-000000000004";
-      const old = await psql(`BEGIN;
-        ALTER TABLE airlock.external_effect_ledger RENAME COLUMN input TO request;
-        ${files["services/database/migrations/010_machines.sql"].text.replaceAll('"input"', '"request"')}
-        INSERT INTO payment VALUES ('${three}', 'pending', 19.75, NULL);
-        UPDATE payment SET status = 'charging' WHERE id = '${three}';
-        COMMIT;`);
-      if (!old.ok) throw new Error(old.err);
-      const snapshot = (await psql(`SELECT jsonb_agg((to_jsonb(l) - 'request') || jsonb_build_object('input', request) ORDER BY key) FROM airlock.external_effect_ledger l;`)).out;
-      const failed = await psql(`BEGIN; ${upgrade} SELECT missing_upgrade_column; COMMIT;`);
-      assertEquals(failed.ok, false);
-      assertEquals((await psql(`SELECT request->>'amount' FROM airlock.external_effect_ledger WHERE key = 'charge:${three}';`)).out, "19.75");
-      for (let i = 0; i < 2; i++) {
-        const applied = await psql(`BEGIN; ${upgrade} COMMIT;`);
-        if (!applied.ok) throw new Error(applied.err);
-        assertEquals((await psql(`SELECT jsonb_agg(to_jsonb(l) ORDER BY key) FROM airlock.external_effect_ledger l;`)).out, snapshot);
-      }
-      const resumed = await psql(`
-        UPDATE airlock.external_effect_ledger SET outcome = '{"target":"settled","kind":"done"}' WHERE key = 'charge:${three}';
-        UPDATE payment SET status = 'settled' WHERE id = '${three}';
-        INSERT INTO payment VALUES ('${four}', 'pending', 23.50, NULL);
-        UPDATE payment SET status = 'charging' WHERE id = '${four}';
-        SELECT status FROM payment WHERE id = '${three}';
-        SELECT input->>'amount' FROM airlock.external_effect_ledger WHERE key = 'charge:${four}';`);
-      if (!resumed.ok) throw new Error(resumed.err);
-      assertEquals(resumed.out.split("\n"), ["settled", "23.50"]);
-
-      const migrated = await psql(`DO $migration$
-        BEGIN
-          EXECUTE replace(pg_get_functiondef('public.trg_payment_status_machine()'::regprocedure),
-            'external_effect''', 'migrated_external_effect''');
-        END $migration$;`);
-      if (!migrated.ok) throw new Error(migrated.err);
-      for (let i = 0; i < 2; i++) {
-        const restarted = await psql(`BEGIN; ${upgrade} COMMIT;`);
-        if (!restarted.ok) throw new Error(restarted.err);
-      }
-      const five = "00000000-0000-0000-0000-000000000005";
-      const claimed = await psql(`INSERT INTO payment VALUES ('${five}', 'pending', 31.00, NULL);
-        UPDATE payment SET status = 'charging' WHERE id = '${five}';
-        SELECT identifier FROM graphile_worker.added WHERE job_key = airlock.job_key('charge:${five}');`);
-      if (!claimed.ok) throw new Error(claimed.err);
-      assertEquals(claimed.out, "migrated_external_effect", "startup preserves the app migration's trigger behavior");
-    });
-
-    await t.step("Airlock startup cannot adopt changed timers before their explicit migration", async () => {
+    await t.step("startup refuses changed timers until their explicit migration", async () => {
       const compile = async (delay: string) => {
         const source = paymentProgram()
           .replace('pending: on: pay: "charging"', `pending: {on: pay: "charging", after: "${delay}": "failed"}`)
           .replaceAll("Payment", "TimedPayment").replaceAll("payment", "timed_payment");
-        const result = await cue(["export", "-", "-e", '{sql: out["services/database/migrations/010_machines.sql"].text, check: _cluster.state.timerCheck, upgrade: _cluster.surface.targets["airlock-upgrade"].dockerfile.epilogue[0]}', "--out", "json"], source);
+        const result = await cue(["export", "-", "-e", '{sql: out["services/database/migrations/010_machines.sql"].text, check: _cluster.state.timerCheck}', "--out", "json"], source);
         if (!result.success) throw new Error(result.stderr);
-        const emitted = JSON.parse(result.stdout);
-        emitted.upgrade = emitted.upgrade.slice(emitted.upgrade.indexOf("\n") + 1, emitted.upgrade.lastIndexOf("\n"));
-        return emitted;
+        return JSON.parse(result.stdout);
       };
       const before = await compile("0");
       const after = await compile("1000000");
@@ -182,11 +126,11 @@ Deno.test({ name: "an invoking state's interpreter claims, enqueues and admits o
       await sql(`CREATE TABLE timed_payment (LIKE payment INCLUDING ALL);
         ${before.sql}
         INSERT INTO timed_payment VALUES ('00000000-0000-0000-0000-000000000009', 'pending', 1, NULL);
-        BEGIN; ${before.upgrade} ${before.check} COMMIT;`);
+        BEGIN; ${before.check} COMMIT;`);
       const snapshot = () => sql(`SELECT obj_description('trg_timed_payment_status_timer_arm()'::regprocedure, 'pg_proc');
         SELECT jsonb_agg(to_jsonb(s) ORDER BY name) FROM schedule s WHERE emits_entity = 'machine_timer_tick';`);
       const retained = await snapshot();
-      const refused = await psql(`BEGIN; ${after.upgrade} ${after.check} COMMIT;`);
+      const refused = await psql(`BEGIN; ${after.check} COMMIT;`);
       assertEquals(refused.ok, false, "startup must not stamp an unreconciled timer as current");
       assertStringIncludes(refused.err, "timer interpreter differs");
       assertEquals(await snapshot(), retained, "the refusal preserves both interpreter and deadlines");
@@ -201,7 +145,7 @@ Deno.test({ name: "an invoking state's interpreter claims, enqueues and admits o
         ${after.sql} COMMIT;`);
       const migrated = await snapshot();
       for (let i = 0; i < 2; i++) {
-        await sql(`BEGIN; ${after.upgrade} ${after.check} COMMIT;`);
+        await sql(`BEGIN; ${after.check} COMMIT;`);
         assertEquals(await snapshot(), migrated, "restart preserves the explicitly migrated visit");
       }
     });

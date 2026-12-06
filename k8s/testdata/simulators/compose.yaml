@@ -11,8 +11,6 @@ services:
       META_CAPI_TOKEN: ${META_CAPI_TOKEN:-simulator}
   airlock-mesh:
     image: simulators-airlock-mesh:test
-  airlock-upgrade:
-    image: simulators-airlock-upgrade:test
   ads-simulator:
     image: simulators-ads-simulator:test
     environment:

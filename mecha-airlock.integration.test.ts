@@ -59,9 +59,6 @@ const MIGRATIONS = [
   `${FIXTURE}/migrations/009_airlock_smoke.sql`,
 ];
 
-const interpreterMigration = await Deno.readTextFile(`${FIXTURE}/migrations/009_airlock_smoke.sql`);
-const interpreters = [...interpreterMigration.matchAll(/CREATE FUNCTION[\s\S]*?END \$\$;/g)].map(([sql]) => sql.replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION"));
-assert.equal(interpreters.length, 3);
 // The pinned table's stash, as pronto emits it for a secret field.
 const STASH = "010_airlock_smoke_secret.sql";
 const PIN = "4321";
@@ -91,7 +88,6 @@ _cluster: cluster.#Cluster & {
 			{name: "confirm", bridge: "mail", handler: "effects/confirm.js", secrets: ["CONFIRM_SIGNING_KEY"]},
 			{name: "pinned", origin: "https://sink.mecha.test:8443", handler: "effects/pinned.js", secrets: ["PIX_KEY"], secretFields: true},
 		]
-		effectInterpreters: ${JSON.stringify(interpreters.join("\n\n"))}
 		// The runner itself is its simulator: the test points its SMTP inside the stack.
 		bridges: [{name: "mail", container: "bridge-mail", action: "sendMail", simulator: true}]
 	}
