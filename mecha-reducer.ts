@@ -23,6 +23,39 @@ export function sesLockdownGuard(ses: string): string {
   ].join("\n");
 }
 
+/** Emits the plv8 statements that bind `binding` to a fresh `make()` of `script`, which must evaluate
+ * to a factory. Reused per connection: the compartment, the parsed script and whatever the factory
+ * closes over outside itself (platform code and data). Never reused: what `make()` builds, so an app
+ * module's top-level state is fresh, and charged to fuel, on every call. The cache is on plv8's
+ * per-connection `globalThis`, one entry per `identity`, replaced when its digest (the script, the
+ * fuel and this wrapper's own text) changes, so a redefined function never runs stale rules. The
+ * compartment's global is hardened. An entry is not re-entrant: its fuel is one counter, which is
+ * safe while the compartment has no endowment that can call back into SQL. */
+export function cachedCompartment(o: {identity: string; script: string; fuel: number; message: string; binding: string}): string {
+  const emit = (digest: string) => [
+    `if (!Object.prototype.hasOwnProperty.call(globalThis, '__prontoCompartments')) {`,
+    `  Object.defineProperty(globalThis, '__prontoCompartments', {value: new Map()});`,
+    `}`,
+    `let entry = globalThis.__prontoCompartments.get(${JSON.stringify(o.identity)});`,
+    `if (entry === undefined || entry.digest !== ${JSON.stringify(digest)}) {`,
+    `  entry = (() => {`,
+    `    let spent = 0;`,
+    `    const meter = harden(() => { if (++spent > ${o.fuel}) throw new RangeError(${JSON.stringify(o.message)}); });`,
+    `    const reset = harden(() => { spent = 0; });`,
+    `    const cage = new Compartment();`,
+    `    Object.defineProperty(cage.globalThis, '__fuel', {value: meter, writable: false, configurable: false});`,
+    `    const make = cage.evaluate(${JSON.stringify(o.script)});`,
+    `    harden(cage.globalThis);`,
+    `    return harden({digest: ${JSON.stringify(digest)}, make, reset});`,
+    `  })();`,
+    `  globalThis.__prontoCompartments.set(${JSON.stringify(o.identity)}, entry);`,
+    `}`,
+    `entry.reset();`,
+    `const ${o.binding} = entry.make();`,
+  ].join("\n");
+  return emit(createHash("sha256").update(emit("")).digest("hex").slice(0, 32));
+}
+
 export type Shape =
   | { type: "string"; maxLength: number; values?: string[] }
   | { type: "integer"; min: number; max: number }
@@ -132,16 +165,19 @@ export async function compileMechaReducer(
   if (facts.references.length) throw new Error(`mecha rules reach ${facts.references.join(", ")}`);
   const script = `(() => {
     const spec = harden(${JSON.stringify(spec, (_key, value) => value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : value)});
-    const xstate = (${mechaXStateSource});
-    const rules = harden(${terminal.instrument(`(() => { ${source}\n })()`)});
-    for (const name of ['project', 'invariant', ...(spec.public ? ['publish'] : []), ...(spec.initialize ? [spec.initialize.reduce] : []), ...Object.values(spec.states).flatMap(s => [...Object.values(s.on), ...(s.always ?? [])].flatMap(t => [...(t.reduce ? [t.reduce] : []), ...(t.guard ?? [])]))]) {
-      if (!Object.prototype.hasOwnProperty.call(rules, name) || typeof rules[name] !== 'function') throw new Error('mecha missing function ' + name);
-    }
-    const execute = (${runtime.trim()})(spec, rules, xstate.Statechart);
-    return json => {
-      const answer = execute(JSON.parse(json));
-      __fuel();
-      return JSON.stringify(answer);
+    const Statechart = harden((${mechaXStateSource}).Statechart);
+    const runtime = harden(${runtime.trim()});
+    return () => {
+      const rules = harden(${terminal.instrument(`(() => { ${source}\n })()`)});
+      for (const name of ['project', 'invariant', ...(spec.public ? ['publish'] : []), ...(spec.initialize ? [spec.initialize.reduce] : []), ...Object.values(spec.states).flatMap(s => [...Object.values(s.on), ...(s.always ?? [])].flatMap(t => [...(t.reduce ? [t.reduce] : []), ...(t.guard ?? [])]))]) {
+        if (!Object.prototype.hasOwnProperty.call(rules, name) || typeof rules[name] !== 'function') throw new Error('mecha missing function ' + name);
+      }
+      const execute = runtime(spec, rules, Statechart);
+      return json => {
+        const answer = execute(JSON.parse(json));
+        __fuel();
+        return JSON.stringify(answer);
+      };
     };
   })()`;
   // Schema, protocol marker and SES guard survive function replacement in live databases;
@@ -151,11 +187,7 @@ export async function compileMechaReducer(
   const body = `
 "use strict";
 ${sesLockdownGuard(terminal.ses)}
-let spent = 0;
-const meter = harden(() => { if (++spent > ${spec.fuel}) throw new RangeError('mecha fuel exhausted'); });
-const cage = new Compartment();
-Object.defineProperty(cage.globalThis, '__fuel', {value: meter, writable: false, configurable: false});
-const run = cage.evaluate(${JSON.stringify(script)});
+${cachedCompartment({identity: schema, script, fuel: spec.fuel, message: 'mecha fuel exhausted', binding: 'run'})}
 return JSON.parse(run(JSON.stringify(input)));
 `;
   // An app's strings must never terminate either SQL function body.

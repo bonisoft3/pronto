@@ -60,7 +60,7 @@ Deno.test("mecha XState assigns before automatic guards in SES and QuickJS witho
     };
     let spent = 0;
     globalThis.__fuel = () => { if (++spent > ${spec.fuel}) throw Error('fuel exhausted'); };
-    const execute = (${compiled.source});`);
+    const execute = (${compiled.source})();`);
     assert.deepEqual(JSON.parse(evaluate(`execute(${JSON.stringify(JSON.stringify(input()))})`)), expected);
   } finally { vm.dispose(); }
   // A guard is XState's boolean: false refuses with the reason its contract

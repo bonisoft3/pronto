@@ -36,6 +36,18 @@ export async function run(command: string, args: string[], input?: string) {
   return { ok: result.success, out: new TextDecoder().decode(result.stdout).trim(), err: new TextDecoder().decode(result.stderr).trim() };
 }
 
+/** Runs `code` in one process where `engines` holds each plv8 body as a function and every body shares
+ * the one `globalThis`, as calls on one plv8 connection do. `code` prints a JSON answer. */
+export async function runEngines(bodies: Record<string, string>, code: string) {
+  const result = await run("deno", ["eval", "--no-config", `
+    const bodies = JSON.parse(await new Response(Deno.stdin.readable).text());
+    const engines = Object.fromEntries(Object.entries(bodies).map(([name, body]) => [name, new Function("input", body)]));
+    ${code}
+  `], JSON.stringify(bodies));
+  if (!result.ok) throw new Error(result.err);
+  return JSON.parse(result.out);
+}
+
 /** A two-seat card machine (testdata/mecha): its chart as the compilers read
  * it, its rules, and both compiled. */
 export async function fixture() {

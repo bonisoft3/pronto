@@ -66,7 +66,7 @@ Deno.test("edge steps initialize rules and spend initialization fuel on every in
     viewers: ["a"],
   });
   const meter = fuelMeter(spec.fuel);
-  const run = await evaluateCaged(compiled.source, meter.endowments);
+  const run = (await evaluateCaged(compiled.source, meter.endowments))();
   const expected = JSON.parse(run(JSON.stringify(input())));
   const required = meter.consumed();
   assert(required > 3);
