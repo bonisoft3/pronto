@@ -22,7 +22,7 @@ _drainedFiles: (pronto.#emit & {
 	loop:     _drainedLoop
 	build: (pronto.#DefaultBuild & {code: _drained, loop: _drainedLoop, cluster: _drainedCluster, terminal: _drainedTerminal}).out
 }).files
-_drainFile: "docker/emit-profile-refresh.yaml"
+_drainFile: ".pronto/docker/emit-profile-refresh.yaml"
 
 drainEmitted: _drainedFiles[_drainFile].data.output.switch.cases[5].output.http_client.url & "${CRUD_URL}/rpc/refresh_profiles"
 drainRun: list.Contains([for p in _drainedCluster.state.pipelines {p.file}], _drainFile) & true
@@ -49,5 +49,5 @@ _edgeFiles: (pronto.#emit & {
 	loop: _edgeLoop
 	build: (pronto.#DefaultBuild & {code: _edgeDrain, loop: _edgeLoop, cluster: _edgeCluster, terminal: _edgeTerminal}).out
 }).files
-edgeDrainNotStreamed: list.Contains([for p in _edgeCluster.state.pipelines {p.file}], "docker/emit-edge-refresh.yaml") & false
+edgeDrainNotStreamed: list.Contains([for p in _edgeCluster.state.pipelines {p.file}], ".pronto/docker/emit-edge-refresh.yaml") & false
 edgeDrainListed: _edgeFiles[".pronto/cluster.json"].data.drains & [{name: "edge-refresh", on: ["profile"], call: "refresh_profiles", body: {}}]

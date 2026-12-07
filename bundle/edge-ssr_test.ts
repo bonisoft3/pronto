@@ -136,6 +136,7 @@ Deno.test('installed edge helpers load the supplied runtime without a monorepo s
     await Deno.copyFile(new URL('../migration-sql.ts', import.meta.url), path.join(tmp, 'pronto/migration-sql.ts'))
     await Deno.mkdir(path.join(tmp, 'pronto/events'))
     await Deno.copyFile(new URL('../events/shape.json', import.meta.url), path.join(tmp, 'pronto/events/shape.json'))
+    await Deno.copyFile(new URL('../load-shell.ts', import.meta.url), path.join(tmp, 'pronto/load-shell.ts'))
     await Deno.copyFile(new URL('../../omnishell/server/prepare-worker.ts', import.meta.url), path.join(runtime, 'server/prepare-worker.ts'))
     const jessie = await Deno.readTextFile(new URL('../../omnishell/interpreter/jessie.js', import.meta.url))
     await Deno.writeTextFile(path.join(runtime, 'interpreter/jessie.js'), jessie + '\n// selected runtime witness\n')

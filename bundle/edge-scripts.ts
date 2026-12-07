@@ -37,7 +37,7 @@ const scripts = (mecha: string) => import(String(pathToFileURL(path.join(mecha, 
 
 export async function hasEffects(app: string): Promise<boolean> {
   try {
-    const { effects } = JSON.parse(await Deno.readTextFile(path.join(app, 'services/airlock/effects.json'))) as { effects?: Record<string, unknown> }
+    const { effects } = JSON.parse(await Deno.readTextFile(path.join(app, '.pronto/airlock/effects.json'))) as { effects?: Record<string, unknown> }
     return effects !== undefined && Object.keys(effects).length > 0
   } catch (e) {
     if (e instanceof Deno.errors.NotFound) return false
@@ -94,7 +94,8 @@ export async function releaseScripts(app: string, mecha: string, migrations: str
   const bootstrap = files.find(f => f.name === '009_flags.sql')
   // Only the compiler's bootstrap moves outside the immutable ledger. Every retained
   // directory reconciles that same store before applying its pending migrations.
-  if (!migrations.includes('services/database/migrations/009_flags.sql') || !bootstrap ||
+  const generated = ['.pronto/database/migrations/009_flags.sql', 'services/database/migrations/009_flags.sql']
+  if (!generated.some(file => migrations.includes(file)) || !bootstrap ||
       browserTier(bootstrap.sql) !== migrationSql(`-- tier: any\n${store}\n`)) {
     throw new Error('009_flags.sql differs from the generated flag store: regenerate the app')
   }

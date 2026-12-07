@@ -1,4 +1,4 @@
--- Invariants over .pronto/facts.json. Authored and reviewed; never generated —
+-- Invariants over .pronto/facts/*.jsonl. Authored and reviewed; never generated —
 -- a check that cannot be read is worth less than the tree-walk it replaced.
 --
 -- check-facts.ts creates one view per fact table and runs this file. Every

@@ -105,7 +105,7 @@ Deno.test("a kinetic child passes, and shell.yaml carries its graphs, presenter 
   const vet = await cue(["vet", "-c", "-"], program());
   assertEquals(vet.success, true, vet.stderr);
   const files = await emitFiles(program()) as unknown as Record<string, { data: { kinetic: unknown } }>;
-  assertEquals(files["shell/shell.yaml"].data.kinetic, {
+  assertEquals(files[".pronto/shell/index.json"].data.kinetic, {
     race: {
       engine: "shell/engines/race.json",
       sound: "shell/engines/voice.json",
@@ -152,6 +152,16 @@ Deno.test("cortex states support hierarchical sub-states and intent transitions"
   await refused(hierarchicalProgram("ghost"), "root.arena: the setup implements no actor ghost");
 });
 
+Deno.test("host and image staging place split seeds beside the index until release preparation", async () => {
+  const source = program({ statics: "_terminal.surface.statics" }) + '\napp: state: entities: Run: seed: [{id: "first", seed: 1}]\n';
+  const files = await emitFiles(source);
+  const seed = ".pronto/shell/seed/run.jsonl";
+  const project = files[".pronto/bayt/project.json"].data as { files: { "serving.json": { inputs: { file: string; target: string }[] } } };
+  assertEquals(project.files["serving.json"].inputs.filter(input => input.file === seed).map(input => input.target), [`/srv/${seed}`]);
+  const image = files[".pronto/bayt/targets/served-source.json"].data as { dockerfile: { epilogue: string[] } };
+  assertEquals(image.dockerfile.epilogue.join("\n").includes(`'/app/${seed}' '/served/${seed}'`), true);
+});
+
 // STUN is the release target's, never the app's (distribution's #IceServers):
 // a dev or CI stack gathers host candidates only, so no test reaches a server
 // outside it, and a release that lost its list would still duel on one network
@@ -160,7 +170,7 @@ Deno.test("each release target writes its own ICE servers, and a dev or CI stack
   const files = await emitFiles(program({ targets: '["cloudflare", "docker"]', statics: "_terminal.surface.statics", durability: "server" }));
   // deno-lint-ignore no-explicit-any
   const data = (name: string) => (files[name] as unknown as { data: any }).data;
-  assertEquals(data("shell/shell.json").iceServers, [], "the config every stack reads names none");
+  assertEquals(data(".pronto/shell/index.json").iceServers, [], "the config every stack reads names none");
   const named: string[] = [];
   const walk = (value: unknown, at: string[]) => {
     if (typeof value === "string" && value.includes("--ice-servers")) named.push(at.join("."));
@@ -169,22 +179,25 @@ Deno.test("each release target writes its own ICE servers, and a dev or CI stack
   walk(files, []);
   // The deployment named after its target runs that target's rule.
   assertEquals(named.sort(), [
+    ".pronto/bayt/project.json.data.files.checks.yaml.say.release.rulemap.cloudflare.cmds.0.do",
+    ".pronto/bayt/project.json.data.files.checks.yaml.say.release.rulemap.deployment-cloudflare.cmds.0.do",
     ".say.yaml.data.say.release.rulemap.cloudflare.cmds.0.do",
     ".say.yaml.data.say.release.rulemap.deployment-cloudflare.cmds.0.do",
-    "bayt.json.data.files.checks.yaml.say.release.rulemap.cloudflare.cmds.0.do",
-    "bayt.json.data.files.checks.yaml.say.release.rulemap.deployment-cloudflare.cmds.0.do",
   ], "only release@cloudflare's build and the container targets' tree name ICE servers");
   assertStringIncludes(data(".say.yaml").say.release.rulemap.cloudflare.cmds[0].do, ` --ice-servers '[{"urls":"stun:stun.cloudflare.com:3478"}]'`);
-  const targets = data("bayt.json").targets;
-  assertEquals(preparation(targets["served"]).binding, {frames: []});
-  assertEquals(preparation(targets["served-release"]).binding.iceServers, google);
-  for (const name of ["served", "served-release"]) {
-    assertEquals(targets[name].deps, [":served-source:outs"]);
-    assertEquals(targets[name].dockerfile.copy.map((c: {from: {ref: string}}) => c.from.ref), [":served-source", ":served-source"]);
+  const served = data(".pronto/bayt/targets/served.json");
+  const servedRelease = data(".pronto/bayt/targets/served-release.json");
+  const servedSource = data(".pronto/bayt/targets/served-source.json");
+  const releaseDocker = data(".pronto/bayt/targets/release-docker.json");
+  assertEquals(preparation(served).binding, { frames: [] });
+  assertEquals(preparation(servedRelease).binding.iceServers, google);
+  for (const target of [served, servedRelease]) {
+    assertEquals(target.deps, [":served-source:outs"]);
+    assertEquals(target.dockerfile.copy.map((c: { from: { ref: string } }) => c.from.ref), [":served-source", ":served-source"]);
   }
-  assertEquals(targets["served-source"].dockerfile.epilogue[0].includes("prepare.ts"), false);
-  assertEquals(targets["release-docker"].dockerfile.preamble.some((l: string) => l.includes("does not yet deploy airlock")), false, "a program without effects releases its appliance")
-  const copied = targets["release-docker"].dockerfile.copy.filter((c: { from: { ref?: string } | null }) => c.from?.ref === ":served-release");
+  assertEquals(servedSource.dockerfile.epilogue[0].includes("prepare.ts"), false);
+  assertEquals(releaseDocker.dockerfile.preamble.some((l: string) => l.includes("does not yet deploy airlock")), false, "a program without effects releases its appliance");
+  const copied = releaseDocker.dockerfile.copy.filter((c: { from: { ref?: string } | null }) => c.from?.ref === ":served-release");
   assertEquals(copied.map((c: { srcs: string[]; dst: string }) => [c.srcs, c.dst]), [
     [["/served/omnishell/"], "/omnishell/"],
     [["/served/"], "/srv/"],
@@ -198,9 +211,11 @@ Deno.test("gcp and k8s each emit the container targets' tree, with Google's list
   for (const target of ["gcp", "k8s"]) {
     const files = await emitFiles(program({ targets: `["${target}"]`, statics: "_terminal.surface.statics", durability: "server" }));
     // deno-lint-ignore no-explicit-any
-    const targets = (files["bayt.json"] as unknown as { data: any }).data.targets;
-    assertEquals(preparation(targets["served-release"]).binding.iceServers, google, target);
-    assertEquals(targets["served"].dockerfile.epilogue[0].includes("--ice-servers"), false, `${target}: the dev stack's tree names none`);
+    const servedRelease = files[".pronto/bayt/targets/served-release.json"] as unknown as { data: any } | undefined;
+    // deno-lint-ignore no-explicit-any
+    const served = files[".pronto/bayt/targets/served.json"] as unknown as { data: any } | undefined;
+    assertEquals(preparation(servedRelease?.data).binding.iceServers, google, target);
+    assertEquals(served?.data.dockerfile.epilogue[0].includes("--ice-servers"), false, `${target}: the dev stack's tree names none`);
   }
 });
 
@@ -210,7 +225,7 @@ Deno.test("gcp and k8s each emit the container targets' tree, with Google's list
 Deno.test("a release that ships omnishell's tree first builds its bundle, k8s's among them", async () => {
   const files = await emitFiles(program({ targets: '["cloudflare", "k8s"]', statics: "_terminal.surface.statics", durability: "server" }));
   // deno-lint-ignore no-explicit-any
-  const release = (files["bayt.json"] as unknown as { data: any }).data.files["say.yaml"].say.release.rulemap;
+  const release = (files[".pronto/bayt/project.json"] as unknown as { data: any }).data.files["say.yaml"].say.release.rulemap;
   for (const platform of ["cloudflare", "k8s"]) {
     assertEquals(release[`omnishell-bundle-${platform}`].platform, platform);
     assertEquals(release[`omnishell-bundle-${platform}`].priority, -2);

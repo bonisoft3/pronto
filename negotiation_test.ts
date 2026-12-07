@@ -13,8 +13,8 @@
 // rewritten here could drift from the one that ships and the test would still
 // pass.
 import { strict as assert } from "node:assert";
-import { parse as parseYaml } from "jsr:@std/yaml@1.0.5";
 import { negotiateLocale } from "../omnishell/interpreter/fragment.js";
+import { loadShell } from "../omnishell/load-shell.ts";
 
 type I18n = { default: string; locales: Record<string, { path: string }> };
 type Door = { name: string; i18n: I18n; caddyfile: string };
@@ -29,7 +29,7 @@ for await (const entry of Deno.readDir(APPS)) {
   const app = new URL(`${entry.name}/`, APPS);
   let shell: { i18n?: I18n };
   try {
-    shell = parseYaml(await Deno.readTextFile(new URL("shell/shell.yaml", app))) as { i18n?: I18n };
+    shell = await loadShell(app, { inlineSeed: false }) as { i18n?: I18n };
   } catch {
     continue;
   }
@@ -37,7 +37,7 @@ for await (const entry of Deno.readDir(APPS)) {
   doors.push({
     name: entry.name,
     i18n: shell.i18n,
-    caddyfile: await Deno.readTextFile(new URL("docker/Caddyfile", app)),
+    caddyfile: await Deno.readTextFile(new URL(".pronto/docker/Caddyfile", app)),
   });
 }
 if (doors.length === 0) throw new Error("no app declares i18n, so this file grades nothing");

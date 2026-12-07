@@ -57,14 +57,15 @@ An app is one directory. What you author:
 | `tests/*` | the app's own tests and drivers, each declared as a check |
 | `.mise.toml`, `mise.lock` | the toolchain, scaffold-owned |
 
-`write.ts` emits the rest — the shell (`shell/shell.yaml`, the entry page, the
-stylesheets), migrations, `schema/entities.proto`, `docker/*`, `compose.yaml`,
-`bayt.cue` and `bayt.json`, `.say.yaml`, `.vscode/tasks.json`, and the derived
-`program_*.cue` files that unify into the program — each with a do-not-edit
-header and listed in `.pronto/manifest.json`. Never edit an emitted file; edit
-what it derives from and run the writer. `.pronto/` is the compiler's own record
-and is committed: `manifest.json`, `identity.json` (see [Identity](#identity)),
-`cel.json`, `facts.json`, `seeds.json`.
+`write.ts` emits the rest — the shell (`.pronto/shell/`), entry page,
+stylesheets, migrations (`.pronto/database/migrations/`), `schema/entities.proto`,
+`.pronto/docker/*`, `compose.yaml`, `bayt.cue` and `.pronto/bayt/`, `.say.yaml`,
+`.vscode/tasks.json`, and the derived `program_*.cue` files that unify into the
+program — each with a do-not-edit header and listed in `.pronto/manifest.json`.
+Never edit an emitted file; edit what it derives from and run the writer.
+`.pronto/` is the compiler's own record (`manifest.json`, `cel.json`,
+`facts/*.jsonl`, `seeds.json`); root `identity.json` holds the identity snapshot
+(see [Identity](#identity)).
 
 Generation also bootstraps the app-root `AGENTS.md` when there is none, with
 Pronto's two paragraphs: the file-discovery instruction, and where Pronto's
@@ -295,7 +296,7 @@ can tell is [access](docs/access.md#a-count-the-reader-is-inside-of).
 
 An entity's `seed` states the rows its store holds before anyone writes one: a
 cluster durability renders them into `900_seed.sql`, a `tab` one into
-`shell.yaml`. Keep `program.cue` free of bulky inline `seed:` lists:
+`.pronto/shell/seed/*.jsonl`. Keep `program.cue` free of bulky inline `seed:` lists:
 - When a database exists and the data is user-generated content (UGC) or
   operational state, favor SQL migrations (`services/database/sql/*.sql`) or
   runtime writes over static `seed:` declarations.
@@ -315,7 +316,7 @@ state: seed: src: "seed.json" // {"<Entity>": [row, ...]}
 - `derive.ts` judges them with `cue vet -d 'code.#Seed' . seed.json` — the same
   constraints a stated row meets — and then with the `beyond` checks. A bad row
   fails the writer, its path in cue's report (`Game.5.home_score`).
-- The verdict is recorded in `.pronto/facts.json` (`seed_vetted`) under a key
+- The verdict is recorded in `.pronto/facts/*.jsonl` (`seed_vetted`) under a key
   over the file, the entities, `program_cel.cue` and pronto's `types.cue` and
   `schema.cue`, so a write that changed none of them does not judge again, and
   the file's `artifact` row makes `check-facts` refuse an edit the writer never
@@ -390,7 +391,7 @@ fields — and no model mints it:
 deno run --allow-read --allow-write --allow-run plugins/pronto/identity.ts mint apps/<name>
 ```
 
-stamps every entity and field that has none and grows `.pronto/identity.json`;
+stamps every entity and field that has none and grows `identity.json`;
 `identity.ts check` runs at lint and refuses a program that lost one. With the
 ordinal, generate writes a new field's boundary cases after its `cel`, and
 with the id a new entity's after its `invariant` (`admits: [0], refuses:

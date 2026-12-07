@@ -39,7 +39,7 @@ _scheduledFiles: (pronto.#emit & {
 	loop:     _scheduledLoop
 	build: (pronto.#DefaultBuild & {code: _scheduled, loop: _scheduledLoop, cluster: _scheduledCluster, terminal: _scheduledTerminal}).out
 }).files
-_migrations: "services/database/migrations"
+_migrations: ".pronto/database/migrations"
 
 scheduleTableNotEmitted: (_scheduledFiles["\(_migrations)/800_schedule.sql"] == _|_) & true
 scheduleSeedOnly:        strings.Contains(_scheduledFiles["\(_migrations)/801_schedule_seed.sql"].text, "CREATE TABLE") & false
@@ -57,7 +57,7 @@ _scheduledCDC: strings.Split(_scheduledFiles["\(_migrations)/008_publication.sql
 scheduleServiceInputCaptured: strings.Contains(_scheduledCDC, "tick") & true
 scheduleOutcomeCaptured: strings.Contains(_scheduledCDC, "tick_done") & true
 scheduleCDCSourceTables: json.Marshal(list.SortStrings(strings.Split(
-	_scheduledFiles["docker/conduit-pipeline.yaml"].data.pipelines[0].connectors[0].settings.tables, ","))) & json.Marshal(["app_user", "profile", "tick", "tick_done"])
+	_scheduledFiles[".pronto/docker/conduit-pipeline.yaml"].data.pipelines[0].connectors[0].settings.tables, ","))) & json.Marshal(["app_user", "profile", "tick", "tick_done"])
 
 // Released to pages, a schedule asks the target for no clock: the page runs
 // its own while it is open, over the seed it takes whole, with the table the
@@ -84,8 +84,8 @@ pagedSeedWhole: strings.Contains(_pagedSeed, "-- tier:") & false
 
 // The framework's steps hold 800-899, so an app step there is refused rather
 // than left to collide with whichever one a later declaration places.
-appStepInFrameworkRange: ((pronto.#App & {state: rawMigrations: [{name: "801_mine.sql", src: "x.sql"}]}).state == _|_) & true
-appStepBelowFrameworkRange: ((pronto.#App & {state: rawMigrations: [{name: "799_mine.sql", src: "x.sql"}]}).state.rawMigrations[0].name) & "799_mine.sql"
+appStepInFrameworkRange: ((pronto.#App & {state: rawMigrations: [{name: "801_mine.sql", src: "801_mine.sql"}]}).state == _|_) & true
+appStepBelowFrameworkRange: ((pronto.#App & {state: rawMigrations: [{name: "799_mine.sql", src: "799_mine.sql"}]}).state.rawMigrations[0].name) & "799_mine.sql"
 
 // A step over a single value is refused at vet, as croner 10 and the ticker
 // refuse it at run time, where a schedule that never ticks says nothing.

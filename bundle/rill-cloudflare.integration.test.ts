@@ -61,7 +61,7 @@ async function emitted(): Promise<Emitted> {
       user: r.dockerfile.user
       do: r.entrypoint.do
     }
-    project: {for p, f in out if p =~ "^rill/" {(p): f}}
+    project: {for p, f in out if p =~ "^[.]pronto/rill/" {(p): f}}
   }`, "--out", "json"], program());
   if (!res.success) throw new Error(res.stderr);
   return JSON.parse(res.stdout);

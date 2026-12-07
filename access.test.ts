@@ -27,7 +27,7 @@ Deno.test("update-only access occupies a unique ordered migration slot in the cl
   const prefixes = migrations.map((path) => path.split("/").at(-1)!.slice(0, 3));
   assert.equal(new Set(prefixes).size, prefixes.length);
   assert.deepEqual(prefixes, prefixes.toSorted());
-  assert(migrations.includes("services/database/migrations/799_write_permissions.sql"));
+  assert(migrations.includes(".pronto/database/migrations/799_write_permissions.sql"));
 });
 
 Deno.test("update-only permissions are reconciled by the migrate runner before native readers start", async () => {

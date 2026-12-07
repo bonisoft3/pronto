@@ -1,0 +1,21 @@
+{"entity":"Counter","name":"id","type":"string","cel":"this == 'counter'"}
+{"entity":"Counter","name":"n","type":"int32","cel":"this >= -99 && this <= 99"}
+{"entity":"Todo","name":"id","type":"uuid","cel":null}
+{"entity":"Todo","name":"title","type":"string","cel":"this.size() >= 1 && this.size() <= 80"}
+{"entity":"Todo","name":"done","type":"string","cel":"this in ['no', 'yes']"}
+{"entity":"Todo","name":"created","type":"timestamp","cel":null}
+{"entity":"Light","name":"id","type":"string","cel":"this.matches('^r[0-4]c[0-4]$')"}
+{"entity":"Light","name":"on","type":"string","cel":"this in ['no', 'yes']"}
+{"entity":"Board","name":"id","type":"string","cel":"this == 'board'"}
+{"entity":"Board","name":"moves","type":"int32","cel":"this >= 0"}
+{"entity":"Board","name":"lit","type":"int32","cel":"this >= 0 && this <= 25"}
+{"entity":"Clock","name":"id","type":"string","cel":"this == 'clock'"}
+{"entity":"Clock","name":"n","type":"int32","cel":"this >= 0"}
+{"entity":"Clock","name":"run","type":"string","cel":"this in ['paused', 'running']"}
+{"entity":"Clock","name":"face","type":"int32","cel":"this >= 1 && this <= 6"}
+{"entity":"Tile","name":"id","type":"string","cel":"this.matches('^r[0-3]c[0-3]$')"}
+{"entity":"Tile","name":"state","type":"string","cel":"this in ['hidden', 'flagged', 'open']"}
+{"entity":"Tile","name":"blank","type":"string","cel":"this in ['no', 'yes']"}
+{"entity":"Tile","name":"want","type":"string","cel":"this in ['no', 'yes']"}
+{"entity":"Difficulty","name":"id","type":"string","cel":"this == 'difficulty'"}
+{"entity":"Difficulty","name":"level","type":"string","cel":"this in ['easy', 'medium', 'hard']"}

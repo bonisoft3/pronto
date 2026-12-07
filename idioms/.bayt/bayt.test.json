@@ -27,7 +27,7 @@
     "globs": [
       "**",
       ".bayt/checks.yaml",
-      ".pronto/facts.json"
+      ".pronto/facts/*.jsonl"
     ],
     "exclude": [
       ".pronto/proto-baseline.json",
@@ -131,7 +131,7 @@
         "globs": [
           "**",
           ".bayt/checks.yaml",
-          ".pronto/facts.json",
+          ".pronto/facts/*.jsonl",
           "[m]ise.toml",
           "[.]mise.toml",
           "[m]ise.lock",
@@ -289,7 +289,7 @@
         "globs": [
           "**",
           ".bayt/checks.yaml",
-          ".pronto/facts.json"
+          ".pronto/facts/*.jsonl"
         ],
         "exclude": [
           ".pronto/proto-baseline.json",

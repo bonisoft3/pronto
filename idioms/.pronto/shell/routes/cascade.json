@@ -1,0 +1,22 @@
+{
+  "path": "/cascade",
+  "screen": "cascade",
+  "nav": {
+    "key": "nav_cascade",
+    "label": "Cascade"
+  },
+  "files": {
+    "adapters": [],
+    "handlers": [
+      "shell/handlers/spread.js",
+      "shell/handlers/wanted.js"
+    ],
+    "html": "shell/screens/cascade.html",
+    "css": "shell/screens/cascade.css",
+    "shared": []
+  },
+  "ssr": "spa",
+  "states": [
+    "populated"
+  ]
+}

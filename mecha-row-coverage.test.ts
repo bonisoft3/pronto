@@ -50,7 +50,7 @@ Deno.test("a row chart tour uses generated PostgreSQL triggers and refuses missi
 					import.meta.url,
 				),
 			)}
-      ${files["services/database/migrations/010_machines.sql"].text}
+      ${files[".pronto/database/migrations/010_machines.sql"].text}
       GRANT SELECT,INSERT,UPDATE ON public.machine_timer_tick TO service;
       ${rowClockSql(1000)}
       INSERT INTO payment(id,status,total,failure) VALUES ('00000000-0000-0000-0000-000000000001','pending',10,'');`)

@@ -1,0 +1,61 @@
+{
+  "name": "integrate-action",
+  "project": "idioms",
+  "dir": ".",
+  "srcs": {
+    "globs": [],
+    "defaultGlobs": null,
+    "exclude": [],
+    "defaultExclude": null
+  },
+  "outs": {
+    "globs": [],
+    "exclude": []
+  },
+  "state": {
+    "globs": []
+  },
+  "visibility": "internal",
+  "cmd": {
+    "builtin": {
+      "name": "builtin",
+      "priority": 0,
+      "do": "^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use task-leaf.nu; task-leaf integrate'",
+      "shell": "nu",
+      "stop": false,
+      "srcs": {
+        "globs": [],
+        "defaultGlobs": null,
+        "exclude": [],
+        "defaultExclude": null
+      }
+    }
+  },
+  "deps": [
+    ":build"
+  ],
+  "env": {},
+  "taskfile": {
+    "incremental": false,
+    "run": "always",
+    "preconditions": []
+  },
+  "cmds": [
+    {
+      "name": "builtin",
+      "do": "^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use task-leaf.nu; task-leaf integrate'",
+      "shell": "nu",
+      "stop": false,
+      "srcs": {
+        "globs": [],
+        "defaultGlobs": null,
+        "exclude": [],
+        "defaultExclude": null
+      }
+    }
+  ],
+  "cache": {
+    "full": false,
+    "similar": false
+  }
+}

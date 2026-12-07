@@ -45,7 +45,7 @@ Deno.test("an agent with a memo passes, and shell.yaml carries its ports as tabl
   const vet = await cue(["vet", "-c", "-"], program());
   assert(vet.success, vet.stderr);
   const files = await emitFiles(program()) as unknown as Record<string, { data: { units: unknown } }>;
-  assertEquals(files["shell/shell.yaml"].data.units, {
+  assertEquals(files[".pronto/shell/index.json"].data.units, {
     engine: {
       isolation: "agent",
       ports: { reads: ["payment"], raises: { answer: { type: "object", fields: { fen: STRING, nodes: STRING, uci: STRING } } } },
@@ -58,15 +58,15 @@ Deno.test("an agent with a memo passes, and shell.yaml carries its ports as tabl
 
 Deno.test("the host registers a memo even when no screen reads or writes its table", async () => {
   for (const durability of ["tab", "device", "offline", "live", "server"]) {
-    const files = await emitFiles(program(engine(), answer({ durability }))) as unknown as Record<string, { data: {
+    const files = await emitFiles(program(engine(), answer({ durability }))) as unknown as Record<string, { data: Record<string, unknown> }>;
+    const shell = files[".pronto/shell/index.json"].data as {
       tables: string[];
       local?: Record<string, string>;
-      schema: Record<string, { durability: string; fields: { name: string }[] }>;
       uniques: Record<string, string[][]>;
-    } }>;
-    const shell = files["shell/shell.yaml"].data;
-    assertEquals(shell.schema.answer.durability, durability);
-    assertEquals(shell.schema.answer.fields.map((f) => f.name), ["id", "fen", "nodes", "uci"]);
+    };
+    const answerSchema = files[".pronto/shell/schema/answer.json"].data as { durability: string; fields: { name: string }[] };
+    assertEquals(answerSchema.durability, durability);
+    assertEquals(answerSchema.fields.map((f) => f.name), ["id", "fen", "nodes", "uci"]);
     assertEquals(shell.uniques.answer, [["fen", "nodes"]]);
     const local = durability === "tab" || durability === "device";
     assertEquals(shell.local?.answer, local ? durability : undefined);
@@ -102,7 +102,7 @@ Deno.test("an agent without a memo is a presenter, and shell.yaml carries its sc
   const vet = await cue(["vet", "-c", "-"], program(presenter()));
   assert(vet.success, vet.stderr);
   const files = await emitFiles(program(presenter())) as unknown as Record<string, { data: { units: unknown; presenter: { policy: string } } }>;
-  assertEquals(files["shell/shell.yaml"].data.units, {
+  assertEquals(files[".pronto/shell/index.json"].data.units, {
     painter: {
       isolation: "agent",
       ports: { reads: [], raises: {} },
@@ -113,8 +113,8 @@ Deno.test("an agent without a memo is a presenter, and shell.yaml carries its sc
       src: "shell/units/painter/unit.js",
     },
   });
-  assertStringIncludes(files["shell/shell.yaml"].data.presenter.policy, "connect-src blob:;");
-  assertEquals((files["shell/shell.yaml"].data.presenter as unknown as { scripted: string[] }).scripted, ["script", "worker", "sharedworker", "serviceworker"]);
+  assertStringIncludes(files[".pronto/shell/index.json"].data.presenter.policy, "connect-src blob:;");
+  assertEquals((files[".pronto/shell/index.json"].data.presenter as unknown as { scripted: string[] }).scripted, ["script", "worker", "sharedworker", "serviceworker"]);
 });
 
 // A presenter's worker is unsealed: what it computes depends on its thread's
@@ -165,7 +165,7 @@ Deno.test("a memo unit raising other than one event is refused: a question has o
 
 Deno.test("a memo's answer is shaped by its entity: each column text bounded by its declared size", async () => {
   const files = await emitFiles(program(engine(), answer({ cel: `cel: bounds: {uci: {sizeMax: 5}}` }))) as unknown as Record<string, { data: { units: { engine: { ports: { raises: unknown } } } } }>;
-  assertEquals(files["shell/shell.yaml"].data.units.engine.ports.raises, {
+  assertEquals(files[".pronto/shell/index.json"].data.units.engine.ports.raises, {
     answer: { type: "object", fields: { fen: STRING, nodes: STRING, uci: { type: "string", maxLength: 5 } } },
   });
 });
@@ -180,7 +180,7 @@ Deno.test("a memo declaring its answer's fields is refused: the shape is derived
 Deno.test("a realm unit carries each raise's declared shape to the terminal", async () => {
   const raises = `{pin: {type: "object", fields: {latitude: {type: "string", maxLength: 32}, zoom: {type: "integer", min: 0, max: 22}}}}`;
   const files = await emitFiles(program(engine({ isolation: `"realm"`, memo: "", raises }))) as unknown as Record<string, { data: { units: { engine: { ports: { raises: unknown } } } } }>;
-  assertEquals(files["shell/shell.yaml"].data.units.engine.ports.raises, {
+  assertEquals(files[".pronto/shell/index.json"].data.units.engine.ports.raises, {
     pin: { type: "object", fields: { latitude: { type: "string", maxLength: 32 }, zoom: { type: "integer", min: 0, max: 22 } } },
   });
 });
@@ -188,10 +188,10 @@ Deno.test("a realm unit carries each raise's declared shape to the terminal", as
 Deno.test("a realm's declared grant reaches the terminal, and a grant on any other seat is refused", async () => {
   const realm = engine({ isolation: `"realm"`, memo: "", raises: "{}" }).replace("note:", `grants: ["geolocation", "payment"]\n      note:`);
   const files = await emitFiles(program(realm)) as unknown as Record<string, { data: { units: { engine: { grants: unknown } } } }>;
-  assertEquals(files["shell/shell.yaml"].data.units.engine.grants, ["geolocation", "payment"]);
+  assertEquals(files[".pronto/shell/index.json"].data.units.engine.grants, ["geolocation", "payment"]);
   // Loaded outside the seat's frame, a realm's document would run at this
   // origin under no policy: the door sends it the seat's sandbox.
-  const caddy = (files as unknown as Record<string, { text: string }>)["docker/Caddyfile"].text;
+  const caddy = (files as unknown as Record<string, { text: string }>)[".pronto/docker/Caddyfile"].text;
   assertStringIncludes(caddy, `@realm path /shell/units/engine/unit.js`);
   assertStringIncludes(caddy, `header @realm Content-Security-Policy "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; frame-ancestors 'self'"`);
   await refused(
@@ -203,9 +203,9 @@ Deno.test("a realm's declared grant reaches the terminal, and a grant on any oth
 Deno.test("a realm with a subdomain reaches the terminal, emits subdomain CSP and door blocks, and is refused on any other seat", async () => {
   const subRealm = engine({ isolation: `"realm"`, memo: "", raises: "{}" }).replace("note:", `subdomain: "payments"\n      grants: ["payment"]\n      note:`);
   const files = await emitFiles(program(subRealm)) as unknown as Record<string, { data: { units: { engine: { subdomain: unknown; grants: unknown } } } }>;
-  assertEquals(files["shell/shell.yaml"].data.units.engine.subdomain, "payments");
-  assertEquals(files["shell/shell.yaml"].data.units.engine.grants, ["payment"]);
-  const caddy = (files as unknown as Record<string, { text: string }>)["docker/Caddyfile"].text;
+  assertEquals(files[".pronto/shell/index.json"].data.units.engine.subdomain, "payments");
+  assertEquals(files[".pronto/shell/index.json"].data.units.engine.grants, ["payment"]);
+  const caddy = (files as unknown as Record<string, { text: string }>)[".pronto/docker/Caddyfile"].text;
   assertStringIncludes(caddy, `@realm path /shell/units/engine/unit.js`);
   assertStringIncludes(caddy, `@subdomain_realm_payments {\n    header_regexp Host ^payments\\.\n    path /shell/units/engine/unit.js\n  }`);
   assertStringIncludes(caddy, `header @subdomain_realm_payments Content-Security-Policy "sandbox allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox; frame-ancestors 'self' {$ORIGIN}"`);
@@ -217,12 +217,12 @@ Deno.test("a realm with a subdomain reaches the terminal, emits subdomain CSP an
   const domained = await emitFiles(program(subRealm).replace(`name: "test-effects"`, `name: "test-effects"\n    domain: "app.example"`)) as unknown as Record<string, { text: string }>;
   // The kind release's gateway serves the realm under the app's own host there.
   const frames = "https://payments.localhost:* https://payments.caddy:* https://payments.test-effects.localhost:*";
-  assertStringIncludes(domained["docker/Caddyfile"].text, frames);
+  assertStringIncludes(domained[".pronto/docker/Caddyfile"].text, frames);
   assertStringIncludes(domained[".pronto/development/index.html"].text, frames);
   const entry = domained["shell/index.html"].text;
   assertStringIncludes(entry, "frame-src 'self'");
   assert(!entry.includes("payments."), "the tree's entry names no realm host");
-  assert(!domained["docker/Caddyfile"].text.includes("payments.app.example"), "the door names no deployment's realm host");
+  assert(!domained[".pronto/docker/Caddyfile"].text.includes("payments.app.example"), "the door names no deployment's realm host");
   await refused(
     program(engine().replace("note:", `subdomain: "payments"\n      note:`)),
     "unit engine is seated as agent and names subdomain payments: only a realm's frame has an origin of its own",

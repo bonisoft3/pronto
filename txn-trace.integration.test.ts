@@ -87,7 +87,7 @@ const request = (headers: Record<string, string>, body: string) => `
   COMMIT;`;
 
 Deno.test({ name: "every writing transaction is marked ahead of its rows", sanitizeOps: false, sanitizeResources: false, fn: async (t) => {
-  const exported = await cue(["export", "-", "-e", '{for k, v in out if k =~ "^services/database/migrations/0" if v.text != _|_ {(k): v.text}}', "--out", "json"], program);
+  const exported = await cue(["export", "-", "-e", '{for k, v in out if k =~ "^[.]pronto/database/migrations/0" if v.text != _|_ {(k): v.text}}', "--out", "json"], program);
   if (!exported.success) throw new Error(exported.stderr);
   const steps: Record<string, string> = { ...JSON.parse(exported.stdout), "003_rls.sql": await Deno.readTextFile(RLS) };
   const ordered = Object.keys(steps).sort((a, b) => a.split("/").pop()!.localeCompare(b.split("/").pop()!));

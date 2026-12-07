@@ -44,7 +44,7 @@ async function withPostgres(body: (execute: Execute) => Promise<void>) {
 
 const checked = (program: string) => program.replace("  state: {\n", `  state: {\n    provisioning: "checked"\n`);
 const declaring = (program: string, roles: string) => program.replace("    effects: charge:", `    tokenRoles: ${roles}\n    effects: charge:`);
-const sql = (files: Record<string, { text: string }>, n: string) => files[`services/database/migrations/${n}.sql`].text;
+const sql = (files: Record<string, { text: string }>, n: string) => files[`.pronto/database/migrations/${n}.sql`].text;
 // The bounds are the resilience contract's, not this model's.
 const unbound = (t: string) => t.replace(/ = '[^']*';/g, " = '_';");
 const lines = (t: string) => t.split("\n").filter((l) => l != "");
@@ -74,7 +74,7 @@ async function refused(execute: Execute, user: string, source: string) {
 Deno.test("an empty database is refused, and the statements in the error provision it", async () => {
   const files = await emitFiles(checked(paymentProgram()));
   const check = sql(files, "001_roles");
-  const provision = files["services/database/provision.sql"].text;
+  const provision = files[".pronto/database/provision.sql"].text;
   await withPostgres(async (execute) => {
     await must(execute, "postgres", MIGRATOR);
     const fixes = await refused(execute, "migrator", check);
@@ -116,7 +116,7 @@ Deno.test("a keyword-named role is refused, quoted in its fixes, and provisioned
     assert(fixes.includes(`CREATE ROLE "select" WITH NOLOGIN INHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS NOREPLICATION;`), fixes.join("\n"));
     assert(fixes.includes(`GRANT "select" TO authenticator;`), fixes.join("\n"));
     assert(fixes.some((l) => l.startsWith(`ALTER ROLE "select" SET statement_timeout = `)), fixes.join("\n"));
-    assert.deepEqual(fixes, lines(files["services/database/provision.sql"].text));
+    assert.deepEqual(fixes, lines(files[".pronto/database/provision.sql"].text));
     await must(execute, "postgres", fixes.join("\n"));
     await must(execute, "migrator", check);
   });
@@ -208,7 +208,7 @@ Deno.test("a delegated database owner can provision roles", async () => {
       "postgres",
       "CREATE ROLE provisioner LOGIN CREATEROLE BYPASSRLS REPLICATION; ALTER DATABASE postgres OWNER TO provisioner;",
     );
-    await must(execute, "provisioner", files["services/database/provision.sql"].text);
+    await must(execute, "provisioner", files[".pronto/database/provision.sql"].text);
     await must(execute, "migrator", check);
   });
 });
@@ -224,7 +224,7 @@ Deno.test("a managed Postgres's admin provisions and fixes replication through r
     await must(execute, "postgres", `CREATE ROLE rds_replication; CREATE ROLE rds_superuser;
       CREATE ROLE master LOGIN CREATEROLE BYPASSRLS IN ROLE rds_superuser;
       GRANT rds_replication TO rds_superuser WITH ADMIN OPTION; ALTER DATABASE postgres OWNER TO master;`);
-    await must(execute, "master", files["services/database/provision.sql"].text);
+    await must(execute, "master", files[".pronto/database/provision.sql"].text);
     assert.equal(await must(execute, "postgres", "SELECT rolreplication FROM pg_roles WHERE rolname = 'electric'"), "f");
     await must(execute, "migrator", check);
 
@@ -249,7 +249,7 @@ Deno.test("a runtime role cannot own the application schema", async () => {
   const check = sql(files, "001_roles");
   await withPostgres(async (execute) => {
     await must(execute, "postgres", MIGRATOR);
-    await must(execute, "postgres", files["services/database/provision.sql"].text);
+    await must(execute, "postgres", files[".pronto/database/provision.sql"].text);
     await must(execute, "postgres", "ALTER SCHEMA public OWNER TO anon;");
     const fixes = await refused(execute, "migrator", check);
     assert(fixes.includes("ALTER SCHEMA public OWNER TO pg_database_owner;"));
@@ -288,7 +288,7 @@ Deno.test("the cluster's reconcile checks first, then lists the declared token r
   const res = await cue(["export", "-", "-e", "roles", "--out", "json"], `${program}\nroles: _cluster.state.reconcile.roles\n`);
   assert(res.success, res.stderr);
   const roles: string = JSON.parse(res.stdout);
-  const provision = (await emitFiles(program))["services/database/provision.sql"].text;
+  const provision = (await emitFiles(program))[".pronto/database/provision.sql"].text;
   await withPostgres(async (execute) => {
     await must(execute, "postgres", MIGRATOR);
     assert((await refused(execute, "migrator", roles)).includes("CREATE ROLE \"residual_bot\" WITH NOLOGIN INHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS NOREPLICATION;"));

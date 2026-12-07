@@ -1,0 +1,21 @@
+{
+  "path": "/",
+  "screen": "counter",
+  "nav": {
+    "key": "nav_counter",
+    "label": "Counter"
+  },
+  "files": {
+    "adapters": [],
+    "handlers": [
+      "shell/handlers/count.js"
+    ],
+    "html": "shell/screens/counter.html",
+    "css": "shell/screens/counter.css",
+    "shared": []
+  },
+  "ssr": "spa",
+  "states": [
+    "populated"
+  ]
+}

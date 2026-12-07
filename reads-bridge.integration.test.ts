@@ -72,7 +72,7 @@ const DRIVER = `
 
 Deno.test({ name: "a read is answered by its bridge's simulator through the airlock's daprd, cached, failed where the bridge is not deployed, and replayed from the journal", sanitizeOps: false, sanitizeResources: false, fn: async (t) => {
   const files = await emitFiles(bridgedReadProgram());
-  const manifest = JSON.stringify(files["services/airlock/effects.json"].data);
+  const manifest = JSON.stringify(files[".pronto/airlock/effects.json"].data);
   const config = JSON.stringify(files["config.json"].data);
   // The same program with no simulator: the local stack runs no container for the bridge.
   const unsimulated = JSON.stringify((await emitFiles(bridgedReadProgram({ sink: `sink: {bridge: "rates"}`, bridge: `{container: "vendor", port: 3000}` })))["config.json"].data);
@@ -145,7 +145,7 @@ Deno.test({ name: "a read is answered by its bridge's simulator through the airl
       ${await Deno.readTextFile(new URL("services/ticker/schedule.sql", MECHA))}
       ${await Deno.readTextFile(new URL("airlock.sql", AIRLOCK))}
       ${await Deno.readTextFile(new URL("job_key.sql", AIRLOCK))}
-      ${files["services/database/migrations/010_machines.sql"].text}
+      ${files[".pronto/database/migrations/010_machines.sql"].text}
       INSERT INTO payment VALUES ${[[1, "USD"], [2, "USD"], [3, "BRL"], [4, "EUR"], [5, "EUR"], [6, "USD"]].map(([n, currency]) => `('${id(n as number)}', 'pending', 1.00, '${currency}', 0, NULL)`).join(", ")};
       UPDATE payment SET status = 'pricing';`);
     if (!setup.ok) throw new Error(setup.err);

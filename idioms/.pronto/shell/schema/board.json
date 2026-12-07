@@ -1,0 +1,31 @@
+{
+  "durability": "tab",
+  "fields": [
+    {
+      "enum": [
+        "board"
+      ],
+      "name": "id",
+      "pk": true,
+      "type": "string",
+      "required": true
+    },
+    {
+      "bounds": {
+        "intMin": 0
+      },
+      "name": "moves",
+      "type": "int32",
+      "required": true
+    },
+    {
+      "bounds": {
+        "intMin": 0,
+        "intMax": 25
+      },
+      "name": "lit",
+      "type": "int32",
+      "required": true
+    }
+  ]
+}

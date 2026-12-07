@@ -46,7 +46,7 @@ _eventfulFiles: (pronto.#emit & {
 	build:    _eventfulBuild
 }).files
 _eventfulTargets: _eventfulBuild.project.targets
-_eventfulDoor:    _eventfulFiles["docker/Caddyfile"].text
+_eventfulDoor:    _eventfulFiles[".pronto/docker/Caddyfile"].text
 
 _eventlessTerminal: (pronto.#DefaultTerminal & {code: _eventless}).out
 _eventlessCluster:  (pronto.#DefaultCluster & {code: _eventless, statics: []}).out
@@ -60,7 +60,7 @@ _eventlessFiles: (pronto.#emit & {
 	build:    _eventlessBuild
 }).files
 _eventlessTargets: _eventlessBuild.project.targets
-_eventlessDoor:    _eventlessFiles["docker/Caddyfile"].text
+_eventlessDoor:    _eventlessFiles[".pronto/docker/Caddyfile"].text
 
 // Vector, pinned, holding a config whose source is the decoder pronto renders
 // from events/shape.ts, and whose sink is the writer.

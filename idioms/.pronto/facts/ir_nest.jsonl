@@ -1,0 +1,13 @@
+{"id":"counter-populated","kind":"state","inside":"counter","inside_kind":"screen"}
+{"id":"","kind":"paths","inside":"counter","inside_kind":"screen"}
+{"id":"todo-empty","kind":"state","inside":"todo","inside_kind":"screen"}
+{"id":"todo-populated","kind":"state","inside":"todo","inside_kind":"screen"}
+{"id":"","kind":"paths","inside":"todo","inside_kind":"screen"}
+{"id":"grid-populated","kind":"state","inside":"grid","inside_kind":"screen"}
+{"id":"","kind":"paths","inside":"grid","inside_kind":"screen"}
+{"id":"timer-populated","kind":"state","inside":"timer","inside_kind":"screen"}
+{"id":"","kind":"paths","inside":"timer","inside_kind":"screen"}
+{"id":"difficulty-populated","kind":"state","inside":"difficulty","inside_kind":"screen"}
+{"id":"","kind":"paths","inside":"difficulty","inside_kind":"screen"}
+{"id":"cascade-populated","kind":"state","inside":"cascade","inside_kind":"screen"}
+{"id":"","kind":"paths","inside":"cascade","inside_kind":"screen"}

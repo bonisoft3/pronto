@@ -1,3 +1,4 @@
+import { readFactFiles, sha256Hex } from "./facts.ts";
 import {
   assert,
   assertEquals,
@@ -7,6 +8,7 @@ import {
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { AGENT_INSTRUCTIONS, AGENT_REFERENCE, writeAgentInstructions } from "./agent-instructions.ts";
+import { identitiesOf, mint } from "./identity.ts";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const writer = join(repo, "plugins/pronto/write.ts");
@@ -50,7 +52,7 @@ Deno.test("a settled build preserves outputs and still follows new template read
         ...written,
         "program_derived.cue",
         "program_cel.cue",
-        ".pronto/facts.json",
+        ".pronto/facts/artifact.jsonl",
       ]
     ) {
       result[path] = await Deno.readTextFile(join(app, path));
@@ -135,13 +137,13 @@ Deno.test("a settled build preserves outputs and still follows new template read
     await build();
     const withFlags = JSON.parse(await Deno.readTextFile(join(app, "config.json")));
     assertEquals(withFlags.deployments.dev.flags, { banner: "off" });
-    const recipe = JSON.parse(await Deno.readTextFile(join(app, "bayt.json"))).targets.migrate.dockerfile;
+    const recipe = JSON.parse(await Deno.readTextFile(join(app, ".pronto/bayt/targets/migrate.json"))).dockerfile;
     const [schema] = recipe.copy.find((file: { dst: string }) => file.dst === "/pgroll/flags.schema").srcs;
     // The runner owns the transaction that installs the schema and keeps its ON COMMIT DROP seed inputs alive.
     const raw = await Deno.readTextFile(join(app, schema));
     assertStringIncludes(raw, "FUNCTION pronto_flags.seed(");
     assert(!/^(?:COMMIT|BEGIN);$/m.test(raw));
-    assertStringIncludes(await Deno.readTextFile(join(app, "services/database/migrations/009_flags.sql")), "\nCOMMIT;\n");
+    assertStringIncludes(await Deno.readTextFile(join(app, ".pronto/database/migrations/009_flags.sql")), "\nCOMMIT;\n");
     await Deno.writeTextFile(boundScreen, originalScreen);
     await Deno.remove(flagsPath);
     await build();
@@ -161,12 +163,12 @@ Deno.test("a settled build preserves outputs and still follows new template read
 
     const irPath = join(app, "ir.html");
     const ir = await Deno.readTextFile(irPath);
-    const withoutCards = ir.replace(/<!-- pronto:card -->[\s\S]*?<!-- \/pronto:card -->/g, "<!-- pronto:card --><!-- /pronto:card -->");
-    assert(withoutCards !== ir);
-    await Deno.writeTextFile(irPath, withoutCards);
+    const cardsPath = join(app, ".pronto/ir/cards.json");
+    const cards = await Deno.readTextFile(cardsPath);
+    await Deno.writeTextFile(cardsPath, "{}\n");
     const redrawn = await build();
     assertStringIncludes(redrawn, "(1 derivation)");
-    assertStringIncludes(redrawn, '"phase":"ir-facts"');
+    assertEquals(await Deno.readTextFile(cardsPath), cards);
     assertEquals(await Deno.readTextFile(irPath), ir);
     assertEquals(await outputs(), before);
 
@@ -251,7 +253,7 @@ Deno.test("cold-start preflight reports all missing authored files and owed ids 
   const decoder = new TextDecoder();
   try {
     await copyJsfb(app);
-    await Deno.remove(join(app, ".pronto/facts.json"));
+    await Deno.remove(join(app, ".pronto/facts"), { recursive: true });
     const programPath = join(app, "program.cue");
     await Deno.writeTextFile(
       programPath,
@@ -293,7 +295,7 @@ Deno.test("cold-start preflight reports all missing authored files and owed ids 
     assertStringIncludes(text, "shell/handlers/bench.js: missing assembly source");
     assertStringIncludes(text, "accept-run");
     await assertRejectsNotFound(join(app, "DESIGN.md"));
-    await assertRejectsNotFound(join(app, ".pronto/facts.json"));
+    await assertRejectsNotFound(join(app, ".pronto/facts"));
   } finally {
     await Deno.remove(app, { recursive: true });
   }
@@ -346,10 +348,10 @@ Deno.test("facts name the program and ir as minting left them", async () => {
     await Deno.writeTextFile(programPath, program.replace(minted, minted.replace("ordinal: 3, ", "")));
     await build();
     assertEquals(await Deno.readTextFile(programPath), program);
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await Deno.readFile(join(app, ".pronto/facts.json"))));
-    assertEquals((await Deno.readTextFile(join(app, ".pronto/flags-release"))).trim(), digest.toHex());
-    const facts = JSON.parse(await Deno.readTextFile(join(app, ".pronto/facts.json")));
-    for (const row of facts.artifact as { path: string; sha256: string }[]) {
+    const facts = await readFactFiles(app);
+    const digest = await sha256Hex(new TextEncoder().encode(JSON.stringify(facts)));
+    assertEquals((await Deno.readTextFile(join(app, ".pronto/flags-release"))).trim(), digest);
+    for (const row of facts.artifact) {
       if (row.path !== "program.cue" && row.path !== "ir.html") continue;
       const bytes = await Deno.readFile(join(app, row.path));
       const actual = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
@@ -383,7 +385,7 @@ async function copyApp(source: string, target: string): Promise<void> {
   await Deno.mkdir(target, { recursive: true });
   // Bayt indexes sibling projects; fixtures must not register the copied app's graph.
   for await (const entry of Deno.readDir(source)) {
-    if ([".bayt", ".task", "node_modules", "dist", "bayt.cue", "bayt.json"].includes(entry.name)) {
+    if ([".bayt", ".task", "node_modules", "dist", "bayt.cue"].includes(entry.name)) {
       continue;
     }
     const from = join(source, entry.name), to = join(target, entry.name);
@@ -845,5 +847,25 @@ Deno.test("AGENTS.md is bootstrapped once and never touched again", async () => 
     }
   } finally {
     await Deno.remove(app, {recursive: true});
+  }
+});
+
+Deno.test("mint refuses when legacy .pronto/identity.json exists without identity.json", async () => {
+  const dir = await Deno.makeTempDir();
+  const row = {
+    name: "Row",
+    table: "row",
+    id: "0xc75ee275aaa2d971",
+    fields: [
+      { name: "id", type: "text", ordinal: 1 },
+      { name: "label", type: "text", ordinal: 2 },
+    ],
+  };
+  try {
+    await Deno.mkdir(`${dir}/.pronto`, { recursive: true });
+    await Deno.writeTextFile(`${dir}/.pronto/identity.json`, JSON.stringify(identitiesOf([row]), null, 2));
+    await assertRejects(() => mint(dir, [row]), Error, ".pronto/identity.json exists without identity.json");
+  } finally {
+    await Deno.remove(dir, { recursive: true });
   }
 });

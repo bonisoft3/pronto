@@ -1,0 +1,1132 @@
+{
+  "files": {
+    "checks.yaml": {
+      "say": {
+        "integrate": {
+          "rulemap": {
+            "builtin": {
+              "stop": false
+            },
+            "visual": {
+              "cmds": [
+                {
+                  "do": "use integrate.nu; integrate --bake --no-up --with-buildx --target ci-visual"
+                }
+              ]
+            }
+          }
+        },
+        "launch": {
+          "rulemap": {
+            "builtin": {
+              "cmds": [
+                {
+                  "do": "if not ('.certs/localhost.pem' | path exists) { mkdir .certs; mise exec -- mkcert -cert-file .certs/localhost.pem -key-file .certs/localhost-key.pem localhost 127.0.0.1 ::1 }"
+                },
+                {
+                  "do": "use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read --allow-write=. --allow-run --allow-env ($pronto | path join launch-watch.ts)",
+                  "use": "./tools.nu"
+                }
+              ]
+            }
+          }
+        },
+        "lint": {
+          "rulemap": {
+            "cue": {
+              "cmds": [
+                {
+                  "do": "mise exec -- cue vet -c ./..."
+                }
+              ]
+            },
+            "facts": {
+              "priority": 1,
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read --allow-run --allow-env ($pronto | path join check-facts.ts) ."
+                }
+              ]
+            },
+            "identity": {
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read --allow-run --allow-env ($pronto | path join identity.ts) check ."
+                }
+              ]
+            },
+            "outcomes": {
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read ($pronto | path join check-verification.ts) . --omnishell (run-mise where github:bonisoft3/omnishell | str trim)"
+                }
+              ]
+            },
+            "caddy": {
+              "cmds": [
+                {
+                  "do": "with-env {ELECTRIC_SECRET: lint, ORIGIN: lint} { mise exec -- caddy adapt --config .pronto/docker/Caddyfile --adapter caddyfile out> (if $nu.os-info.name == \"windows\" { \"NUL\" } else { \"/dev/null\" }) }"
+                }
+              ]
+            },
+            "handlers": {
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; run-mise exec -- omnishell check handlers ."
+                }
+              ]
+            },
+            "markup": {
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; run-mise exec -- omnishell check markup ."
+                }
+              ]
+            },
+            "derive": {
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read=. ($pronto | path join derive.ts) --self-test"
+                }
+              ]
+            },
+            "types": {
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); let files = do { cd $pronto; [ ...(glob --no-dir --exclude [*_test.ts *.test.ts mecha-fixtures.ts effects-fixtures.ts refresh-portable-types.ts mecha-xstate-entry.ts mecha-xstate-bundle.ts cortex-conformance.ts access-test-fixture.ts mecha-snapshot-fixture.ts bundle/mecha-edge-fixture.ts] '*.ts') ...(glob --no-dir 'scales/*.ts') ...(glob --no-dir --exclude [*_test.ts *.test.ts] 'verify/*.ts') ] }; run-mise exec -- deno check --config ($pronto | path join deno.json) ...$files"
+                }
+              ]
+            },
+            "proto": {
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read --allow-run --allow-env ($pronto | path join check-proto.ts) ."
+                }
+              ]
+            }
+          }
+        },
+        "release": {
+          "rulemap": {
+            "pages": {
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); run-mise exec -- deno run -A --config ($pronto | path join bundle deno.json) ($pronto | path join bundle bundle.ts) . --omnishell (run-mise where github:bonisoft3/omnishell | str trim) --mecha (run-mise where github:bonisoft3/mecha | str trim) --out dist/browser ...(if ('SAY_RELEASE_ARGS_DEPLOYMENT' in $env) { ['--deployment' $env.SAY_RELEASE_ARGS_DEPLOYMENT] } else { [] }) --base ($env.SAY_RELEASE_ARGS_BASE? | default \"\")"
+                },
+                {
+                  "do": "if ($env.SAY_RELEASE_ARGS_SNAPSHOT? | default \"\") in [\"\" \"false\" \"0\"] { release --skip=validate --clean } else { release --snapshot --skip=validate --clean }",
+                  "use": "./release.nu"
+                },
+                {
+                  "do": "if ($env.SAY_RELEASE_ARGS_SNAPSHOT? | default \"\") in [\"\" \"false\" \"0\"] { use semver.nu [tag-on-head]; let tag = (tag-on-head); if ($tag | is-empty) { error make {msg: \"no release tag on HEAD to push\"} }; git push origin $tag }"
+                }
+              ],
+              "platform": "pages"
+            },
+            "deployment-pages": {
+              "platform": "pages",
+              "cmds": [
+                {
+                  "do": "load-env {\"PRONTO_DEPLOYMENT\":\"pages\",\"SAY_RELEASE_ARGS_NAME\":\"idioms\"}; use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); run-mise exec -- deno run -A --config ($pronto | path join bundle deno.json) ($pronto | path join bundle bundle.ts) . --omnishell (run-mise where github:bonisoft3/omnishell | str trim) --mecha (run-mise where github:bonisoft3/mecha | str trim) --out dist/browser ...(if ('SAY_RELEASE_ARGS_DEPLOYMENT' in $env) { ['--deployment' $env.SAY_RELEASE_ARGS_DEPLOYMENT] } else { [] }) --base ($env.SAY_RELEASE_ARGS_BASE? | default \"\")"
+                },
+                {
+                  "do": "load-env {\"PRONTO_DEPLOYMENT\":\"pages\",\"SAY_RELEASE_ARGS_NAME\":\"idioms\"}; if ($env.SAY_RELEASE_ARGS_SNAPSHOT? | default \"\") in [\"\" \"false\" \"0\"] { release --skip=validate --clean } else { release --snapshot --skip=validate --clean }",
+                  "use": "./release.nu"
+                },
+                {
+                  "do": "load-env {\"PRONTO_DEPLOYMENT\":\"pages\",\"SAY_RELEASE_ARGS_NAME\":\"idioms\"}; if ($env.SAY_RELEASE_ARGS_SNAPSHOT? | default \"\") in [\"\" \"false\" \"0\"] { use semver.nu [tag-on-head]; let tag = (tag-on-head); if ($tag | is-empty) { error make {msg: \"no release tag on HEAD to push\"} }; git push origin $tag }"
+                }
+              ],
+              "priority": -1,
+              "stop": true
+            }
+          }
+        },
+        "self": {
+          "version": "v0.51.0"
+        },
+        "doctor": {
+          "do": "use tools.nu [run-mise]; run-mise exec -- cue version; run-mise exec -- deno --version; run-mise where github:bonisoft3/pronto"
+        },
+        "build": {
+          "do": "null"
+        },
+        "generate": {
+          "rulemap": {
+            "omnishell": {
+              "priority": 0,
+              "cmds": [
+                {
+                  "do": "if ('program.cue' | path exists) { use tools.nu [run-mise]; run-mise exec -- omnishell mode . | save --force program_terminal.cue }"
+                }
+              ]
+            },
+            "auto-cue": {
+              "cmds": [
+                {
+                  "use": "./tools.nu",
+                  "do": "if ('pronto/generate_tool.cue' | path exists) { tools run-cue cmd generate ./pronto }"
+                }
+              ]
+            },
+            "pronto": {
+              "priority": 1,
+              "cmds": [
+                {
+                  "do": "if ('program.cue' | path exists) { use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read --allow-write=. --allow-run --allow-env ($pronto | path join write.ts) . }"
+                }
+              ]
+            },
+            "auto-bayt": {
+              "priority": 2,
+              "cmds": [
+                {
+                  "do": "auto-bayt",
+                  "use": "./auto-bayt.nu"
+                }
+              ]
+            }
+          }
+        },
+        "setup": {
+          "rulemap": {
+            "builtin": {
+              "cmds": [
+                {
+                  "do": "setup",
+                  "use": "./setup.nu"
+                },
+                {
+                  "do": "mkdir .certs"
+                },
+                {
+                  "do": "mise exec -- mkcert -cert-file .certs/localhost.pem -key-file .certs/localhost-key.pem localhost 127.0.0.1 ::1"
+                },
+                {
+                  "do": "print 'the browser trusts this certificate only once you run: mise exec -- mkcert -install'"
+                }
+              ]
+            }
+          }
+        },
+        "test": {
+          "rulemap": {
+            "builtin": {
+              "stop": false,
+              "cmds": [
+                {
+                  "do": "test",
+                  "use": "./test.nu"
+                }
+              ]
+            },
+            "unit": {
+              "cmds": [
+                {
+                  "do": "deno test --allow-read tests/handlers.test.ts"
+                }
+              ]
+            },
+            "i18n": {
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; run-mise exec -- omnishell check i18n ."
+                }
+              ]
+            },
+            "machines": {
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; run-mise exec -- omnishell check machines ."
+                }
+              ]
+            },
+            "battery": {
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; run-mise exec -- omnishell check battery ."
+                }
+              ]
+            }
+          }
+        },
+        "verify": {
+          "rulemap": {
+            "pages": {
+              "platform": "pages",
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); run-mise exec -- deno run -A --config ($pronto | path join deno.json) ($pronto | path join verify verify.ts) . --platform pages --mecha (run-mise where github:bonisoft3/mecha | str trim) ...(if ('SAY_VERIFY_ARGS_DOMAIN' in $env) { [$'--default-domain=($env.SAY_VERIFY_ARGS_DOMAIN)'] } else { [] }) ...(if ($env.SAY_VERIFY_ARGS_TARGET? | is-empty) { [] } else { ['--target', $env.SAY_VERIFY_ARGS_TARGET] }) ...(if ($env.SAY_VERIFY_ARGS_TIER? | is-empty) { [] } else { ['--tier', $env.SAY_VERIFY_ARGS_TIER] }) ...(if ($env.SAY_VERIFY_ARGS_HEADLESS? | is-empty) { [] } else { ['--headless', $env.SAY_VERIFY_ARGS_HEADLESS] }) ...(if ($env.SAY_VERIFY_ARGS_SESSION? | is-empty) { [] } else { ['--session', $env.SAY_VERIFY_ARGS_SESSION] })"
+                }
+              ]
+            },
+            "deployment-pages": {
+              "platform": "pages",
+              "cmds": [
+                {
+                  "do": "load-env {\"PRONTO_DEPLOYMENT\":\"pages\",\"SAY_VERIFY_ARGS_NAME\":\"idioms\"}; use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); run-mise exec -- deno run -A --config ($pronto | path join deno.json) ($pronto | path join verify verify.ts) . --platform pages --mecha (run-mise where github:bonisoft3/mecha | str trim) ...(if ('SAY_VERIFY_ARGS_DOMAIN' in $env) { [$'--default-domain=($env.SAY_VERIFY_ARGS_DOMAIN)'] } else { [] }) ...(if ($env.SAY_VERIFY_ARGS_TARGET? | is-empty) { [] } else { ['--target', $env.SAY_VERIFY_ARGS_TARGET] }) ...(if ($env.SAY_VERIFY_ARGS_TIER? | is-empty) { [] } else { ['--tier', $env.SAY_VERIFY_ARGS_TIER] }) ...(if ($env.SAY_VERIFY_ARGS_HEADLESS? | is-empty) { [] } else { ['--headless', $env.SAY_VERIFY_ARGS_HEADLESS] }) ...(if ($env.SAY_VERIFY_ARGS_SESSION? | is-empty) { [] } else { ['--session', $env.SAY_VERIFY_ARGS_SESSION] })"
+                }
+              ],
+              "priority": -1,
+              "stop": true
+            }
+          }
+        }
+      }
+    },
+    "presentation.json": {
+      "dockerfile": "FROM caddy:2.11.7-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f AS caddy\nWORKDIR /pronto\nRUN mkdir -p /pronto/.pronto/live/readiness\nCOPY .pronto/docker/Caddyfile /pronto/.pronto/docker/Caddyfile\nCOPY .certs/ /pronto/.certs/\nCOPY .pronto/live/srv/ /pronto/.pronto/live/srv/\nCOPY .pronto/live/omnishell/ /pronto/.pronto/live/omnishell/",
+      "caddyfile": ".pronto/docker/Caddyfile",
+      "caddy": {
+        "watch": [
+          {
+            "action": "sync",
+            "path": "../.pronto/live/readiness",
+            "target": "/pronto/.pronto/live/readiness",
+            "initial_sync": true
+          },
+          {
+            "action": "sync+restart",
+            "path": "../.pronto/docker/Caddyfile",
+            "target": "/pronto/.pronto/docker/Caddyfile",
+            "initial_sync": true
+          },
+          {
+            "action": "sync+restart",
+            "path": "../.certs",
+            "target": "/pronto/.certs",
+            "initial_sync": true
+          }
+        ]
+      },
+      "render": {
+        "watch": [
+          {
+            "action": "sync",
+            "path": "../.pronto/development/index.html",
+            "target": "/render/.pronto/development/index.html",
+            "initial_sync": true
+          },
+          {
+            "action": "sync+restart",
+            "path": "../.pronto/development/shell.json",
+            "target": "/render/.pronto/development/shell.json",
+            "initial_sync": true
+          }
+        ]
+      }
+    },
+    "say.yaml": {
+      "say": {
+        "launch": {
+          "rulemap": {
+            "builtin": {
+              "stop": true,
+              "cmds": [
+                {
+                  "use": "./bayt-task.nu",
+                  "do": "bayt-task launch-action --generate"
+                }
+              ]
+            },
+            "host": {
+              "platform": "host",
+              "stop": true,
+              "cmds": [
+                {
+                  "use": "./bayt-task.nu",
+                  "do": "def --wrapped host-verb [...args] { if (\"--watch\" in $args) or (\"-w\" in $args) { error make {msg: \"Native watch is disabled; use sayt launch --watch for Docker\"} }; with-env { MISE_ENV: 'host' } { ^mise install; bayt-task launch --generate ...$args } }; host-verb"
+                }
+              ]
+            },
+            "omnishell-bundle": {
+              "priority": -2,
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; def --wrapped omnishell-bundle [...args] { let omnishell = (if ($env.OMNISHELL_DIR? | default '') != '' { $env.OMNISHELL_DIR } else { (run-mise where github:bonisoft3/omnishell | str trim) }); if (run-mise env --json | from json | get -o MONOREPO_COMPOSE_MODE | default '') != '' { run-mise tool-stub ((run-mise where github:bonisoft3/sayt | str trim) | path join task.toml) -t ($omnishell | path join .bayt Taskfile.yml) bayt:bundle } else if not ($omnishell | path join interpreter vendor mecha-client.js | path exists) { error make {msg: $\"($omnishell) carries no interpreter/vendor/mecha-client.js, the terminal's data-plane bundle an omnishell release ships\"} } }; omnishell-bundle"
+                }
+              ]
+            },
+            "omnishell-bundle-host": {
+              "platform": "host",
+              "priority": -2,
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; def --wrapped omnishell-bundle [...args] { let omnishell = (if ($env.OMNISHELL_DIR? | default '') != '' { $env.OMNISHELL_DIR } else { (run-mise where github:bonisoft3/omnishell | str trim) }); if (run-mise env --json | from json | get -o MONOREPO_COMPOSE_MODE | default '') != '' { run-mise tool-stub ((run-mise where github:bonisoft3/sayt | str trim) | path join task.toml) -t ($omnishell | path join .bayt Taskfile.yml) bayt:bundle } else if not ($omnishell | path join interpreter vendor mecha-client.js | path exists) { error make {msg: $\"($omnishell) carries no interpreter/vendor/mecha-client.js, the terminal's data-plane bundle an omnishell release ships\"} } }; omnishell-bundle"
+                }
+              ]
+            },
+            "omnishell-bundle-compose": {
+              "platform": "compose",
+              "priority": -2,
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; def --wrapped omnishell-bundle [...args] { let omnishell = (if ($env.OMNISHELL_DIR? | default '') != '' { $env.OMNISHELL_DIR } else { (run-mise where github:bonisoft3/omnishell | str trim) }); if (run-mise env --json | from json | get -o MONOREPO_COMPOSE_MODE | default '') != '' { run-mise tool-stub ((run-mise where github:bonisoft3/sayt | str trim) | path join task.toml) -t ($omnishell | path join .bayt Taskfile.yml) bayt:bundle } else if not ($omnishell | path join interpreter vendor mecha-client.js | path exists) { error make {msg: $\"($omnishell) carries no interpreter/vendor/mecha-client.js, the terminal's data-plane bundle an omnishell release ships\"} } }; omnishell-bundle"
+                }
+              ]
+            }
+          }
+        },
+        "integrate": {
+          "rulemap": {
+            "builtin": {
+              "stop": true,
+              "cmds": [
+                {
+                  "use": "./bayt-task.nu",
+                  "do": "bayt-task integrate-action --generate"
+                }
+              ]
+            },
+            "host": {
+              "platform": "host",
+              "stop": true,
+              "cmds": [
+                {
+                  "use": "./bayt-task.nu",
+                  "do": "def --wrapped host-verb [...args] { if (\"--watch\" in $args) or (\"-w\" in $args) { error make {msg: \"Native watch is disabled; use sayt launch --watch for Docker\"} }; with-env { MISE_ENV: 'host' } { ^mise install; bayt-task integrate --generate ...$args } }; host-verb"
+                }
+              ]
+            },
+            "omnishell-bundle": {
+              "priority": -2,
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; def --wrapped omnishell-bundle [...args] { let omnishell = (if ($env.OMNISHELL_DIR? | default '') != '' { $env.OMNISHELL_DIR } else { (run-mise where github:bonisoft3/omnishell | str trim) }); if (run-mise env --json | from json | get -o MONOREPO_COMPOSE_MODE | default '') != '' { run-mise tool-stub ((run-mise where github:bonisoft3/sayt | str trim) | path join task.toml) -t ($omnishell | path join .bayt Taskfile.yml) bayt:bundle } else if not ($omnishell | path join interpreter vendor mecha-client.js | path exists) { error make {msg: $\"($omnishell) carries no interpreter/vendor/mecha-client.js, the terminal's data-plane bundle an omnishell release ships\"} } }; omnishell-bundle"
+                }
+              ]
+            },
+            "omnishell-bundle-host": {
+              "platform": "host",
+              "priority": -2,
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; def --wrapped omnishell-bundle [...args] { let omnishell = (if ($env.OMNISHELL_DIR? | default '') != '' { $env.OMNISHELL_DIR } else { (run-mise where github:bonisoft3/omnishell | str trim) }); if (run-mise env --json | from json | get -o MONOREPO_COMPOSE_MODE | default '') != '' { run-mise tool-stub ((run-mise where github:bonisoft3/sayt | str trim) | path join task.toml) -t ($omnishell | path join .bayt Taskfile.yml) bayt:bundle } else if not ($omnishell | path join interpreter vendor mecha-client.js | path exists) { error make {msg: $\"($omnishell) carries no interpreter/vendor/mecha-client.js, the terminal's data-plane bundle an omnishell release ships\"} } }; omnishell-bundle"
+                }
+              ]
+            }
+          }
+        },
+        "build": {
+          "rulemap": {
+            "builtin": {
+              "stop": true,
+              "cmds": [
+                {
+                  "use": "./bayt-task.nu",
+                  "do": "bayt-task build --generate"
+                }
+              ]
+            },
+            "omnishell-bundle": {
+              "priority": -2,
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; def --wrapped omnishell-bundle [...args] { let omnishell = (if ($env.OMNISHELL_DIR? | default '') != '' { $env.OMNISHELL_DIR } else { (run-mise where github:bonisoft3/omnishell | str trim) }); if (run-mise env --json | from json | get -o MONOREPO_COMPOSE_MODE | default '') != '' { run-mise tool-stub ((run-mise where github:bonisoft3/sayt | str trim) | path join task.toml) -t ($omnishell | path join .bayt Taskfile.yml) bayt:bundle } else if not ($omnishell | path join interpreter vendor mecha-client.js | path exists) { error make {msg: $\"($omnishell) carries no interpreter/vendor/mecha-client.js, the terminal's data-plane bundle an omnishell release ships\"} } }; omnishell-bundle"
+                }
+              ]
+            }
+          }
+        },
+        "release": {
+          "rulemap": {
+            "omnishell-bundle-pages": {
+              "platform": "pages",
+              "priority": -2,
+              "cmds": [
+                {
+                  "do": "use tools.nu [run-mise]; def --wrapped omnishell-bundle [...args] { let omnishell = (if ($env.OMNISHELL_DIR? | default '') != '' { $env.OMNISHELL_DIR } else { (run-mise where github:bonisoft3/omnishell | str trim) }); if (run-mise env --json | from json | get -o MONOREPO_COMPOSE_MODE | default '') != '' { run-mise tool-stub ((run-mise where github:bonisoft3/sayt | str trim) | path join task.toml) -t ($omnishell | path join .bayt Taskfile.yml) bayt:bundle } else if not ($omnishell | path join interpreter vendor mecha-client.js | path exists) { error make {msg: $\"($omnishell) carries no interpreter/vendor/mecha-client.js, the terminal's data-plane bundle an omnishell release ships\"} } }; omnishell-bundle"
+                }
+              ]
+            }
+          }
+        },
+        "lint": {
+          "rulemap": {
+            "auto-cue": null,
+            "builtin": {
+              "stop": true,
+              "cmds": [
+                {
+                  "use": "./bayt-task.nu",
+                  "do": "bayt-task lint --generate"
+                }
+              ]
+            }
+          }
+        },
+        "generate": {
+          "rulemap": {
+            "auto-bayt": null,
+            "auto-cue": null,
+            "auto-gomplate": null,
+            "builtin": {
+              "stop": true,
+              "cmds": [
+                {
+                  "use": "./bayt-task.nu",
+                  "do": "bayt-task generate"
+                }
+              ]
+            }
+          }
+        },
+        "test": {
+          "rulemap": {
+            "builtin": {
+              "stop": true,
+              "cmds": [
+                {
+                  "use": "./bayt-task.nu",
+                  "do": "bayt-task test --generate"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "serving.json": {
+      "version": 1,
+      "inputs": [
+        {
+          "file": "interpreter/shell.js",
+          "target": "/omnishell/interpreter/shell.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/cortex-navigation.js",
+          "target": "/omnishell/interpreter/cortex-navigation.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/row-attachments.js",
+          "target": "/omnishell/interpreter/row-attachments.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/machine-engine.js",
+          "target": "/omnishell/interpreter/machine-engine.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/observe-actor.js",
+          "target": "/omnishell/interpreter/observe-actor.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/invoked-actors.js",
+          "target": "/omnishell/interpreter/invoked-actors.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/chrome.js",
+          "target": "/omnishell/interpreter/chrome.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/screen.js",
+          "target": "/omnishell/interpreter/screen.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/time.js",
+          "target": "/omnishell/interpreter/time.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/fragment.js",
+          "target": "/omnishell/interpreter/fragment.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/data-sync.js",
+          "target": "/omnishell/interpreter/data-sync.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/feature-flags.js",
+          "target": "/omnishell/interpreter/feature-flags.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/abort.js",
+          "target": "/omnishell/interpreter/abort.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/validate.js",
+          "target": "/omnishell/interpreter/validate.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/render.js",
+          "target": "/omnishell/interpreter/render.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/release-plan.js",
+          "target": "/omnishell/interpreter/release-plan.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/read-contract.js",
+          "target": "/omnishell/interpreter/read-contract.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/early-gestures.js",
+          "target": "/omnishell/interpreter/early-gestures.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/early-replay.js",
+          "target": "/omnishell/interpreter/early-replay.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/nav-feedback.js",
+          "target": "/omnishell/interpreter/nav-feedback.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/preloads.js",
+          "target": "/omnishell/interpreter/preloads.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/link-prefetch.js",
+          "target": "/omnishell/interpreter/link-prefetch.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/passkey-signals.js",
+          "target": "/omnishell/interpreter/passkey-signals.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/signin.js",
+          "target": "/omnishell/interpreter/signin.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/consent.js",
+          "target": "/omnishell/interpreter/consent.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/attribution.js",
+          "target": "/omnishell/interpreter/attribution.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/events.js",
+          "target": "/omnishell/interpreter/events.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/conversions.js",
+          "target": "/omnishell/interpreter/conversions.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/markup.js",
+          "target": "/omnishell/interpreter/markup.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/script-url.js",
+          "target": "/omnishell/interpreter/script-url.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/deferred-boot.js",
+          "target": "/omnishell/interpreter/deferred-boot.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/revalidation.js",
+          "target": "/omnishell/interpreter/revalidation.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/host-dom.js",
+          "target": "/omnishell/interpreter/host-dom.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/hatch.js",
+          "target": "/omnishell/interpreter/hatch.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/hatch-worker.js",
+          "target": "/omnishell/interpreter/hatch-worker.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/hatch-presenter.js",
+          "target": "/omnishell/interpreter/hatch-presenter.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/presenter-realm.js",
+          "target": "/omnishell/interpreter/presenter-realm.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/presenter.js",
+          "target": "/omnishell/interpreter/presenter.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/storybook.js",
+          "target": "/omnishell/interpreter/storybook.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/jessie.js",
+          "target": "/omnishell/interpreter/jessie.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/statechart.js",
+          "target": "/omnishell/interpreter/statechart.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/kinetic.js",
+          "target": "/omnishell/interpreter/kinetic.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/kinetic-milestones.js",
+          "target": "/omnishell/interpreter/kinetic-milestones.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/kinetic-session.js",
+          "target": "/omnishell/interpreter/kinetic-session.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/kinetic-sound.js",
+          "target": "/omnishell/interpreter/kinetic-sound.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/kinetic-mount.js",
+          "target": "/omnishell/interpreter/kinetic-mount.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/rtc-channel.js",
+          "target": "/omnishell/interpreter/rtc-channel.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/prng.js",
+          "target": "/omnishell/interpreter/prng.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/vendor/mecha-client.js",
+          "target": "/omnishell/interpreter/vendor/mecha-client.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/vendor/flagd.js",
+          "target": "/omnishell/interpreter/vendor/flagd.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/vendor/openfeature.js",
+          "target": "/omnishell/interpreter/vendor/openfeature.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/vendor/xstate.js",
+          "target": "/omnishell/interpreter/vendor/xstate.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/vendor/js-yaml.js",
+          "target": "/omnishell/interpreter/vendor/js-yaml.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/vendor/ses.umd.min.js",
+          "target": "/omnishell/interpreter/vendor/ses.umd.min.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/vendor/morphlex.js",
+          "target": "/omnishell/interpreter/vendor/morphlex.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/vendor/messages.js",
+          "target": "/omnishell/interpreter/vendor/messages.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/vendor/game-inputs.js",
+          "target": "/omnishell/interpreter/vendor/game-inputs.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/vendor/ggrs/ggrs_wasm.js",
+          "target": "/omnishell/interpreter/vendor/ggrs/ggrs_wasm.js",
+          "watch": true
+        },
+        {
+          "file": "interpreter/vendor/ggrs/ggrs_wasm_bg.wasm",
+          "target": "/omnishell/interpreter/vendor/ggrs/ggrs_wasm_bg.wasm",
+          "watch": true
+        },
+        {
+          "file": "components/wallclock.js",
+          "target": "/omnishell/components/wallclock.js",
+          "watch": true
+        },
+        {
+          "file": "shell/index.html",
+          "target": "/srv/shell/index.html",
+          "watch": true
+        },
+        {
+          "file": "shell/shell.css",
+          "target": "/srv/shell/shell.css",
+          "watch": true
+        },
+        {
+          "file": "shell/boot.js",
+          "target": "/srv/shell/boot.js",
+          "watch": true
+        },
+        {
+          "file": "offline-first-sw.js",
+          "target": "/srv/offline-first-sw.js",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/index.json",
+          "target": "/srv/.pronto/shell/index.json",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/schema/board.json",
+          "target": "/srv/.pronto/shell/schema/board.json",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/schema/clock.json",
+          "target": "/srv/.pronto/shell/schema/clock.json",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/schema/counter.json",
+          "target": "/srv/.pronto/shell/schema/counter.json",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/schema/difficulty.json",
+          "target": "/srv/.pronto/shell/schema/difficulty.json",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/schema/light.json",
+          "target": "/srv/.pronto/shell/schema/light.json",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/schema/tile.json",
+          "target": "/srv/.pronto/shell/schema/tile.json",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/schema/todo.json",
+          "target": "/srv/.pronto/shell/schema/todo.json",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/routes/counter.json",
+          "target": "/srv/.pronto/shell/routes/counter.json",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/routes/todo.json",
+          "target": "/srv/.pronto/shell/routes/todo.json",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/routes/grid.json",
+          "target": "/srv/.pronto/shell/routes/grid.json",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/routes/timer.json",
+          "target": "/srv/.pronto/shell/routes/timer.json",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/routes/cascade.json",
+          "target": "/srv/.pronto/shell/routes/cascade.json",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/routes/difficulty.json",
+          "target": "/srv/.pronto/shell/routes/difficulty.json",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/seed/board.jsonl",
+          "target": "/srv/.pronto/shell/seed/board.jsonl",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/seed/clock.jsonl",
+          "target": "/srv/.pronto/shell/seed/clock.jsonl",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/seed/counter.jsonl",
+          "target": "/srv/.pronto/shell/seed/counter.jsonl",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/seed/difficulty.jsonl",
+          "target": "/srv/.pronto/shell/seed/difficulty.jsonl",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/seed/light.jsonl",
+          "target": "/srv/.pronto/shell/seed/light.jsonl",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/seed/tile.jsonl",
+          "target": "/srv/.pronto/shell/seed/tile.jsonl",
+          "watch": true
+        },
+        {
+          "file": "shell/design.css",
+          "target": "/srv/shell/design.css",
+          "watch": true
+        },
+        {
+          "file": "shell/screens/counter.html",
+          "target": "/srv/shell/screens/counter.html",
+          "watch": true
+        },
+        {
+          "file": "shell/screens/counter.css",
+          "target": "/srv/shell/screens/counter.css",
+          "watch": true
+        },
+        {
+          "file": "shell/screens/todo.html",
+          "target": "/srv/shell/screens/todo.html",
+          "watch": true
+        },
+        {
+          "file": "shell/screens/todo.css",
+          "target": "/srv/shell/screens/todo.css",
+          "watch": true
+        },
+        {
+          "file": "shell/screens/grid.html",
+          "target": "/srv/shell/screens/grid.html",
+          "watch": true
+        },
+        {
+          "file": "shell/screens/grid.css",
+          "target": "/srv/shell/screens/grid.css",
+          "watch": true
+        },
+        {
+          "file": "shell/screens/timer.html",
+          "target": "/srv/shell/screens/timer.html",
+          "watch": true
+        },
+        {
+          "file": "shell/screens/timer.css",
+          "target": "/srv/shell/screens/timer.css",
+          "watch": true
+        },
+        {
+          "file": "shell/screens/cascade.html",
+          "target": "/srv/shell/screens/cascade.html",
+          "watch": true
+        },
+        {
+          "file": "shell/screens/cascade.css",
+          "target": "/srv/shell/screens/cascade.css",
+          "watch": true
+        },
+        {
+          "file": "shell/screens/difficulty.html",
+          "target": "/srv/shell/screens/difficulty.html",
+          "watch": true
+        },
+        {
+          "file": "shell/screens/difficulty.css",
+          "target": "/srv/shell/screens/difficulty.css",
+          "watch": true
+        },
+        {
+          "file": "shell/handlers/count.js",
+          "target": "/srv/shell/handlers/count.js",
+          "watch": true
+        },
+        {
+          "file": "shell/handlers/press.js",
+          "target": "/srv/shell/handlers/press.js",
+          "watch": true
+        },
+        {
+          "file": "shell/handlers/remove.js",
+          "target": "/srv/shell/handlers/remove.js",
+          "watch": true
+        },
+        {
+          "file": "shell/handlers/roll.js",
+          "target": "/srv/shell/handlers/roll.js",
+          "watch": true
+        },
+        {
+          "file": "shell/handlers/spread.js",
+          "target": "/srv/shell/handlers/spread.js",
+          "watch": true
+        },
+        {
+          "file": "shell/handlers/tally.js",
+          "target": "/srv/shell/handlers/tally.js",
+          "watch": true
+        },
+        {
+          "file": "shell/handlers/tick.js",
+          "target": "/srv/shell/handlers/tick.js",
+          "watch": true
+        },
+        {
+          "file": "shell/handlers/wanted.js",
+          "target": "/srv/shell/handlers/wanted.js",
+          "watch": true
+        },
+        {
+          "file": "messages/en.json",
+          "target": "/srv/messages/en.json",
+          "watch": true
+        },
+        {
+          "file": "messages/pt-BR.json",
+          "target": "/srv/messages/pt-BR.json",
+          "watch": true
+        },
+        {
+          "file": "brief.md",
+          "target": "/srv/docs/brief.md",
+          "watch": true
+        },
+        {
+          "file": "brief.html",
+          "target": "/srv/docs/brief.html",
+          "watch": true
+        },
+        {
+          "file": "journal.html",
+          "target": "/srv/docs/journal.html",
+          "watch": true
+        },
+        {
+          "file": "ir.html",
+          "target": "/srv/docs/ir.html",
+          "watch": true
+        },
+        {
+          "file": ".pronto/ir/card.css",
+          "target": "/srv/docs/.pronto/ir/card.css",
+          "watch": true
+        },
+        {
+          "file": ".pronto/ir/cards.js",
+          "target": "/srv/docs/.pronto/ir/cards.js",
+          "watch": true
+        },
+        {
+          "file": ".pronto/ir/cards.json",
+          "target": "/srv/docs/.pronto/ir/cards.json",
+          "watch": true
+        },
+        {
+          "file": "acceptance.md",
+          "target": "/srv/docs/acceptance.md",
+          "watch": true
+        },
+        {
+          "file": "DESIGN.md",
+          "target": "/srv/docs/DESIGN.md",
+          "watch": true
+        },
+        {
+          "file": ".pronto/ir/neighbourhood-app.svg",
+          "target": "/srv/docs/.pronto/ir/neighbourhood-app.svg",
+          "watch": true
+        },
+        {
+          "file": ".pronto/ir/neighbourhood-cascade.svg",
+          "target": "/srv/docs/.pronto/ir/neighbourhood-cascade.svg",
+          "watch": true
+        },
+        {
+          "file": ".pronto/ir/neighbourhood-counter.svg",
+          "target": "/srv/docs/.pronto/ir/neighbourhood-counter.svg",
+          "watch": true
+        },
+        {
+          "file": ".pronto/ir/neighbourhood-difficulty.svg",
+          "target": "/srv/docs/.pronto/ir/neighbourhood-difficulty.svg",
+          "watch": true
+        },
+        {
+          "file": ".pronto/ir/neighbourhood-grid.svg",
+          "target": "/srv/docs/.pronto/ir/neighbourhood-grid.svg",
+          "watch": true
+        },
+        {
+          "file": ".pronto/ir/neighbourhood-timer.svg",
+          "target": "/srv/docs/.pronto/ir/neighbourhood-timer.svg",
+          "watch": true
+        },
+        {
+          "file": ".pronto/ir/neighbourhood-todo.svg",
+          "target": "/srv/docs/.pronto/ir/neighbourhood-todo.svg",
+          "watch": true
+        },
+        {
+          "file": "robots.txt",
+          "target": "/srv/robots.txt",
+          "watch": true
+        },
+        {
+          "file": "sitemap.xml",
+          "target": "/srv/sitemap.xml",
+          "watch": true
+        }
+      ],
+      "attributes": [],
+      "frames": []
+    }
+  },
+  "dir": ".",
+  "name": "idioms",
+  "imageDir": "${MONOREPO_COMPOSE_MODE:+apps/idioms}",
+  "compose": {
+    "includes": [
+      "monorepo/${MONOREPO_COMPOSE_MODE:-docker-image}.yaml"
+    ]
+  },
+  "activate": "mise x --",
+  "depot": false
+}

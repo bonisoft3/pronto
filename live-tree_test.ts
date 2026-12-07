@@ -18,7 +18,7 @@ Deno.test("development compose uses Bayt HMR without bind mounts or changing rel
   };
   const presentation = {
     dockerfile: "FROM caddy:pinned AS caddy",
-    caddyfile: "docker/Caddyfile",
+    caddyfile: ".pronto/docker/Caddyfile",
     caddy: {
       watch: [{
         action: "sync",
@@ -53,7 +53,7 @@ Deno.test("development compose uses Bayt HMR without bind mounts or changing rel
   });
   assertEquals(
     dev.services["app-render"].environment?.ENTRY,
-    "/render/shell/index.html",
+    "/render/.pronto/development/index.html",
   );
   assertEquals(
     dev.services["app-render"].environment?.PRONTO_PRESENTATION_WATCH,
@@ -92,7 +92,7 @@ Deno.test("Compose synchronizes authored sources directly to served paths", () =
     "/app",
     {
       dockerfile: "FROM caddy:pinned AS caddy",
-      caddyfile: "docker/Caddyfile",
+      caddyfile: ".pronto/docker/Caddyfile",
       caddy: { watch: [] },
       render: { watch: [] },
     },

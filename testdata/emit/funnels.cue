@@ -41,15 +41,15 @@ _funnelFiles: (pronto.#emit & {
 	build:    _funnelfulBuild
 }).files
 
-funnelModels: [for p, _ in _funnelFiles if p =~ "^rill/models/" {p}] & ["rill/models/events_dedup.sql", "rill/models/funnel_signup.sql", "rill/models/funnel_signup_person.sql", "rill/models/funnel_decks.sql"]
+funnelModels: [for p, _ in _funnelFiles if p =~ "^[.]pronto/rill/models/" {p}] & [".pronto/rill/models/events_dedup.sql", ".pronto/rill/models/funnel_signup.sql", ".pronto/rill/models/funnel_signup_person.sql", ".pronto/rill/models/funnel_decks.sql"]
 
-funnelDedup: _funnelFiles["rill/models/events_dedup.sql"].text & """
+funnelDedup: _funnelFiles[".pronto/rill/models/events_dedup.sql"].text & """
 	SELECT * FROM lake.events
 	QUALIFY row_number() OVER (PARTITION BY message_id ORDER BY received_at) = 1
 
 	"""
 
-funnelSignup: _funnelFiles["rill/models/funnel_signup.sql"].text & """
+funnelSignup: _funnelFiles[".pronto/rill/models/funnel_signup.sql"].text & """
 	WITH
 	  step1 AS (SELECT anonymous_id AS actor, "at" FROM events_dedup WHERE anonymous_id IS NOT NULL AND type = 'page' AND name = '/'),
 	  step2 AS (SELECT anonymous_id AS actor, "at" FROM events_dedup WHERE anonymous_id IS NOT NULL AND type = 'track' AND name = 'cards.open' AND (properties->>'deck' = 'starter')),
@@ -64,10 +64,10 @@ funnelSignup: _funnelFiles["rill/models/funnel_signup.sql"].text & """
 
 	"""
 
-funnelPerson: strings.Contains(_funnelFiles["rill/models/funnel_signup_person.sql"].text, "step1 AS (SELECT user_id AS actor, \"at\" FROM events_dedup WHERE user_id IS NOT NULL AND type = 'page' AND name = '/')") & true
+funnelPerson: strings.Contains(_funnelFiles[".pronto/rill/models/funnel_signup_person.sql"].text, "step1 AS (SELECT user_id AS actor, \"at\" FROM events_dedup WHERE user_id IS NOT NULL AND type = 'page' AND name = '/')") & true
 
 // Undeclared, no funnel models: the events program above declares no funnels.
-funnellessModels: [for p, _ in _eventfulFiles if p =~ "^rill/models/" {p}] & ["rill/models/events_dedup.sql"]
+funnellessModels: [for p, _ in _eventfulFiles if p =~ "^[.]pronto/rill/models/" {p}] & [".pronto/rill/models/events_dedup.sql"]
 
 // A funnel is two steps or more, over a window of at least one minute, hour
 // or day, and a `where` is one fragment, never a second statement. A zero

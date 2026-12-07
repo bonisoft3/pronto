@@ -3,8 +3,8 @@
 //   deno run --allow-read=.,../../plugins/pronto --allow-run=mise \
 //     ../../plugins/pronto/check-facts.ts <appDir>
 //
-// Parses nothing of the app's. derive.ts extracts the facts into
-// .pronto/facts.json at generate; this pass hands that file to DuckDB and runs
+// Parses nothing of the app's. derive.ts extracts the facts under
+// .pronto/facts/ at generate; this pass hands those files to DuckDB and runs
 // invariants.sql over it — so an invariant is a query a reviewer can read, not
 // a tree-walk, and adding one touches no TypeScript.
 //
@@ -177,14 +177,14 @@ const quote = (c: string) => `"${c}"`;
  * anything, so a row snapshotting them could go stale and the quotation rule
  * would then hold the vocabulary against bytes that have moved — which is
  * exactly the silence the rule exists to break. */
-function views(factsPath: string, present: Set<string>, live: Facts): string {
-  const lit = `'${factsPath.replaceAll("'", "''")}'`;
+function views(factsDir: string, present: Set<string>, live: Facts): string {
   return Object.entries(SCHEMA).map(([t, cols]) => {
     if (live[t] !== undefined) return valuesView(t, cols, live[t]);
-    const cast = Object.entries(cols).map(([c, ty]) => `${quote(c)}::${ty} AS ${quote(c)}`).join(", ");
-    return present.has(t)
-      ? `CREATE VIEW ${t} AS SELECT ${cast} FROM (SELECT unnest(${t}, recursive := true) FROM read_json(${lit}));`
-      : emptyView(t, cols);
+    if (!present.has(t)) return emptyView(t, cols);
+    const fileLit = `'${`${factsDir}/${t}.jsonl`.replaceAll("'", "''")}'`;
+    const colSelect = Object.keys(cols).map(quote).join(", ");
+    const colMap = Object.entries(cols).map(([c, ty]) => `'${c.replaceAll("'", "''")}': '${ty}'`).join(", ");
+    return `CREATE VIEW ${t} AS SELECT ${colSelect} FROM read_json(${fileLit}, format='newline_delimited', columns={${colMap}});`;
   }).join("\n");
 }
 
@@ -466,26 +466,27 @@ async function main(appDir: string): Promise<void> {
 
   // Absolute, because duckdb resolves read_json() against its own cwd, which is
   // appDir.
-  const factsPath = `${await Deno.realPath(appDir)}/.pronto/facts.json`;
-  let facts: Record<string, unknown[]>;
+  const factsDir = `${await Deno.realPath(appDir)}/.pronto/facts`;
+  const present = new Set<string>();
   try {
-    facts = JSON.parse(await Deno.readTextFile(factsPath));
+    for await (const entry of Deno.readDir(factsDir)) {
+      if (entry.isFile && entry.name.endsWith(".jsonl")) {
+        present.add(entry.name.slice(0, -".jsonl".length));
+      }
+    }
   } catch {
     console.log(JSON.stringify([{
       severity: "error",
-      path: ".pronto/facts.json",
+      path: ".pronto/facts",
       message: "missing or unreadable; run plugins/pronto/write.ts",
     }]));
     Deno.exit(1);
   }
-  // An empty table read through unnest() yields no columns at all, so it is
-  // declared rather than unnested — the same treatment as an absent one.
-  const present = new Set(Object.keys(facts).filter((t) => (facts[t] ?? []).length > 0));
-  const unknown = [...Object.keys(facts)].filter((t) => !(t in SCHEMA));
+  const unknown = [...present].filter((t) => !(t in SCHEMA));
   if (unknown.length > 0) {
     console.log(JSON.stringify([{
       severity: "error",
-      path: ".pronto/facts.json",
+      path: ".pronto/facts",
       message: `states ${unknown.join(", ")}, which this pass declares no view for`,
     }]));
     Deno.exit(1);
@@ -496,10 +497,16 @@ async function main(appDir: string): Promise<void> {
   // every derived file was written at one, so a file that no longer hashes to
   // its row makes the rest of this pass an answer about yesterday.
   //
-  // facts.json is not among them — a file cannot carry its own hash — so its
-  // integrity is the review's, not this pass's.
+  // .pronto/facts/*.jsonl are not among them — a file cannot carry its own hash —
+  // so their integrity is the review's, not this pass's.
+  const artifactRows = present.has("artifact")
+    ? (await Deno.readTextFile(`${factsDir}/artifact.jsonl`))
+      .split("\n")
+      .filter((l) => l.length > 0)
+      .map((l) => JSON.parse(l) as { path: string; sha256: string; derived: boolean })
+    : [];
   const moved: Finding[] = [];
-  for (const row of (facts.artifact ?? []) as { path: string; sha256: string; derived: boolean }[]) {
+  for (const row of artifactRows) {
     const bytes = await Deno.readFile(`${appDir}/${row.path}`).catch(() => null);
     const actual = bytes === null
       ? null
@@ -521,9 +528,9 @@ async function main(appDir: string): Promise<void> {
   }
 
   // Read at check time, not at derivation: see views(). This is also what lets the rule
-  // run in an app whose facts.json predates a vocabulary change.
+  // run in an app whose facts predates a vocabulary change.
   const live = vendorFacts(await readVendored());
-  const sql = `${views(factsPath, present, live)}\n${await invariants}`;
+  const sql = `${views(factsDir, present, live)}\n${await invariants}`;
   const findings = await query(sql, appDir);
   console.log(JSON.stringify(findings, null, 2));
   // Severity gates the exit, as visual lint already does: a contradiction

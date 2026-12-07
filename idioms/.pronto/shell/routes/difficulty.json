@@ -1,0 +1,19 @@
+{
+  "path": "/difficulty",
+  "screen": "difficulty",
+  "nav": {
+    "key": "nav_difficulty",
+    "label": "Difficulty"
+  },
+  "files": {
+    "adapters": [],
+    "handlers": [],
+    "html": "shell/screens/difficulty.html",
+    "css": "shell/screens/difficulty.css",
+    "shared": []
+  },
+  "ssr": "spa",
+  "states": [
+    "populated"
+  ]
+}

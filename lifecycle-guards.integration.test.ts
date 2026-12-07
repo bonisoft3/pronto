@@ -35,7 +35,7 @@ app: state: mecha: rows: PaymentRules: {
   }
 }
 `;
-  const emitted = await cue(["export", "-", "-e", '{predicates: out["services/database/migrations/009_validations.sql"].text, machines: out["services/database/migrations/010_machines.sql"].text}', "--out", "json"], program);
+  const emitted = await cue(["export", "-", "-e", '{predicates: out[".pronto/database/migrations/009_validations.sql"].text, machines: out[".pronto/database/migrations/010_machines.sql"].text}', "--out", "json"], program);
   if (!emitted.success) throw new Error(emitted.stderr);
   const { predicates, machines } = JSON.parse(emitted.stdout);
   const container = `pronto-guards-${crypto.randomUUID().slice(0, 8)}`;
@@ -128,7 +128,7 @@ app: state: mecha: rows: PaymentRules: {
   on: insert: guard: "payer"
 }
 `;
-  const emitted = await cue(["export", "-", "-e", '{predicates: out["services/database/migrations/009_validations.sql"].text, machines: out["services/database/migrations/010_machines.sql"].text}', "--out", "json"], program);
+  const emitted = await cue(["export", "-", "-e", '{predicates: out[".pronto/database/migrations/009_validations.sql"].text, machines: out[".pronto/database/migrations/010_machines.sql"].text}', "--out", "json"], program);
   if (!emitted.success) throw new Error(emitted.stderr);
   const { predicates, machines } = JSON.parse(emitted.stdout);
   const container = `pronto-origin-${crypto.randomUUID().slice(0, 8)}`;

@@ -38,7 +38,7 @@ import (
 )
 
 #File: {
-	format: "flag-release" | "sql" | "cortex-sql" | "local-handler" | "mecha-reducer-sql" | "mecha-engine-sql" | "mecha-reducer-local" | "function-sql" | "function-local" | "type-sql" | "type-aggregates-sql" | "carrier-sql" | "seed-sql" | "proto" | "yaml" | "json" | "caddyfile" | "html" | "css" | "cue" | "bloblang" | "jessie" | "js" | "text" | "toml" | "document"
+	format: "flag-release" | "sql" | "cortex-sql" | "local-handler" | "mecha-reducer-sql" | "mecha-engine-sql" | "mecha-reducer-local" | "function-sql" | "function-local" | "type-sql" | "type-aggregates-sql" | "carrier-sql" | "seed-sql" | "proto" | "yaml" | "json" | "jsonl" | "caddyfile" | "html" | "css" | "cue" | "bloblang" | "jessie" | "js" | "text" | "toml" | "document"
 	text?:  string // raw formats, writer-materialized
 	data?:  _      // structured formats, writer-serialized
 	src?:   string // assembly file authored in place; writer verifies presence
@@ -3567,9 +3567,15 @@ _traceHeader: include_patterns: ["^traceparent$"]
 // same path language as the manifest.
 #shellConfig: {
 	let S = self
-	code!:       _
-	development: *false | bool
-	adapters:    *[] | [...string]
+	code!:             _
+	development:       *false | bool
+	adapters:          *[] | [...string]
+	includeRoutes:     *true | bool
+	includeSchema:     *true | bool
+	includeSeed:       *true | bool
+	includeRouteOrder: *false | bool
+	includeSeedTables: *false | bool
+	seedFiles?:        [string]: string
 	_appAdapters: {for _, screen in S.code.surface.screens for p in screen.files.adapters if !strings.HasPrefix(p, "/") {
 		(pathpkg.Base(p)): {(p): true}
 	}}
@@ -3835,78 +3841,83 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			i18n: {default: S.code.meta.i18n.default, locales: S.code.meta.i18n.locales}
 		}
 
-		// Optional keys are emitted only where they differ from the default,
-		// so shell.yaml stays stable for the ordinary screen.
-		routes: [for n, s in S.code.surface.screens {
-			path:   s.route
-			screen: s.name
-			// `path` IS the default locale's pattern, not a second spelling
-			// beside it: unifying the two makes a slugged route whose authored
-			// first segment disagrees with the default catalogue's value a cue
-			// error rather than a live 404. An unslugged route resolves to what
-			// it authored, so the unification is an identity.
-			if S.code.meta.i18n != _|_ {
-				path: S._addressOf[n][S.code.meta.i18n.default]
-			}
-
-			// Translated patterns omit the locale prefix and include the default.
-			if s.slug != _|_ || s.segments != _|_ {
-				if s.slug != _|_ {slug: s.slug}
-				paths: S._addressOf[n]
-			}
-			if !S.development if s.prerender {
-				prerender: true
-			}
-			if [if S.code.capabilities.auth != _|_ if S.code.capabilities.auth.required {false}, true][0] if s.access == "private" {
-				access: "private"
-			}
-			if s.ssr != _|_ {
-				ssr: [if S.development if s.prerender {"spa"}, s.ssr][0]
-			}
-
-			if s.streamMutationPrefix != _|_ {streamMutationPrefix: s.streamMutationPrefix}
-
-			// `label` is the default-language spelling and the whole of what an
-			// app with no catalogues carries; `key` names the word in each
-			// catalogue, which the strip reads as a screen reads one.
-			nav: {
-				label: s.title
-				if s.label != _|_ {key: s.label}
-				if s.icon != _|_ {icon: s.icon}
-				if s.iconOnly != _|_ if s.iconOnly {display: "icon-only"}
-				if !s.strip {strip: false}
-				if len(s.entries) > 0 {
-					entries: [for entry in s.entries {
-						label: entry.label
-						if entry.key != _|_ {key: entry.key}
-						if entry.icon != _|_ {icon: entry.icon}
-						if entry.iconOnly != _|_ if entry.iconOnly {display: "icon-only"}
-						params: entry.params
-					}]
+		if S.includeRoutes {
+			// Optional keys are emitted only where they differ from the default,
+			// so the emitted shell config stays stable for the ordinary screen.
+			routes: [for n, s in S.code.surface.screens {
+				path:   s.route
+				screen: s.name
+				// `path` IS the default locale's pattern, not a second spelling
+				// beside it: unifying the two makes a slugged route whose authored
+				// first segment disagrees with the default catalogue's value a cue
+				// error rather than a live 404. An unslugged route resolves to what
+				// it authored, so the unification is an identity.
+				if S.code.meta.i18n != _|_ {
+					path: S._addressOf[n][S.code.meta.i18n.default]
 				}
-			}
-			if len(s.hatches) > 0 {hatches: s.hatches}
-			files: {
-				for k, v in s.files if k != "handlers" && k != "adapters" {(k): v}
-				if !S.development {adapters: s.files.adapters, handlers: s.files.handlers}
-				if S.development {
-					let routeAdapters = {for p in s.files.adapters {(pathpkg.Base(p)): true}}
-					adapters: list.Concat([s.files.adapters, list.SortStrings([
-						for appAdapterName, candidates in S._appAdapters if routeAdapters[appAdapterName] == _|_ if len(candidates) == 1 for p, _ in candidates {p},
-						for p in S.adapters let builtinAdapterName = pathpkg.Base(p) if routeAdapters[builtinAdapterName] == _|_ if S._appAdapters[builtinAdapterName] == _|_ {p},
-					])])
-					let routeHandlers = {for p in s.files.handlers {(p): true}}
-					handlers: list.Concat([s.files.handlers, list.SortStrings([for p, _ in {
-						for _, h in S.code.surface.handlers {(h.src): true}
-						for p in S._composedHandlers {(p): true}
-					} if routeHandlers[p] == _|_ {p}])])
+
+				// Translated patterns omit the locale prefix and include the default.
+				if s.slug != _|_ || s.segments != _|_ {
+					if s.slug != _|_ {slug: s.slug}
+					paths: S._addressOf[n]
 				}
-			}
-			states: s.states // storybook frame list; semantics stay in the ir storyboard
-			if s.keep != 1 {
-				keep: s.keep
-			}
-		}]
+				if !S.development if s.prerender {
+					prerender: true
+				}
+				if [if S.code.capabilities.auth != _|_ if S.code.capabilities.auth.required {false}, true][0] if s.access == "private" {
+					access: "private"
+				}
+				if s.ssr != _|_ {
+					ssr: [if S.development if s.prerender {"spa"}, s.ssr][0]
+				}
+
+				if s.streamMutationPrefix != _|_ {streamMutationPrefix: s.streamMutationPrefix}
+
+				// `label` is the default-language spelling and the whole of what an
+				// app with no catalogues carries; `key` names the word in each
+				// catalogue, which the strip reads as a screen reads one.
+				nav: {
+					label: s.title
+					if s.label != _|_ {key: s.label}
+					if s.icon != _|_ {icon: s.icon}
+					if s.iconOnly != _|_ if s.iconOnly {display: "icon-only"}
+					if !s.strip {strip: false}
+					if len(s.entries) > 0 {
+						entries: [for entry in s.entries {
+							label: entry.label
+							if entry.key != _|_ {key: entry.key}
+							if entry.icon != _|_ {icon: entry.icon}
+							if entry.iconOnly != _|_ if entry.iconOnly {display: "icon-only"}
+							params: entry.params
+						}]
+					}
+				}
+				if len(s.hatches) > 0 {hatches: s.hatches}
+				files: {
+					for k, v in s.files if k != "handlers" && k != "adapters" {(k): v}
+					if !S.development {adapters: s.files.adapters, handlers: s.files.handlers}
+					if S.development {
+						let routeAdapters = {for p in s.files.adapters {(pathpkg.Base(p)): true}}
+						adapters: list.Concat([s.files.adapters, list.SortStrings([
+							for appAdapterName, candidates in S._appAdapters if routeAdapters[appAdapterName] == _|_ if len(candidates) == 1 for p, _ in candidates {p},
+							for p in S.adapters let builtinAdapterName = pathpkg.Base(p) if routeAdapters[builtinAdapterName] == _|_ if S._appAdapters[builtinAdapterName] == _|_ {p},
+						])])
+						let routeHandlers = {for p in s.files.handlers {(p): true}}
+						handlers: list.Concat([s.files.handlers, list.SortStrings([for p, _ in {
+							for _, h in S.code.surface.handlers {(h.src): true}
+							for p in S._composedHandlers {(p): true}
+						} if routeHandlers[p] == _|_ {p}])])
+					}
+				}
+				states: s.states // storybook frame list; semantics stay in the ir storyboard
+				if s.keep != 1 {
+					keep: s.keep
+				}
+			}]
+		}
+		if S.includeRouteOrder {
+			routeOrder: [for _, s in S.code.surface.screens {s.name}]
+		}
 		tables: list.SortStrings([for t, _ in S._tables if S._local[t] == _|_ {t}, if S.code.flagDefinitions != _|_ {"pronto_client_flags"}])
 		if S.code.flagDefinitions != _|_ {
 			flags: [for k, f in S.code.flagDefinitions.flags if f.metadata.flagSetId != _|_ if f.metadata.flagSetId == "client" {k}]
@@ -3922,7 +3933,9 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		// Unguarded, unlike the optional keys below: a markup rule's schema is
 		// what makes its findings true, and a checker reading an absent key
 		// would grade every screen against an app that declares nothing.
-		schema: S._schema
+		if S.includeSchema {
+			schema: S._schema
+		}
 
 		// The type table (types.cue), served rather than restated. The
 		// client canonicalizes a value with code — Electric hands it an
@@ -3991,8 +4004,14 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				}
 			}
 		}
-		if len(S._seededLocal) > 0 {
+		if S.includeSeed if len(S._seededLocal) > 0 {
 			seed: S._localSeeds
+		}
+		if S.includeSeedTables if len(S._seededLocal) > 0 {
+			seedTables: list.SortStrings(S._seededLocal)
+		}
+		if S.seedFiles != _|_ if len(S.seedFiles) > 0 {
+			seedFiles: S.seedFiles
 		}
 
 		// What a page's bundle inlines.
@@ -4200,33 +4219,33 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	_all: [
 		// A live baseline keeps the extensions it applied; one an entity later
 		// needs is a migration's.
-		if len([for r in M.raw if r.name == "000_extensions.sql" {r}]) == 0 {"services/database/migrations/000_extensions.sql"},
-		"services/database/migrations/001_roles.sql",
-		"services/database/migrations/002_grants.sql",
+		if len([for r in M.raw if r.name == "000_extensions.sql" {r}]) == 0 {".pronto/database/migrations/000_extensions.sql"},
+		".pronto/database/migrations/001_roles.sql",
+		".pronto/database/migrations/002_grants.sql",
 		// A live baseline keeps the types it applied; later type helpers are a migration's.
-		if len([for r in M.raw if r.name == "004_types.sql" {r}]) == 0 {"services/database/migrations/004_types.sql"},
+		if len([for r in M.raw if r.name == "004_types.sql" {r}]) == 0 {".pronto/database/migrations/004_types.sql"},
 		// A live baseline keeps the tables it applied; a later column is a migration's.
-		if len([for r in M.raw if r.name == "005_create_tables.sql" {r}]) == 0 {"services/database/migrations/005_create_tables.sql"},
-		if len(M.accessed) > 0 if len([for r in M.raw if r.name == "006_policies.sql" {r}]) == 0 {"services/database/migrations/006_policies.sql"},
-		"services/database/migrations/007_txid.sql",
-		if len([for r in M.raw if r.name == "008_publication.sql" {r}]) == 0 {"services/database/migrations/008_publication.sql"},
-		if M.code.flagDefinitions != _|_ {"services/database/migrations/009_flags.sql"},
-		if M.code.state.functions != _|_ if len([for r in M.raw if r.name == "009_functions.sql" {r}]) == 0 {"services/database/migrations/009_functions.sql"},
-		if len(M._validatedTables) > 0 {"services/database/migrations/009_validations.sql"},
-		if len(M.machines) > 0 if len([for r in M.raw if r.name == M._steps.machines {r}]) == 0 {"services/database/migrations/\(M._steps.machines)"},
-		if M.code.state.signals != _|_ if len([for r in M.raw if r.name == "802_signals.sql" {r}]) == 0 {"services/database/migrations/802_signals.sql"},
-		if M.code.capabilities.blobs {"services/database/migrations/803_blob_claims.sql"},
-		if M.code.meta.privacy != _|_ if (#serverOn & {servers: [for _, e in M.code.state.entities {e.server}, if M.code.flagDefinitions != _|_ {true}], auth: M.code.capabilities.auth != _|_}).out {"services/database/migrations/804_telemetry.sql"},
-		"services/database/migrations/805_type_aggregates.sql",
-		if len(M.code.state.mecha.reducers) > 0 if len([for r in M.raw if r.name == M._steps.actors {r}]) == 0 {"services/database/migrations/\(M._steps.actors)"},
-		for r in M.raw {"services/database/migrations/\(r.name)"},
-		if len(M.behaved) > 0 {"services/database/migrations/799_field_behavior.sql"},
-		if len(M.updateOnly) > 0 {"services/database/migrations/799_write_permissions.sql"},
+		if len([for r in M.raw if r.name == "005_create_tables.sql" {r}]) == 0 {".pronto/database/migrations/005_create_tables.sql"},
+		if len(M.accessed) > 0 if len([for r in M.raw if r.name == "006_policies.sql" {r}]) == 0 {".pronto/database/migrations/006_policies.sql"},
+		".pronto/database/migrations/007_txid.sql",
+		if len([for r in M.raw if r.name == "008_publication.sql" {r}]) == 0 {".pronto/database/migrations/008_publication.sql"},
+		if M.code.flagDefinitions != _|_ {".pronto/database/migrations/009_flags.sql"},
+		if M.code.state.functions != _|_ if len([for r in M.raw if r.name == "009_functions.sql" {r}]) == 0 {".pronto/database/migrations/009_functions.sql"},
+		if len(M._validatedTables) > 0 {".pronto/database/migrations/009_validations.sql"},
+		if len(M.machines) > 0 if len([for r in M.raw if r.name == M._steps.machines {r}]) == 0 {".pronto/database/migrations/\(M._steps.machines)"},
+		if M.code.state.signals != _|_ if len([for r in M.raw if r.name == "802_signals.sql" {r}]) == 0 {".pronto/database/migrations/802_signals.sql"},
+		if M.code.capabilities.blobs {".pronto/database/migrations/803_blob_claims.sql"},
+		if M.code.meta.privacy != _|_ if (#serverOn & {servers: [for _, e in M.code.state.entities {e.server}, if M.code.flagDefinitions != _|_ {true}], auth: M.code.capabilities.auth != _|_}).out {".pronto/database/migrations/804_telemetry.sql"},
+		".pronto/database/migrations/805_type_aggregates.sql",
+		if len(M.code.state.mecha.reducers) > 0 if len([for r in M.raw if r.name == M._steps.actors {r}]) == 0 {".pronto/database/migrations/\(M._steps.actors)"},
+		for r in M.raw {r.src},
+		if len(M.behaved) > 0 {".pronto/database/migrations/799_field_behavior.sql"},
+		if len(M.updateOnly) > 0 {".pronto/database/migrations/799_write_permissions.sql"},
 		if M.code.state.cortex != _|_ for migration, _ in {
 			for _, c in M.code.state.cortex if c.config.meta != _|_ if c.config.meta.host != _|_ if c.config.meta.host == "mecha" {(c.config.meta.migration): true}
-		} if len([for r in M.raw if r.name == migration {r}]) == 0 {"services/database/migrations/\(migration)"},
-		if len(M.code.state.schedules) > 0 {"services/database/migrations/801_schedule_seed.sql"},
-		if M._seedFile {"services/database/migrations/900_seed.sql"},
+		} if len([for r in M.raw if r.name == migration {r}]) == 0 {".pronto/database/migrations/\(migration)"},
+		if len(M.code.state.schedules) > 0 {".pronto/database/migrations/801_schedule_seed.sql"},
+		if M._seedFile {".pronto/database/migrations/900_seed.sql"},
 	]
 }
 
@@ -4343,7 +4362,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			}
 			buildCmd:      "./saytw build"
 			testCmd:       "deno eval 0"
-			pipelineFiles: [for n, _ in D._streams {"docker/\(D.code.meta.name)-\(n).yaml"}]
+			pipelineFiles: [for n, _ in D._streams {".pronto/docker/\(D.code.meta.name)-\(n).yaml"}]
 			// Both runtimes declare checks about their own surfaces; the loop
 			// routes each to the verb it names. A name collision across the two
 			// is a conflict here rather than a silent overwrite.
@@ -4632,7 +4651,10 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			])
 			validations: list.SortStrings([for s, _ in D._validationSet {s}])
 			hostDom:     list.SortStrings([for f, _ in {for _, h in D.code.capabilities.hatches if h.kind == "host-dom" for f in h.files {(f): true}} {f}])
-			engines:     list.SortStrings([for n, _ in D.code.surface.engines {"shell/engines/\(n).json"}])
+			engines:           list.SortStrings([for n, _ in D.code.surface.engines {"shell/engines/\(n).json"}])
+			shellSchemaTables: list.SortStrings([for t, _ in D.code.#collections {t}])
+			shellRouteScreens: [for _, s in D.code.surface.screens {s.name}]
+			shellSeedTables:   list.SortStrings([for t, n in D.code.#collections let e = D.code.state.entities[n] if !e.server if len(e.seed) > 0 {t}])
 			// A unit's whole directory, not just its src: the wrapper's own
 			// imports are files the browser fetches by name.
 			units: list.SortStrings([for f, _ in D._unitSet {f}])
@@ -4658,12 +4680,13 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	_walled: [if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.required {true}, false][0]
 }
 
-_pgrollDir: "services/database/pgroll"
+_pgrollDir: ".pronto/database/pgroll"
 
 #DefaultCluster: {
 	let D = self
-	code!:   _
-	statics: [...mecha.#Static]
+	code!:           _
+	statics:         [...mecha.#Static]
+	conduitTemplate?: string
 	let _model = #accessModel & {code: D.code}
 
 	// The review ladder's artifacts, served beside the app by caddy's catch-all
@@ -4679,7 +4702,7 @@ _pgrollDir: "services/database/pgroll"
 	// requiring a sign-in to read one would put the ladder behind the thing it
 	// exists to review.
 	_ladderExtra: [if D.code.meta.ladder != _|_ for f in D.code.meta.ladder {f}]
-	_ladder: [for f in list.Concat([["brief.md", "brief.html", "journal.html", "ir.html", "ir/card.css", "acceptance.md", "DESIGN.md"], _ladderExtra]) {
+	_ladder: [for f in list.Concat([["brief.md", "brief.html", "journal.html", "ir.html", ".pronto/ir/card.css", ".pronto/ir/cards.js", ".pronto/ir/cards.json", "acceptance.md", "DESIGN.md"], _ladderExtra]) {
 		file:   f
 		target: "/srv/docs/\(f)"
 		watch:  true
@@ -4706,8 +4729,12 @@ _pgrollDir: "services/database/pgroll"
 			// The app is its build's root, and its runtime sits where mise put
 			// it, outside the app: every static the cluster serves is then the
 			// app's own file, fingerprinted and copied from the build context.
-			root:    ""
-			runtime: "../"
+			root:            ""
+			runtime:         "../"
+			airlock:         ".pronto/airlock/effects.json"
+			caddyfile:       ".pronto/docker/Caddyfile"
+			rill:            ".pronto/rill"
+			conduitTemplate: [if D.conduitTemplate != _|_ {D.conduitTemplate}, ".pronto/docker/conduit-pipeline.yaml"][0]
 			// The caddy takes omnishell's own statics from its image, which the
 			// build adds (builders/bayt.cue); the cluster serves the app's.
 			statics: list.Concat([[for s in D.statics if !strings.HasPrefix(s.target, "/omnishell/") {s}], D._ladder, D._crawl, _envelope.statics])
@@ -4831,7 +4858,7 @@ _pgrollDir: "services/database/pgroll"
 				if kind == "pipeline" if D.code.state.pipelines[n].trigger == "cdc" {group: D.code.state.pipelines[n].group}
 				if kind == "pipeline" if D.code.state.pipelines[n].trigger == "cdc" if D.code.state.pipelines[n].raw == _|_ {replay: true}
 				name: "\(D.code.meta.name)-\(n)"
-				file: "docker/\(D.code.meta.name)-\(n).yaml"
+				file: ".pronto/docker/\(D.code.meta.name)-\(n).yaml"
 			}]
 			schedules: [for _, sc in D.code.state.schedules {sc.name}]
 			(#MachineTimerState & {code: D.code}).out
@@ -4990,7 +5017,11 @@ _pgrollDir: "services/database/pgroll"
 
 		// Placement is shared; each consumer binds and addresses its own copy.
 		if D._terminal {
-			let own = [for s in meta.statics if !strings.HasPrefix(s.target, "/omnishell/") {s}]
+			// Materialization reads the seed beside its split index and publishes it at /shell/seed/.
+			let own = [for s in meta.statics if !strings.HasPrefix(s.target, "/omnishell/") {
+				for k, v in s if k != "target" {(k): v}
+				target: [if strings.HasPrefix(s.file, ".pronto/shell/seed/") if s.target == "/srv/" + strings.TrimPrefix(s.file, ".pronto/") {"/srv/\(s.file)"}, s.target][0]
+			}]
 			let runtime = [for s in D.statics if strings.HasPrefix(s.target, "/omnishell/") {s}]
 			surface: targets: "served-source": {
 				cmd: "builtin": null
@@ -5175,7 +5206,7 @@ _pgrollDir: "services/database/pgroll"
 					// files rolls it too.
 					srcs: globs: list.Concat([
 						[omnishell.#Render.entry.source],
-						[for s in meta.statics if s.file != omnishell.#Render.entry.source if strings.HasPrefix(s.target, "/srv/shell/") || strings.HasPrefix(s.target, "/srv/messages/") {s.file}],
+						[for s in meta.statics if s.file != omnishell.#Render.entry.source if strings.HasPrefix(s.target, "/srv/shell/") || strings.HasPrefix(s.target, "/srv/messages/") || strings.HasPrefix(s.target, "/srv/.pronto/shell/") {s.file}],
 					])
 					dockerfile: {
 						from: name: omnishell.#Render.image
@@ -5335,6 +5366,11 @@ _pgrollDir: "services/database/pgroll"
 	// closed, so this is not an app seam — an app naming a step differently
 	// conflicts rather than overrides.
 	scale: #scale
+	// Terminal fields read during derivation (derive.ts) without forcing
+	// evaluation of unrelated build/migration keys in `files`.
+	designCss:  E._designCss
+	shellCss:   E.terminal.surface.assets.css
+	endowments: [if E._shell.endowments != _|_ {E._shell.endowments}, {}][0]
 	// Every vocabulary REGISTERED under scales/. An imported package's
 	// unreferenced fields are never evaluated, so scales/vocabulary.cue would
 	// grade a tree only on the day #scale drew a bucket from it; dereferencing
@@ -6482,11 +6518,12 @@ _pgrollDir: "services/database/pgroll"
 	_serverOn: E._model._serverOn
 	// The derived effects whose handler is pronto's own (_frameworkHandlers).
 	_frameworkEffects: {if E.code.meta.ads.buy.conversions != _|_ for n, t in _frameworkHandlers if E.code.state.effects[n] != _|_ {(n): t}}
-	// The served route table, resolved once: shell.yaml IS this, and the
+	// The served route table, resolved once: .pronto/shell/ carries this, and the
 	// Caddyfile's own matcher list is read out of the same addresses, so the
 	// door and the router cannot disagree about what a route is.
 	_shell:            (#shellConfig & {"code": E.code, migrations: E._migrations, floors: E.terminal.capabilities.floors, hatch: E.terminal.capabilities.hatch, presenter: E.terminal.capabilities.presenter, server: E._serverOn, native: E.code.capabilities.native}).out
-	_developmentShell: (#shellConfig & {"code": E.code, migrations: E._migrations, floors: E.terminal.capabilities.floors, hatch: E.terminal.capabilities.hatch, presenter: E.terminal.capabilities.presenter, server: E._serverOn, native: E.code.capabilities.native, development: true, adapters: [for p in E.terminal.surface.adapters {"/omnishell/components/\(p)"}]}).out
+	_shellIndex:       (#shellConfig & {"code": E.code, migrations: E._migrations, floors: E.terminal.capabilities.floors, hatch: E.terminal.capabilities.hatch, presenter: E.terminal.capabilities.presenter, server: E._serverOn, native: E.code.capabilities.native, includeRoutes: false, includeSchema: false, includeSeed: false, includeRouteOrder: true, includeSeedTables: true}).out
+	_developmentShell: (#shellConfig & {"code": E.code, migrations: E._migrations, floors: E.terminal.capabilities.floors, hatch: E.terminal.capabilities.hatch, presenter: E.terminal.capabilities.presenter, server: E._serverOn, native: E.code.capabilities.native, development: true, adapters: [for p in E.terminal.surface.adapters {"/omnishell/components/\(p)"}], includeSeed: false, seedFiles: {if E._shell.seed != _|_ for t, _ in E._shell.seed {(t): "/shell/seed/\(t).jsonl"}}}).out
 	// The locales in one order, so every artifact that lists them lists them the
 	// same way and a regenerated file has no spurious diff.
 	_locales: list.SortStrings([if E._shell.i18n != _|_ for tag, _ in E._shell.i18n.locales {tag}])
@@ -6818,7 +6855,7 @@ _pgrollDir: "services/database/pgroll"
 	// its events, and each funnel as a model, a metrics view and a widget.
 	if E.code.meta.events != _|_ {
 		files: {
-			"rill/rill.yaml": {format: "yaml", data: {
+			".pronto/rill/rill.yaml": {format: "yaml", data: {
 				compiler:       "rillv1"
 				olap_connector: "lake"
 				// A metrics view over a model caches until the model refreshes,
@@ -6827,18 +6864,18 @@ _pgrollDir: "services/database/pgroll"
 				// dashboard is a minute behind the lake at most.
 				models: refresh: {cron: "* * * * *", run_in_dev: true}
 			}}
-			"rill/connectors/lake.yaml":    {format: "yaml", data: #rillLake}
-			"rill/models/events_dedup.sql": {format: "sql", text: #eventsDedupSql}
-			"rill/metrics/events.yaml":     {format: "yaml", data: #rillEvents}
-			"rill/dashboards/events.yaml":  {format: "yaml", data: {type: "explore", display_name: "Events", metrics_view: "events", dimensions: "*", measures: "*"}}
+			".pronto/rill/connectors/lake.yaml":    {format: "yaml", data: #rillLake}
+			".pronto/rill/models/events_dedup.sql": {format: "sql", text: #eventsDedupSql}
+			".pronto/rill/metrics/events.yaml":     {format: "yaml", data: #rillEvents}
+			".pronto/rill/dashboards/events.yaml":  {format: "yaml", data: {type: "explore", display_name: "Events", metrics_view: "events", dimensions: "*", measures: "*"}}
 		}
 	}
 	if E.code.meta.funnels != _|_ {
 		for fn, f in E.code.meta.funnels {
-			files: "rill/models/funnel_\(fn).sql":   {format: "sql", text: (#funnelSql & {funnel: f}).out}
-			files: "rill/metrics/funnel_\(fn).yaml": {format: "yaml", data: (#rillFunnel & {name: fn}).out}
+			files: ".pronto/rill/models/funnel_\(fn).sql":   {format: "sql", text: (#funnelSql & {funnel: f}).out}
+			files: ".pronto/rill/metrics/funnel_\(fn).yaml": {format: "yaml", data: (#rillFunnel & {name: fn}).out}
 		}
-		files: "rill/dashboards/funnels.yaml": {format: "yaml", data: {
+		files: ".pronto/rill/dashboards/funnels.yaml": {format: "yaml", data: {
 			type:         "canvas"
 			display_name: "Funnels"
 			rows: [for fn, f in E.code.meta.funnels {
@@ -6878,8 +6915,9 @@ _pgrollDir: "services/database/pgroll"
 			data: {
 				server: E.cluster.capabilities.server
 				if E.cluster.capabilities.server {
-					schema:   E.cluster.surface.schema
-					database: mecha.published.database
+					schema:     E.cluster.surface.schema
+					database:   mecha.published.database
+					migrations: E.cluster.state.migrations
 					if len(E.code.state.mecha.reducers) > 0 {actors: E._steps.actors}
 
 					// The row machines, whose authored SQL the replay holds to
@@ -7015,7 +7053,7 @@ _pgrollDir: "services/database/pgroll"
 			}
 		}
 		if E.code.state.cortex != _|_ for _, owner in E.code.state.cortex if owner.config.meta != _|_ if owner.config.meta.host != _|_ if owner.config.meta.host == "mecha" if len([for r in E._raw if r.name == owner.config.meta.migration {r}]) == 0 {
-			"services/database/migrations/\(owner.config.meta.migration)": {
+			".pronto/database/migrations/\(owner.config.meta.migration)": {
 				format: "cortex-sql"
 				data: {
 					entities: E.code.state.entities
@@ -7069,13 +7107,13 @@ _pgrollDir: "services/database/pgroll"
 				"\(_pgrollDir)/\(n).json": {format: "json", data: m}
 			}
 			if len([for r in E._raw if r.name == "004_types.sql" {r}]) == 0 {
-				"services/database/migrations/004_types.sql": {
+				".pronto/database/migrations/004_types.sql": {
 					format: "type-sql"
 					data:   [for _, e in E.code.state.entities if e.server for f in e.fields if f.type == "decimal" {precision: f.precision, scale: f.scale}]
 				}
 			}
 			if len([for r in E._raw if r.name == "000_extensions.sql" {r}]) == 0 {
-				"services/database/migrations/000_extensions.sql": {
+				".pronto/database/migrations/000_extensions.sql": {
 					format: "sql"
 					// plv8 is required exactly when a server entity declares
 					// validations: it is the language their predicates run in.
@@ -7098,7 +7136,7 @@ _pgrollDir: "services/database/pgroll"
 					][0]
 				}
 			}
-			"services/database/migrations/001_roles.sql": {
+			".pronto/database/migrations/001_roles.sql": {
 				format: "sql"
 				_a:     E._access
 				// Login is set below, once the role stands, so one that already
@@ -7164,12 +7202,12 @@ _pgrollDir: "services/database/pgroll"
 				text: [if E._checked {(#accessCheckSql & {access: _a}).out + (#grantsSql & {access: _a, schemas: false}).owned}, "DO $$ BEGIN\n" + strings.Join(_create, "\n") + "\n" + strings.Join(_declared, "") + _authenticator + "END $$;\n" + strings.Join(_login, "") + strings.Join(_bypass, "") + (#grantsSql & {access: _a}).owned + "\n-- Finite machine bounds: statement, lock, and idle timeouts.\n" + strings.Join(_timeouts, "")][0]
 			}
 			if E._checked {
-				"services/database/provision.sql": {
+				".pronto/database/provision.sql": {
 					format: "sql"
 					text:   (#accessProvisionSql & {access: E._access}).out
 				}
 			}
-			"services/database/migrations/002_grants.sql": {
+			".pronto/database/migrations/002_grants.sql": {
 				format: "sql"
 				// With auth, anon is granted USAGE and no table here: rows go
 				// through app_user or service, where 006's policies decide (008
@@ -7179,7 +7217,7 @@ _pgrollDir: "services/database/pgroll"
 				text: (#grantsSql & {access: E._access, schemas: !E._checked}).requested
 			}
 			if len([for r in E._raw if r.name == "008_publication.sql" {r}]) == 0 {
-				"services/database/migrations/008_publication.sql": {
+				".pronto/database/migrations/008_publication.sql": {
 					format: "sql"
 					// Runs after 005_create_tables: FOR TABLE fails on missing tables
 					// and initdb aborts on the first error. The explicit list limits CDC
@@ -7248,7 +7286,7 @@ _pgrollDir: "services/database/pgroll"
 			// repeated pair reaches this index and comes back 23505 rather than
 			// merging silently.
 			if len([for r in E._raw if r.name == "005_create_tables.sql" {r}]) == 0 {
-				"services/database/migrations/005_create_tables.sql": {
+				".pronto/database/migrations/005_create_tables.sql": {
 					format:      "sql"
 					_indexLines: list.Concat([for ent in E._baseServer if ent.indexes != _|_ {(#indexSql & {e: ent}).out}])
                     // Generated membership references the app's identity table.
@@ -7263,7 +7301,7 @@ _pgrollDir: "services/database/pgroll"
 				}
 			}
 			if len(E._accessed) > 0 if len([for r in E._raw if r.name == "006_policies.sql" {r}]) == 0 {
-				"services/database/migrations/006_policies.sql": {
+				".pronto/database/migrations/006_policies.sql": {
 					format: "sql"
 					text: strings.Join([for ent in E._entities if ent.access != _|_ if E._appMigrations.held[ent.name] != _|_ {
 						(#policySql & {e: ent, entities: E.code.state.entities, authRequired: [if E.code.capabilities.auth != _|_ {E.code.capabilities.auth.required}, false][0]}).out
@@ -7275,7 +7313,7 @@ _pgrollDir: "services/database/pgroll"
 			// authored schema migrations, before schedules and seeds, and a step
 			// of its own, so no database's applied 799_write_permissions.sql changes.
 			if len(E._appMigrations.behaved) > 0 {
-				"services/database/migrations/799_field_behavior.sql": {
+				".pronto/database/migrations/799_field_behavior.sql": {
 					format: "sql"
 					text: strings.Join([for ent in E._appMigrations.behaved {
 						(#fieldBehaviorSql & {e: ent, columns: E.code._machineColumns}).out
@@ -7283,7 +7321,7 @@ _pgrollDir: "services/database/pgroll"
 				}
 			}
 			if len(E._appMigrations.updateOnly) > 0 {
-				"services/database/migrations/799_write_permissions.sql": {
+				".pronto/database/migrations/799_write_permissions.sql": {
 					format: "sql"
 					text: strings.Join([for ent in E._appMigrations.updateOnly {
 						(#publicUpdateSql & {e: ent}).out
@@ -7292,7 +7330,7 @@ _pgrollDir: "services/database/pgroll"
 			}
 
 			if len(E._validated) > 0 {
-				"services/database/migrations/009_validations.sql": {
+				".pronto/database/migrations/009_validations.sql": {
 					format: "sql"
 					text: strings.Join(list.Concat([
 						[#validationPrecondition],
@@ -7310,11 +7348,11 @@ _pgrollDir: "services/database/pgroll"
 			if E.code.flagDefinitions != _|_ {
 				let schema = "-- tier: any\n" + _flagStore + "\n-- tier: container\nALTER TABLE public.pronto_client_flags REPLICA IDENTITY FULL;\n" + mecha.#FlagdPostgres + "\n" + (#publication & {name: "electric_publication_default", tables: ["pronto_client_flags"]}).out + "\n-- tier: any\n"
 				".pronto/flags.schema.sql":                  {format: "sql", text: schema}
-				"services/database/migrations/009_flags.sql": {format: "sql", text: schema}
+				".pronto/database/migrations/009_flags.sql": {format: "sql", text: schema}
 			}
 			if E._serverOn {".pronto/flags-release": {format: "flag-release"}}
 			if E.code.state.functions != _|_ if len([for r in E._raw if r.name == "009_functions.sql" {r}]) == 0 {
-				"services/database/migrations/009_functions.sql": {format: "function-sql", data: functions: E.code.state.functions}
+				".pronto/database/migrations/009_functions.sql": {format: "function-sql", data: functions: E.code.state.functions}
 			}
 			if E.code.state.functions != _|_ {
 				// Each function's module as the engine evaluates it, with its fuel,
@@ -7339,28 +7377,28 @@ _pgrollDir: "services/database/pgroll"
 			if len(E.code.state.mecha.reducers) > 0 if len([for r in E._raw if r.name == E._steps.actors {r}]) == 0 {
 				// Each machine's surface is entities the app declares; the writer
 				// checks them against the machine before compiling.
-				"services/database/migrations/\(E._steps.actors)": {format: "mecha-reducer-sql", data: {
+				".pronto/database/migrations/\(E._steps.actors)": {format: "mecha-reducer-sql", data: {
 					reducers: {for n, h in E.code.state.mecha.reducers {(n): {machine: h.reducer, rules: h.rules}}}
 					entities: E.code.state.entities
 					timers:   [if len((#TimedReducers & {code: E.code}).out) > 0 {mecha.#MachineTimersSql}, ""][0]
 				}}
 			}
 			if len(_machines) > 0 if len([for r in E._raw if r.name == E._steps.machines {r}]) == 0 {
-				"services/database/migrations/\(E._steps.machines)": {
+				".pronto/database/migrations/\(E._steps.machines)": {
 					format: "sql"
 					text:   #machineClockSql + "\n\n" + [if len(E._timedMachines) > 0 {mecha.#MachineTimersSql + "\n\n"}, ""][0] + [if len([for m in _machines if m.cortex != _|_ {m}]) > 0 {#cortexRuntimeSql + "\n\n" + #cortexRuntimeExemptSql + "\n\n"}, ""][0] + strings.Join([for m in _machines {(#mechaMachineSql & {machine: m, entities: E.code.state.entities, effects: [if E.code.state.effects != _|_ {E.code.state.effects}, {}][0], signals: [if E.code.state.signals != _|_ {E.code.state.signals}, {}][0], runtime: false, step: E._steps.machines}).out}], "\n\n") + "\n"
 				}
 			}
 
 			if E.code.state.signals != _|_ if len([for r in E._raw if r.name == "802_signals.sql" {r}]) == 0 {
-				"services/database/migrations/802_signals.sql": {
+				".pronto/database/migrations/802_signals.sql": {
 					format: "sql"
 					text:   (#signalsSql & {signals: E.code.state.signals, state: E.code.state}).out
 				}
 			}
 
 			if E.code.capabilities.blobs {
-				"services/database/migrations/803_blob_claims.sql": {
+				".pronto/database/migrations/803_blob_claims.sql": {
 					format: "sql"
 					text:   #blobClaimsSql
 				}
@@ -7371,13 +7409,13 @@ _pgrollDir: "services/database/pgroll"
 			}
 
 			if E.code.meta.privacy != _|_ if E._serverOn {
-				"services/database/migrations/804_telemetry.sql": {
+				".pronto/database/migrations/804_telemetry.sql": {
 					format: "sql"
 					text:   #telemetrySql
 				}
 			}
 
-			"services/database/migrations/805_type_aggregates.sql": {
+			".pronto/database/migrations/805_type_aggregates.sql": {
 				format: "type-aggregates-sql"
 				data:   {}
 			}
@@ -7402,7 +7440,7 @@ _pgrollDir: "services/database/pgroll"
 				},
 			]
 			if len(_invoking) > 0 {
-				"services/airlock/effects.json": {
+				".pronto/airlock/effects.json": {
 					format: "json"
 					data: effects: {for i in _invoking if i.effect.request == _|_ {
 						(i.effect.name): {
@@ -7462,7 +7500,7 @@ _pgrollDir: "services/database/pgroll"
 				// a watermark a schedule has earned; but initdb runs once per volume,
 				// so nothing restates a schedule on an existing one. The page's and
 				// the edge's builds place the table before it (bundle/edge-scripts.ts).
-				"services/database/migrations/801_schedule_seed.sql": {
+				".pronto/database/migrations/801_schedule_seed.sql": {
 					format: "sql"
 					text: strings.Join([for _, sc in E.code.state.schedules {
 						"""
@@ -7483,7 +7521,7 @@ _pgrollDir: "services/database/pgroll"
 					}], "\n") + "\n"
 				}
 			}
-			"services/database/migrations/007_txid.sql": {
+			".pronto/database/migrations/007_txid.sql": {
 				format: "sql"
 				// A column DEFAULT only fires on INSERT; updates restamp here so
 				// every write's response row carries the txid that committed it.
@@ -7503,11 +7541,8 @@ _pgrollDir: "services/database/pgroll"
 						"""
 				}], "\n") + "\n"
 			}
-			for rm in E._raw {
-				"services/database/migrations/\(rm.name)": {format: "sql", src: rm.src}
-			}
 			if E._seedFile {
-				"services/database/migrations/900_seed.sql": {
+				".pronto/database/migrations/900_seed.sql": {
 					format: "seed-sql"
 					data:   (#seedData & {code: E.code}).out
 				}
@@ -7515,7 +7550,7 @@ _pgrollDir: "services/database/pgroll"
 
 			// Only a cluster whose change feed runs has a conduit to configure.
 			if E.cluster.capabilities.capture {
-				"docker/conduit-pipeline.yaml": {
+				".pronto/docker/conduit-pipeline.yaml": {
 					format: "yaml"
 					data: {
 						version: "2.2"
@@ -7626,7 +7661,7 @@ _pgrollDir: "services/database/pgroll"
 				}
 			}
 			for _, pl in E.code.state.pipelines if pl.trigger == "cdc" if pl.raw == _|_ {
-				"docker/\(E.code.meta.name)-\(pl.name).yaml": {
+				".pronto/docker/\(E.code.meta.name)-\(pl.name).yaml": {
 					format: "yaml"
 					data: (#rpkPipeline & {
 						p:           pl
@@ -7639,7 +7674,7 @@ _pgrollDir: "services/database/pgroll"
 				}
 			}
 			for _, pl in E.code.state.pipelines if pl.trigger == "schedule" {
-				"docker/\(E.code.meta.name)-\(pl.name).yaml": {
+				".pronto/docker/\(E.code.meta.name)-\(pl.name).yaml": {
 					format: "yaml"
 					data: (#rpkScheduled & {
 						p:         pl
@@ -7650,7 +7685,7 @@ _pgrollDir: "services/database/pgroll"
 			}
 
 			for _, dr in E.code.state.drains if dr.stream {
-				"docker/\(E.code.meta.name)-\(dr.name).yaml": {
+				".pronto/docker/\(E.code.meta.name)-\(dr.name).yaml": {
 					format: "yaml"
 					data:   (#rpkDrain & {d: dr, app: E.code.meta.name, authOn: E._authOn}).out
 				}
@@ -7660,8 +7695,8 @@ _pgrollDir: "services/database/pgroll"
 			// derived ones, so the transform image and the rpk lint list treat all
 			// pipelines alike.
 			for _, pl in E.code.state.pipelines if pl.raw != _|_ {
-				"docker/\(E.code.meta.name)-\(pl.name).yaml": {format: "yaml", src: pl.src}
-				"\(pl.src)":                                  {format: "yaml", src: pl.src}
+				".pronto/docker/\(E.code.meta.name)-\(pl.name).yaml": {format: "yaml", src: pl.src}
+				"\(pl.src)":                                         {format: "yaml", src: pl.src}
 			}
 
 			_duckstreams: [if E.code.state.duckstreams != _|_ {[for _, d in E.code.state.duckstreams {d}]}, []][0]
@@ -7672,7 +7707,7 @@ _pgrollDir: "services/database/pgroll"
 				}
 			}
 		}
-		"docker/Caddyfile": {
+		".pronto/docker/Caddyfile": {
 			format: "caddyfile"
 			// The asset's last block, recomposed here because both halves are
 			// per-app. A route is a real path now — the router reads
@@ -8159,7 +8194,7 @@ _pgrollDir: "services/database/pgroll"
 		// Their canonical and alternates are absolute, so each is spelled
 		// after `_o` and declares it, as the sitemap does.
 		for a in E.terminal.surface.documents {
-			"documents\(strings.TrimSuffix(a, "/"))/index.html": {format: "document", data: {address: a, origin: _o, declare: _origin}}
+			".pronto/documents\(strings.TrimSuffix(a, "/"))/index.html": {format: "document", data: {address: a, origin: _o, declare: _origin}}
 		}
 		if E._envelope.sitemap.enabled {
 			"sitemap.xml": {
@@ -8258,10 +8293,6 @@ _pgrollDir: "services/database/pgroll"
 				]), "\n")
 			}
 		}
-		"shell/shell.yaml": {
-			format: "yaml"
-			data:   E._shell
-		}
 		".pronto/development/.gitignore": {format: "text", text: "*\n"}
 		// What an isolate hatch's build writes beside the sources on the local
 		// stack, never a source.
@@ -8277,9 +8308,29 @@ _pgrollDir: "services/database/pgroll"
 			format: "json"
 			data:   E._developmentShell
 		}
-		"shell/shell.json": {
+		".pronto/shell/index.json": {
 			format: "json"
-			data:   E._shell
+			data:   E._shellIndex
+		}
+		for t, s in E._shell.schema {
+			".pronto/shell/schema/\(t).json": {
+				format: "json"
+				data:   s
+			}
+		}
+		for r in E._shell.routes {
+			".pronto/shell/routes/\(r.screen).json": {
+				format: "json"
+				data:   r
+			}
+		}
+		if E._shell.seed != _|_ {
+			for t, rows in E._shell.seed {
+				".pronto/shell/seed/\(t).jsonl": {
+					format: "jsonl"
+					data:   rows
+				}
+			}
 		}
 		"\(E.terminal.surface.entry)": E._entry & {_policy: E._browserPolicy}
 		// What the development door serves for the entry: its policy carries
@@ -8360,9 +8411,15 @@ _pgrollDir: "services/database/pgroll"
 				data: networks: E.cluster.surface.networks
 			}
 		}
-		"bayt.json": {
+		".pronto/bayt/project.json": {
 			format: "json"
-			data:   E.build.project
+			data:   {for k, v in E.build.project if k != "targets" {(k): v}}
+		}
+		for name, target in E.build.project.targets {
+			".pronto/bayt/targets/\(name).json": {
+				format: "json"
+				data:   target
+			}
 		}
 		// Every deployment's runtime configuration (#Deployments), a whole
 		// section each, of which a runtime takes the one PRONTO_DEPLOYMENT names.
@@ -8374,7 +8431,7 @@ _pgrollDir: "services/database/pgroll"
 			format: "cue"
 			text: """
 				// The build graph is authored in program.cue (the build seat) and
-				// emitted as bayt.json, which bayt generate reads and validates
+				// emitted under .pronto/bayt/, which bayt generate reads and validates
 				// through bayt.#render. This file redeclares only the escape-hatch
 				// seams.
 				package \(E._pkg)
@@ -8385,7 +8442,7 @@ _pgrollDir: "services/database/pgroll"
 					prontoloop "github.com/bonisoft3/pronto/loops:sayt"
 				)
 
-				_baytJson: true
+				_baytProject: ".pronto/bayt"
 
 				\(E._hatchSeam)
 				cluster:  mecha.#Cluster

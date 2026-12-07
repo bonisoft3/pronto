@@ -1,0 +1,134 @@
+{
+  "name": "generate",
+  "project": "idioms",
+  "dir": ".",
+  "activate": "mise x --",
+  "cmd": {
+    "builtin": {
+      "name": "builtin",
+      "priority": 0,
+      "do": "^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use task-leaf.nu; task-leaf generate'",
+      "shell": "nu",
+      "stop": false,
+      "srcs": {
+        "globs": [],
+        "defaultGlobs": null,
+        "exclude": [],
+        "defaultExclude": null
+      },
+      "dockerfile": {
+        "do": "^deno run --config ((^mise where github:bonisoft3/pronto | str trim) | path join deno.json) --allow-read --allow-write=. --allow-run --allow-env ((^mise where github:bonisoft3/pronto | str trim) | path join write.ts) ."
+      }
+    }
+  },
+  "deps": [],
+  "dockerfile": {
+    "from": {
+      "ref": ":setup",
+      "name": "idioms-setup"
+    },
+    "preamble": [],
+    "defaultPreamble": null,
+    "add": [],
+    "mounts": [],
+    "secrets": {},
+    "extra_hosts": [],
+    "epilogue": [],
+    "copy": [],
+    "defaultCopy": null,
+    "healthcheck": null,
+    "expose": [],
+    "entrypoint": null,
+    "incremental": false,
+    "cmd": null
+  },
+  "env": {},
+  "outs": {
+    "globs": [],
+    "exclude": []
+  },
+  "srcs": {
+    "globs": [],
+    "defaultGlobs": {
+      "pronto-tree": {
+        "glob": "**",
+        "name": "pronto-tree"
+      }
+    },
+    "exclude": [],
+    "defaultExclude": {
+      "pronto-bayt": {
+        "glob": ".bayt/**",
+        "name": "pronto-bayt"
+      },
+      "pronto-tests": {
+        "glob": "tests/**",
+        "name": "pronto-tests"
+      },
+      "pronto-task": {
+        "glob": ".task/**",
+        "name": "pronto-task"
+      },
+      "pronto-history": {
+        "glob": ".pronto/proto-baseline.json",
+        "name": "pronto-history"
+      },
+      "pronto-live": {
+        "glob": ".pronto/live/**",
+        "name": "pronto-live"
+      },
+      "pronto-node": {
+        "glob": "**/node_modules/**",
+        "name": "pronto-node"
+      },
+      "pronto-local-lock": {
+        "glob": "mise.local.lock",
+        "name": "pronto-local-lock"
+      },
+      "pronto-host-mise": {
+        "glob": ".mise.host.toml",
+        "name": "pronto-host-mise"
+      },
+      "pronto-host-lock": {
+        "glob": "mise.host.lock",
+        "name": "pronto-host-lock"
+      }
+    }
+  },
+  "state": {
+    "globs": [
+      ".bayt/checks.yaml",
+      ".bayt/say.yaml",
+      ".bayt/Taskfile.yml",
+      ".bayt/Taskfile.bayt.yml",
+      ".pronto/check-inputs.json"
+    ]
+  },
+  "visibility": "internal",
+  "taskfile": {
+    "run": "once",
+    "incremental": true,
+    "preconditions": []
+  },
+  "cmds": [
+    {
+      "name": "builtin",
+      "do": "^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use task-leaf.nu; task-leaf generate'",
+      "shell": "nu",
+      "dockerfile": {
+        "do": "^deno run --config ((^mise where github:bonisoft3/pronto | str trim) | path join deno.json) --allow-read --allow-write=. --allow-run --allow-env ((^mise where github:bonisoft3/pronto | str trim) | path join write.ts) ."
+      },
+      "stop": false,
+      "srcs": {
+        "globs": [],
+        "defaultGlobs": null,
+        "exclude": [],
+        "defaultExclude": null
+      }
+    }
+  ],
+  "cache": {
+    "full": false,
+    "similar": false
+  }
+}

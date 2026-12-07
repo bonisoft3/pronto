@@ -27,8 +27,8 @@ Deno.test("lifecycle guards derive the entity's operation-specific predicates", 
 
 Deno.test("the lifecycle interpreter checks guards before relational actions", async () => {
   const files = await emitFiles(paymentProgram() + lifecycle);
-  const predicates = files["services/database/migrations/009_validations.sql"].text;
-  const machines = files["services/database/migrations/010_machines.sql"].text;
+  const predicates = files[".pronto/database/migrations/009_validations.sql"].text;
+  const machines = files[".pronto/database/migrations/010_machines.sql"].text;
   assertStringIncludes(predicates, "DROP TRIGGER IF EXISTS payment_validate");
   assertEquals(predicates.includes("CREATE TRIGGER payment_validate"), false);
   const update = machines.slice(machines.indexOf('CREATE OR REPLACE FUNCTION "trg_payment_PaymentRules_reducer"'));
@@ -53,7 +53,7 @@ Deno.test("lifecycle guards refuse missing ownership, unsafe timing and unused d
 Deno.test("browser lifecycle guards inherit durability and emit no SQL interpreter", async () => {
   const program = paymentProgram({ entity: 'Draft: {table: "draft", durability: "tab", fields: [{name: "id", type: "uuid", pk: true}]}' }) + lifecycle.replace('entity: "Payment"', 'entity: "Draft"').replace(', actions: {raise: {notify: "payments", payload: "NEW.id::text"}}', '');
   const files = await emitFiles(program);
-  assertEquals(files["services/database/migrations/010_machines.sql"].text.includes("PaymentRules"), false);
+  assertEquals(files[".pronto/database/migrations/010_machines.sql"].text.includes("PaymentRules"), false);
   const projected = await cue(["export", "-", "-e", "app.state.mecha.rows.PaymentRules.level", "--out", "json"], program);
   assertEquals(projected.success, true, projected.stderr);
   assertEquals(JSON.parse(projected.stdout), "ephemeral");
@@ -78,7 +78,7 @@ app: state: mecha: rows: PaymentRules_A: {
   assertEquals(guards.second.order.insert[1], 0);
   assertEquals(guards.positive.order.insert[1], 1);
   const files = await emitFiles(program);
-  const sql = files["services/database/migrations/010_machines.sql"].text;
+  const sql = files[".pronto/database/migrations/010_machines.sql"].text;
   const branch = sql.slice(sql.indexOf('CREATE OR REPLACE FUNCTION "trg_payment_PaymentRules_reducer"'));
   assertEquals(branch.indexOf("payment_validation_second") < branch.indexOf("payment_validation_positive"), true);
 });

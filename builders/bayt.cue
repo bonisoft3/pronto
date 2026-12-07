@@ -4,12 +4,12 @@
 // Consumers import github.com/bonisoft3/pronto/builders:<name>.
 //
 // The build graph reaches bayt the way .say.yaml reaches sayt: the
-// program's `build:` seat is authored here as #Build, `cue export` lands
-// the resolved value directly as concrete bayt.json, and `bayt generate`
-// reads that sibling bayt.json directly and validates it through bayt.#render.
-// The emitted bayt.cue stub declares `_baytJson: true` and redeclares only
+// program's `build:` seat is authored here as #Build, `write.ts` emits
+// `.pronto/bayt/project.json` + `.pronto/bayt/targets/*.json`, and `bayt generate`
+// reads that split directory and validates it through bayt.#render.
+// The emitted bayt.cue stub declares `_baytProject: ".pronto/bayt"` and redeclares only
 // the escape-hatch seams (`cluster`, `terminal`, `loop`). Ownership: both
-// bayt.json and bayt.cue are do-not-edit artifacts authored from program.cue.
+// `.pronto/bayt/` and `bayt.cue` are do-not-edit artifacts authored from `program.cue`.
 package bayt
 
 import (
@@ -230,7 +230,7 @@ import (
 	]) {"'\(s)'"}], " ")
 	_sharedSuites: strings.Join([if B.hostIntegration != null for s in B.hostIntegration.suites {"'\(s)'"}], " ")
 	_prepareHostWork: """
-		let subs = (if ("shell/shell.json" | path exists) { open shell/shell.json | get -o units | default {} | values | get -o subdomain | where ($it != null and $it != "") | uniq | each {|s| [$"($s).localhost" $"($s).caddy"] } | flatten } else { [] })
+		let subs = (if (".pronto/shell/index.json" | path exists) { open .pronto/shell/index.json | get -o units | default {} | values | get -o subdomain | where ($it != null and $it != "") | uniq | each {|s| [$"($s).localhost" $"($s).caddy"] } | flatten } else { [] })
 		let dns_hosts = (["localhost" "caddy"] | append $subs)
 		let san = (if (".certs/localhost.pem" | path exists) { try { ^openssl x509 -in .certs/localhost.pem -noout -ext subjectAltName } catch { "" } } else { "" })
 		if (not (".certs/localhost.pem" | path exists)) or (not (".certs/localhost-key.pem" | path exists)) or ($dns_hosts | any {|h| not ($san | str contains $"DNS:($h)") }) {
@@ -871,7 +871,7 @@ import (
 				cache: full: false
 				dockerfile: from: ref: ":generate"
 				srcs: {
-					globs:          [".bayt/checks.yaml", ".pronto/facts.json"]
+					globs:          [".bayt/checks.yaml", ".pronto/facts/*.jsonl"]
 					defaultExclude: {"pronto-tests": null, "pronto-bayt": null, "pronto-history": null}
 				}
 				cmd: builtin: {do: B._actions.lint, shell: "nu", dockerfile: do: "cue vet -c ./..."}
@@ -892,7 +892,7 @@ import (
 				// outside this project's source view.
 				taskfile: incremental: false
 				srcs: B._program.srcs & {
-					globs:          [".bayt/checks.yaml", ".pronto/facts.json"]
+					globs:          [".bayt/checks.yaml", ".pronto/facts/*.jsonl"]
 					defaultExclude: {"pronto-tests": null, "pronto-bayt": null}
 				}
 				cmd: builtin: {do: B._actions.test, shell: "nu", dockerfile: do: B.meta.testCmd}
@@ -942,7 +942,7 @@ import (
 				// Image-only runtime dependencies keep its toolchain out of the visual checker.
 				deps: [":launch:outs"]
 				taskfile: incremental: false
-				srcs: globs:           list.Concat([["shell/shell.yaml"], [if B.accountsOnly {"tests/visual-session.ts"}], B.screenSources])
+				srcs: globs:           list.Concat([[".pronto/shell/**"], [if B.accountsOnly {"tests/visual-session.ts"}], B.screenSources])
 				activate: ""
 				dockerfile: {
 					from: name: core.lock.images.playwright
@@ -1027,13 +1027,12 @@ import (
 						[B._base, ":\(schema.target)"],
 						[if schema.pgroll != _|_ {":\(schema.pgroll.target)"}],
 					])
-					srcs: globs: [
+					srcs: globs: list.Concat([[
 						".bayt/process-compose.yaml",
 						".pronto/cluster.json",
-						"services/database/migrations/**",
 						"tests/[r]eplay.json",
 						"tests/[r]eplay/**",
-					]
+					], B.cluster.state.migrations])
 					dockerfile: {
 						from: ref: ":\(schema.target)"
 						add: B._processComposeAdd
@@ -1492,7 +1491,7 @@ import (
 						if _risingwave {[":risingwave:outs"]},
 						[for c, _ in _containers {":\(c)-appliance:outs"}],
 					])
-					srcs: globs: list.Concat([[".bayt/process-compose.yaml"], if _capture {["docker/*.yaml"]}, _computed])
+					srcs: globs: list.Concat([[".bayt/process-compose.yaml"], if _capture {[".pronto/docker/*.yaml"]}, _computed])
 					compose: {
 						manual: true
 						// mecha's extensions image, which the runtime's targets are not.
@@ -1576,7 +1575,7 @@ import (
 								{from: {ref: ":conduit"}, srcs: ["/app/conduit"], dst: "/usr/local/bin/conduit"},
 								{from: {ref: ":conduit"}, srcs: ["/app/connectors/"], dst: "/usr/local/bin/"},
 								// The door uses the packaged config at /etc/caddy/Caddyfile.
-								{srcs: ["docker/*.yaml"], dst: "docker/"},
+								{srcs: [".pronto/docker/*.yaml"], dst: ".pronto/docker/"},
 							]},
 							if _streams {[
 								{from: {ref: ":transform"}, srcs: ["/redpanda-connect"], dst: "/usr/local/bin/redpanda-connect"},

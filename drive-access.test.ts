@@ -4,8 +4,8 @@ import { driveEntities, driveProgram } from "./drive-access-fixture.ts";
 
 Deno.test("a shared entity's policies ask its role, and its reach is one table of edges", async () => {
   const files = await emitFiles(driveProgram());
-  const policies = files["services/database/migrations/006_policies.sql"].text;
-  const tables = files["services/database/migrations/005_create_tables.sql"].text;
+  const policies = files[".pronto/database/migrations/006_policies.sql"].text;
+  const tables = files[".pronto/database/migrations/005_create_tables.sql"].text;
   // The role, and the two refusals a policy cannot make.
   assertStringIncludes(policies, "CREATE OR REPLACE FUNCTION company_role(row_id uuid) RETURNS text");
   assertStringIncludes(policies, "m.group_id = r.id::text || ':admins'");
@@ -89,7 +89,7 @@ app: state: mecha: rows: AdvanceRules: {
   on: update: guard: "payer"
 }
 `);
-  const machines = files["services/database/migrations/010_machines.sql"].text;
+  const machines = files[".pronto/database/migrations/010_machines.sql"].text;
   assertStringIncludes(machines, `FROM group_member r WHERE r."user_id" = sender`);
   // A service's token names a subject too: the origin is a reader's alone.
   // Read through nullif: once a request's transaction has set the claims
@@ -114,7 +114,7 @@ app: state: mecha: rows: GrantRules: {
   on: update: guard: "never"
 }
 `);
-  const machines = files["services/database/migrations/010_machines.sql"].text;
+  const machines = files[".pronto/database/migrations/010_machines.sql"].text;
   assertStringIncludes(machines, "to_jsonb(NEW) - ARRAY['txid', 'scope_id', 'group_finance'] = to_jsonb(OLD) - ARRAY['txid', 'scope_id', 'group_finance']");
 });
 
@@ -123,7 +123,7 @@ app: state: mecha: rows: GrantRules: {
 Deno.test("a column that names several groups is watched once", async () => {
   const twice = driveEntities.replace(`groups: [{group: "finance", of: "company_id", role: "reader"}]`, `groups: [{group: "finance", of: "company_id", role: "reader"}, {group: "audit", of: "company_id", role: "reader"}]`);
   assert(twice !== driveEntities);
-  const policies = (await emitFiles(driveProgram(twice)))["services/database/migrations/006_policies.sql"].text;
+  const policies = (await emitFiles(driveProgram(twice)))[".pronto/database/migrations/006_policies.sql"].text;
   assertStringIncludes(policies, "CREATE TRIGGER advance_reach_row AFTER INSERT OR UPDATE OF owner_id, company_id ON advance");
   assertStringIncludes(policies, "SELECT r.company_id::text || ':audit' FROM advance r");
 });

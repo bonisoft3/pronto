@@ -30,15 +30,15 @@ _unaccentedFiles: (pronto.#emit & {
 	loop:     _loop
 	build:    (pronto.#DefaultBuild & {code: _unaccentedCode, cluster: _unaccentedCluster, terminal: _terminal, loop: _loop}).out
 }).files
-_extensions: "services/database/migrations/000_extensions.sql"
+_extensions: ".pronto/database/migrations/000_extensions.sql"
 
 // What unaccent.integration.test.ts applies to PostgreSQL, PGlite and the edge.
-unaccentSchema: _unaccentedFiles[_extensions].text + _unaccentedFiles["services/database/migrations/005_create_tables.sql"].text
+unaccentSchema: _unaccentedFiles[_extensions].text + _unaccentedFiles[".pronto/database/migrations/005_create_tables.sql"].text
 
 unaccentInBaseline:       _unaccentedFiles[_extensions].text & mecha.#UnaccentSql
 unaccentWrapperBound:     strings.Contains(mecha.#UnaccentSql, "RETURN public.unaccent('public.unaccent'::regdictionary, $1)") & true
 unaccentWrapperImmutable: strings.Contains(mecha.#UnaccentSql, "LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT") & true
-unaccentColumn:           strings.Contains(_unaccentedFiles["services/database/migrations/005_create_tables.sql"].text, "GENERATED ALWAYS AS (to_tsvector('simple', immutable_unaccent(coalesce(title, '')))) STORED") & true
+unaccentColumn:           strings.Contains(_unaccentedFiles[".pronto/database/migrations/005_create_tables.sql"].text, "GENERATED ALWAYS AS (to_tsvector('simple', immutable_unaccent(coalesce(title, '')))) STORED") & true
 
 // No generated column calls it: the 000 every app applied stays its bytes.
 _plainFiles:    (pronto.#emit & {code: _code, cluster: _cluster, terminal: _terminal, loop: _loop, build: (pronto.#DefaultBuild & {code: _code, cluster: _cluster, terminal: _terminal, loop: _loop}).out}).files
@@ -61,7 +61,8 @@ unaccentLaterFirst:    strings.Index(_laterUp, "CREATE EXTENSION IF NOT EXISTS u
 
 // A live baseline keeps its applied 000 by naming it: nothing is emitted under
 // that name and the cluster applies the kept file once.
-_pinnedCode:    _unaccentedCode & {state: rawMigrations: [{name: "000_extensions.sql", src: "kept/000_extensions.sql"}]}
+_pinnedSrc:     "kept/000_extensions.sql"
+_pinnedCode:    _unaccentedCode & {state: rawMigrations: [{name: "000_extensions.sql", src: _pinnedSrc}]}
 _pinnedCluster: (pronto.#DefaultCluster & {code: _pinnedCode, statics: []}).out
 _pinnedFiles: (pronto.#emit & {
 	code:     _pinnedCode
@@ -70,5 +71,5 @@ _pinnedFiles: (pronto.#emit & {
 	loop:     _loop
 	build:    (pronto.#DefaultBuild & {code: _pinnedCode, cluster: _pinnedCluster, terminal: _terminal, loop: _loop}).out
 }).files
-unaccentPinnedNotEmitted: (_pinnedFiles[_extensions].text == _|_) & true
-unaccentPinnedOnce:       len([for m in _pinnedCluster.state.migrations if m == _extensions {m}]) & 1
+unaccentPinnedNotEmitted: (_pinnedFiles[_extensions] == _|_) & true
+unaccentPinnedOnce:       len([for m in _pinnedCluster.state.migrations if m == _pinnedSrc {m}]) & 1

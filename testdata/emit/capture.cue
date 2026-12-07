@@ -17,7 +17,7 @@ _quietFiles: (pronto.#emit & {
 	loop:     _loop
 	build: (pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _cluster, terminal: _terminal}).out
 }).files
-_pipeline: "docker/conduit-pipeline.yaml"
+_pipeline: ".pronto/docker/conduit-pipeline.yaml"
 
 quietRunsNoFeed:        list.Contains([for t, _ in _cluster.surface.targets {t}], "conduit") & false
 quietEmitsNoPipeline:   list.Contains([for f, _ in _quietFiles {f}], _pipeline) & false
@@ -26,8 +26,8 @@ scheduledEmitsPipeline: list.Contains([for f, _ in _scheduledFiles {f}], _pipeli
 
 // A consumer names the request behind a row by the marker preceding it; a
 // table left unmarked would read as part of the transaction before it.
-_quietPub:     _quietFiles["services/database/migrations/008_publication.sql"].text
-_scheduledPub: strings.Split(_scheduledFiles["services/database/migrations/008_publication.sql"].text, "-- Electric")
+_quietPub:     _quietFiles[".pronto/database/migrations/008_publication.sql"].text
+_scheduledPub: strings.Split(_scheduledFiles[".pronto/database/migrations/008_publication.sql"].text, "-- Electric")
 quietMarksNothing:        (strings.Contains(_quietPub, "txn_trace") || strings.Contains(_quietPub, "mark_txn")) & false
 scheduledMarkerPublished: strings.Contains(_scheduledPub[0], "ALTER PUBLICATION emit_cdc ADD TABLE mecha.txn_trace;") & true
 scheduledMarkerNotSynced: strings.Contains(_scheduledPub[1], "txn_trace") & false

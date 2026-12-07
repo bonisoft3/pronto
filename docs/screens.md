@@ -132,9 +132,9 @@ what the app emitted, so a terminal consumed without pronto brings them along.
 
 | check | verb | judges against | refuses |
 |---|---|---|---|
-| omnishell `check markup` | `lint` | `shell.yaml`'s `schema:` and `routes:` | a table the program does not declare; a `data-filter` column its entity lacks; a slot that may bind more than one row; a format its column cannot carry; a machine write its column cannot hold; an item template that is not one element; a control no seam reaches; a link written as a path instead of a route; a comparison in braces (`{mines == 10}`), which no binding evaluates |
+| omnishell `check markup` | `lint` | `.pronto/shell/`'s `schema:` and `routes:` | a table the program does not declare; a `data-filter` column its entity lacks; a slot that may bind more than one row; a format its column cannot carry; a machine write its column cannot hold; an item template that is not one element; a control no seam reaches; a link written as a path instead of a route; a comparison in braces (`{mines == 10}`), which no binding evaluates |
 | omnishell `check handlers` | `lint` | the role each module runs in | a declared module that does not load in its compartment |
-| pronto `check-facts` | `lint` | `.pronto/facts.json`, through `invariants.sql` | a stylesheet redeclaring a token the shared layer owns; an `@import` nothing serves; a route the ir and the program spell differently; a literal where a rung exists ([the design scale](design-scale.md)) |
+| pronto `check-facts` | `lint` | `.pronto/facts/*.jsonl`, through `invariants.sql` | a stylesheet redeclaring a token the shared layer owns; an `@import` nothing serves; a route the ir and the program spell differently; a literal where a rung exists ([the design scale](design-scale.md)) |
 | visual lint | `integrate` | the running app | binding text such as `{col}` painted on screen, among its other checks ([visual lint](https://github.com/bonisoft3/omnishell/blob/v0.49.0/docs/visual-lint.md)) |
 
 **A rule that reports the platform's own grammar as an error is not ready.**
@@ -145,7 +145,7 @@ only after it has run clean over every app, which is where both of those
 false positives show.
 
 **Check against published data, never a copy.** The columns, uniques, closed
-value sets and routes reach the checkers in `shell.yaml`, derived from the
+value sets and routes reach the checkers in `.pronto/shell/`, derived from the
 program, and the text formats in `terminal.cue`. A checker that hard-codes any
 of them is the next thing to drift.
 

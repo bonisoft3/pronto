@@ -18,7 +18,7 @@ const residual = `{residual_bot: {note: "the expense automation, which creates a
 
 Deno.test("a declared token role is a role a token names, which holds nothing but what the app grants it", async () => {
   const files = await emitFiles(served(residual, `["docker", "k8s"]`));
-  const roles = files["services/database/migrations/001_roles.sql"].text;
+  const roles = files[".pronto/database/migrations/001_roles.sql"].text;
   assertStringIncludes(roles, `  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'residual_bot') THEN
     CREATE ROLE "residual_bot" NOLOGIN;
   ELSIF EXISTS (SELECT 1 FROM pg_roles r WHERE r.rolname = 'residual_bot' AND (r.rolsuper OR r.rolbypassrls OR r.rolcanlogin OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.oid = (SELECT datdba FROM pg_database WHERE datname = current_database()))) THEN
@@ -51,7 +51,7 @@ Deno.test("a declared token role is a role a token names, which holds nothing bu
   assertEquals(facts.tokenRoles, ["anon", "app_user", "service", "residual_bot"]);
   assertEquals(facts.declaredRoles, ["residual_bot"]);
   // A name that is a keyword is a role all the same.
-  const keyword = (await emitFiles(served(`{select: {note: "x"}}`)))["services/database/migrations/001_roles.sql"].text;
+  const keyword = (await emitFiles(served(`{select: {note: "x"}}`)))[".pronto/database/migrations/001_roles.sql"].text;
   assertStringIncludes(keyword, `CREATE ROLE "select" NOLOGIN;`);
   assertStringIncludes(keyword, `ALTER ROLE "select" SET lock_timeout`);
 });

@@ -98,8 +98,8 @@ _convertingFiles: (pronto.#emit & {
 	build:    _convertingBuild
 }).files
 _convertingTargets: _convertingBuild.project.targets
-_convertingMachines: _convertingFiles["services/database/migrations/010_machines.sql"].text
-_convertingEffects:  _convertingFiles["services/airlock/effects.json"].data.effects
+_convertingMachines: _convertingFiles[".pronto/database/migrations/010_machines.sql"].text
+_convertingEffects:  _convertingFiles[".pronto/airlock/effects.json"].data.effects
 
 // Reaching the state inserts the row once: an existing (name, key) is never
 // proposed, since the row machines' BEFORE INSERT triggers, which claim, run
@@ -180,17 +180,17 @@ _googleOnlyFiles: (pronto.#emit & {
 }).files
 
 // Google alone: no Meta machine, effect, handler or token.
-googleOnlyMachines: strings.Contains(_googleOnlyFiles["services/database/migrations/010_machines.sql"].text, "meta_status") & false
-googleOnlyEffects:  [for n, _ in _googleOnlyFiles["services/airlock/effects.json"].data.effects {n}] & ["conversion-google-ads"]
+googleOnlyMachines: strings.Contains(_googleOnlyFiles[".pronto/database/migrations/010_machines.sql"].text, "meta_status") & false
+googleOnlyEffects:  [for n, _ in _googleOnlyFiles[".pronto/airlock/effects.json"].data.effects {n}] & ["conversion-google-ads"]
 googleOnlyHandler:  (_googleOnlyFiles["effects/conversion-meta.js"] == _|_) & true
 
 // The outbox is off the change feed: nothing reads it from the bus, and its
 // rows hold buyers' emails. On it, every pipeline's carrier mapping met each
 // row, and one it refused was logged whole at ERROR, email and person with it.
-conversionOffFeed: strings.Contains(_convertingFiles["services/database/migrations/008_publication.sql"].text, "CREATE PUBLICATION converting_cdc FOR TABLE print_order,app_user;") & true
+conversionOffFeed: strings.Contains(_convertingFiles[".pronto/database/migrations/008_publication.sql"].text, "CREATE PUBLICATION converting_cdc FOR TABLE print_order,app_user;") & true
 
 // Its instant is the portable timestamp, the type every holder reads alike.
-conversionAt: strings.Contains(_convertingFiles["services/database/migrations/005_create_tables.sql"].text, "\n  \"at\" portable_timestamp NOT NULL,\n") & true
+conversionAt: strings.Contains(_convertingFiles[".pronto/database/migrations/005_create_tables.sql"].text, "\n  \"at\" portable_timestamp NOT NULL,\n") & true
 
 // A value in major units is stored in minor ones, so the outbox's integer
 // amount holds it exactly: inserted as given, 12.50 became 13 and both
@@ -214,6 +214,6 @@ _majorFiles: (pronto.#emit & {
 	loop:     _majorLoop
 	build:    _majorBuild
 }).files
-conversionMinorUnits: strings.Contains(_majorFiles["services/database/migrations/010_machines.sql"].text, """
+conversionMinorUnits: strings.Contains(_majorFiles[".pronto/database/migrations/010_machines.sql"].text, """
 	INSERT INTO "conversion" ("id", "name", "key", "person", "amount", "currency", "minor", "at") SELECT md5('print_paid:' || (NEW.id)::text)::uuid, 'print_paid', (NEW.id)::text, (NEW.owner)::text, round((NEW.margin::numeric / 100)::numeric * 100), 'BRL', true, machine_clock() WHERE
 	""") & true

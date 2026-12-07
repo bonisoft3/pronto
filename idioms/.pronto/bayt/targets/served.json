@@ -1,0 +1,100 @@
+{
+  "name": "served",
+  "project": "idioms",
+  "dir": ".",
+  "srcs": {
+    "globs": [],
+    "defaultGlobs": null,
+    "exclude": [],
+    "defaultExclude": null
+  },
+  "outs": {
+    "globs": [],
+    "exclude": []
+  },
+  "state": {
+    "globs": []
+  },
+  "visibility": "internal",
+  "activate": "",
+  "cmd": {
+    "builtin": null
+  },
+  "env": {},
+  "deps": [
+    ":served-source:outs"
+  ],
+  "dockerfile": {
+    "from": {
+      "name": "denoland/deno:debian-2.9.7@sha256:fa335acdf6b72106eda2cb6a8cb5f4187e7630e357467489db4b2e7352d5e432"
+    },
+    "workdir": "/app",
+    "preamble": [],
+    "defaultPreamble": null,
+    "add": [],
+    "mounts": [],
+    "secrets": {},
+    "extra_hosts": [],
+    "copy": [
+      {
+        "from": {
+          "ref": ":served-source",
+          "name": "idioms-served-source"
+        },
+        "srcs": [
+          "/served/"
+        ],
+        "dst": "/served/",
+        "link": true,
+        "parents": false,
+        "exclude": []
+      },
+      {
+        "from": {
+          "ref": ":served-source",
+          "name": "idioms-served-source"
+        },
+        "srcs": [
+          "/omnishell/"
+        ],
+        "dst": "/omnishell/",
+        "link": true,
+        "parents": false,
+        "exclude": []
+      }
+    ],
+    "epilogue": [
+      "RUN set -e; printf '%s' '{\"version\":1,\"operation\":\"finalize\",\"tree\":\"/served\",\"scripts\":\"/served.scripts\",\"binding\":{\"frames\":[]}}' > /prepare-request.json; deno cache --frozen --lock /omnishell/server/deno.lock --config /omnishell/server/deno.json /omnishell/server/prepare.ts && deno run --frozen --cached-only --lock /omnishell/server/deno.lock --config /omnishell/server/deno.json --allow-read --allow-write=/served,/served.scripts,/prepare-result.json /omnishell/server/prepare.ts --request /prepare-request.json --result /prepare-result.json"
+    ],
+    "finalCopy": [
+      "/served",
+      "/served.scripts"
+    ],
+    "defaultCopy": null,
+    "healthcheck": null,
+    "expose": [],
+    "entrypoint": null,
+    "incremental": false,
+    "cmd": null
+  },
+  "compose": {
+    "up": false,
+    "manual": false,
+    "environment": {},
+    "ports": [],
+    "volumes": [],
+    "depends_on": {},
+    "networks": {
+      "default": {
+        "aliases": [
+          "served"
+        ]
+      }
+    }
+  },
+  "cmds": [],
+  "cache": {
+    "full": false,
+    "similar": false
+  }
+}

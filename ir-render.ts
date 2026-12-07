@@ -1,25 +1,19 @@
-// The compiler draws, the author writes prose (docs/archive/2026-10-10-hatches.md,
-// "What ir.html shows"). Every `data-kind="entity"` element in ir.html that names
-// a declared entity gets a generated card after its heading. Screen headings
-// likewise receive generated neighbourhoods, with their union before the first:
-//
-//   <section id="Game" data-kind="entity" …>
-//   <!-- pronto:card -->…<!-- /pronto:card -->
-//   <p>the author's prose, untouched</p>
+// The compiler draws, the author writes prose. Every `data-kind="entity"`
+// element in ir.html gets a card in .pronto/ir/cards.json, and each screen
+// element gets its neighbourhood SVG in .pronto/ir/, mounted on load by
+// .pronto/ir/cards.js so ir.html remains 100% authored.
 //
 // The card is HTML: chips reading `property: value`, each explaining itself on
 // hover, the authored ones (durability, access) in the header and the derived
 // ones (level, delivery, writers, read, roles, ir) dashed on their own line;
 // every field name on one line, marked only where a mark is navigation; the
 // referrers and references as links; and, for an entity a machine moves, the
-// chart as the one picture — a D2 rendering carrying its own `data-kind`
-// (`machine`, and `effect` for what it invokes), which is how those claims are
-// answered without the author drawing them. write.ts runs this after derive.
+// chart as a D2 SVG. write.ts runs this after derive.
 
 
 import { render as peleRender } from "npm:pele@1.12.0";
 import { labelledKind } from "./diagrams.ts";
-import { chartVariantSuffixes } from "./objects.ts";
+import { chartVariantSuffixes, hasCardsScript } from "./objects.ts";
 
 type TerminalChart = {
   field: string;
@@ -495,16 +489,8 @@ ${machinePanels.join("\n")}
 </div>`;
 }
 
-const OPEN = "<!-- pronto:card -->";
-const CLOSE = "<!-- /pronto:card -->";
-const NEIGHBOURHOOD_OPEN = "<!-- pronto:neighbourhood -->";
-const NEIGHBOURHOOD_CLOSE = "<!-- /pronto:neighbourhood -->";
-const APP_OPEN = "<!-- pronto:app-neighbourhood -->";
-const APP_CLOSE = "<!-- /pronto:app-neighbourhood -->";
-const MERMAID_OPEN = "<!-- pronto:mermaid -->";
-const MERMAID_CLOSE = "<!-- /pronto:mermaid -->";
 const MERMAID_BLOCK = /<(pre|div)\s([^>]*)>([\s\S]*?)<\/\1>/g;
-const MERMAID_CLASS = /(^|\s)class="mermaid"/;
+const MERMAID_CLASS = /(^|\s)class="[^"]*\bmermaid\b[^"]*"/;
 const ENTITY_TAG = /<([a-z][a-z0-9]*)\s[^>]*data-kind="entity"[^>]*>/g;
 const ENTITY_START = /<[a-z][a-z0-9]*\s[^>]*data-kind="entity"/;
 const SCREEN_TAG = /<([a-z][a-z0-9]*)\s[^>]*data-kind="screen"[^>]*>/g;
@@ -543,7 +529,7 @@ function nodeRole(id: string, body: string, program?: Program): string | null {
 }
 
 /** Renders a Mermaid source block to a semantic Pele SVG figure, annotating
- * nodes with `data-role` and a left accent band so `ir/card.css` themes them. */
+ * nodes with `data-role` and a left accent band so `.pronto/ir/card.css` themes them. */
 export function peleDiagram(source: string, program?: Program): string {
   const { svg } = peleRender(source.trim());
   const annotated = svg.replace(
@@ -564,118 +550,7 @@ export function peleDiagram(source: string, program?: Program): string {
   return `<figure class="pronto-pele">${annotated}</figure>`;
 }
 
-/** Places or replaces a `<!-- pronto:mermaid -->` Pele SVG figure immediately
- * after each `<div class="mermaid">` or `<pre class="mermaid">` block while
- * keeping the authored Mermaid source intact for `diagrams.ts`. */
-export function fillMermaidRegions(html: string, program?: Program): string {
-  let out = "";
-  let at = 0;
-  for (const block of html.matchAll(MERMAID_BLOCK)) {
-    if (!MERMAID_CLASS.test(block[2])) continue;
-    const after = block.index! + block[0].length;
-    out += html.slice(at, after);
-    let resume = after;
-    const marker = /^\s*<!-- pronto:mermaid -->/.exec(html.slice(after));
-    if (marker !== null) {
-      const start = after + marker[0].length - MERMAID_OPEN.length;
-      const end = html.indexOf(MERMAID_CLOSE, start + MERMAID_OPEN.length);
-      if (end === -1) throw new Error("ir.html: a mermaid region opens and never closes");
-      resume = end + MERMAID_CLOSE.length;
-    }
-    const fig = peleDiagram(decodeHtml(block[3]), program);
-    out += `\n${MERMAID_OPEN}${fig}${MERMAID_CLOSE}`;
-    at = resume;
-  }
-  return out + html.slice(at);
-}
-
-/** The generated regions in an ir.html, by the entity id they sit under. */
-export function irRegions(html: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const tag of html.matchAll(ENTITY_TAG)) {
-    const id = ID.exec(tag[0])?.[1];
-    if (id === undefined) continue;
-    const after = cardSite(html, tag.index! + tag[0].length);
-    if (!html.slice(after, after + OPEN.length + 8).trimStart().startsWith(OPEN)) continue;
-    const start = html.indexOf(OPEN, after);
-    const end = html.indexOf(CLOSE, start);
-    if (end === -1) throw new Error(`ir.html: the card under "${id}" opens and never closes`);
-    out.set(id, html.slice(start + OPEN.length, end));
-  }
-  return out;
-}
-
-/** Where an entity's card goes: after its element's opening tag, or after the
- * heading that opens the element, so the author's title stays first. */
-function cardSite(html: string, after: number): number {
-  const m = /^\s*<h[1-6][^>]*>[\s\S]*?<\/h[1-6]>/.exec(html.slice(after, after + 2000));
-  return m === null ? after : after + m[0].length;
-}
-
-/** ir.html with each named entity's card placed or replaced at its site;
- * elements naming no card are left as they are. */
-export function fillRegions(html: string, cards: Map<string, string>): string {
-  let out = "";
-  let at = 0;
-  for (const tag of html.matchAll(ENTITY_TAG)) {
-    const id = ID.exec(tag[0])?.[1];
-    const card = id === undefined ? undefined : cards.get(id);
-    if (card === undefined) continue;
-    const after = cardSite(html, tag.index! + tag[0].length);
-    out += html.slice(at, after);
-    let resume = after;
-    if (html.slice(after, after + OPEN.length + 8).trimStart().startsWith(OPEN)) {
-      const end = html.indexOf(CLOSE, after);
-      if (end === -1) throw new Error(`ir.html: the card under "${id}" opens and never closes`);
-      resume = end + CLOSE.length;
-    }
-    out += `\n${OPEN}${card}${CLOSE}`;
-    at = resume;
-  }
-  return out + html.slice(at);
-}
-
-function stripAppNeighbourhood(html: string): string {
-  const start = html.indexOf(APP_OPEN);
-  if (start === -1) return html;
-  if (html.indexOf(APP_OPEN, start + APP_OPEN.length) !== -1) throw new Error("ir.html: more than one app neighbourhood region");
-  const end = html.indexOf(APP_CLOSE, start + APP_OPEN.length);
-  if (end === -1) throw new Error("ir.html: the app neighbourhood opens and never closes");
-  const resume = end + APP_CLOSE.length + (html[end + APP_CLOSE.length] === "\n" ? 1 : 0);
-  return html.slice(0, start) + html.slice(resume);
-}
-
-/** Replaces each screen graph after its heading and the collapsed app graph
- * before the first screen. Missing screen content removes a prior region. */
-export function fillNeighbourhoodRegions(html: string, screens: Map<string, string>, app: string | null): string {
-  let out = "";
-  let at = 0;
-  for (const tag of html.matchAll(SCREEN_TAG)) {
-    const id = ID.exec(tag[0])?.[1];
-    if (id === undefined) continue;
-    const site = cardSite(html, tag.index! + tag[0].length);
-    out += html.slice(at, site);
-    const marker = /^\s*<!-- pronto:neighbourhood -->/.exec(html.slice(site));
-    let resume = site;
-    if (marker !== null) {
-      const start = site + marker[0].length - NEIGHBOURHOOD_OPEN.length;
-      const end = html.indexOf(NEIGHBOURHOOD_CLOSE, start + NEIGHBOURHOOD_OPEN.length);
-      if (end === -1) throw new Error(`ir.html: the neighbourhood under "${id}" opens and never closes`);
-      resume = end + NEIGHBOURHOOD_CLOSE.length;
-    }
-    const graph = screens.get(id);
-    if (graph !== undefined) out += `\n${NEIGHBOURHOOD_OPEN}${graph}${NEIGHBOURHOOD_CLOSE}`;
-    at = resume;
-  }
-  const withoutApp = stripAppNeighbourhood(out + html.slice(at));
-  if (app === null) return withoutApp;
-  const first = SCREEN_TAG.exec(withoutApp);
-  SCREEN_TAG.lastIndex = 0;
-  if (first === null) throw new Error("ir.html: an app neighbourhood has no screen element to precede");
-  return withoutApp.slice(0, first.index) + `${APP_OPEN}${app}${APP_CLOSE}\n` + withoutApp.slice(first.index);
-}
-
-/** The card's stylesheet, as the ir's head links it (`ir/card.css`). Tokens
+/** The card's stylesheet, as the ir's head links it (`.pronto/ir/card.css`). Tokens
  * only, light and dark; the ir's own styles own everything else. */
 export const CARD_CSS = `/* @generated by pronto from program.cue — do not edit */
 :root { color-scheme: light dark; }
@@ -774,7 +649,43 @@ export const CARD_CSS = `/* @generated by pronto from program.cue — do not edi
 }
 `;
 
-const LINK = '<link rel="stylesheet" href="ir/card.css">';
+export const CARDS_JS = `// @generated by pronto from program.cue — do not edit
+const afterHeading = (el) => {
+  const first = el.firstElementChild;
+  return first && /^H[1-6]$/.test(first.tagName) ? first : null;
+};
+const mountHtml = (parent, after, html) => {
+  if (after) after.insertAdjacentHTML("afterend", html);
+  else parent.insertAdjacentHTML("afterbegin", html);
+};
+const res = await fetch(new URL("./cards.json", import.meta.url));
+if (!res.ok) throw new Error(\`ir cards.json: \${res.status}\`);
+const data = await res.json();
+for (const [id, html] of Object.entries(data.cards ?? {})) {
+  const el = document.getElementById(id);
+  if (el && el.getAttribute("data-kind") === "entity") {
+    mountHtml(el, afterHeading(el), html);
+  }
+}
+if (data.appNeighbourhood) {
+  const firstScreen = document.querySelector('[data-kind="screen"]');
+  if (firstScreen) firstScreen.insertAdjacentHTML("beforebegin", data.appNeighbourhood);
+}
+for (const [id, html] of Object.entries(data.neighbourhoods ?? {})) {
+  const el = document.getElementById(id);
+  if (el && el.getAttribute("data-kind") === "screen") {
+    mountHtml(el, afterHeading(el), html);
+  }
+}
+if (Array.isArray(data.mermaids) && data.mermaids.length > 0) {
+  const blocks = document.querySelectorAll("pre.mermaid, div.mermaid");
+  for (const { index, html } of data.mermaids) {
+    const block = blocks[index];
+    if (block) block.insertAdjacentHTML("afterend", html);
+  }
+}
+`;
+
 const IR_IMPORT = /<link\b[^>]*?\brel="import"[^>]*?\bhref="(ir\/[^"]+)"[^>]*>|!\[\[(ir\/[^\]|]+)\]\]/g;
 const unsafeIrPath = (p: string) => !p.startsWith("ir/") || p.split("/").some((s) => s === "" || s === "." || s === "..");
 
@@ -789,29 +700,49 @@ export function irFragments(html: string): string[] {
   return [...seen];
 }
 
-/** Reads ir.html and expands any referenced ir/*.html fragments in place. */
-export async function composeIr(appDir: string, irPath: string): Promise<{ html: string; fragments: string[] } | null> {
+const LEGACY_REGION = /<!-- pronto:(card|neighbourhood|app-neighbourhood|mermaid) -->(?:(?!<!-- \/?pronto:)[\s\S])*?<!-- \/pronto:\1 -->/g;
+const CARD_LINK = '<link rel="stylesheet" href=".pronto/ir/card.css">';
+const CARD_SCRIPT = '<script type="module" src=".pronto/ir/cards.js"></script>';
+
+/** During generation, migrate the old compiler-owned regions before extracting authored claims. */
+export async function composeIr(appDir: string, irPath: string, { upgrade = false } = {}): Promise<{ html: string; fragments: string[] } | null> {
   const root = await Deno.readTextFile(`${appDir}/${irPath}`).catch(missingIsNull);
   if (root === null) return null;
   const fragments = irFragments(root);
-  if (fragments.length === 0) return { html: root, fragments: [] };
-  const bodies = new Map<string, string>();
+  const sources = new Map([[irPath, root]]);
   for (const frag of fragments) {
     const text = await Deno.readTextFile(`${appDir}/${frag}`).catch(missingIsNull);
     if (text === null) throw new Error(`${irPath}: missing fragment ${frag}`);
-    bodies.set(frag, text);
+    sources.set(frag, text);
   }
-  const html = root.replace(IR_IMPORT, (_full, linkHref?: string, wikiPath?: string) => {
-    const p = (linkHref ?? wikiPath ?? "").trim();
-    return bodies.get(p) ?? "";
-  });
+  const parts = new Map(sources);
+  if (upgrade) {
+    for (const [file, text] of parts) {
+      const clean = text.replace(LEGACY_REGION, "");
+      if (/<!-- \/?pronto:(?:card|neighbourhood|app-neighbourhood|mermaid) -->/.test(clean)) {
+        throw new Error(`${file}: unmatched generated IR region marker`);
+      }
+      parts.set(file, clean);
+    }
+    let page = parts.get(irPath)!.replace('<link rel="stylesheet" href="ir/card.css">', CARD_LINK);
+    if (!hasCardsScript(page)) {
+      if (!/href=["'](?:\.\/)?\.pronto\/ir\/card\.css["']/i.test(page)) {
+        page = /<\/head>/i.test(page) ? page.replace(/<\/head>/i, `${CARD_LINK}\n$&`) : page + "\n" + CARD_LINK;
+      }
+      page = /<\/body>/i.test(page) ? page.replace(/<\/body>/i, `${CARD_SCRIPT}\n$&`) : page + "\n" + CARD_SCRIPT;
+    }
+    parts.set(irPath, page);
+    for (const [file, text] of parts) {
+      if (text !== sources.get(file)) await Deno.writeTextFile(`${appDir}/${file}`, text);
+    }
+  }
+  const html = parts.get(irPath)!.replace(IR_IMPORT, (_full, linkHref?: string, wikiPath?: string) => parts.get((linkHref ?? wikiPath ?? "").trim())!);
   return { html, fragments };
 }
 
-/** Draws every card ir.html (and its ir/*.html fragments) has an element for,
- * and writes ir/card.css. Answers whether any file changed. `facts` is
- * .pronto/facts.json, whose `chart` rows carry the terminal's charts as derive
- * read them off the screens. */
+/** Draws every card, screen/app neighbourhood SVG, and Pele diagram for ir.html
+ * (and its ir/*.html fragments) under .pronto/ir/ without modifying ir.html.
+ * Answers whether any file under .pronto/ir/ changed. */
 export async function renderIr(
   appDir: string,
   irPath: string,
@@ -843,20 +774,22 @@ export async function renderIr(
       return `<svg${before}viewBox="${box}"${after} width="${width}" height="${height}">`;
     },
   );
-  // A neighbourhood is a picture of reads with no design object in it, so it
-  // lives beside ir.html and the document a reader or a model loads stays the
-  // prose, the cards and the frames. The caption carries the card links.
+  const irDir = `${appDir}/.pronto/ir`;
+  await Deno.mkdir(irDir, { recursive: true });
+  let changed = false;
   const placed = new Set<string>();
   const placeNeighbourhood = async (file: string, source: string, alt: string) => {
     const svg = await drawNeighbourhood(source);
     const box = /^<svg\b[^>]*?\bwidth="([^"]+)"[^>]*?\bheight="([^"]+)"/.exec(svg);
     const size = box === null ? "" : ` width="${box[1]}" height="${box[2]}"`;
-    await Deno.mkdir(`${appDir}/ir`, { recursive: true });
-    const path = `${appDir}/ir/${file}`;
+    const path = `${irDir}/${file}`;
     const headed = `<!-- @generated by pronto from ir.html — do not edit -->\n${svg}`;
-    if ((await Deno.readTextFile(path).catch(missingIsNull)) !== headed) await Deno.writeTextFile(path, headed);
+    if ((await Deno.readTextFile(path).catch(missingIsNull)) !== headed) {
+      await Deno.writeTextFile(path, headed);
+      changed = true;
+    }
     placed.add(file);
-    return `<img src="ir/${esc(file)}"${size} alt="${esc(alt)}">`;
+    return `<img src=".pronto/ir/${esc(file)}"${size} alt="${esc(alt)}">`;
   };
   const charts = new Map<string, TerminalChart[]>();
   const definitions = new Map<string, TerminalChart>();
@@ -903,22 +836,19 @@ export async function renderIr(
     const id = ID.exec(tag[0])?.[1];
     if (id !== undefined && byIr.has(id)) cardIrs.add(id);
   }
-  const cards = new Map<string, string>();
+  const cards: Record<string, string> = {};
   for (const tag of html.matchAll(ENTITY_TAG)) {
     const id = ID.exec(tag[0])?.[1];
     const hit = id === undefined ? undefined : byIr.get(id);
-    if (hit === undefined || cards.has(id!)) continue;
+    if (hit === undefined || cards[id!] !== undefined) continue;
     const rest = html.slice(tag.index! + tag[0].length);
     const next = rest.search(ENTITY_START);
-    cards.set(id!, await cardHtml(hit.name, hit.e, ctx, authoredNotes(next === -1 ? rest : rest.slice(0, next))));
+    cards[id!] = await cardHtml(hit.name, hit.e, ctx, authoredNotes(next === -1 ? rest : rest.slice(0, next)));
   }
-  const filled = texts.map((t) => fillRegions(t, cards));
   const screenTags = new Set<string>();
-  for (const part of filled) {
-    for (const tag of part.matchAll(SCREEN_TAG)) {
-      const id = ID.exec(tag[0])?.[1];
-      if (id !== undefined) screenTags.add(id);
-    }
+  for (const tag of html.matchAll(SCREEN_TAG)) {
+    const id = ID.exec(tag[0])?.[1];
+    if (id !== undefined) screenTags.add(id);
   }
   const mechaFields = new Map<string, Set<string>>();
   for (const machine of Object.values(program.state.mecha?.rows ?? {})) {
@@ -929,7 +859,7 @@ export async function renderIr(
     mechaFields.set(entity, fields);
   }
   const graphs = new Map<string, Neighbourhood>();
-  const screenHtml = new Map<string, string>();
+  const neighbourhoods: Record<string, string> = {};
   for (const [screenName, screen] of Object.entries(program.surface.screens).sort(([a], [b]) => a.localeCompare(b))) {
     if (!screenTags.has(screen.ir)) continue;
     if (graphs.has(screen.ir)) throw new Error(`screens share ir id ${screen.ir}`);
@@ -950,41 +880,33 @@ export async function renderIr(
     const img = graph.entities.length
       ? await placeNeighbourhood(`neighbourhood-${screen.ir}.svg`, neighbourhoodD2(program, graph, cardIrs), `${screen.title} entity diagram`)
       : "";
-    const entities = img ? `<figure class="pronto-neighbourhood" aria-label="${esc(screen.title)} entity neighbourhood"><div class="neighbourhood-canvas" role="region" tabindex="0" aria-label="${esc(screen.title)} entity diagram">${img}</div><figcaption><b>entities:</b> ${entitySummary(program, graph, cardIrs)}</figcaption></figure>` : "";
-    screenHtml.set(screen.ir, entities + hatches);
+    const entitiesHtml = img ? `<figure class="pronto-neighbourhood" aria-label="${esc(screen.title)} entity neighbourhood"><div class="neighbourhood-canvas" role="region" tabindex="0" aria-label="${esc(screen.title)} entity diagram">${img}</div><figcaption><b>entities:</b> ${entitySummary(program, graph, cardIrs)}</figcaption></figure>` : "";
+    neighbourhoods[screen.ir] = entitiesHtml + hatches;
   }
   const appGraph = mergeNeighbourhoods(graphs.values());
-  let appHtml: string | null = null;
+  let appNeighbourhood: string | null = null;
   if (appGraph.entities.length > 0) {
     const img = await placeNeighbourhood("neighbourhood-app.svg", neighbourhoodD2(program, appGraph, cardIrs), "App entity diagram");
-    appHtml = `<details class="pronto-neighbourhood app-neighbourhood"><summary>App entity neighbourhood · ${appGraph.entities.length} entities</summary><div class="neighbourhood-canvas" role="region" tabindex="0" aria-label="App entity diagram">${img}</div><p><b>entities:</b> ${entitySummary(program, appGraph, cardIrs)}</p></details>`;
+    appNeighbourhood = `<details class="pronto-neighbourhood app-neighbourhood"><summary>App entity neighbourhood · ${appGraph.entities.length} entities</summary><div class="neighbourhood-canvas" role="region" tabindex="0" aria-label="App entity diagram">${img}</div><p><b>entities:</b> ${entitySummary(program, appGraph, cardIrs)}</p></details>`;
   }
-  let appPlaced = false;
-  let hasMermaid = false;
-  const nextParts: string[] = [];
-  for (let i = 0; i < sources.length; i++) {
-    const hasScreen = SCREEN_TAG.test(filled[i]);
-    SCREEN_TAG.lastIndex = 0;
-    const withNeighbourhoods = fillNeighbourhoodRegions(filled[i], screenHtml, !appPlaced && hasScreen ? appHtml : null);
-    if (hasScreen) appPlaced = true;
-    const next = fillMermaidRegions(withNeighbourhoods, program);
-    if (next.includes(MERMAID_OPEN)) hasMermaid = true;
-    nextParts.push(next);
+  const mermaids: { index: number; html: string }[] = [];
+  let blockIndex = 0;
+  for (const block of html.matchAll(MERMAID_BLOCK)) {
+    if (!MERMAID_CLASS.test(block[2])) continue;
+    mermaids.push({ index: blockIndex++, html: peleDiagram(decodeHtml(block[3]), program) });
   }
-  let changed = false;
-  for (let i = 0; i < sources.length; i++) {
-    let next = nextParts[i];
-    if (i === 0 && (cards.size > 0 || screenHtml.size > 0 || appGraph.entities.length > 0 || hasMermaid) && !next.includes(LINK)) {
-      next = next.replace(/<\/head>/, `${LINK}\n</head>`);
-    }
-    if (next !== texts[i]) {
-      await Deno.writeTextFile(`${appDir}/${sources[i]}`, next);
+  const jsonPath = `${irDir}/cards.json`;
+  const payload = JSON.stringify({ cards, neighbourhoods, appNeighbourhood, mermaids }, null, 2) + "\n";
+  if ((await Deno.readTextFile(jsonPath).catch(missingIsNull)) !== payload) {
+    await Deno.writeTextFile(jsonPath, payload);
+    changed = true;
+  }
+  if (await writeIrStylesheet(appDir)) changed = true;
+  for await (const entry of Deno.readDir(irDir)) {
+    if (/^neighbourhood-.*\.svg$/.test(entry.name) && !placed.has(entry.name)) {
+      await Deno.remove(`${irDir}/${entry.name}`);
       changed = true;
     }
-  }
-  await writeIrStylesheet(appDir);
-  for await (const entry of Deno.readDir(`${appDir}/ir`)) {
-    if (/^neighbourhood-.*\.svg$/.test(entry.name) && !placed.has(entry.name)) await Deno.remove(`${appDir}/ir/${entry.name}`);
   }
   return changed;
 }
@@ -994,9 +916,24 @@ function missingIsNull(error: unknown): null {
   throw error;
 }
 
-export async function writeIrStylesheet(appDir: string): Promise<void> {
-  await Deno.mkdir(`${appDir}/ir`, { recursive: true });
-  const cssPath = `${appDir}/ir/card.css`;
-  const css = await Deno.readTextFile(cssPath).catch(missingIsNull);
-  if (css !== CARD_CSS) await Deno.writeTextFile(cssPath, CARD_CSS);
+export async function writeIrStylesheet(appDir: string): Promise<boolean> {
+  const dir = `${appDir}/.pronto/ir`;
+  await Deno.mkdir(dir, { recursive: true });
+  let changed = false;
+  const cssPath = `${dir}/card.css`;
+  if ((await Deno.readTextFile(cssPath).catch(missingIsNull)) !== CARD_CSS) {
+    await Deno.writeTextFile(cssPath, CARD_CSS);
+    changed = true;
+  }
+  const jsPath = `${dir}/cards.js`;
+  if ((await Deno.readTextFile(jsPath).catch(missingIsNull)) !== CARDS_JS) {
+    await Deno.writeTextFile(jsPath, CARDS_JS);
+    changed = true;
+  }
+  const jsonPath = `${dir}/cards.json`;
+  if ((await Deno.readTextFile(jsonPath).catch(missingIsNull)) === null) {
+    await Deno.writeTextFile(jsonPath, "{}\n");
+    changed = true;
+  }
+  return changed;
 }

@@ -88,9 +88,9 @@ const hex = async (text: string) =>
 
 Deno.test("an app declaring only the Google destination emits no meta machine and no conversion-meta effect", async () => {
   const { files } = await emitted(program({ meta: false }));
-  const manifest = files["services/airlock/effects.json"].data as { effects: Record<string, unknown> };
+  const manifest = files[".pronto/airlock/effects.json"].data as { effects: Record<string, unknown> };
   assertEquals(Object.keys(manifest.effects).sort(), ["charge", "conversion-google-ads"]);
-  assertEquals(files["services/database/migrations/010_machines.sql"].text!.includes("meta_status"), false);
+  assertEquals(files[".pronto/database/migrations/010_machines.sql"].text!.includes("meta_status"), false);
   assertEquals(files["effects/conversion-meta.js"], undefined);
 });
 
@@ -109,16 +109,15 @@ Deno.test("the fixture key is the local stack's alone: compose's default and the
     else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, [...at, k]);
   };
   walk(files, []);
-  assertEquals(found, ["bayt.json.data.targets.airlock.compose.environment.GOOGLE_DATA_MANAGER_KEY"]);
+  assertEquals(found, [".pronto/bayt/targets/airlock.json.data.targets".replace(".targets", "") + ".compose.environment.GOOGLE_DATA_MANAGER_KEY"].map(() => ".pronto/bayt/targets/airlock.json.data.compose.environment.GOOGLE_DATA_MANAGER_KEY"));
   // deno-lint-ignore no-explicit-any
-  const airlock = (files["bayt.json"].data as any).targets.airlock;
+  const airlock = (files[".pronto/bayt/targets/airlock.json"].data as any);
   assertMatch(airlock.compose.environment.GOOGLE_DATA_MANAGER_KEY, /^\$\{GOOGLE_DATA_MANAGER_KEY:-\{.*\}\}$/);
   assertEquals(airlock.entrypoint.env.GOOGLE_DATA_MANAGER_KEY, "${GOOGLE_DATA_MANAGER_KEY:-simulator}");
   const fixtureKey = (await Deno.readTextFile(new URL("ads-fixture-key.json", SIMULATORS))).trim();
-  // deno-lint-ignore no-explicit-any
-  const targets = (files["bayt.json"].data as any).targets;
   for (const verb of ["launch", "integrate"]) {
-    const loaded = JSON.stringify(targets[verb].cmd).match(/load-env \('([A-Za-z0-9+/=]+)' \| decode base64/);
+    // deno-lint-ignore no-explicit-any
+    const loaded = JSON.stringify((files[`.pronto/bayt/targets/${verb}.json`].data as any).cmd).match(/load-env \('([A-Za-z0-9+/=]+)' \| decode base64/);
     assert(loaded, `${verb} on the host loads no local environment`);
     assertEquals(JSON.parse(atob(loaded[1])), { GOOGLE_DATA_MANAGER_KEY: fixtureKey });
   }
@@ -366,7 +365,7 @@ Deno.test({ name: "declared conversions are claimed once per destination and del
 
     await t.step("the airlock delivers each claim to the simulator, and both statuses end sent", async () => {
       await Deno.mkdir(`${dir}/effects`);
-      await Deno.writeTextFile(`${dir}/effects.json`, JSON.stringify(files["services/airlock/effects.json"].data));
+      await Deno.writeTextFile(`${dir}/effects.json`, JSON.stringify(files[".pronto/airlock/effects.json"].data));
       await Deno.writeTextFile(`${dir}/config.json`, JSON.stringify(files["config.json"].data));
       for (const n of ["conversion-google-ads", "conversion-meta"]) await Deno.writeTextFile(`${dir}/effects/${n}.js`, files[`effects/${n}.js`].text!);
       await Deno.writeTextFile(`${dir}/effects/charge.js`, "export async function issue() { return { done: {} }; }\n");

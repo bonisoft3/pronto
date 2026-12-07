@@ -2257,16 +2257,21 @@ import (
 		// children (a `ref` REFERENCES needs its target table emitted first).
 		// Unset = entity declaration order, which must itself be parents-first.
 		entityOrder?: [...string]
-		// Hand-authored SQL beyond the schema vocabulary, as assembly files; the
-		// writer copies each src into services/database/migrations/<name>, and
-		// the name's numeric prefix orders it among the emitted migrations.
+		// Hand-authored SQL beyond the schema vocabulary, as assembly files; each
+		// src sits at a path whose basename equals name, and the name's numeric
+		// prefix orders it among the emitted migrations without copying it into
+		// .pronto/database/migrations/.
 		// Three digits no other startup file holds, then `_`: mecha's cluster
 		// refuses any other name. The app owns 000-799 and its seed at 900;
 		// 800-899 are the framework's steps (mecha's cluster.cue), but for
 		// 802_signals.sql, which a live database applied as the app's signals
 		// and their machines' states stood.
 		// A named baseline keeps its applied bytes; later changes go in state.migrations.
-		rawMigrations?: [...{name: (string & !~"^8") | "802_signals.sql", src: string}]
+		rawMigrations?: [...{
+			name: (string & !~"^8") | "802_signals.sql"
+			src:  string
+			_sameBase: true & (src == name || strings.HasSuffix(src, "/\(name)"))
+		}]
 		// What a live database's baseline scripts (005-010) were applied with.
 		// Set once a database outlives a release: those scripts then hold
 		// `entities` alone, since an applied script may never change, and each

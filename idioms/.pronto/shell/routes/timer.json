@@ -1,0 +1,22 @@
+{
+  "path": "/timer",
+  "screen": "timer",
+  "nav": {
+    "key": "nav_timer",
+    "label": "Timer"
+  },
+  "files": {
+    "adapters": [],
+    "handlers": [
+      "shell/handlers/roll.js",
+      "shell/handlers/tick.js"
+    ],
+    "html": "shell/screens/timer.html",
+    "css": "shell/screens/timer.css",
+    "shared": []
+  },
+  "ssr": "spa",
+  "states": [
+    "populated"
+  ]
+}

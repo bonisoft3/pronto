@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
 import { extensionless } from './edge-templates.ts'
+import { loadShell } from '../load-shell.ts'
 import * as path from 'node:path'
 import { parseHTML } from 'npm:linkedom@0.18.4'
 
@@ -73,7 +74,7 @@ export function realmSubdomains(units: Record<string, { isolation?: string; subd
 /** The edge's realm frame sources: each realm subdomain's label under the
  * release's domain, which generate never names (omnishell's admitFrames). */
 async function edgeFrames(out: string, domain: string | undefined): Promise<string[]> {
-  const { units } = JSON.parse(await Deno.readTextFile(path.join(out, 'shell/shell.json'))) as Release['cfg']
+  const { units } = await loadShell(out, { inlineSeed: false }) as Release['cfg']
   const labels = realmSubdomains(units)
   if (!labels.length) return []
   if (!domain) throw new Error(`realm subdomains ${labels.join(', ')} are hosts under the release's domain, and the release names none`)

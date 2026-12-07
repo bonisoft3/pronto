@@ -1,0 +1,40 @@
+{
+  "durability": "tab",
+  "fields": [
+    {
+      "enum": [
+        "clock"
+      ],
+      "name": "id",
+      "pk": true,
+      "type": "string",
+      "required": true
+    },
+    {
+      "bounds": {
+        "intMin": 0
+      },
+      "name": "n",
+      "type": "int32",
+      "required": true
+    },
+    {
+      "enum": [
+        "paused",
+        "running"
+      ],
+      "name": "run",
+      "type": "string",
+      "required": true
+    },
+    {
+      "bounds": {
+        "intMin": 1,
+        "intMax": 6
+      },
+      "name": "face",
+      "type": "int32",
+      "required": true
+    }
+  ]
+}

@@ -38,7 +38,7 @@ app: state: mecha: rows: GrantRules: {
 }
 `;
   const files = await emitFiles(driveProgram() + rules);
-  const migrations = Object.entries(files).filter(([name]) => name.startsWith("services/database/migrations/")).sort(([a], [b]) => a < b ? -1 : 1);
+  const migrations = Object.entries(files).filter(([name]) => name.startsWith(".pronto/database/migrations/")).sort(([a], [b]) => a < b ? -1 : 1);
   const container = `pronto-drive-${crypto.randomUUID().slice(0, 8)}`;
   const started = await docker(["run", "-d", "--rm", "--name", container, "-e", "POSTGRES_PASSWORD=pw", DATABASE]);
   if (!started.ok) throw new Error(started.err);

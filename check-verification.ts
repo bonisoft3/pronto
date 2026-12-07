@@ -91,7 +91,7 @@ export function declarationInventory(inputs: unknown) {
   }
   for (const raw of Array.isArray(data.mounts) ? data.mounts : []) {
     const mount = record(raw);
-    collect(record(mount.chart), `${mount.path}#machine:${mount.index}`, "omnishell", record(data.actors), "shell/shell.json#actors",
+    collect(record(mount.chart), `${mount.path}#machine:${mount.index}`, "omnishell", record(data.actors), ".pronto/shell/index.json#actors",
       { table: mount.table, family: mount.family ?? null, screen: mount.screen ?? null });
   }
   const effects = Object.entries(record(data.effects)).map(([name, raw]) => {

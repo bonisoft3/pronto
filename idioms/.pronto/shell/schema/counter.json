@@ -1,0 +1,23 @@
+{
+  "durability": "tab",
+  "fields": [
+    {
+      "enum": [
+        "counter"
+      ],
+      "name": "id",
+      "pk": true,
+      "type": "string",
+      "required": true
+    },
+    {
+      "bounds": {
+        "intMin": -99,
+        "intMax": 99
+      },
+      "name": "n",
+      "type": "int32",
+      "required": true
+    }
+  ]
+}

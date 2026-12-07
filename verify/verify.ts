@@ -14,6 +14,7 @@ import { verifyBrowser } from "./browser-sweep.ts";
 import { dispatcherSecrets, type References, requireSecrets, type SectionedDeployment, wranglerSecretNames } from "./secrets.ts";
 
 type ExpandString = (s: string, env: Record<string, string | undefined>, at?: string) => string;
+import { loadShell } from "../load-shell.ts";
 
 function parseArgs(args: string[]) {
   const flags: Record<string, string> = {};
@@ -61,47 +62,40 @@ async function loadHints(appDir: string, platform: string): Promise<EdgeHints> {
     }
   }
 
-  // Container releases (k8s, gcp, docker), static pages, and remote edge releases derive route and screen metadata from shell.json
-  const shellPath = path.join(appDir, "shell/shell.json");
-  try {
-    const text = await Deno.readTextFile(shellPath);
-    const shell = JSON.parse(text);
-    const routes: EdgeRoute[] = (shell.routes ?? []).map((r: any) => {
-      let screen = r.screen;
-      if (!screen && r.files?.html) {
-        screen = path.basename(r.files.html, ".html");
-      }
-      return {
-        path: r.path,
-        screen,
-        screens: screen ? [screen] : (r.screens ?? []),
-        paths: r.paths,
-        links: [],
-        files: r.files,
-        access: r.access,
-      };
-    });
-    const catalogues: Record<string, string> = {};
-    if (platform !== "pages" && shell.i18n?.locales) {
-      for (const loc of Object.keys(shell.i18n.locales)) {
-        catalogues[loc] = `/messages/${loc}.json`;
-      }
+  // Container releases (k8s, gcp, docker), static pages, and remote edge releases derive route and screen metadata from shell config
+  const shell = await loadShell(appDir, { inlineSeed: false }) as {
+    routes?: any[];
+    i18n?: { default: string; locales: Record<string, { path: string }> };
+    prefix?: string;
+  };
+  const routes: EdgeRoute[] = (shell.routes ?? []).map((r: any) => {
+    let screen = r.screen;
+    if (!screen && r.files?.html) {
+      screen = path.basename(r.files.html, ".html");
     }
     return {
-      routes,
-      catalogues,
-      prefix: shell.prefix,
-      readerImages,
-      i18n: shell.i18n,
+      path: r.path,
+      screen,
+      screens: screen ? [screen] : (r.screens ?? []),
+      paths: r.paths,
+      links: [],
+      files: r.files,
+      access: r.access,
     };
-  } catch (e) {
-    if (e instanceof Deno.errors.NotFound) {
-      throw new Error(
-        `Missing shell metadata: ${shellPath}. Expected Pronto app shell definition.`
-      );
+  });
+  const catalogues: Record<string, string> = {};
+  if (platform !== "pages" && shell.i18n?.locales) {
+    for (const loc of Object.keys(shell.i18n.locales)) {
+      catalogues[loc] = `/messages/${loc}.json`;
     }
-    throw e;
   }
+  return {
+    routes,
+    catalogues,
+    prefix: shell.prefix,
+    readerImages,
+    i18n: shell.i18n,
+  };
 }
 
 async function resolveTargetUrl(
@@ -206,7 +200,7 @@ export function airlockTarget(name: string, configPath: string, built: string | 
 
 /** The app's effects.json, or null where it declares no effects. */
 async function appManifest(appDir: string): Promise<string | null> {
-  return await Deno.readTextFile(path.join(appDir, "services/airlock/effects.json")).catch((e) => {
+  return await Deno.readTextFile(path.join(appDir, ".pronto/airlock/effects.json")).catch((e) => {
     if (e instanceof Deno.errors.NotFound) return null;
     throw e;
   });

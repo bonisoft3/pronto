@@ -15,8 +15,8 @@ Deno.test({ name: 'edge upgrades recover pending audits, reject conflicting over
   try {
     const flag = { state: 'ENABLED', defaultVariant: 'blue', variants: { blue: 'blue', reader: 'targeted' },
       targeting: { if: [{ '==': [{ var: 'targetingKey' }, 'reader'] }, 'reader', null] } }
-    const path = 'services/database/migrations/009_flags.sql'
-    await Deno.mkdir(tmp + '/services/database/migrations', { recursive: true })
+    const path = '.pronto/database/migrations/009_flags.sql'
+    await Deno.mkdir(tmp + '/.pronto/database/migrations', { recursive: true })
     const sql = migrationSql(`-- tier: any\n${store}\n-- tier: container\nSELECT 1;\n-- tier: any\n`)
     await Deno.writeTextFile(tmp + '/' + path, sql)
     await Deno.writeTextFile(tmp + '/new.sql', `CREATE TABLE accepted AS SELECT pronto_flags.value('banner') AS value;
@@ -26,6 +26,10 @@ Deno.test({ name: 'edge upgrades recover pending audits, reject conflicting over
       RESET request.jwt.claims;`)
     const scripts = () => releaseScripts(tmp, new URL('../../../libraries/mecha', import.meta.url).pathname, [path, 'new.sql'], {}, {}, true)
     const release = await scripts()
+    const legacy = 'services/database/migrations/009_flags.sql'
+    await Deno.mkdir(tmp + '/services/database/migrations', { recursive: true })
+    await Deno.copyFile(tmp + '/' + path, tmp + '/' + legacy)
+    assert.deepEqual(await releaseScripts(tmp, new URL('../../../libraries/mecha', import.meta.url).pathname, [legacy, 'new.sql'], {}, {}, true), release)
     await Deno.writeTextFile(tmp + '/' + path, sql + 'SELECT 2;')
     await assert.rejects(scripts, /differs from the generated flag store/)
     await Deno.writeTextFile(tmp + '/' + path, sql)
@@ -43,9 +47,8 @@ Deno.test({ name: 'edge upgrades recover pending audits, reject conflicting over
     } finally { await db.close() }
 
     const mecha = new URL('../../../libraries/mecha/', import.meta.url)
-    await Deno.mkdir(tmp + '/.pronto')
-    await Deno.mkdir(tmp + '/shell')
-    await Deno.writeTextFile(tmp + '/shell/shell.json', JSON.stringify({ flags: [], migrations: [path, 'new.sql'] }))
+    await Deno.mkdir(tmp + '/.pronto/shell')
+    await Deno.writeTextFile(tmp + '/.pronto/shell/index.json', JSON.stringify({ flags: [], migrations: [path, 'new.sql'] }))
     await Deno.writeTextFile(tmp + '/.pronto/cluster.json', '{}')
     await Deno.writeTextFile(tmp + '/.pronto/flags-release', 'archive-upgrade')
     await Deno.writeTextFile(tmp + '/pgroll.json', '{}')
@@ -69,7 +72,7 @@ Deno.test({ name: 'edge upgrades recover pending audits, reject conflicting over
     } finally { await carried.close() }
 
     await Deno.writeTextFile(tmp + '/001_roles.sql', 'CREATE ROLE anon; CREATE ROLE app_user;')
-    await Deno.writeTextFile(tmp + '/shell/shell.json', JSON.stringify({ flags: [], migrations: ['001_roles.sql', path, 'new.sql'] }))
+    await Deno.writeTextFile(tmp + '/.pronto/shell/index.json', JSON.stringify({ flags: [], migrations: ['001_roles.sql', path, 'new.sql'] }))
     await buildDirectory(tmp + '/cold')
     const cold = await PGlite.create({ dataDir: tmp + '/cold' })
     try {

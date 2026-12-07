@@ -26,7 +26,7 @@ _telemetricFiles: (pronto.#emit & {
 	build:    _telemetricBuild
 }).files
 
-telemetrySql:       _telemetricFiles["services/database/migrations/804_telemetry.sql"].format & "sql"
-telemetryAbsent:    (_effectingFiles["services/database/migrations/804_telemetry.sql"] == _|_) & true
-telemetryStepped:   list.Contains(_telemetricBuild.project.targets.database.dockerfile.copy[0].srcs, "services/database/migrations/804_telemetry.sql") & true
-telemetryUnstepped: list.Contains(_effectingTargets.database.dockerfile.copy[0].srcs, "services/database/migrations/804_telemetry.sql") & false
+telemetrySql:       _telemetricFiles[".pronto/database/migrations/804_telemetry.sql"].format & "sql"
+telemetryAbsent:    (_effectingFiles[".pronto/database/migrations/804_telemetry.sql"] == _|_) & true
+telemetryStepped:   list.Contains(_telemetricBuild.project.targets.database.dockerfile.copy[0].srcs, ".pronto/database/migrations/804_telemetry.sql") & true
+telemetryUnstepped: list.Contains(_effectingTargets.database.dockerfile.copy[0].srcs, ".pronto/database/migrations/804_telemetry.sql") & false

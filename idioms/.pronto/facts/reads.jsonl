@@ -1,0 +1,7 @@
+{"screen":"cascade","entity":"Tile"}
+{"screen":"counter","entity":"Counter"}
+{"screen":"difficulty","entity":"Difficulty"}
+{"screen":"grid","entity":"Board"}
+{"screen":"grid","entity":"Light"}
+{"screen":"timer","entity":"Clock"}
+{"screen":"todo","entity":"Todo"}

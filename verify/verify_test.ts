@@ -32,7 +32,7 @@ Deno.test("verify CLI fails when Cloudflare release hints and shell metadata are
         await main([tempDir, "--target=https://app.example.com", "--platform=cloudflare", `--mecha=${tempDir}`]);
       },
       Error,
-      "Missing shell metadata"
+      "missing .pronto/shell/index.json"
     );
     // The wrangler it asks for the dispatcher's secrets is the mecha root's, as publish's.
     await assertRejects(() => main([tempDir, "--target=https://app.example.com", "--platform=cloudflare"]), Error, "--mecha names");
@@ -49,7 +49,7 @@ Deno.test("verify CLI fails when shell metadata is missing for container platfor
         await main([tempDir, "--target=https://app.example.com", "--platform=k8s"]);
       },
       Error,
-      "Missing shell metadata"
+      "missing .pronto/shell/index.json"
     );
   } finally {
     await Deno.remove(tempDir, { recursive: true });
@@ -65,12 +65,12 @@ Deno.test("verify expands the domain a deployment references from its environmen
     await assertRejects(() => main([tempDir, "--platform=k8s", "--default-domain=${VERIFY_HOST}"]), Error, "--mecha names");
     await assertRejects(() => main([tempDir, "--platform=k8s", `--mecha=${mecha}`, "--default-domain=${VERIFY_HOST}"]), Error, "VERIFY_HOST is not set (--default-domain)");
     Deno.env.set("VERIFY_HOST", "shop.example");
-    await assertRejects(() => main([tempDir, "--platform=k8s", `--mecha=${mecha}`, "--default-domain=${VERIFY_HOST}"]), Error, "Missing shell metadata");
+    await assertRejects(() => main([tempDir, "--platform=k8s", `--mecha=${mecha}`, "--default-domain=${VERIFY_HOST}"]), Error, "missing .pronto/shell/index.json");
     Deno.env.delete("VERIFY_HOST");
     // Final review: the domain was expanded before --target was read, so a
     // domain referencing a release-only (SOPS) variable failed the verify CD
     // ran against the deployed URL.
-    await assertRejects(() => main([tempDir, "--platform=k8s", "--target=https://shop.example", "--default-domain=${VERIFY_HOST}"]), Error, "Missing shell metadata");
+    await assertRejects(() => main([tempDir, "--platform=k8s", "--target=https://shop.example", "--default-domain=${VERIFY_HOST}"]), Error, "missing .pronto/shell/index.json");
     await assertRejects(() => main([tempDir, "--platform=k8s", "--target=https://shop.example", "--default-domain=Not A Host"]), Error, "is no host name");
   } finally {
     Deno.env.delete("VERIFY_HOST");
@@ -220,10 +220,10 @@ Deno.test("verify names the cloudflare deployment whose secrets it asks for, and
   const app = await Deno.makeTempDir();
   try {
     await assertRejects(() => main([app, "--target=https://app.example.com", "--platform=k8s", "--deployment=k8s"]), Error, "k8s reads none yet");
-    await Deno.mkdir(`${app}/services/airlock`, { recursive: true });
+    await Deno.mkdir(`${app}/.pronto/airlock`, { recursive: true });
     await Deno.mkdir(`${app}/shell`, { recursive: true });
     await Deno.writeTextFile(`${app}/shell/shell.json`, JSON.stringify({}));
-    await Deno.writeTextFile(`${app}/services/airlock/effects.json`, JSON.stringify({ effects: { pay: { secrets: ["PAY_KEY"] } } }));
+    await Deno.writeTextFile(`${app}/.pronto/airlock/effects.json`, JSON.stringify({ effects: { pay: { secrets: ["PAY_KEY"] } } }));
     await Deno.writeTextFile(`${app}/config.json`, JSON.stringify({ deployments: { dev: { target: "compose" }, shop: { target: "cloudflare", effects: { pay: null } }, "shop-staging": { target: "cloudflare", effects: { pay: null } } } }));
     const mecha = new URL("../../../libraries/mecha", import.meta.url).pathname;
     await assertRejects(() => main([app, "--target=https://app.example.com", "--platform=cloudflare", `--mecha=${mecha}`, "--name=shop"]), Error, "one of shop, shop-staging");

@@ -63,8 +63,8 @@ effectPlaced: [for n in ["airlock", "airlock-mesh", "airlock-clock"] if _effecti
 effectWakes:    [for n in ["ticker", "clock"] if _effectingTargets[n] != _|_ {n}] & ["ticker", "clock"]
 effectWakeUrls: _effectingTargets.ticker.compose.environment.WAKE_URLS & "http://airlock:9997/healthz"
 // The cluster reads what the emitter writes, where the emitter writes it.
-effectManifest: _effectingTargets.airlock.dockerfile.copy[0] & {srcs: ["services/airlock/effects.json"], dst: "/airlock/effects.json"}
-effectManifestEmitted: (_effectingFiles["services/airlock/effects.json"].data.effects.charge.handler) & "effects/charge.js"
+effectManifest: _effectingTargets.airlock.dockerfile.copy[0] & {srcs: [".pronto/airlock/effects.json"], dst: "/airlock/effects.json"}
+effectManifestEmitted: (_effectingFiles[".pronto/airlock/effects.json"].data.effects.charge.handler) & "effects/charge.js"
 effectConfigured: _effectingTargets.airlock.dockerfile.copy[1] & {srcs: ["config.json"], dst: "/airlock/config.json"}
 effectHandler: _effectingTargets.airlock.dockerfile.copy[2] & {srcs: ["effects/charge.js"], dst: "/airlock/effects/charge.js"}
 // The daprd's endpoints are rendered from config.json at its start, never
@@ -95,5 +95,5 @@ effectRootIncludes: list.Contains(_effectingFiles["compose.yaml"].data.include, 
 // lint admits each handler as the airlock does, against the manifest above.
 _admitEffects: _effectingLoop.surface.checks.admitEffects
 admitEffectsLints: _admitEffects.verb & "lint"
-admitEffectsManifest: strings.HasSuffix(_admitEffects.cmds[0], "admit.ts) services/airlock/effects.json .") & true
+admitEffectsManifest: strings.HasSuffix(_admitEffects.cmds[0], "admit.ts) .pronto/airlock/effects.json .") & true
 admitEffectsUnderPins: strings.Contains(_admitEffects.cmds[0], "services airlock deno.json") & true

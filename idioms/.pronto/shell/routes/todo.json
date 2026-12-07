@@ -1,0 +1,22 @@
+{
+  "path": "/todo",
+  "screen": "todo",
+  "nav": {
+    "key": "nav_todo",
+    "label": "Todo"
+  },
+  "files": {
+    "adapters": [],
+    "handlers": [
+      "shell/handlers/remove.js"
+    ],
+    "html": "shell/screens/todo.html",
+    "css": "shell/screens/todo.css",
+    "shared": []
+  },
+  "ssr": "spa",
+  "states": [
+    "empty",
+    "populated"
+  ]
+}

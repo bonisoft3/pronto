@@ -38,7 +38,7 @@ Deno.test("identity and SQL checks read generation without permission to evaluat
   try {
     await Deno.mkdir(`${app}/.pronto`);
     const row = { name: "Row", table: "row", id: "0xc75ee275aaa2d971", fields: [{ name: "id", type: "text", ordinal: 1 }] };
-    await Deno.writeTextFile(`${app}/.pronto/identity.json`, JSON.stringify(identitiesOf([row])));
+    await Deno.writeTextFile(`${app}/identity.json`, JSON.stringify(identitiesOf([row])));
     await Deno.writeTextFile(`${app}/.pronto/check-inputs.json`, JSON.stringify({
       ...inputs,
       entities: { Row: row },

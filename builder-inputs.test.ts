@@ -48,7 +48,7 @@ Deno.test("visual integration carries authored screens outside the default direc
   const got = await built('#installedAuthored.project.targets.integrate.srcs.globs');
   if (!got.ok) throw new Error(got.out);
   const paths: string[] = JSON.parse(got.out);
-  for (const path of ["shell/shell.yaml", "screens/board.html", "styles/board.css"]) {
+  for (const path of [".pronto/shell/**", "screens/board.html", "styles/board.css"]) {
     if (!paths.includes(path)) throw new Error(`integration image omits ${path}`);
   }
 });

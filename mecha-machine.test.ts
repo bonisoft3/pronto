@@ -14,8 +14,8 @@ app: state: mecha: rows: PaymentMachine: states: pending: entry: hatch: {name: "
     assertEquals(res.success, false);
     assertStringIncludes(res.stderr, error);
   }
-  const res = await cue(["export", "-", "-e", '{machine: app.state.mecha.rows.PaymentMachine, sql: out["services/database/migrations/010_machines.sql"].text}'], base + `
-app: capabilities: hatches: billing: {kind: "sql", files: ["services/database/migrations/020_billing.sql"], note: "the billing function owns the write"}
+  const res = await cue(["export", "-", "-e", '{machine: app.state.mecha.rows.PaymentMachine, sql: out[".pronto/database/migrations/010_machines.sql"].text}'], base + `
+app: capabilities: hatches: billing: {kind: "sql", files: [".pronto/database/migrations/020_billing.sql"], note: "the billing function owns the write"}
 `);
   assertEquals(res.success, true, res.stderr);
   const { machine, sql } = JSON.parse(res.stdout);
@@ -31,7 +31,7 @@ app: state: mecha: rows: PaymentMachine: states: {
   charging: entry: [{raise: {notify: "trace", payload: "entered"}}]
 }
 `);
-    const sql = files["services/database/migrations/010_machines.sql"].text;
+    const sql = files[".pronto/database/migrations/010_machines.sql"].text;
     assertStringIncludes(sql, "pg_notify('trace', 'initial')");
     assertStringIncludes(sql, "pg_notify('trace', 'entered')");
   }
@@ -39,7 +39,7 @@ app: state: mecha: rows: PaymentMachine: states: {
     const files = await emitFiles(paymentProgram() + `
 app: state: mecha: rows: PaymentMachine: states: pending: entry: ${entry}
 `);
-    assertEquals(files["services/database/migrations/010_machines.sql"].text.includes("pg_notify"), false);
+    assertEquals(files[".pronto/database/migrations/010_machines.sql"].text.includes("pg_notify"), false);
   }
   const reusable = paymentProgram() + `
 #PendingState: pronto.#MechaState & {entry: {reject: string}}
@@ -88,7 +88,7 @@ app: state: mecha: rows: PaymentMachine: states: {
   charging: entry: raise: {notify: "trace", payload: "entry"}
 }
 `);
-  const sql = files["services/database/migrations/010_machines.sql"].text;
+  const sql = files[".pronto/database/migrations/010_machines.sql"].text;
   const initial = sql.indexOf("pg_notify('trace', 'initial')");
   const exit = sql.indexOf("pg_notify('trace', 'exit')");
   const transition = sql.indexOf("pg_notify('trace', 'transition')");
@@ -103,7 +103,7 @@ Deno.test("signals are raises and SQL calls are hatches, never relational effect
     assertStringIncludes(res.stderr, "effect");
   }
   const files = await emitFiles(paymentProgram().replace('onDone: "settled"', 'onDone: {target: "settled", actions: {raise: [{notify: "payments", payload: "done"}, {notify: "audit", payload: "paid"}]}}'));
-  const sql = files["services/database/migrations/010_machines.sql"].text;
+  const sql = files[".pronto/database/migrations/010_machines.sql"].text;
   assertStringIncludes(sql, "pg_notify('payments', 'done')");
   assertStringIncludes(sql, "pg_notify('audit', 'paid')");
 });
@@ -226,7 +226,7 @@ out: (pronto.#emit & {
 
 Deno.test("mecha machine compiles statechart into PostgreSQL 010_machines.sql", async () => {
   const files = await emitFiles(challengeProgram("ensure"));
-  const sql = files["services/database/migrations/010_machines.sql"]?.text;
+  const sql = files[".pronto/database/migrations/010_machines.sql"]?.text;
   assertEquals(typeof sql, "string");
 
   // Check state constraint
@@ -257,7 +257,7 @@ Deno.test("mecha machine compiles statechart into PostgreSQL 010_machines.sql", 
 
 Deno.test("a strict create emits a bare INSERT, and an op outside #RelationalOp is refused: the word is the terminal's, matched by spelling in emit.cue", async () => {
   const files = await emitFiles(challengeProgram("create"));
-  const sql = files["services/database/migrations/010_machines.sql"].text;
+  const sql = files[".pronto/database/migrations/010_machines.sql"].text;
   assertStringIncludes(sql, `INSERT INTO "audit_log" ("event") VALUES ('challenge_accepted');`);
   assertEquals(sql.includes("ON CONFLICT"), false);
   const refused = await cue(["export", "-", "-e", "out", "--out", "json"], challengeProgram("insert"));
@@ -360,7 +360,7 @@ out: (pronto.#emit & {
   assertEquals(res.success, true);
 
   const files = JSON.parse(new TextDecoder().decode(res.stdout));
-  const sql = files["services/database/migrations/010_machines.sql"]?.text;
+  const sql = files[".pronto/database/migrations/010_machines.sql"]?.text;
   assertEquals(typeof sql, "string");
   assertStringIncludes(sql, 'CREATE OR REPLACE FUNCTION "trg_expense_ExpenseReducer_reducer"()');
   assertStringIncludes(sql, 'INSERT INTO "category_month_stat" ("bucket", "spent", "expense_count") VALUES (NEW.bucket, NEW.amount, 1) ON CONFLICT ("bucket") DO UPDATE SET "spent" = "category_month_stat"."spent" + EXCLUDED."spent", "expense_count" = "category_month_stat"."expense_count" + EXCLUDED."expense_count";');
@@ -476,7 +476,7 @@ out: (pronto.#emit & {
   assertEquals(res.success, true);
 
   const files = JSON.parse(new TextDecoder().decode(res.stdout));
-  const sql = files["services/database/migrations/010_machines.sql"]?.text;
+  const sql = files[".pronto/database/migrations/010_machines.sql"]?.text;
   assertEquals(typeof sql, "string");
   assertStringIncludes(sql, 'INSERT INTO "month_stat" ("month", "spent", "expense_count") VALUES (NEW.month, NEW.amount, 1) ON CONFLICT ("month") DO UPDATE SET "spent" = "month_stat"."spent" + EXCLUDED."spent", "expense_count" = "month_stat"."expense_count" + EXCLUDED."expense_count";');
   assertStringIncludes(sql, 'UPDATE "category_month_stat" SET "spent" = GREATEST(0, category_month_stat.spent - OLD.amount) WHERE "bucket" = OLD.bucket;');
@@ -500,7 +500,7 @@ const signalled = (signal: string) => paymentProgram({
 Deno.test("a signal is one machine's event over a counted row, and nothing refusable reaches a door", async () => {
   const good = `stripe: {machine: "PaymentMachine", event: "nudge", id: {body: ["data", "object", "client_reference_id"]}, count: "checks"}`;
   const files = await emitFiles(signalled(`{${good}}`));
-  const sql = files["services/database/migrations/802_signals.sql"].text;
+  const sql = files[".pronto/database/migrations/802_signals.sql"].text;
   assertStringIncludes(sql, `row_key := body #>> '{data,object,client_reference_id}';`);
   assertStringIncludes(sql, `UPDATE "payment" SET "status" = 'charging', "checks" = "checks" + 1 WHERE "id" = row_key;`);
   // Signals authorize their exact invoking transition, including claims
@@ -518,7 +518,7 @@ Deno.test("a signal is one machine's event over a counted row, and nothing refus
 
 Deno.test("entering an invoking state claims the ledger and enqueues in the transition's commit", async () => {
   const files = await emitFiles(paymentProgram());
-  const sql = files["services/database/migrations/010_machines.sql"].text;
+  const sql = files[".pronto/database/migrations/010_machines.sql"].text;
   assertStringIncludes(sql, `INSERT INTO "airlock"."external_effect_ledger" ("key", "effect", "row", "input")`);
   assertStringIncludes(sql, `VALUES ('charge:' || NEW."id"::text, 'charge', jsonb_build_object('id', NEW."id"), jsonb_build_object('amount', NEW."total", 'currency', 'BRL'))`);
   // A second claim of a performed key is refused, not skipped.
@@ -542,7 +542,7 @@ Deno.test("entering an invoking state claims the ledger and enqueues in the tran
 
 Deno.test("the airlock is handed each effect's state, outcome targets, sink and handler", async () => {
   const files = await emitFiles(paymentProgram().replace("idempotent: true", "idempotent: false"));
-  assertEquals(JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data, {
+  assertEquals(JSON.parse(JSON.stringify(files[".pronto/airlock/effects.json"])).data, {
     effects: {
       charge: {
         table: "payment",
@@ -565,7 +565,7 @@ Deno.test("the airlock is handed each effect's state, outcome targets, sink and 
 
 Deno.test("secrets are declared by their environment variables, reaching the manifest, never a value", async () => {
   const files = await emitFiles(paymentProgram({ effect: `secrets: ["PAY_SIGNING_KEY"]` }));
-  assertEquals(JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data.effects.charge.secrets, ["PAY_SIGNING_KEY"]);
+  assertEquals(JSON.parse(JSON.stringify(files[".pronto/airlock/effects.json"])).data.effects.charge.secrets, ["PAY_SIGNING_KEY"]);
   const err = await refusal(paymentProgram({ effect: `secrets: ["pay-key"]` }));
   assertStringIncludes(err, "secrets");
 });
@@ -585,11 +585,11 @@ Deno.test("an origin that takes no JSON declares its media type, and only an ori
     `sink: {origin: "https://api.acquirer.example", idempotent: true, contentType: "application/x-www-form-urlencoded"}`,
   );
   const files = await emitFiles(program);
-  assertEquals(JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data.effects.charge.contentType, "application/x-www-form-urlencoded");
+  assertEquals(JSON.parse(JSON.stringify(files[".pronto/airlock/effects.json"])).data.effects.charge.contentType, "application/x-www-form-urlencoded");
   assertStringIncludes(await refusal(program.replace("application/x-www-form-urlencoded", "application/json")), "contentType");
   // Of the multipart family only form-data, bare: the airlock picks the boundary.
   const multipart = await emitFiles(program.replace("application/x-www-form-urlencoded", "multipart/form-data"));
-  assertEquals(JSON.parse(JSON.stringify(multipart["services/airlock/effects.json"])).data.effects.charge.contentType, "multipart/form-data");
+  assertEquals(JSON.parse(JSON.stringify(multipart[".pronto/airlock/effects.json"])).data.effects.charge.contentType, "multipart/form-data");
   for (const bad of ["multipart/mixed", "multipart/form-data; boundary=x"]) {
     assertStringIncludes(await refusal(program.replace("application/x-www-form-urlencoded", bad)), "contentType");
   }
@@ -601,7 +601,7 @@ Deno.test("a sink's credential is a header the airlock adds from a declared secr
     `sink: {origin: "https://api.acquirer.example", idempotent: true, credential: {scheme: "Bearer", secret: "ACQUIRER_KEY"}}`,
   );
   const files = await emitFiles(program);
-  const manifest = JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data.effects.charge;
+  const manifest = JSON.parse(JSON.stringify(files[".pronto/airlock/effects.json"])).data.effects.charge;
   assertEquals(manifest.credential, { header: "Authorization", scheme: "Bearer", secret: "ACQUIRER_KEY" });
   assertEquals(manifest.secrets, ["ACQUIRER_WEBHOOK_KEY"]);
   const env = await cue(["export", "-", "-e", "_cluster.surface.targets.airlock.compose.environment", "--out", "json"], program);
@@ -641,17 +641,17 @@ Deno.test("an effect's cluster keeps the wake's names, and the service role the 
   // No auth declared, yet the service role, its bypass and its grants: the
   // ticker's writes land as it, beside the app_user a served app's auth plane
   // brings.
-  const roles = (await emitFiles(program))["services/database/migrations/001_roles.sql"].text;
+  const roles = (await emitFiles(program))[".pronto/database/migrations/001_roles.sql"].text;
   assertStringIncludes(roles, "CREATE ROLE service NOLOGIN;");
   assertStringIncludes(roles, "ALTER ROLE service BYPASSRLS;");
-  assertStringIncludes((await emitFiles(program))["services/database/migrations/002_grants.sql"].text, "ON ALL TABLES IN SCHEMA public TO app_user, service;");
+  assertStringIncludes((await emitFiles(program))[".pronto/database/migrations/002_grants.sql"].text, "ON ALL TABLES IN SCHEMA public TO app_user, service;");
 });
 
 // The schema states electric's attributes and never its password: on
 // Kubernetes the operator sets the password from a secret, and a roles
 // migration that set one would overwrite it whenever it ran.
 Deno.test("the roles migration leaves electric's password to the deployment", async () => {
-  const roles = (await emitFiles(paymentProgram()))["services/database/migrations/001_roles.sql"].text;
+  const roles = (await emitFiles(paymentProgram()))[".pronto/database/migrations/001_roles.sql"].text;
   assertStringIncludes(roles, "ALTER ROLE electric BYPASSRLS REPLICATION LOGIN;");
   assertEquals(/PASSWORD/i.test(roles), false);
 });
@@ -660,7 +660,7 @@ Deno.test("the roles migration leaves electric's password to the deployment", as
 // change to 001_roles.sql reaches only the programs that ask for it, as state.database does.
 Deno.test("without state.database, 001_roles.sql is the bytes databases applied, generated or checked", async () => {
   const sha = async (p: string) => {
-    const text = (await emitFiles(p))["services/database/migrations/001_roles.sql"].text;
+    const text = (await emitFiles(p))[".pronto/database/migrations/001_roles.sql"].text;
     return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))).map((b) => b.toString(16).padStart(2, "0")).join("");
   };
   assertEquals(await sha(paymentProgram()), "edc9b16cd3535bd790203ab0eeacfd5e385baabae2598ba8bed77ec11afab0f4");
@@ -670,7 +670,7 @@ Deno.test("without state.database, 001_roles.sql is the bytes databases applied,
 // Amazon RDS and Aurora give no role REPLICATION, so electric takes their rds_replication there. Only where the
 // program says its database may be one: the edge's ledger refuses an applied 001_roles.sql whose bytes changed.
 Deno.test("the roles migration gives electric rds_replication only where the database may be managed", async () => {
-  const roles = async (p: string) => (await emitFiles(p))["services/database/migrations/001_roles.sql"].text;
+  const roles = async (p: string) => (await emitFiles(p))[".pronto/database/migrations/001_roles.sql"].text;
   const generated = await roles(paymentProgram());
   assertEquals(generated.includes("rds_replication"), false);
   const managed = await roles(paymentProgram().replace("  state: {\n", `  state: {\n    database: "managed"\n`));
@@ -690,7 +690,7 @@ END $$;
 Deno.test("an effect reached through a bridge gets the bridge's in-cluster endpoint", async () => {
   const files = await emitFiles(bridged(LOCAL_MAIL));
   assertEquals((await renderedEndpoints(files)).charge, "http://smtp:8080");
-  assertEquals(JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data.effects.charge.reentry, "unknown");
+  assertEquals(JSON.parse(JSON.stringify(files[".pronto/airlock/effects.json"])).data.effects.charge.reentry, "unknown");
 });
 
 Deno.test("a sink is the program's, else each tier's, and a deployment left with none is refused", async () => {
@@ -727,7 +727,7 @@ Deno.test("an origin a layer names by a reference reaches the edge by name, and 
   const files = await emitFiles(referenced(`bridge: "mail"`));
   assertEquals((files["config.json"].data as { deployments: Record<string, { effects: Record<string, unknown> }> }).deployments.cloudflare.effects.charge, { origin: "${ACQUIRER_ORIGIN}" });
   assertEquals((await edgeTargets(files, "cloudflare", { ACQUIRER_ORIGIN: "https://api.sandbox.acquirer.example" })).charge, { kind: "origin", url: "https://api.sandbox.acquirer.example" });
-  assertEquals(JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data.effects.charge.edgeOrigin, undefined);
+  assertEquals(JSON.parse(JSON.stringify(files[".pronto/airlock/effects.json"])).data.effects.charge.edgeOrigin, undefined);
   assertEquals((await renderedEndpoints(files)).charge, "http://smtp:8080");
   assertStringIncludes(await refusal(referenced(`origin: "\${ACQUIRER_ORIGIN}"`)), "names ACQUIRER_ORIGIN with no default, and a dev-tier deployment needs no variable set");
 });
@@ -736,7 +736,7 @@ Deno.test("a bridged effect states what a repeat costs: neither idempotent nor r
   assertStringIncludes(await refusal(bridged(MAIL_BRIDGE, `sink: {bridge: "mail", idempotent: true}`)), "past a bridge nothing is the platform's to promise");
   assertStringIncludes(await refusal(bridged(MAIL_BRIDGE, `sink: {bridge: "mail", idempotent: false}`)), "a bridge answers no query");
   const files = await emitFiles(bridged(MAIL_BRIDGE, `sink: {bridge: "mail", idempotent: false}\n      reentry: "repeat"`));
-  assertEquals(JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data.effects.charge.reentry, "repeat");
+  assertEquals(JSON.parse(JSON.stringify(files[".pronto/airlock/effects.json"])).data.effects.charge.reentry, "repeat");
 });
 
 Deno.test("a bridge no effect reaches, or an effect reaching an undeclared bridge, is refused", async () => {
@@ -752,7 +752,7 @@ Deno.test("a bridge no effect reaches, or an effect reaching an undeclared bridg
 
 Deno.test("an effect declares its handler's endowments, as an omnishell module declares Intl", async () => {
   const files = await emitFiles(paymentProgram({ effect: `endowments: ["Crypto", "TextEncoder"]` }));
-  assertEquals(JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data.effects.charge.endowments, ["Crypto", "TextEncoder"]);
+  assertEquals(JSON.parse(JSON.stringify(files[".pronto/airlock/effects.json"])).data.effects.charge.endowments, ["Crypto", "TextEncoder"]);
   assertStringIncludes(await refusal(paymentProgram({ effect: `endowments: ["Intl"]` })), "endowments");
 });
 
@@ -783,14 +783,14 @@ Deno.test("an initial state that invokes claims on insert", async () => {
         settled: type: "final"
         failed: type: "final"`,
   }).replace(`initial: "pending"`, `initial: "charging"`));
-  const sql = files["services/database/migrations/010_machines.sql"].text;
+  const sql = files[".pronto/database/migrations/010_machines.sql"].text;
   const insertPath = sql.slice(sql.indexOf("IF TG_OP = 'INSERT' THEN"), sql.indexOf("IF TG_OP = 'UPDATE' THEN\n"));
   assertStringIncludes(insertPath, `INSERT INTO "airlock"."external_effect_ledger"`);
 });
 
 Deno.test("a key of several fields is JSON-encoded, so a ':' in a value makes no two instances one, and the queue holds more than the attempts", async () => {
   const files = await emitFiles(paymentProgram({ effect: `key: ["id", "failure"]\n      attempts: 2` }));
-  const sql = files["services/database/migrations/010_machines.sql"].text;
+  const sql = files[".pronto/database/migrations/010_machines.sql"].text;
   assertStringIncludes(sql, `'charge:' || jsonb_build_array(NEW."id"::text, NEW."failure"::text)::text`);
   assertStringIncludes(sql, "max_attempts => 27");
 });
@@ -828,7 +828,7 @@ Deno.test("an outcome that could never be delivered is refused", async () => {
     assertStringIncludes(await refusal(paymentProgram() + `\napp: state: mecha: rows: PaymentMachine: states: ${action}`), "an outcome's entry or exit actions reject");
   }
   const files = await emitFiles(paymentProgram({ machine: machine(`invoke: {src: "charge", onDone: {target: "failed", actions: [{assign: {failure: "done"}}]}, onError: {target: "failed", actions: [{assign: {failure: "failed"}}]}}`) }));
-  const sql = files["services/database/migrations/010_machines.sql"].text;
+  const sql = files[".pronto/database/migrations/010_machines.sql"].text;
   assertStringIncludes(sql, "outcome->>'kind' = 'done'");
   assertStringIncludes(sql, "outcome->>'kind' <> 'done'");
 });
@@ -881,7 +881,7 @@ Deno.test("invoke reject checks follow the selected action default", async () =>
 Deno.test("an input reads a field the entity has, quoted", async () => {
   assertStringIncludes(await refusal(paymentProgram({ effect: `input: {amt: "NEW.totl"}` })), "input amt reads NEW.totl, which is not a field of Payment");
   const files = await emitFiles(paymentProgram({ effect: `input: {"it's": "NEW.total"}` }));
-  assertStringIncludes(files["services/database/migrations/010_machines.sql"].text, `'it''s', NEW."total"))`);
+  assertStringIncludes(files[".pronto/database/migrations/010_machines.sql"].text, `'it''s', NEW."total"))`);
 });
 
 // The fixture's Payment holding a PIN its reader types once, which `charge`
@@ -893,7 +893,7 @@ const pinned = (effect = `secrets: ["PIX_KEY", {field: "pin"}]`, field = PIN) =>
 Deno.test("a secret field reaches its effect's handler through the airlock's table, and its row holds NULL", async () => {
   const program = pinned();
   const files = await emitFiles(program);
-  const machines = files["services/database/migrations/010_machines.sql"].text;
+  const machines = files[".pronto/database/migrations/010_machines.sql"].text;
   // The write moves the sealed value and empties the column before any other
   // trigger, the interpreter included, sees the row; a value in the clear is
   // refused without being repeated.
@@ -911,12 +911,12 @@ Deno.test("a secret field reaches its effect's handler through the airlock's tab
   assertEquals(machines.indexOf(`"0_payment_pin_secret"`) < machines.indexOf(`CREATE TRIGGER "trg_payment_status_machine"`), true);
   // The claim freezes the input alone.
   assertStringIncludes(machines, `jsonb_build_object('id', NEW."id"), jsonb_build_object('amount', NEW."total", 'currency', 'BRL'))`);
-  const tables = files["services/database/migrations/005_create_tables.sql"].text;
+  const tables = files[".pronto/database/migrations/005_create_tables.sql"].text;
   assertStringIncludes(tables, `"pin" text CONSTRAINT "payment_pin_secret" CHECK ("pin" IS NULL)`);
-  const manifest = JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data.effects.charge;
+  const manifest = JSON.parse(JSON.stringify(files[".pronto/airlock/effects.json"])).data.effects.charge;
   assertEquals([manifest.secrets, manifest.secretFields], [["PIX_KEY"], ["pin"]]);
   // The page learns which fields to seal, and the edge reads the same manifest.
-  assertEquals(files["shell/shell.json"].data.schema.payment.fields.find((f: { name: string }) => f.name === "pin"), { name: "pin", secret: true, type: "string", required: false });
+  assertEquals(files[".pronto/shell/schema/payment.json"].data.fields.find((f: { name: string }) => f.name === "pin"), { name: "pin", secret: true, type: "string", required: false });
   // The environment requires the variable, and holds the seal key, the local
   // stack's falling back to the repository's development one.
   const cluster = await cue(["export", "-", "-e", "_cluster.surface.targets", "--out", "json"], program);
@@ -952,14 +952,14 @@ Deno.test("a secret field touches nothing that keeps, derives or relates its val
 });
 
 Deno.test("a row in an invoking state keeps its key and is not deleted until its outcome", async () => {
-  const sql = (await emitFiles(paymentProgram({ effect: `key: ["id", "failure"]` })))["services/database/migrations/010_machines.sql"].text;
+  const sql = (await emitFiles(paymentProgram({ effect: `key: ["id", "failure"]` })))[".pronto/database/migrations/010_machines.sql"].text;
   assertStringIncludes(sql, `IF TG_OP = 'DELETE' THEN\n    IF OLD."status" IN ('charging') THEN\n      RAISE EXCEPTION '% in % awaits an outcome and is not deleted'`);
   assertStringIncludes(sql, `IF TG_OP = 'UPDATE' AND OLD."status" = 'charging' AND (OLD."failure" IS DISTINCT FROM NEW."failure" OR OLD."id" IS DISTINCT FROM NEW."id") THEN\n    RAISE EXCEPTION '% in charging keeps its key until the outcome of %'`);
   assertStringIncludes(sql, `BEFORE INSERT OR UPDATE OR DELETE ON "payment"`);
   // A machine with no invoke keeps its trigger as it was.
   const plain = (await emitFiles(paymentProgram({ machine: `
         pending: on: pay: "settled"
-        settled: type: "final"` }).replace(/effects: charge: \{[\s\S]*?\n    \}\n/, "")))["services/database/migrations/010_machines.sql"].text;
+        settled: type: "final"` }).replace(/effects: charge: \{[\s\S]*?\n    \}\n/, "")))[".pronto/database/migrations/010_machines.sql"].text;
   assertStringIncludes(plain, `BEFORE INSERT OR UPDATE ON "payment"`);
   assertEquals(plain.includes("TG_OP = 'DELETE'"), false);
 });
@@ -1044,7 +1044,7 @@ Deno.test("reentry is declared only for a sink that is not idempotent, as a word
   );
   assertStringIncludes(repeatWithReason, "reentry");
   const files = await emitFiles(paymentProgram().replace("idempotent: true", "idempotent: false"));
-  assertEquals(typeof files["services/database/migrations/010_machines.sql"].text, "string");
+  assertEquals(typeof files[".pronto/database/migrations/010_machines.sql"].text, "string");
 });
 
 // Idempotency and the cost of a repeat are claims about a peer the compiler
@@ -1056,7 +1056,7 @@ Deno.test("an effect without a note is refused", async () => {
   // nothing said would admit a duplicate for no stated reason.
   const empty = await refusal(paymentProgram().replace(`note: "the acquirer deduplicates on Idempotency-Key"`, `note: ""`));
   assertStringIncludes(empty, `app.state.effects.charge.note: invalid value "" (out of bound !="")`);
-  assertEquals(typeof (await emitFiles(paymentProgram()))["services/airlock/effects.json"], "object");
+  assertEquals(typeof (await emitFiles(paymentProgram()))[".pronto/airlock/effects.json"], "object");
 });
 
 // The airlock's daprd sits on the cluster's own network: an origin naming a
@@ -1088,7 +1088,7 @@ Deno.test("a machine signals a duckstream pipeline", async () => {
       sink: "payment_metrics"
     }
     effects: charge:`));
-  const sql = files["services/database/migrations/010_machines.sql"].text;
+  const sql = files[".pronto/database/migrations/010_machines.sql"].text;
   assertStringIncludes(sql, "PERFORM pg_notify('duckstream_payment_analytics', jsonb_build_object('signal', 'refresh', 'table', TG_TABLE_NAME, 'id', NEW.id::text)::text);");
   assertStringIncludes(files["pipelines/duckstream/payment_analytics.sql"].text, "SELECT count(*) AS settled FROM payment WHERE status = 'settled'");
 });
@@ -1249,7 +1249,7 @@ app: pronto.#App & {
       }
     }
   }
-  capabilities: {hatches: {locking: {kind: "sql", files: ["services/database/migrations/020_locking.sql"], note: "serializes writers to the summary"}}, vendored: {}}
+  capabilities: {hatches: {locking: {kind: "sql", files: [".pronto/database/migrations/020_locking.sql"], note: "serializes writers to the summary"}}, vendored: {}}
   surface: {
     screens: {}
     handlers: {}
@@ -1285,7 +1285,7 @@ out: (pronto.#emit & {
   assertEquals(res.success, true);
 
   const files = JSON.parse(new TextDecoder().decode(res.stdout));
-  const sql = files["services/database/migrations/010_machines.sql"]?.text;
+  const sql = files[".pronto/database/migrations/010_machines.sql"]?.text;
   assertEquals(typeof sql, "string");
   assertStringIncludes(sql, "PERFORM pg_advisory_xact_lock(hashtext('test_lock')::bigint);");
   assertStringIncludes(sql, 'UPDATE "item_summary" SET "spent" = item_summary.spent + NEW.amount WHERE "month" = NEW.month AND "active" = true;');
@@ -1297,7 +1297,7 @@ out: (pronto.#emit & {
 
 Deno.test("the machine supplies the column default and check so an omitted status starts legally", async () => {
   const files = await emitFiles(challengeProgram("ensure"));
-  const sql = files["services/database/migrations/005_create_tables.sql"].text;
+  const sql = files[".pronto/database/migrations/005_create_tables.sql"].text;
   assertStringIncludes(sql, `"status" text DEFAULT 'pending' NOT NULL CHECK ("status" IN (`);
   for (const state of ["pending", "accepted", "declined", "expired"]) assertStringIncludes(sql, `'${state}'`);
 });
@@ -1341,7 +1341,7 @@ Deno.test("a matching default and CEL check remain the column's one declared con
       cel: {checks: status: "status IN ('pending', 'accepted', 'declined', 'expired')", enums: status: ["pending", "accepted", "declined", "expired"]}
       seed: [{status: "pending"}]`);
   const files = await emitFiles(source);
-  const line = files["services/database/migrations/005_create_tables.sql"].text.split("\n").find(l => l.includes('"status"'))!;
+  const line = files[".pronto/database/migrations/005_create_tables.sql"].text.split("\n").find(l => l.includes('"status"'))!;
   assertEquals(line.match(/DEFAULT/g)?.length, 1);
   assertEquals(line.match(/CHECK/g)?.length, 1);
 });
@@ -1381,7 +1381,7 @@ Deno.test("shell schema sends typed literal defaults and leaves SQL expressions 
     {name: "absent", type: "string", required: false, default: "NULL"},
     {name: "expression", type: "uuid", default: "gen_random_uuid()"},
     {name: "quoted_expr", type: "string", default: "'a' || 'b'"}`);
-  const result = await cue(["export", "-", "-e", 'out["shell/shell.yaml"].data.schema.challenge.fields', "--out", "json"], source);
+  const result = await cue(["export", "-", "-e", 'out[".pronto/shell/schema/challenge.json"].data.fields', "--out", "json"], source);
   assertEquals(result.success, true, result.stderr);
   const fields = JSON.parse(result.stdout) as {name: string; default?: unknown; defaulted?: boolean}[];
   assertEquals(Object.fromEntries(fields.filter(f => Object.hasOwn(f, "default")).map(f => [f.name, f.default])), {
@@ -1398,7 +1398,7 @@ Deno.test("omitting SQL expression values preserves the markup gate for pending 
   const source = challengeProgram("ensure").replace('{name: "created_at", type: "timestamp"}',
     '{name: "kind", type: "string", default: "choose_kind()", cel: "this in [\'note\', \'link\']"}') +
     '\napp: state: entities: Challenge: cel: enums: kind: ["note", "link"]\n';
-  const result = await cue(["export", "-", "-e", 'out["shell/shell.yaml"].data.schema', "--out", "json"], source);
+  const result = await cue(["export", "-", "-e", '{challenge: out[".pronto/shell/schema/challenge.json"].data}', "--out", "json"], source);
   assertEquals(result.success, true, result.stderr);
   const schema = JSON.parse(result.stdout) as Parameters<typeof screenFindings>[2];
   const kind = schema.challenge.fields.find(f => f.name === "kind")!;
@@ -1422,7 +1422,7 @@ app: state: mecha: rows: PaymentMachine: states: pending: entry: {
   effect: {op: "update", schema: "private", table: "account", values: {active: true}, rawWhere: "id = NEW.id"}
 }
 `);
-  const sql = files["services/database/migrations/010_machines.sql"].text;
+  const sql = files[".pronto/database/migrations/010_machines.sql"].text;
   const lock = 'FROM "private"."account" WHERE "id" IN (NEW.id) ORDER BY "id" FOR UPDATE;';
   const write = 'UPDATE "private"."account" SET "active" = true WHERE id = NEW.id;';
   assertStringIncludes(sql, lock);
@@ -1553,7 +1553,7 @@ app: state: mecha: rows: PaymentMachine: states: pending: entry: [
 ]
 `;
   const files = await emitFiles(paymentProgram() + target);
-  const sql = files["services/database/migrations/010_machines.sql"].text;
+  const sql = files[".pronto/database/migrations/010_machines.sql"].text;
   assertStringIncludes(sql, "PERFORM hybrid_child.spawn(NEW.id,");
   assertStringIncludes(sql, "PERFORM hybrid_child.deliver(NEW.id,");
   for (const [changed, reason] of [
@@ -1594,7 +1594,7 @@ app: state: mecha: rows: OtherMachine: {
 }
 `;
   const files = await emitFiles(program);
-  const sql = files["services/database/migrations/010_machines.sql"].text;
+  const sql = files[".pronto/database/migrations/010_machines.sql"].text;
   assertEquals(sql.match(/CREATE SCHEMA IF NOT EXISTS cortex_runtime/g)?.length, 1);
   assertEquals(sql.match(/CREATE TABLE IF NOT EXISTS cortex_runtime\.dispatch_frame/g)?.length, 1);
   assertEquals(sql.match(/CREATE TABLE IF NOT EXISTS cortex_runtime\.draining/g)?.length, 1);

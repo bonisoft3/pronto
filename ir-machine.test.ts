@@ -1,16 +1,17 @@
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
 import { cue, paymentProgram } from "./effects-fixtures.ts";
 import { type Program, renderIr } from "./ir-render.ts";
-import { declarations, irIds } from "./objects.ts";
+import { cardIrClaims, declarations, irIds } from "./objects.ts";
 
 async function render(code: string) {
-  const compiled = await cue(["export", "-", "-e", '{program: app, sql: out["services/database/migrations/010_machines.sql"].text}'], code);
+  const compiled = await cue(["export", "-", "-e", '{program: app, sql: out[".pronto/database/migrations/010_machines.sql"].text}'], code);
   assertEquals(compiled.success, true, compiled.stderr);
   const { program, sql } = JSON.parse(compiled.stdout) as { program: Program; sql: string };
   assertEquals(sql.length > 0, true);
   const dir = await Deno.makeTempDir();
   try {
-    await Deno.writeTextFile(`${dir}/ir.html`, '<html><head></head><body><section id="Payment" data-kind="entity"><h2>Payment</h2></section><section id="board" data-kind="screen"><h2>Board</h2></section></body></html>');
+    const ir = '<html><head></head><body><section id="Payment" data-kind="entity"><h2>Payment</h2></section><section id="board" data-kind="screen"><h2>Board</h2></section></body></html>';
+    await Deno.writeTextFile(`${dir}/ir.html`, ir);
     const sources: string[] = [];
     const draw = (source: string) => {
       sources.push(source);
@@ -18,8 +19,10 @@ async function render(code: string) {
     };
     const facts = { read_mode: [{ entity: "Payment", mode: "eager" }] };
     await renderIr(dir, "ir.html", program, facts, draw);
-    const html = await Deno.readTextFile(`${dir}/ir.html`);
-    const ids = irIds(html);
+    assertEquals(await Deno.readTextFile(`${dir}/ir.html`), ir);
+    const cardsJson = JSON.parse(await Deno.readTextFile(`${dir}/.pronto/ir/cards.json`)) as { cards: Record<string, string> };
+    const html = Object.values(cardsJson.cards).join("\n");
+    const ids = cardIrClaims(irIds(ir), program as unknown as Record<string, unknown>, []);
     for (const declaration of declarations(program).filter((d) => d.kind === "machine" || d.kind === "effect")) {
       assertEquals(ids.get(declaration.kind)?.filter((id) => id === declaration.id).length, 1, declaration.where);
     }
@@ -43,7 +46,7 @@ Deno.test("a SQL hatch is linked from its machine and prevents a derived deliver
   const { html, sql } = await render(paymentProgram() + `
 app: {
   state: mecha: rows: PaymentMachine: states: pending: entry: hatch: {name: "billing", call: "bill", args: [{raw: "NEW.id"}]}
-  capabilities: hatches: billing: {ir: "billing-sql", kind: "sql", files: ["services/database/migrations/020_billing.sql"], note: "the billing function owns the write"}
+  capabilities: hatches: billing: {ir: "billing-sql", kind: "sql", files: [".pronto/database/migrations/020_billing.sql"], note: "the billing function owns the write"}
 }`);
   assertStringIncludes(sql, "PERFORM bill(NEW.id)");
   assertStringIncludes(html, 'href="#billing-sql"');

@@ -45,7 +45,7 @@ Deno.test({ name: "an invoking state's interpreter claims, enqueues and admits o
       ${await Deno.readTextFile(new URL("../../libraries/mecha/services/ticker/schedule.sql", import.meta.url))}
       ${await Deno.readTextFile(new URL("../../libraries/mecha/services/airlock/airlock.sql", import.meta.url))}
       ${await Deno.readTextFile(new URL("../../libraries/mecha/services/airlock/job_key.sql", import.meta.url))}
-      ${files["services/database/migrations/010_machines.sql"].text}
+      ${files[".pronto/database/migrations/010_machines.sql"].text}
       INSERT INTO payment VALUES ('00000000-0000-0000-0000-000000000001', 'pending', 12.50, NULL),
                                  ('00000000-0000-0000-0000-000000000002', 'pending', 7.00, NULL);`);
     if (!setup.ok) throw new Error(setup.err);
@@ -112,7 +112,7 @@ Deno.test({ name: "an invoking state's interpreter claims, enqueues and admits o
         const source = paymentProgram()
           .replace('pending: on: pay: "charging"', `pending: {on: pay: "charging", after: "${delay}": "failed"}`)
           .replaceAll("Payment", "TimedPayment").replaceAll("payment", "timed_payment");
-        const result = await cue(["export", "-", "-e", '{sql: out["services/database/migrations/010_machines.sql"].text, check: _cluster.state.timerCheck}', "--out", "json"], source);
+        const result = await cue(["export", "-", "-e", '{sql: out[".pronto/database/migrations/010_machines.sql"].text, check: _cluster.state.timerCheck}', "--out", "json"], source);
         if (!result.success) throw new Error(result.stderr);
         return JSON.parse(result.stdout);
       };
@@ -188,7 +188,7 @@ Deno.test({ name: "a secret field's write is stashed for its effect before any o
       ${await Deno.readTextFile(new URL("../../libraries/mecha/services/airlock/airlock.sql", import.meta.url))}
       ${SEAL_TABLES_SQL}
       ${await Deno.readTextFile(new URL("../../libraries/mecha/services/airlock/job_key.sql", import.meta.url))}
-      ${files["services/database/migrations/010_machines.sql"].text}
+      ${files[".pronto/database/migrations/010_machines.sql"].text}
       INSERT INTO payment VALUES ('${one}', 'pending', 12.50, NULL, NULL);`);
     if (!setup.ok) throw new Error(setup.err);
 

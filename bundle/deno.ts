@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { assetPaths, clusterLock, clusterPayload, clusterPins, pins } from './cluster-payload.ts'
 import { computationPackages } from './compute.ts'
 import { ASSET_FILES, type DatabaseAssets } from './database-assets.ts'
+import { loadShell } from '../load-shell.ts'
 
 /** The base layer, at the Deno pronto's mise.toml pins; deno_test.ts holds the two together. */
 export const DENO_IMAGE = 'denoland/deno:distroless-2.9.7@sha256:16583ef81ce73d6fdf806174fbda68bf4c57e914659ffe6b1c2b600ac2327962'
@@ -39,7 +40,7 @@ if (import.meta.main) {
   const clock = flags['--clock'] ?? 'ticker'
   if (clock !== 'ticker' && clock !== 'disabled') fail('--clock must be ticker or disabled')
 
-  const shell = JSON.parse(await Deno.readTextFile(path.join(app, 'shell/shell.json'))) as {
+  const shell = await loadShell(app, { inlineSeed: false }) as {
     flags?: string[]; migrations: string[]; tables: string[]; schema?: Record<string, unknown>; seedBlobs?: { dir: string }
   }
   if (shell.migrations.length === 0) fail('a deno release serves a cluster, and this app has no migration')

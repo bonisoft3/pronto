@@ -8,7 +8,7 @@ app: capabilities: resources: {
   pictures: {kind: "img", source: "https:", note: "readers choose image hosts"}
 }
 `);
-  const caddy = files["docker/Caddyfile"].text;
+  const caddy = files[".pronto/docker/Caddyfile"].text;
   assertStringIncludes(files["shell/index.html"].text, 'http-equiv="Content-Security-Policy"');
   assertEquals(metaPolicy(files["shell/index.html"].text).includes("frame-ancestors"), false);
   assertStringIncludes(caddy, "require-trusted-types-for 'script'");
@@ -42,7 +42,7 @@ Deno.test("a Google tag leaves the terminal's policy Google-free and runs in a f
   const files = await emitFiles(googleTagProgram);
   const entry = files["shell/index.html"].text;
   const frame = files["shell/tag.html"].text;
-  const caddy = files["docker/Caddyfile"].text;
+  const caddy = files[".pronto/docker/Caddyfile"].text;
   const terminal = metaPolicy(entry);
   for (const where of [terminal, caddy.split("\n").find((l) => l.includes("header @terminal"))!]) {
     assertStringIncludes(where, await sha256(inlineScript(entry)));
@@ -116,8 +116,8 @@ Deno.test("the app's bridge mounts the frame with the terminal's consent on a de
 
 Deno.test("a declared signup reaches the terminal as its send_to, and a label Google would not issue is refused", async () => {
   const declared = (signup: string) => googleTagProgram + `app: meta: ads: buy: google: conversions: signup: ${JSON.stringify(signup)}\n`;
-  assertEquals((await emitFiles(declared("BAXr-C_28")))["shell/shell.json"].data.conversions, { signup: "AW-123/BAXr-C_28" });
-  assertEquals("conversions" in (await emitFiles(googleTagProgram))["shell/shell.json"].data, false);
+  assertEquals((await emitFiles(declared("BAXr-C_28")))[".pronto/shell/index.json"].data.conversions, { signup: "AW-123/BAXr-C_28" });
+  assertEquals("conversions" in (await emitFiles(googleTagProgram))[".pronto/shell/index.json"].data, false);
   // A label pasted with its id, or with the snippet's quoting, would send to
   // a conversion action that does not exist, which Google drops unreported.
   for (const program of [declared("AW-123/BAXr"), declared("BAXr'"), declared(""), googleTagProgram + `app: meta: ads: buy: google: conversions: purchase: "BAXr"\n`]) {
@@ -129,9 +129,9 @@ Deno.test("a declared signup reaches the terminal as its send_to, and a label Go
 
 Deno.test("a declared link conversion reaches the terminal as its send_to, beside signup, and a name or label it cannot carry is refused", async () => {
   const declared = (name: string, label: string) => googleTagProgram + `app: meta: ads: buy: google: conversions: links: ${JSON.stringify(name)}: ${JSON.stringify(label)}\n`;
-  assertEquals((await emitFiles(declared("github", "WcE5-C_x")))["shell/shell.json"].data.conversions, { links: { github: "AW-123/WcE5-C_x" } });
+  assertEquals((await emitFiles(declared("github", "WcE5-C_x")))[".pronto/shell/index.json"].data.conversions, { links: { github: "AW-123/WcE5-C_x" } });
   assertEquals(
-    (await emitFiles(declared("github", "WcE5") + `app: meta: ads: buy: google: conversions: signup: "BAXr"\n`))["shell/shell.json"].data.conversions,
+    (await emitFiles(declared("github", "WcE5") + `app: meta: ads: buy: google: conversions: signup: "BAXr"\n`))[".pronto/shell/index.json"].data.conversions,
     { signup: "AW-123/BAXr", links: { github: "AW-123/WcE5" } },
   );
   // A name is what a link's data-conversion spells, so it is an attribute
@@ -204,21 +204,21 @@ Deno.test("a Google tag that names no host, or asks no consent, is refused, as i
 
 Deno.test("consent hands the terminal its mode, policy and whether a tag hears it, and nothing of where a reader is", async () => {
   const files = await emitFiles(googleTagProgram);
-  assertEquals(files["shell/shell.json"].data.consent, { mode: "bar", policy: { url: "https://shop.example/privacy", version: "3" }, tag: true });
+  assertEquals(files[".pronto/shell/index.json"].data.consent, { mode: "bar", policy: { url: "https://shop.example/privacy", version: "3" }, tag: true });
   // Reopened from the nav's Privacy choices, never a control floating over the page.
   assertStringIncludes(files["shell/design.css"].text, "body > nav > .shell-privacy");
   assertEquals(files["shell/design.css"].text.includes(".shell-consent-open"), false);
   const none = await emitFiles(googleTagProgram + `app: meta: privacy: {consent: "none", none: advertising: "granted"}\n`);
-  assertEquals(none["shell/shell.json"].data.consent.none, { advertising: "granted" });
+  assertEquals(none[".pronto/shell/index.json"].data.consent.none, { advertising: "granted" });
   assertEquals(none["shell/design.css"].text.includes(".shell-consent"), false);
 });
 
 Deno.test("meta.events hands the terminal whether actions are sent, and an app without it carries no events key", async () => {
   const events = (decl: string) =>
     emitFiles(paymentProgram().replace("ir: sha256: \"\"", `ir: sha256: ""\n    ${decl}`).replace("capabilities: {hatches: {},", "capabilities: {auth: {required: false, service: \"/auth\"}, hatches: {},"));
-  assertEquals((await events("events: {}"))["shell/shell.json"].data.events, { actions: true });
-  assertEquals((await events("events: {actions: false}"))["shell/shell.json"].data.events, { actions: false });
-  assertEquals("events" in (await emitFiles(paymentProgram()))["shell/shell.json"].data, false);
+  assertEquals((await events("events: {}"))[".pronto/shell/index.json"].data.events, { actions: true });
+  assertEquals((await events("events: {actions: false}"))[".pronto/shell/index.json"].data.events, { actions: false });
+  assertEquals("events" in (await emitFiles(paymentProgram()))[".pronto/shell/index.json"].data, false);
 });
 
 // Consent was refused without Google's tag, so an app whose one destination
@@ -226,7 +226,7 @@ Deno.test("meta.events hands the terminal whether actions are sent, and an app w
 // drew only on the tag's hosts, never asked its readers.
 Deno.test("a Meta destination alone takes consent: the bar asks, with no tag to tell", async () => {
   const files = await emitFiles(paymentProgram() + `\napp: meta: ads: buy: meta: pixel: "987654321"\n${consentDeclaration}`);
-  assertEquals(files["shell/shell.json"].data.consent, { mode: "bar", policy: { url: "https://shop.example/privacy", version: "3" }, tag: false });
+  assertEquals(files[".pronto/shell/index.json"].data.consent, { mode: "bar", policy: { url: "https://shop.example/privacy", version: "3" }, tag: false });
   assertStringIncludes(files["shell/design.css"].text, "body > nav > .shell-privacy");
 });
 
@@ -248,7 +248,7 @@ Deno.test("the terminal fence excludes the ladder and a declared realm's served 
     isolation: "realm", ports: {reads: [], raises: {}}, note: "a sandboxed presenter",
     src: "shell/units/map/index.html", files: ["shell/units/map/index.html", "shell/units/map/map.js"]
   }` }));
-  assertStringIncludes(files["docker/Caddyfile"].text,
+  assertStringIncludes(files[".pronto/docker/Caddyfile"].text,
     "@terminal not path /docs/* /shell/units/map/index.html /shell/units/map/map.js\n  header @terminal Content-Security-Policy");
 });
 
@@ -258,7 +258,7 @@ Deno.test("a presenter's worker script answers with the presenter's policy, and 
     isolation: "agent", ports: {reads: [], raises: {}}, note: "paints the kinetic plane", scripts: ["${babylon}"],
     src: "shell/units/painter/unit.js", files: ["shell/units/painter/unit.js"]
   }` }));
-  const caddy = files["docker/Caddyfile"].text;
+  const caddy = files[".pronto/docker/Caddyfile"].text;
   assertStringIncludes(caddy, "@terminal not path /docs/* /omnishell/interpreter/presenter.js\n  header @terminal Content-Security-Policy");
   assertStringIncludes(caddy, `@presenter path /omnishell/interpreter/presenter.js\n  header @presenter Content-Security-Policy "default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src blob:; worker-src 'self'"`);
   assertStringIncludes(caddy, `connect-src 'self' ${babylon};`);
@@ -270,7 +270,7 @@ Deno.test("a presenter's worker script answers with the presenter's policy, and 
 });
 
 Deno.test("a door with no presenter answers a script's fetch as it answers any", async () => {
-  const caddy = (await emitFiles(paymentProgram({ vendored: "" })))["docker/Caddyfile"].text;
+  const caddy = (await emitFiles(paymentProgram({ vendored: "" })))[".pronto/docker/Caddyfile"].text;
   assert(!caddy.includes("@scripted"));
 });
 
@@ -284,12 +284,13 @@ app: surface: screens: board: hatches: ["dealer"]
 
 Deno.test("host-DOM hatches are explicit screen capabilities served under the terminal fence", async () => {
   const files = await emitFiles(paymentProgram() + hostDom) as unknown as Record<string, { text: string; data: any }>;
-  assertEquals(files["shell/shell.yaml"].data.hostDom, {
+  assertEquals(files[".pronto/shell/index.json"].data.hostDom, {
     dealer: { src: "shell/hatches/dealer.js", note: "trusted browser and DOM access" },
   });
-  assertEquals(files["shell/shell.yaml"].data.routes[0].hatches, ["dealer"]);
-  assertStringIncludes(files["docker/Caddyfile"].text, "script-src-attr 'none'");
-  assertEquals(files["docker/Caddyfile"].text.includes("@terminal not path /shell/hatches"), false);
+  const firstRoute = Object.entries(files).find(([k]) => k.startsWith(".pronto/shell/routes/"))?.[1];
+  assertEquals(firstRoute?.data.hatches, ["dealer"]);
+  assertStringIncludes(files[".pronto/docker/Caddyfile"].text, "script-src-attr 'none'");
+  assertEquals(files[".pronto/docker/Caddyfile"].text.includes("@terminal not path /shell/hatches"), false);
 });
 
 Deno.test("projected emission refuses undeclared, unserved and malformed host-DOM hatches", async () => {

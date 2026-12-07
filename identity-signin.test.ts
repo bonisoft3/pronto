@@ -44,7 +44,7 @@ Deno.test("with no broker, each provider is the app's own client, and Google's o
   assertEquals(env.value.OIDC_GOOGLE_ISSUER, "${OIDC_GOOGLE_ISSUER:-}");
   // Google's script writes markup the app's Trusted Types refuse, so it runs
   // only in the auth service's framed page, whose policy the door leaves be.
-  const caddy = await exported(signin(direct), `out["docker/Caddyfile"].text`);
+  const caddy = await exported(signin(direct), `out[".pronto/docker/Caddyfile"].text`);
   assertEquals(caddy.success, true, caddy.stderr);
   assert(!caddy.value.includes("accounts.google.com"), "the app's policy admits nothing of Google's");
   assertStringIncludes(caddy.value, " /auth/oidc/google/button\n");
@@ -77,7 +77,7 @@ Deno.test("the app's cluster runs no broker of its own", async () => {
 Deno.test("the terminal draws the way in and never sees the broker's settings", async () => {
   const files = await exported(signin(BROKER), "out");
   assertEquals(files.success, true, files.stderr);
-  const auth = files.value["shell/shell.json"].data.auth;
+  const auth = files.value[".pronto/shell/index.json"].data.auth;
   assertEquals(auth.providers, ["google"]);
   assertEquals("provider" in auth, false);
 });

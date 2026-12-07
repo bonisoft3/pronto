@@ -96,8 +96,8 @@ Deno.test("the renderer's image holds every file it reads, and an edit to its en
   if (!r.ok) throw new Error(r.out);
   const { render: { srcs, compose }, statics } = JSON.parse(r.out);
   const read = (statics as { file: string; target: string }[])
-    .filter((s) => s.target.startsWith("/srv/shell/") || s.target.startsWith("/srv/messages/"));
-  if (!read.some((s) => s.target === "/srv/shell/shell.json")) throw new Error(`no shell.json among the statics:\n${JSON.stringify(statics)}`);
+    .filter((s) => s.target.startsWith("/srv/shell/") || s.target.startsWith("/srv/messages/") || s.target.startsWith("/srv/.pronto/shell/"));
+  if (!read.some((s) => s.target === "/srv/.pronto/shell/index.json")) throw new Error(`no .pronto/shell/index.json among the statics:\n${JSON.stringify(statics)}`);
   const missing = read.filter((s) => !srcs.globs.includes(s.file)).map((s) => s.file);
   if (missing.length > 0) throw new Error(`the renderer's image misses ${missing.join(", ")}`);
   const entry = { action: "sync+restart", path: "../shell/index.html", target: "/render/entry.html" };
@@ -230,7 +230,7 @@ Deno.test("the deployed review pages carry the brief, its page, and the IR's rel
   const r = await ssrView();
   if (!r.ok) throw new Error(r.out);
   const { statics } = JSON.parse(r.out) as { statics: { file: string; target: string }[] };
-  for (const file of ["brief.md", "brief.html", "ir.html", "ir/card.css"]) {
+  for (const file of ["brief.md", "brief.html", "ir.html", ".pronto/ir/card.css", ".pronto/ir/cards.js", ".pronto/ir/cards.json"]) {
     if (!statics.some((s) => s.file === file && s.target === `/srv/docs/${file}`)) {
       throw new Error(`missing deployed review asset ${file}`);
     }

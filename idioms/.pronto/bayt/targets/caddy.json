@@ -1,0 +1,652 @@
+{
+  "name": "caddy",
+  "project": "idioms",
+  "dir": ".",
+  "srcs": {
+    "globs": [
+      ".pronto/docker/Caddyfile"
+    ],
+    "defaultGlobs": null,
+    "exclude": [],
+    "defaultExclude": null
+  },
+  "outs": {
+    "globs": [],
+    "exclude": []
+  },
+  "state": {
+    "globs": []
+  },
+  "visibility": "internal",
+  "activate": "",
+  "cmd": {
+    "builtin": null
+  },
+  "env": {},
+  "deps": [
+    ":served:outs"
+  ],
+  "dockerfile": {
+    "from": {
+      "name": "caddy:2.11.7-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f"
+    },
+    "preamble": [],
+    "defaultPreamble": null,
+    "add": [],
+    "mounts": [],
+    "secrets": {},
+    "extra_hosts": [],
+    "epilogue": [],
+    "copy": [
+      {
+        "from": null,
+        "srcs": [
+          ".pronto/docker/Caddyfile"
+        ],
+        "dst": "/etc/caddy/Caddyfile",
+        "link": true,
+        "parents": false,
+        "exclude": []
+      },
+      {
+        "from": null,
+        "srcs": [
+          ".cert[s]"
+        ],
+        "dst": "/certs/",
+        "link": true,
+        "parents": false,
+        "exclude": []
+      },
+      {
+        "from": {
+          "ref": ":served",
+          "name": "idioms-served"
+        },
+        "srcs": [
+          "/served/omnishell/"
+        ],
+        "dst": "/omnishell/",
+        "link": true,
+        "parents": false,
+        "exclude": []
+      },
+      {
+        "from": {
+          "ref": ":served",
+          "name": "idioms-served"
+        },
+        "srcs": [
+          "/served/"
+        ],
+        "dst": "/srv/",
+        "link": true,
+        "parents": false,
+        "exclude": []
+      },
+      {
+        "from": {
+          "ref": ":served",
+          "name": "idioms-served"
+        },
+        "srcs": [
+          "/served.scripts"
+        ],
+        "dst": "/etc/caddy/release-scripts",
+        "link": true,
+        "parents": false,
+        "exclude": []
+      }
+    ],
+    "defaultCopy": {
+      "http200-curl": {
+        "from": {
+          "name": "bonitao/lazybox:0.8.7@sha256:8d791aa3c9b6ee912aac18af698703a899dc007d677fa193489959c55c592bf4"
+        },
+        "name": "http200-curl",
+        "srcs": [
+          "/lazybox/libexec/static-curl"
+        ],
+        "dst": "/usr/local/lib/bayt/http200/curl",
+        "chmod": "755",
+        "link": true,
+        "parents": false,
+        "exclude": []
+      },
+      "http200-ca": {
+        "from": {
+          "name": "bonitao/lazybox:0.8.7@sha256:8d791aa3c9b6ee912aac18af698703a899dc007d677fa193489959c55c592bf4"
+        },
+        "name": "http200-ca",
+        "srcs": [
+          "/lazybox/share/ca-certificates/ca-certificates.crt"
+        ],
+        "dst": "/usr/local/lib/bayt/http200/ca.pem",
+        "link": true,
+        "parents": false,
+        "exclude": []
+      },
+      "http200-shell": {
+        "from": {
+          "name": "busybox:musl@sha256:03db190ed4c1ceb1c55d179a0940e2d71d42130636a780272629735893292223"
+        },
+        "name": "http200-shell",
+        "srcs": [
+          "/bin/busybox"
+        ],
+        "dst": "/usr/local/lib/bayt/http200/busybox",
+        "chmod": "755",
+        "link": true,
+        "parents": false,
+        "exclude": []
+      }
+    },
+    "healthcheck": {
+      "test": [
+        "CMD",
+        "/usr/local/lib/bayt/http200/busybox",
+        "sh",
+        "-ec",
+        "export CURL_CA_BUNDLE=\"${SSL_CERT_FILE:-/usr/local/lib/bayt/http200/ca.pem}\"; status=$(\"$@\"); [ \"$status\" = 200 ] || { printf 'HTTP status %s, expected 200\\n' \"$status\" >&2; exit 1; }",
+        "http200",
+        "/usr/local/lib/bayt/http200/curl",
+        "--disable",
+        "--silent",
+        "--show-error",
+        "--head",
+        "--request",
+        "GET",
+        "--location",
+        "--max-redirs",
+        "9",
+        "--max-time",
+        "5",
+        "--proto",
+        "=http,https",
+        "--proto-redir",
+        "=http,https",
+        "--output",
+        "/dev/null",
+        "--write-out",
+        "%{http_code}",
+        "http://127.0.0.1:8080/health"
+      ],
+      "interval": "5s",
+      "timeout": "5s",
+      "retries": 30,
+      "start_period": "10s"
+    },
+    "expose": [],
+    "entrypoint": null,
+    "incremental": false,
+    "cmd": null
+  },
+  "compose": {
+    "up": false,
+    "manual": false,
+    "build": {
+      "additional_contexts": {
+        "root": ".."
+      },
+      "secrets": [],
+      "args": {}
+    },
+    "environment": {
+      "ORIGIN": "${ORIGIN:-https://localhost:${CADDY_TLS_HOST_PORT}}",
+      "ELECTRIC_SECRET": "${ELECTRIC_SECRET:-dev-electric-secret}"
+    },
+    "ports": [],
+    "volumes": [],
+    "depends_on": {},
+    "networks": {
+      "default": {
+        "aliases": [
+          "caddy"
+        ]
+      }
+    },
+    "healthcheck": {
+      "test": [
+        "CMD",
+        "/usr/local/lib/bayt/http200/busybox",
+        "sh",
+        "-ec",
+        "export CURL_CA_BUNDLE=\"$${SSL_CERT_FILE:-/usr/local/lib/bayt/http200/ca.pem}\"; status=$$(\"$$@\"); [ \"$$status\" = 200 ] || { printf 'HTTP status %s, expected 200\\n' \"$$status\" >&2; exit 1; }",
+        "http200",
+        "/usr/local/lib/bayt/http200/curl",
+        "--disable",
+        "--silent",
+        "--show-error",
+        "--head",
+        "--request",
+        "GET",
+        "--location",
+        "--max-redirs",
+        "9",
+        "--max-time",
+        "5",
+        "--proto",
+        "=http,https",
+        "--proto-redir",
+        "=http,https",
+        "--output",
+        "/dev/null",
+        "--write-out",
+        "%{http_code}",
+        "http://127.0.0.1:8080/health"
+      ],
+      "interval": "5s",
+      "timeout": "5s",
+      "retries": 30,
+      "start_period": "10s",
+      "start_interval": "500ms"
+    },
+    "develop": {
+      "watch": [
+        {
+          "action": "sync+restart",
+          "path": "../.pronto/docker/Caddyfile",
+          "target": "/etc/caddy/Caddyfile"
+        },
+        {
+          "action": "sync+restart",
+          "path": "../.certs",
+          "target": "/certs"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/index.html",
+          "target": "/srv/shell/index.html"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/shell.css",
+          "target": "/srv/shell/shell.css"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/boot.js",
+          "target": "/srv/shell/boot.js"
+        },
+        {
+          "action": "rebuild",
+          "path": "../offline-first-sw.js",
+          "target": "/srv/offline-first-sw.js"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/index.json",
+          "target": "/srv/.pronto/shell/index.json"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/schema/board.json",
+          "target": "/srv/.pronto/shell/schema/board.json"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/schema/clock.json",
+          "target": "/srv/.pronto/shell/schema/clock.json"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/schema/counter.json",
+          "target": "/srv/.pronto/shell/schema/counter.json"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/schema/difficulty.json",
+          "target": "/srv/.pronto/shell/schema/difficulty.json"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/schema/light.json",
+          "target": "/srv/.pronto/shell/schema/light.json"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/schema/tile.json",
+          "target": "/srv/.pronto/shell/schema/tile.json"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/schema/todo.json",
+          "target": "/srv/.pronto/shell/schema/todo.json"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/routes/counter.json",
+          "target": "/srv/.pronto/shell/routes/counter.json"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/routes/todo.json",
+          "target": "/srv/.pronto/shell/routes/todo.json"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/routes/grid.json",
+          "target": "/srv/.pronto/shell/routes/grid.json"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/routes/timer.json",
+          "target": "/srv/.pronto/shell/routes/timer.json"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/routes/cascade.json",
+          "target": "/srv/.pronto/shell/routes/cascade.json"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/routes/difficulty.json",
+          "target": "/srv/.pronto/shell/routes/difficulty.json"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/seed/board.jsonl",
+          "target": "/srv/shell/seed/board.jsonl"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/seed/clock.jsonl",
+          "target": "/srv/shell/seed/clock.jsonl"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/seed/counter.jsonl",
+          "target": "/srv/shell/seed/counter.jsonl"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/seed/difficulty.jsonl",
+          "target": "/srv/shell/seed/difficulty.jsonl"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/seed/light.jsonl",
+          "target": "/srv/shell/seed/light.jsonl"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/seed/tile.jsonl",
+          "target": "/srv/shell/seed/tile.jsonl"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/design.css",
+          "target": "/srv/shell/design.css"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/screens/counter.html",
+          "target": "/srv/shell/screens/counter.html"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/screens/counter.css",
+          "target": "/srv/shell/screens/counter.css"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/screens/todo.html",
+          "target": "/srv/shell/screens/todo.html"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/screens/todo.css",
+          "target": "/srv/shell/screens/todo.css"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/screens/grid.html",
+          "target": "/srv/shell/screens/grid.html"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/screens/grid.css",
+          "target": "/srv/shell/screens/grid.css"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/screens/timer.html",
+          "target": "/srv/shell/screens/timer.html"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/screens/timer.css",
+          "target": "/srv/shell/screens/timer.css"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/screens/cascade.html",
+          "target": "/srv/shell/screens/cascade.html"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/screens/cascade.css",
+          "target": "/srv/shell/screens/cascade.css"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/screens/difficulty.html",
+          "target": "/srv/shell/screens/difficulty.html"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/screens/difficulty.css",
+          "target": "/srv/shell/screens/difficulty.css"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/handlers/count.js",
+          "target": "/srv/shell/handlers/count.js"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/handlers/press.js",
+          "target": "/srv/shell/handlers/press.js"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/handlers/remove.js",
+          "target": "/srv/shell/handlers/remove.js"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/handlers/roll.js",
+          "target": "/srv/shell/handlers/roll.js"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/handlers/spread.js",
+          "target": "/srv/shell/handlers/spread.js"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/handlers/tally.js",
+          "target": "/srv/shell/handlers/tally.js"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/handlers/tick.js",
+          "target": "/srv/shell/handlers/tick.js"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/handlers/wanted.js",
+          "target": "/srv/shell/handlers/wanted.js"
+        },
+        {
+          "action": "rebuild",
+          "path": "../messages/en.json",
+          "target": "/srv/messages/en.json"
+        },
+        {
+          "action": "rebuild",
+          "path": "../messages/pt-BR.json",
+          "target": "/srv/messages/pt-BR.json"
+        },
+        {
+          "action": "rebuild",
+          "path": "../brief.md",
+          "target": "/srv/docs/brief.md"
+        },
+        {
+          "action": "rebuild",
+          "path": "../brief.html",
+          "target": "/srv/docs/brief.html"
+        },
+        {
+          "action": "rebuild",
+          "path": "../journal.html",
+          "target": "/srv/docs/journal.html"
+        },
+        {
+          "action": "rebuild",
+          "path": "../ir.html",
+          "target": "/srv/docs/ir.html"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/ir/card.css",
+          "target": "/srv/docs/.pronto/ir/card.css"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/ir/cards.js",
+          "target": "/srv/docs/.pronto/ir/cards.js"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/ir/cards.json",
+          "target": "/srv/docs/.pronto/ir/cards.json"
+        },
+        {
+          "action": "rebuild",
+          "path": "../acceptance.md",
+          "target": "/srv/docs/acceptance.md"
+        },
+        {
+          "action": "rebuild",
+          "path": "../DESIGN.md",
+          "target": "/srv/docs/DESIGN.md"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/ir/neighbourhood-app.svg",
+          "target": "/srv/docs/.pronto/ir/neighbourhood-app.svg"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/ir/neighbourhood-cascade.svg",
+          "target": "/srv/docs/.pronto/ir/neighbourhood-cascade.svg"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/ir/neighbourhood-counter.svg",
+          "target": "/srv/docs/.pronto/ir/neighbourhood-counter.svg"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/ir/neighbourhood-difficulty.svg",
+          "target": "/srv/docs/.pronto/ir/neighbourhood-difficulty.svg"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/ir/neighbourhood-grid.svg",
+          "target": "/srv/docs/.pronto/ir/neighbourhood-grid.svg"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/ir/neighbourhood-timer.svg",
+          "target": "/srv/docs/.pronto/ir/neighbourhood-timer.svg"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/ir/neighbourhood-todo.svg",
+          "target": "/srv/docs/.pronto/ir/neighbourhood-todo.svg"
+        },
+        {
+          "action": "rebuild",
+          "path": "../robots.txt",
+          "target": "/srv/robots.txt"
+        },
+        {
+          "action": "rebuild",
+          "path": "../sitemap.xml",
+          "target": "/srv/sitemap.xml"
+        }
+      ]
+    }
+  },
+  "process-compose": {
+    "activate": "mise x --"
+  },
+  "healthcheck": {
+    "template": "http200",
+    "scheme": "http",
+    "host": "127.0.0.1",
+    "port": 8080,
+    "path": "/health",
+    "url": "http://127.0.0.1:8080/health",
+    "headers": {},
+    "interval": "5s",
+    "start_interval": "500ms",
+    "timeout": "5s",
+    "retries": 30,
+    "start_period": "10s"
+  },
+  "entrypoint": {
+    "name": "entrypoint",
+    "do": "let origin = ($env.ORIGIN? | default \"\"); let h = ($origin | str replace -r '^https?://' ''); if ($h == $origin) or ($h | is-empty) or ($h !~ '^[A-Za-z0-9.:-]+$') { print -e $\"ORIGIN '($origin)' is no origin: set it to the scheme and host readers reach the door at, as https://app.example\"; exit 1 }; let p = (if ($h | str contains \":\") { $h | split row \":\" | last } else { \"8443\" }); let tls_port = (if (($env.CADDY_TLS_HOST_PORT? | default \"\") != \"\") { $env.CADDY_TLS_HOST_PORT } else { $p }); let work = ($env.BAYT_LOCAL_WORK_DIR? | default $nu.temp-dir); let cdir = ($work | path join $\"caddy-($nu.pid)-(random int 1000..9999)\"); mkdir ($cdir | path join \"data\") ($cdir | path join \"config\"); let env_file = ($cdir | path join \"env\"); let certs = (($env.CADDY_CERT_DIR? | default \".certs\") | path expand | str replace -a (char -u 5c) '/'); let served_dir = ($env.BAYT_LOCAL_SERVED_DIR? | default \"\"); let is_local = (($served_dir != \"\") and (($served_dir | path join \"srv\") | path exists)); let cfg_src = (if $is_local { '.pronto/docker/Caddyfile' } else { ($env.CADDY_CONFIG_FILE? | default (if ('.pronto/docker/Caddyfile' | path exists) { '.pronto/docker/Caddyfile' } else { \"/etc/caddy/Caddyfile\" })) }); mut env_lines = [$\"CADDY_TLS_HOST_PORT=($tls_port)\"]; mut extra_env = { XDG_DATA_HOME: ($env.CADDY_DATA_HOME? | default ($cdir | path join \"data\")), XDG_CONFIG_HOME: ($cdir | path join \"config\"), CADDY_TLS_HOST_PORT: $tls_port }; if $is_local { let served_fwd = ($served_dir | path expand | str replace -a (char -u 5c) '/'); let srv_root = $\"($served_fwd)/srv\"; let omni_root = $\"($served_fwd)/omnishell\"; $env_lines = ($env_lines | append [$\"CADDY_DOOR_PORT=($tls_port)\" $\"PRONTO_SRV_ROOT=($srv_root)\" $\"PRONTO_OMNISHELL_ROOT=($omni_root)\"]); $extra_env = ($extra_env | merge { CADDY_DOOR_PORT: $tls_port, PRONTO_SRV_ROOT: $srv_root, PRONTO_OMNISHELL_ROOT: $omni_root }) }; if (($certs | path join \"localhost.pem\") | path exists) { let tv = $\"($certs)/localhost.pem ($certs)/localhost-key.pem\"; $env_lines = ($env_lines | append $\"CADDY_TLS=($tv)\"); $extra_env = ($extra_env | merge { CADDY_TLS: $tv }) }; let sfile = ($env.CADDY_SCRIPTS_FILE? | default (if (($env.BAYT_LOCAL_SERVED_DIR? | default \"\") != \"\") { ($env.BAYT_LOCAL_SERVED_DIR | path join \"caddy/release-scripts\") } else { \"/etc/caddy/release-scripts\" })); let rel = (if ($sfile | path exists) { open --raw $sfile | str trim } else { \"\" }); $env_lines = ($env_lines | append $\"PRONTO_RELEASE_SCRIPTS=($rel)\"); $extra_env = ($extra_env | merge { PRONTO_RELEASE_SCRIPTS: $rel }); ($env_lines | str join (char nl)) + (char nl) | save -f $env_file; def roots [v: any] { match ($v | describe | str replace -r '<.*' '') { \"record\" => { $v | items {|k, x| if $k == \"root\" and ($x | describe) == \"string\" { [$x] } else { roots $x } } | flatten }, \"list\" | \"table\" => { $v | each {|x| roots $x } | flatten }, _ => [] } }; with-env $extra_env { let adapted = (^caddy adapt --envfile $env_file --config $cfg_src --adapter caddyfile); for r in (roots ($adapted | from json | get -o apps.http) | uniq) { if ($r | path exists) { do { cd $r; glob \"**/*\" --no-dir } | where ($it | path type) == \"file\" and (not ($it | str ends-with \".etag\")) | each {|f| let etag = $\"($f).etag\"; if (not ($etag | path exists)) { let d = (open --raw $f | hash sha256); ((char dquote) + $d + (char dquote)) | save --raw -f $etag } } | ignore } }; exec caddy run --envfile $env_file --config $cfg_src --adapter caddyfile }",
+    "priority": 0,
+    "shell": "nu",
+    "stop": false,
+    "srcs": {
+      "globs": [],
+      "defaultGlobs": null,
+      "exclude": [],
+      "defaultExclude": null
+    },
+    "env": {
+      "ELECTRIC_SECRET": "${ELECTRIC_SECRET:-dev-electric-secret}",
+      "ORIGIN": [
+        "${ORIGIN:-https://",
+        {
+          "port": "door",
+          "part": "addr",
+          "host": "localhost",
+          "prefix": "",
+          "suffix": ""
+        },
+        "}"
+      ]
+    },
+    "after": {},
+    "host": true,
+    "dockerfile": {
+      "do": "case \"${ORIGIN#http://}\" in \"$ORIGIN\") h=${ORIGIN#https://};; *) h=${ORIGIN#http://};; esac; case \"$h\" in \"$ORIGIN\"|\"\"|*[!A-Za-z0-9.:-]*) echo \"ORIGIN '$ORIGIN' is no origin: set it to the scheme and host readers reach the door at, as https://app.example\" >&2; exit 1;; esac; : > /etc/caddy/env; case \"$h\" in *:*) _p=${h##*:};; *) _p=8443;; esac; export CADDY_TLS_HOST_PORT=\"${CADDY_TLS_HOST_PORT:-$_p}\"; printf 'CADDY_TLS_HOST_PORT=%s\\n' \"$CADDY_TLS_HOST_PORT\" >> /etc/caddy/env; if [ -f /certs/localhost.pem ]; then export CADDY_TLS='/certs/localhost.pem /certs/localhost-key.pem'; printf 'CADDY_TLS=%s\\n' \"$CADDY_TLS\" >> /etc/caddy/env; fi; PRONTO_RELEASE_SCRIPTS=$(cat /etc/caddy/release-scripts); export PRONTO_RELEASE_SCRIPTS; printf 'PRONTO_RELEASE_SCRIPTS=%s\\n' \"$PRONTO_RELEASE_SCRIPTS\" >> /etc/caddy/env; set -e -o pipefail; roots=$(caddy adapt --envfile /etc/caddy/env --config /etc/caddy/Caddyfile --adapter caddyfile | awk '{ while (match($0, /\"root\":\"[^\"]*\"/)) { print substr($0, RSTART + 8, RLENGTH - 9); $0 = substr($0, RSTART + RLENGTH) } }' | sort -u); if [ -n \"$roots\" ]; then find $roots -type f ! -name '*.etag' -exec sh -c 'set -e; q=$1; shift; for f do h=$(sha256sum < \"$f\"); printf \"$q%s$q\" \"${h%% *}\" > \"$f.etag\"; done' sh '\"' {} +; fi; exec caddy run --envfile /etc/caddy/env --config /etc/caddy/Caddyfile --adapter caddyfile",
+      "shell": "sh"
+    }
+  },
+  "expose": {
+    "http": {
+      "port": 8080,
+      "env": "PORT"
+    },
+    "door": {
+      "port": 8443,
+      "udp": true,
+      "publish": {
+        "environment": "CADDY_TLS_HOST_PORT"
+      }
+    }
+  },
+  "cmds": [],
+  "cache": {
+    "full": false,
+    "similar": false
+  }
+}

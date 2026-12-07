@@ -215,3 +215,72 @@ export function handlersOwed(
   }
   return decls.map((d) => d.kind === "handler" ? { ...d, owed: !named.has(d.id) || namedByOwed.has(d.id) } : d);
 }
+
+export function hasCardsScript(irHtml: string): boolean {
+  const withoutComments = irHtml.replace(/<!--[\s\S]*?-->/g, "");
+  for (const m of withoutComments.matchAll(/<script\b([^>]*)>/gi)) {
+    const attrs = m[1];
+    if (
+      /(?:^|\s)type=["']module["']/i.test(attrs) &&
+      /(?:^|\s)src=["'](?:\.\/)?\.pronto\/ir\/cards\.js["']/i.test(attrs)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Adds the `machine` and `effect` IR ids rendered onto client-side cards for
+ * every entity present in `irByKind.get("entity")`, preserving collisions with
+ * authored IR ids while deduplicating repeated card additions.
+ */
+export function cardIrClaims(
+  irByKind: Map<string, string[]>,
+  program: Record<string, any>,
+  charts: { screen: string; table: string; field?: string; machine: string }[],
+): Map<string, string[]> {
+  const out = new Map<string, string[]>([...irByKind].map(([k, v]) => [k, [...v]]));
+  const cardEntities = new Set(irByKind.get("entity") ?? []);
+  if (cardEntities.size === 0) return out;
+  const emitted = new Set<string>();
+  const add = (kind: string, id: string) => {
+    const key = `${kind}:${id}`;
+    if (emitted.has(key)) return;
+    emitted.add(key);
+    const list = out.get(kind) ?? [];
+    list.push(id);
+    out.set(kind, list);
+  };
+  const entities = (program.state?.entities ?? {}) as Record<string, { ir: string; table: string }>;
+  const byTable = new Map(Object.entries(entities).map(([name, e]) => [e.table, { name, ...e }]));
+  const suffixes = chartVariantSuffixes(charts.map((c) => ({
+    table: c.table,
+    field: c.field ?? (JSON.parse(c.machine) as { field: string }).field,
+    machine: c.machine,
+  })));
+  for (const [i, c] of charts.entries()) {
+    const ent = byTable.get(c.table);
+    const field = c.field ?? (JSON.parse(c.machine) as { field: string }).field;
+    if (ent && cardEntities.has(ent.ir)) add("machine", `${ent.ir}-${field}${suffixes[i]}`);
+  }
+  const effects = (program.state?.effects ?? {}) as Record<string, { ir: string }>;
+  for (const m of Object.values((program.state?.mecha?.rows ?? {}) as Record<string, {
+    ir: string;
+    entity: string;
+    states?: Record<string, { invoke?: { src: string } | { src: string }[] }>;
+  }>)) {
+    const ent = entities[m.entity] ?? byTable.get(m.entity);
+    if (!ent || !cardEntities.has(ent.ir)) continue;
+    add("machine", m.ir);
+    for (const st of Object.values(m.states ?? {})) {
+      if (st.invoke === undefined) continue;
+      const invs = Array.isArray(st.invoke) ? st.invoke : [st.invoke];
+      for (const inv of invs) {
+        const eff = effects[inv.src];
+        if (eff) add("effect", eff.ir);
+      }
+    }
+  }
+  return out;
+}

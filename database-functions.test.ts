@@ -56,7 +56,7 @@ Deno.test("a program's functions are one migration and one local module file the
   const program = (decl: string) => paymentProgram().replace("    effects: charge: {", `    functions: ${decl}\n    effects: charge: {`);
   const files = await emitFiles(program(`round: {rules: "rules/round.js", fuel: 10000, note: "a provider's round"}`)) as unknown as Record<string, { format?: string; data?: unknown }>;
   const functions = { round: { rules: "rules/round.js", fuel: 10000, note: "a provider's round" } };
-  assertEquals(files["services/database/migrations/009_functions.sql"], { format: "function-sql", data: { functions } });
+  assertEquals(files[".pronto/database/migrations/009_functions.sql"], { format: "function-sql", data: { functions } });
   assertEquals(files[".pronto/functions.json"], { format: "function-local", data: { functions } });
   await assertRejects(() => emitFiles(program(`Round: {rules: "rules/round.js", fuel: 10000, note: "n"}`)));
   await assertRejects(() => emitFiles(program(`round: {rules: "rules/round.js", fuel: 0, note: "n"}`)));

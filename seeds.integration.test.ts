@@ -20,7 +20,7 @@ Deno.test({ name: "a seed file restores a row in a later state, and nothing else
   const program = paymentProgram({ machine: `
         pending: on: pay: "paid"
         paid: type: "final"` }).replace(/\n    effects: charge: \{[\s\S]*?\n    }\n/, "\n");
-  const emitted = await cue(["export", "-", "-e", 'out["services/database/migrations/010_machines.sql"].text', "--out", "json"], program);
+  const emitted = await cue(["export", "-", "-e", 'out[".pronto/database/migrations/010_machines.sql"].text', "--out", "json"], program);
   if (!emitted.success) throw new Error(emitted.stderr);
   const machines = JSON.parse(emitted.stdout);
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;

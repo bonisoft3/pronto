@@ -163,11 +163,11 @@ Deno.test({ name: "a dangling link is the app's file, not the image's", ignore: 
   // link is what lstat sees.
   const dir = await Deno.makeTempDir({ prefix: "replay-locate-link-" });
   try {
-    await Deno.mkdir(`${dir}/services/database/migrations`, { recursive: true });
-    await Deno.symlink(`${dir}/nowhere.sql`, `${dir}/services/database/migrations/005_create_tables.sql`);
+    await Deno.mkdir(`${dir}/.pronto/database/migrations`, { recursive: true });
+    await Deno.symlink(`${dir}/nowhere.sql`, `${dir}/.pronto/database/migrations/005_create_tables.sql`);
     assertEquals(
       await locate(dir, "/docker-entrypoint-initdb.d/005_create_tables.sql"),
-      "services/database/migrations/005_create_tables.sql",
+      ".pronto/database/migrations/005_create_tables.sql",
     );
   } finally {
     await Deno.remove(dir, { recursive: true });
@@ -180,15 +180,21 @@ Deno.test("a finding lands on the app's own file when it has one", async () => {
   // than naming the image.
   const dir = await Deno.makeTempDir({ prefix: "replay-locate-" });
   try {
-    await Deno.mkdir(`${dir}/services/database/migrations`, { recursive: true });
-    await Deno.writeTextFile(`${dir}/services/database/migrations/005_create_tables.sql`, "");
+    await Deno.mkdir(`${dir}/.pronto/database/migrations`, { recursive: true });
+    await Deno.writeTextFile(`${dir}/.pronto/database/migrations/005_create_tables.sql`, "");
     assertEquals(
       await locate(dir, "/docker-entrypoint-initdb.d/005_create_tables.sql"),
-      "services/database/migrations/005_create_tables.sql",
+      ".pronto/database/migrations/005_create_tables.sql",
     );
     assertEquals(
       await locate(dir, "/docker-entrypoint-initdb.d/003_rls.sql"),
       "the database image's 003_rls.sql",
+    );
+    await Deno.mkdir(`${dir}/services/database/sql`, { recursive: true });
+    await Deno.writeTextFile(`${dir}/services/database/sql/003_rls.sql`, "");
+    assertEquals(
+      await locate(dir, "/docker-entrypoint-initdb.d/003_rls.sql", ["services/database/sql/003_rls.sql"]),
+      "services/database/sql/003_rls.sql",
     );
   } finally {
     await Deno.remove(dir, { recursive: true });

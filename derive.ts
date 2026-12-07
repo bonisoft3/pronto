@@ -52,7 +52,7 @@ import { oneHome, parseHeld, seedKey, vetHeld } from "./seed.ts";
 import type { TypeEntity } from "./type-check.ts";
 import { claims, irAccepts, irPaths, LEDGER } from "./acceptance.ts";
 import { composeIr } from "./ir-render.ts";
-import { chartDeclarations, type ChartSite, declarations, handlersOwed, irIds, irRoutes, KINDS } from "./objects.ts";
+import { cardIrClaims, chartDeclarations, type ChartSite, declarations, handlersOwed, hasCardsScript, irIds, irRoutes, KINDS } from "./objects.ts";
 import { irDiagrams } from "./diagrams.ts";
 import {
   acceptanceFacts,
@@ -72,11 +72,11 @@ import {
   type FactTemplateMsgRef,
   type FactTemplateProse,
   programFacts,
-  renderFacts,
   scanTemplateI18n,
   scaleFacts,
   scriptFacts,
   sha256Hex,
+  writeFactFiles,
 } from "./facts.ts";
 type Spec = { col: string; op: string; value?: string }[] | null;
 /** A read and a write as the reader prints them and program_derived.cue
@@ -472,10 +472,10 @@ export async function readDerivation(appDir: string, pkg: string, lifting: boole
         // would yield an empty step set and a green lint. The checked-in copies are held equal to these by the
         // artifact hashes, so nothing is lost by grading the emission.
         "scale: app.out.scale, design: app.code.surface.design, " +
-        "designCss: app.out.files[\"shell/design.css\"].text, " +
-        "shellCss: app.out.files[\"shell/shell.css\"].text, " +
+        "designCss: app.out.designCss, " +
+        "shellCss: app.out.shellCss, " +
         "entry: app.out.terminal.surface.entry, " +
-        'endowments: [if app.out.files["shell/shell.json"].data.endowments != _|_ {app.out.files["shell/shell.json"].data.endowments}, {}][0], ' +
+        "endowments: app.out.endowments, " +
         // The terminal's own paths: what this pass spawns to read the markup,
         // and the published schema it vets each chart against.
         "markupReader: app.out.terminal.surface.markupReader, " +
@@ -996,9 +996,9 @@ export async function derive(appDir: string): Promise<{
   if (seedSrc !== undefined) {
     const bytes = await Deno.readFile(`${appDir}/${seedSrc}`).catch((e) => fail(`${seedSrc}: state.seed names it, and it does not open: ${e.message}`));
     const key = await seedKey(bytes, entities, await Deno.readTextFile(`${appDir}/program_cel.cue`), state.mecha?.rows);
-    const previous = await ifMissing(Deno.readTextFile(`${appDir}/.pronto/facts.json`), null);
+    const previous = await ifMissing(Deno.readTextFile(`${appDir}/.pronto/facts/seed_vetted.jsonl`), null);
     const vetted = previous !== null &&
-      ((JSON.parse(previous).seed_vetted ?? []) as { src: string; key: string }[]).some((r) => r.src === seedSrc && r.key === key);
+      previous.split("\n").filter((l) => l.length > 0).map((l) => JSON.parse(l) as { src: string; key: string }).some((r) => r.src === seedSrc && r.key === key);
     if (!vetted) {
       try {
         const held = parseHeld(seedSrc, new TextDecoder().decode(bytes));
@@ -1054,7 +1054,7 @@ export async function derive(appDir: string): Promise<{
 
   let composedIr: { html: string; fragments: string[] } | null = null;
   try {
-    composedIr = await composeIr(appDir, exp.ir);
+    composedIr = await composeIr(appDir, exp.ir, { upgrade: true });
   } catch (e) {
     problems.push((e as Error).message);
   }
@@ -1103,7 +1103,12 @@ export async function derive(appDir: string): Promise<{
       problems.push(`${exp.ir}: ${(e as Error).message}`);
     }
     try {
-      bijection = bijectionFacts(KINDS, irIds(irHtml), irRoutes(irHtml), decls, exp.program);
+      const rawIrIds = irIds(irHtml);
+      const cardsScript = hasCardsScript(irHtml);
+      if ((rawIrIds.get("entity")?.length ?? 0) > 0 && !cardsScript) {
+        problems.push(`${exp.ir}: missing <script type="module" src=".pronto/ir/cards.js"></script> required to mount entity cards`);
+      }
+      bijection = bijectionFacts(KINDS, cardsScript ? cardIrClaims(rawIrIds, exp.program, chartSites) : rawIrIds, irRoutes(irHtml), decls, exp.program);
     } catch (e) {
       problems.push(`${exp.ir}: ${(e as Error).message}`);
     }
@@ -1194,8 +1199,8 @@ export async function derive(appDir: string): Promise<{
   // The screen images ir-render writes beside the ir and the ir embeds; a
   // release serves the ladder alone, so a page that embeds them owes them here.
   const irImages: string[] = [];
-  for (const entry of await entries(`${appDir}/ir`, [])) {
-    if (entry.isFile && entry.name.endsWith(".svg")) irImages.push(`ir/${entry.name}`);
+  for (const entry of await entries(`${appDir}/.pronto/ir`, [])) {
+    if (entry.isFile && entry.name.endsWith(".svg")) irImages.push(`.pronto/ir/${entry.name}`);
   }
   const ladder = [...new Set([...irFragments, ...irImages, ...journalFiles])].sort();
 
@@ -1321,7 +1326,7 @@ export async function derive(appDir: string): Promise<{
     celFacts(sites, [...irs.keys()]),
     scaleFacts(scaleSources(exp.scale), scaleDeclarations(exp.scale)),
     designCssFacts(tokenDeclarations(exp.designCss)),
-    scriptFacts([...exp.scripts.units, ...exp.scripts.hatches], [exp.scripts.sw, ...(exp.scripts.bootText === terminalBoot ? [exp.scripts.boot] : [])]),
+    scriptFacts([...exp.scripts.units, ...exp.scripts.hatches], [exp.scripts.sw, ".pronto/ir/cards.js", ...(exp.scripts.bootText === terminalBoot ? [exp.scripts.boot] : [])]),
     jessieFactRows(DENIED, modules),
     { enum_value },
     { read_mode: Object.entries(exp.read).map(([entity, s]) => ({ entity, ...s })) },
@@ -1330,16 +1335,16 @@ export async function derive(appDir: string): Promise<{
   );
   const irFactRows = () => mergeFacts(ledger, bijection, nestingFacts(irHtml!), diagramFacts(diagrams.nodes, diagrams.edges));
   let irFacts = irFactRows();
-  const writeFacts = () => Deno.writeTextFile(
-    `${appDir}/.pronto/facts.json`,
-    renderFacts(mergeFacts(
+  const writeFacts = () => writeFactFiles(
+    appDir,
+    mergeFacts(
       fixedFacts, irFacts,
       artifactFacts(artifacts),
       styleFacts(ownedTokens(shared), appTokens),
       literalFacts(scaleSteps(exp.scale, exp.design), literals, EXCEPTION_REASONS, exp.pendingLiterals),
       importFacts(exp.statics, imports),
       i18nFacts(defaultLocale, locales, catalogs, allMsgRefs, allProse),
-    )),
+    ),
   );
   await writeFacts();
   const refreshIr = async () => {
@@ -1353,12 +1358,16 @@ export async function derive(appDir: string): Promise<{
     }
     irHtml = current.html;
     diagrams = await irDiagrams(irHtml);
-    bijection = bijectionFacts(KINDS, irIds(irHtml), irRoutes(irHtml), decls, exp.program);
+    const refreshedIrIds = irIds(irHtml);
+    if ((refreshedIrIds.get("entity")?.length ?? 0) > 0 && !hasCardsScript(irHtml)) {
+      throw new Error(`${exp.ir}: missing <script type="module" src=".pronto/ir/cards.js"></script> required to mount entity cards`);
+    }
+    bijection = bijectionFacts(KINDS, cardIrClaims(refreshedIrIds, exp.program, chartSites), irRoutes(irHtml), decls, exp.program);
     ledger = acceptanceFacts(claims(ledgerMd!), irPaths(irHtml), irAccepts(irHtml),
       Object.fromEntries(accepts.map((t) => [t.id, t.accepts])), exp.paths);
     const images: string[] = [];
-    for (const entry of await entries(`${appDir}/ir`, [])) {
-      if (entry.isFile && entry.name.endsWith(".svg")) images.push(`ir/${entry.name}`);
+    for (const entry of await entries(`${appDir}/.pronto/ir`, [])) {
+      if (entry.isFile && entry.name.endsWith(".svg")) images.push(`.pronto/ir/${entry.name}`);
     }
     const nextLadder = [...new Set([...irFragments, ...images, ...journalFiles])].sort();
     await Deno.writeTextFile(`${appDir}/program_derived.cue`, renderDerived(pkg, screens, available, notes, accepts, nextLadder));

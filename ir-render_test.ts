@@ -1,7 +1,7 @@
 // The entity card the compiler draws into ir.html: where it goes, that a redraw
 // replaces it and only it, what it says, and the chart it draws.
 import { assertEquals, assertRejects, assertStringIncludes, assertThrows } from "jsr:@std/assert@1.0.11";
-import { authoredNotes, cardHtml, chartD2, composeIr, type Effect, fillMermaidRegions, fillNeighbourhoodRegions, fillRegions, irRegions, mergeNeighbourhoods, neighbourhoodD2, type Program, renderIr, screenNeighbourhood } from "./ir-render.ts";
+import { authoredNotes, cardHtml, chartD2, composeIr, type Effect, mergeNeighbourhoods, neighbourhoodD2, peleDiagram, type Program, renderIr, screenNeighbourhood } from "./ir-render.ts";
 
 const IR = `<!doctype html><html><head><title>x</title></head><body>
 <section id="Game" data-kind="entity" data-durability="device">
@@ -12,34 +12,6 @@ const IR = `<!doctype html><html><head><title>x</title></head><body>
 <p>no card asked for</p>
 </section>
 </body></html>`;
-
-Deno.test("a card is placed right after the entity's opening tag and replaced, never duplicated, on a redraw", () => {
-  const once = fillRegions(IR, new Map([["Game", "<div>card 1</div>"]]));
-  // After the heading that opens the element, so the author's title stays first.
-  assertStringIncludes(once, `<h3>Game — device</h3>\n<!-- pronto:card --><div>card 1</div><!-- /pronto:card -->\n<p>the author's prose</p>`);
-  assertStringIncludes(once, "<p>no card asked for</p>");
-  const twice = fillRegions(once, new Map([["Game", "<div>card 2</div>"]]));
-  assertEquals(twice.split("pronto:card").length, 3);
-  assertStringIncludes(twice, "<div>card 2</div>");
-  assertEquals(twice.includes("card 1"), false);
-  // The prose is where the author left it, and the regions read back.
-  assertStringIncludes(twice, "<p>the author's prose</p>");
-  assertEquals([...irRegions(twice).entries()], [["Game", "<div>card 2</div>"]]);
-  assertEquals(fillRegions(twice, new Map([["Game", "<div>card 2</div>"]])), twice);
-});
-
-Deno.test("screen and app neighbourhood regions replace and disappear without moving authored prose", () => {
-  const ir = `<main><p>application prose</p><section id="board" data-kind="screen"><h2>Board</h2><p>board prose</p></section><section id="empty" data-kind="screen"><p>empty prose</p></section></main>`;
-  const once = fillNeighbourhoodRegions(ir, new Map([["board", "<figure>first</figure>"]]), "<details>app</details>");
-  assertStringIncludes(once, `<p>application prose</p><!-- pronto:app-neighbourhood --><details>app</details><!-- /pronto:app-neighbourhood -->\n<section id="board"`);
-  assertStringIncludes(once, `<h2>Board</h2>\n<!-- pronto:neighbourhood --><figure>first</figure><!-- /pronto:neighbourhood --><p>board prose</p>`);
-  const twice = fillNeighbourhoodRegions(once, new Map([["board", "<figure>second</figure>"]]), "<details>app two</details>");
-  assertEquals(twice.split("pronto:neighbourhood").length - 1, 2);
-  assertEquals(twice.includes("first"), false);
-  assertStringIncludes(twice, "board prose");
-  assertStringIncludes(twice, "application prose");
-  assertEquals(fillNeighbourhoodRegions(twice, new Map(), null).replaceAll("\n", ""), ir.replaceAll("\n", ""));
-});
 
 const program: Program = {
   state: {
@@ -296,23 +268,25 @@ Deno.test("renderIr uses screen ir aliases, ignores collection-only fact reach, 
     };
     await assertRejects(() => renderIr(appDir, "ir.html", renderedProgram, { ...facts, reads: [{ screen: "routeName", entity: "Missing" }] }, d2), Error, "read fact names undeclared entity Missing");
     assertEquals(await renderIr(appDir, "ir.html", renderedProgram, facts, d2), true);
-    const once = await Deno.readTextFile(`${appDir}/ir.html`);
+    assertEquals(await Deno.readTextFile(`${appDir}/ir.html`), ir);
+    const once = JSON.parse(await Deno.readTextFile(`${appDir}/.pronto/ir/cards.json`)) as {
+      cards: Record<string, string>;
+      neighbourhoods: Record<string, string>;
+      appNeighbourhood: string | null;
+    };
     assertEquals(drawn.length, 1);
-    // The picture lives beside ir.html, so a reader of the document pays for the prose and not the drawing.
-    assertStringIncludes(await Deno.readTextFile(`${appDir}/ir/neighbourhood-board.svg`), '<svg viewBox="0 0 400 900" width="400" height="900"><svg width="400" height="900">');
-    assertStringIncludes(once, '<img src="ir/neighbourhood-board.svg" width="400" height="900" alt="Board entity diagram">');
-    assertStringIncludes(once, '<img src="ir/neighbourhood-app.svg" width="400" height="900" alt="App entity diagram">');
-    assertEquals(once.includes("<svg"), false);
+    assertStringIncludes(await Deno.readTextFile(`${appDir}/.pronto/ir/neighbourhood-board.svg`), '<svg viewBox="0 0 400 900" width="400" height="900"><svg width="400" height="900">');
+    assertStringIncludes(once.neighbourhoods.board, '<img src=".pronto/ir/neighbourhood-board.svg" width="400" height="900" alt="Board entity diagram">');
+    assertStringIncludes(once.appNeighbourhood!, '<img src=".pronto/ir/neighbourhood-app.svg" width="400" height="900" alt="App entity diagram">');
     assertStringIncludes(drawn[0], '"Game": {');
     assertStringIncludes(drawn[0], 'link: "#Game"');
     assertStringIncludes(drawn[0], '"Tick": {');
     assertEquals(drawn[0].includes('link: "#Tick"'), false);
     assertEquals(drawn[0].includes('"Team": {'), false);
-    assertStringIncludes(once, 'role="region" tabindex="0" aria-label="Board entity diagram"');
-    assertStringIncludes(once, 'role="region" tabindex="0" aria-label="App entity diagram"');
-    assertStringIncludes(once, '<figcaption><b>entities:</b> <a href="#Game">Game</a>, <span>Tick</span></figcaption>');
-    assertEquals(once.indexOf("pronto:app-neighbourhood") < once.indexOf('<section id="board"'), true);
-    assertEquals(once.includes('id="empty" data-kind="screen"><h2>Empty</h2>\n<!-- pronto:neighbourhood -->'), false);
+    assertStringIncludes(once.neighbourhoods.board, 'role="region" tabindex="0" aria-label="Board entity diagram"');
+    assertStringIncludes(once.appNeighbourhood!, 'role="region" tabindex="0" aria-label="App entity diagram"');
+    assertStringIncludes(once.neighbourhoods.board, '<figcaption><b>entities:</b> <a href="#Game">Game</a>, <span>Tick</span></figcaption>');
+    assertEquals(once.neighbourhoods.empty, undefined);
     assertEquals(await renderIr(appDir, "ir.html", renderedProgram, facts, d2), false);
     assertEquals(drawn.length, 2);
 
@@ -321,13 +295,14 @@ Deno.test("renderIr uses screen ir aliases, ignores collection-only fact reach, 
       surface: { screens: { routeName: { ir: "board", title: "Board", reads: [] }, emptyRoute: renderedProgram.surface.screens.emptyRoute } },
     };
     assertEquals(await renderIr(appDir, "ir.html", emptyProgram, facts, d2), true);
-    const empty = await Deno.readTextFile(`${appDir}/ir.html`);
-    assertEquals(empty.includes("pronto:neighbourhood"), false);
-    assertEquals(empty.includes("pronto:app-neighbourhood"), false);
-    assertEquals((await Array.fromAsync(Deno.readDir(`${appDir}/ir`))).map((e) => e.name).filter((n) => n.endsWith(".svg")), []);
-    assertStringIncludes(empty, "entity prose");
-    assertStringIncludes(empty, "board prose");
-    assertStringIncludes(empty, "empty prose");
+    const empty = JSON.parse(await Deno.readTextFile(`${appDir}/.pronto/ir/cards.json`)) as {
+      neighbourhoods: Record<string, string>;
+      appNeighbourhood: string | null;
+    };
+    assertEquals(empty.neighbourhoods.board, undefined);
+    assertEquals(empty.appNeighbourhood, null);
+    assertEquals((await Array.fromAsync(Deno.readDir(`${appDir}/.pronto/ir`))).map((e) => e.name).filter((n) => n.endsWith(".svg")), []);
+    assertEquals(await Deno.readTextFile(`${appDir}/ir.html`), ir);
   } finally {
     await Deno.remove(appDir, { recursive: true });
   }
@@ -355,7 +330,8 @@ Deno.test("one entity field cannot hide a divergent chart from another screen", 
         sources.push(source);
         return Promise.resolve("<svg/>");
       });
-      const html = await Deno.readTextFile(`${appDir}/ir.html`);
+      const cardsJson = JSON.parse(await Deno.readTextFile(`${appDir}/.pronto/ir/cards.json`)) as { cards: Record<string, string> };
+      const html = cardsJson.cards.Game;
       assertStringIncludes(html, 'id="Game-phase-1"');
       assertStringIncludes(html, 'id="Game-phase-2"');
       assertStringIncludes(html, "Game · phase · alpha (1)");
@@ -372,7 +348,8 @@ Deno.test("one entity field cannot hide a divergent chart from another screen", 
 Deno.test("a screen's host-DOM authority is visible even without entity reads", async () => {
   const appDir = await Deno.makeTempDir();
   try {
-    await Deno.writeTextFile(`${appDir}/ir.html`, '<html><head></head><body><section id="board" data-kind="screen"><h2>Board</h2></section><section id="dealer" data-kind="hatch"><h2>Dealer</h2></section></body></html>');
+    const htmlIn = '<html><head></head><body><section id="board" data-kind="screen"><h2>Board</h2></section><section id="dealer" data-kind="hatch"><h2>Dealer</h2></section></body></html>';
+    await Deno.writeTextFile(`${appDir}/ir.html`, htmlIn);
     const p: Program = {
       state: { entities: {} },
       surface: { screens: { board: { ir: "board", title: "Board", reads: [], hatches: ["dealer"] } } },
@@ -380,10 +357,11 @@ Deno.test("a screen's host-DOM authority is visible even without entity reads", 
     };
     const draw = () => { throw new Error("a hatch is not an entity graph"); };
     await renderIr(appDir, "ir.html", p, {}, draw);
-    const html = await Deno.readTextFile(`${appDir}/ir.html`);
-    assertStringIncludes(html, 'Host-DOM hatch <a href="#dealer">dealer</a>');
-    assertStringIncludes(html, "unspecified");
-    assertStringIncludes(html, "full browser &lt;authority&gt;");
+    const cardsJson = JSON.parse(await Deno.readTextFile(`${appDir}/.pronto/ir/cards.json`)) as { neighbourhoods: Record<string, string> };
+    assertStringIncludes(cardsJson.neighbourhoods.board, 'Host-DOM hatch <a href="#dealer">dealer</a>');
+    assertStringIncludes(cardsJson.neighbourhoods.board, "unspecified");
+    assertStringIncludes(cardsJson.neighbourhoods.board, "full browser &lt;authority&gt;");
+    assertEquals(await Deno.readTextFile(`${appDir}/ir.html`), htmlIn);
     assertEquals(await renderIr(appDir, "ir.html", p, {}, draw), false);
     await assertRejects(() => renderIr(appDir, "ir.html", { ...p, capabilities: {} }, {}, draw), Error, "undeclared host-DOM hatch");
   } finally { await Deno.remove(appDir, { recursive: true }); }
@@ -393,9 +371,12 @@ Deno.test("composeIr and renderIr support ir/*.html fragments and summarize seed
   const appDir = await Deno.makeTempDir();
   try {
     await Deno.mkdir(`${appDir}/ir`, { recursive: true });
-    await Deno.writeTextFile(`${appDir}/ir.html`, '<!doctype html><html><head></head><body><link rel="import" href="ir/entities.html">\n![[ir/screens.html]]</body></html>');
-    await Deno.writeTextFile(`${appDir}/ir/entities.html`, '<section id="Game" data-kind="entity"><h2>Game</h2><p>entity prose</p></section>');
-    await Deno.writeTextFile(`${appDir}/ir/screens.html`, '<section id="board" data-kind="screen"><h2>Board</h2><p>board prose</p></section>');
+    const rootIn = '<!doctype html><html><head></head><body><link rel="import" href="ir/entities.html">\n![[ir/screens.html]]</body></html>';
+    const entitiesIn = '<section id="Game" data-kind="entity"><h2>Game</h2><p>entity prose</p></section>';
+    const screensIn = '<section id="board" data-kind="screen"><h2>Board</h2><p>board prose</p></section>';
+    await Deno.writeTextFile(`${appDir}/ir.html`, rootIn);
+    await Deno.writeTextFile(`${appDir}/ir/entities.html`, entitiesIn);
+    await Deno.writeTextFile(`${appDir}/ir/screens.html`, screensIn);
     const p: Program = {
       state: {
         entities: {
@@ -407,34 +388,66 @@ Deno.test("composeIr and renderIr support ir/*.html fragments and summarize seed
     };
     const d2 = () => Promise.resolve('<svg viewBox="0 0 400 900"><svg width="400" height="900"></svg></svg>');
     assertEquals(await renderIr(appDir, "ir.html", p, { read_mode: [{ entity: "Game", mode: "eager" }] }, d2), true);
-    const entitiesHtml = await Deno.readTextFile(`${appDir}/ir/entities.html`);
-    const screensHtml = await Deno.readTextFile(`${appDir}/ir/screens.html`);
-    assertStringIncludes(entitiesHtml, "<!-- pronto:card -->");
-    assertStringIncludes(entitiesHtml, '<div class="jl"><span class="jk">seed</span>: <span class="jv">[2]</span></div>');
-    assertEquals(entitiesHtml.includes("<!-- pronto:neighbourhood -->"), false);
-    assertStringIncludes(screensHtml, "<!-- pronto:app-neighbourhood -->");
-    assertStringIncludes(screensHtml, "<!-- pronto:neighbourhood -->");
+    assertEquals(await Deno.readTextFile(`${appDir}/ir.html`), rootIn);
+    assertEquals(await Deno.readTextFile(`${appDir}/ir/entities.html`), entitiesIn);
+    assertEquals(await Deno.readTextFile(`${appDir}/ir/screens.html`), screensIn);
+    const cardsJson = JSON.parse(await Deno.readTextFile(`${appDir}/.pronto/ir/cards.json`)) as {
+      cards: Record<string, string>;
+      neighbourhoods: Record<string, string>;
+      appNeighbourhood: string | null;
+    };
+    assertStringIncludes(cardsJson.cards.Game, '<div class="jl"><span class="jk">seed</span>: <span class="jv">[2]</span></div>');
+    assertStringIncludes(cardsJson.appNeighbourhood ?? "", "app-neighbourhood");
+    assertStringIncludes(cardsJson.neighbourhoods.board ?? "", "neighbourhood-board.svg");
     const composed = await composeIr(appDir, "ir.html");
     assertEquals(composed?.fragments, ["ir/entities.html", "ir/screens.html"]);
-    assertStringIncludes(composed?.html ?? "", "<!-- pronto:card -->");
-    assertStringIncludes(composed?.html ?? "", "<!-- pronto:neighbourhood -->");
     assertEquals(await renderIr(appDir, "ir.html", p, { read_mode: [{ entity: "Game", mode: "eager" }] }, d2), false);
   } finally {
     await Deno.remove(appDir, { recursive: true });
   }
 });
 
-Deno.test("fillMermaidRegions renders pele SVG with role annotations and replaces cleanly on redraw", () => {
-  const ir = `<main><div class="mermaid">graph LR\n  Game["Game (live)"] -->|invokes| GameMachine["GameMachine (external)"]\n  board["board (screen: /)"] -.->|reads| Game</div><p>after</p></main>`;
-  const once = fillMermaidRegions(ir, program);
-  assertStringIncludes(once, `</div>\n<!-- pronto:mermaid --><figure class="pronto-pele"><svg `);
-  assertStringIncludes(once, `class="pele pele-flowchart"`);
-  assertStringIncludes(once, `data-id="Game" data-role="live"`);
-  assertStringIncludes(once, `data-id="GameMachine" data-role="machine"`);
-  assertStringIncludes(once, `data-id="board" data-role="screen"`);
-  assertStringIncludes(once, `<rect class="pele-band"`);
-  assertStringIncludes(once, `<!-- /pronto:mermaid --><p>after</p>`);
-  const twice = fillMermaidRegions(once, program);
-  assertEquals(twice, once);
-  assertEquals(twice.split("pronto:mermaid").length, 3);
+Deno.test("peleDiagram and renderIr emit Pele SVGs with role annotations to cards.json", async () => {
+  const mer = `graph LR\n  Game["Game (live)"] -->|invokes| GameMachine["GameMachine (external)"]\n  board["board (screen: /)"] -.->|reads| Game`;
+  const fig = peleDiagram(mer, program);
+  assertStringIncludes(fig, `<figure class="pronto-pele"><svg `);
+  assertStringIncludes(fig, `class="pele pele-flowchart"`);
+  assertStringIncludes(fig, `data-id="Game" data-role="live"`);
+  assertStringIncludes(fig, `data-id="GameMachine" data-role="machine"`);
+  assertStringIncludes(fig, `data-id="board" data-role="screen"`);
+  assertStringIncludes(fig, `<rect class="pele-band"`);
+  const appDir = await Deno.makeTempDir();
+  try {
+    await Deno.writeTextFile(`${appDir}/ir.html`, `<html><head></head><body><main><div class="mermaid">${mer}</div></main></body></html>`);
+    assertEquals(await renderIr(appDir, "ir.html", { ...program, state: { entities: {} }, surface: { screens: {} } }, {}, () => Promise.resolve("<svg/>")), true);
+    const cardsJson = JSON.parse(await Deno.readTextFile(`${appDir}/.pronto/ir/cards.json`)) as { mermaids: { index: number; html: string }[] };
+    assertEquals(cardsJson.mermaids.length, 1);
+    assertEquals(cardsJson.mermaids[0].index, 0);
+    assertStringIncludes(cardsJson.mermaids[0].html, 'data-id="Game" data-role="live"');
+    assertEquals(await renderIr(appDir, "ir.html", { ...program, state: { entities: {} }, surface: { screens: {} } }, {}, () => Promise.resolve("<svg/>")), false);
+  } finally {
+    await Deno.remove(appDir, { recursive: true });
+  }
+});
+
+Deno.test("generation upgrades legacy IR in place once and preserves authored fragment content", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    await Deno.mkdir(`${dir}/ir`);
+    const root = '<head><link rel="stylesheet" href="ir/card.css"></head><body>![[ir/game.html]]</body>';
+    const prose = '<section data-kind="entity" id="Game"><h2>Game</h2><p>The authored rules.</p></section>';
+    await Deno.writeTextFile(`${dir}/ir.html`, root);
+    await Deno.writeTextFile(`${dir}/ir/game.html`, prose.replace("</h2>", "</h2><!-- pronto:card -->old card<!-- /pronto:card -->"));
+    const upgraded = await composeIr(dir, "ir.html", { upgrade: true });
+    assertStringIncludes(upgraded!.html, prose);
+    assertStringIncludes(upgraded!.html, 'href=".pronto/ir/card.css"');
+    assertStringIncludes(upgraded!.html, 'src=".pronto/ir/cards.js"');
+    assertEquals(await Deno.readTextFile(`${dir}/ir/game.html`), prose);
+    assertEquals(await composeIr(dir, "ir.html", { upgrade: true }), upgraded);
+    await Deno.writeTextFile(`${dir}/ir/game.html`, "<!-- pronto:card -->" + prose);
+    await assertRejects(() => composeIr(dir, "ir.html", { upgrade: true }), Error, "unmatched generated IR region");
+    assertEquals(await Deno.readTextFile(`${dir}/ir/game.html`), "<!-- pronto:card -->" + prose);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
 });

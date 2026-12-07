@@ -59,7 +59,7 @@ const EXCLUDED_RULES = ["prefer-bigint-over-int", "require-concurrent-index-crea
  */
 const FORGIVEN: { rule: string; path: string } = {
   rule: "ban-create-domain-with-constraint",
-  path: "services/database/migrations/004_types.sql",
+  path: ".pronto/database/migrations/004_types.sql",
 };
 
 /** Every *.sql under the app, app-relative, in a stable order. */
@@ -68,10 +68,20 @@ async function sqlFiles(appDir: string): Promise<string[]> {
   const walk = async (dir: string, prefix: string) => {
     for await (const entry of Deno.readDir(dir)) {
       if (entry.isDirectory) {
+        if (prefix === "" && entry.name === ".pronto") {
+          await walk(`${dir}/${entry.name}`, `${prefix}${entry.name}/`);
+          continue;
+        }
+        if (prefix === ".pronto/") {
+          if (entry.name === "database" || entry.name === "rill") await walk(`${dir}/${entry.name}`, `${prefix}${entry.name}/`);
+          continue;
+        }
         // A dot directory is tooling's, a mirror's .runtime among them.
         if (entry.name.startsWith(".") || SKIP.has(entry.name)) continue;
         await walk(`${dir}/${entry.name}`, `${prefix}${entry.name}/`);
       } else if (entry.isFile && entry.name.endsWith(".sql")) {
+        // The flag reconciler runs this body in its own transaction. The 009_flags migration covers its SQL.
+        if (prefix === ".pronto/" && entry.name === "flags.schema.sql") continue;
         found.push(`${prefix}${entry.name}`);
       }
     }
@@ -80,22 +90,33 @@ async function sqlFiles(appDir: string): Promise<string[]> {
   return found.sort();
 }
 
+/** Digest of the retained mecha bootstrap tenancy floor kept unchanged by older baselines. */
+export const RETAINED_RLS_FLOOR_SHA256 = "960f846b2491267dccd402e10c3ff615124e253ed23b8e723babc2b827b7f09e";
+
 /**
- * The paths inspection skips, each with the reason it is skipped — returned
- * together so the pass can say what it did not read.
+ * The paths a sql hatch explicitly withholds from inspection, returned with each
+ * reason so check-inputs ghosts can still be diagnosed without mixing derived entries.
  */
-export function withheld(hatches: Record<string, Hatch>, raw: RawMigration[]): Map<string, string> {
+export function withheld(hatches: Record<string, Hatch>): Map<string, string> {
   const out = new Map<string, string>();
   for (const [name, h] of Object.entries(hatches)) {
     if (h.kind !== "sql") continue;
     for (const f of h.files ?? []) out.set(f, `hatch ${name}: ${h.note}`);
   }
-  // write.ts copies each src verbatim into migrations/<name>. Reading both
-  // reports one file twice, and reports it second at a generated path nobody
-  // can edit — so the copy is skipped and the source is what is read.
+  return out;
+}
+
+/** Withholds pinned 003_rls.sql copies whose bytes still match mecha's original bootstrap floor. */
+export async function retainedFloorSkip(appDir: string, raw: RawMigration[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
   for (const r of raw) {
-    const copy = `services/database/migrations/${r.name}`;
-    if (copy !== r.src) out.set(copy, `a copy of ${r.src}, which is read instead`);
+    if (r.name !== "003_rls.sql") continue;
+    const bytes = await Deno.readFile(`${appDir}/${r.src}`);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    if (hex === RETAINED_RLS_FLOOR_SHA256) {
+      out.set(r.src, "retained mecha tenancy floor baseline");
+    }
   }
   return out;
 }
@@ -303,18 +324,17 @@ export async function checkDuckStreams(
 async function main(appDir: string) {
   const { hatches, rawMigrations: raw, duckstreams, flags = [], effects = {} } = await readCheckInputs<unknown, Hatch, DuckStream>(appDir);
 
-  const skip = withheld(hatches, raw);
+  const declared = withheld(hatches);
+  const retained = await retainedFloorSkip(appDir, raw);
+  const skip = new Map([...declared, ...retained]);
   const all = await sqlFiles(appDir);
   const duckstreamPaths = new Set(Object.keys(duckstreams).map((n) => `pipelines/duckstream/${n}.sql`));
-  const rill = all.filter((f) => !skip.has(f) && f.startsWith("rill/"));
-  const read = all.filter((f) => !skip.has(f) && !duckstreamPaths.has(f) && !f.startsWith("rill/"));
+  const rill = all.filter((f) => !skip.has(f) && f.startsWith(".pronto/rill/"));
+  const read = all.filter((f) => !skip.has(f) && !duckstreamPaths.has(f) && !f.startsWith(".pronto/rill/"));
 
   // A hatch naming a file the app does not have is an exemption for nothing:
   // it reads as protection while protecting no one, so it is an error here
-  // rather than a line nobody revisits. Asked of the hatches alone — the other
-  // half of `skip` is the generated copies, which are absent exactly when the
-  // app has not been written yet, and that is not a declaration to answer for.
-  const declared = withheld(hatches, []);
+  // rather than a line nobody revisits.
   const ghosts = [...declared.keys()].filter((f) => !all.includes(f));
   if (ghosts.length > 0) {
     console.log(JSON.stringify(
@@ -338,7 +358,7 @@ async function main(appDir: string) {
   };
   for (const path of read) {
     // The framework migration embeds the entire plv8 evaluator and defines the SQL API itself.
-    if (path !== "services/database/migrations/009_flags.sql") await checkFlags(path, await Deno.readTextFile(resolve(appDir, path)));
+    if (path !== ".pronto/database/migrations/009_flags.sql") await checkFlags(path, await Deno.readTextFile(resolve(appDir, path)));
   }
   for (const [name, effect] of Object.entries(effects)) {
     if (effect.precondition) await checkFlags(`program.cue: effects.${name}.precondition`, effect.precondition.sql);

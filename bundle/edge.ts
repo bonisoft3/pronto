@@ -39,6 +39,7 @@ import { databaseScript, writeEdgeSsr } from './edge-ssr.ts'
 import { realmDocumentsOf, subdomainRealmsOf } from './edge-templates.ts'
 import { type Reducers, renderMachines } from './edge-machines.ts'
 import { type MechaReducerMachine, timed } from '../mecha-reducer.ts'
+import { loadShell } from '../load-shell.ts'
 import { computationPackages } from './compute.ts'
 import { writeEdgeCompute } from './edge-compute.ts'
 import { writeEdgeReader } from './edge-reader.ts'
@@ -123,7 +124,7 @@ async function run(cmd: string, args: string[], cwd?: string, env?: Record<strin
   if (!r.success) fail(`${cmd} ${args.join(' ')} exited ${r.code}`)
 }
 
-const shell = JSON.parse(await Deno.readTextFile(path.join(app, 'shell/shell.json'))) as {
+const shell = await loadShell(app, { inlineSeed: false }) as {
   auth?: { guests?: boolean }
   app?: string
   native?: string[]

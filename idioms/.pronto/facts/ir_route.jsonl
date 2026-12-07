@@ -1,0 +1,6 @@
+{"id":"counter","route":"/"}
+{"id":"todo","route":"/todo"}
+{"id":"grid","route":"/grid"}
+{"id":"timer","route":"/timer"}
+{"id":"difficulty","route":"/difficulty"}
+{"id":"cascade","route":"/cascade"}

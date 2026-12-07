@@ -32,8 +32,8 @@ Deno.test("a conversion program that declares its entity, privacy and a destinat
 Deno.test("a Meta-only conversion program compiles, its bar asking with no tag", async () => {
   const metaOnly = program().replace(/app: meta: ads: buy: google: .*\n/, "").replace(`google: action: "123456", `, "");
   const files = await emitFiles(metaOnly);
-  assertEquals(Object.keys((files["services/airlock/effects.json"].data as { effects: Record<string, unknown> }).effects).sort(), ["charge", "conversion-meta"]);
-  assertEquals((files["shell/shell.json"].data as { consent: unknown }).consent, { mode: "bar", policy: { url: "https://shop.example/privacy", version: "3" }, tag: false });
+  assertEquals(Object.keys((files[".pronto/airlock/effects.json"].data as { effects: Record<string, unknown> }).effects).sort(), ["charge", "conversion-meta"]);
+  assertEquals((files[".pronto/shell/index.json"].data as { consent: unknown }).consent, { mode: "bar", policy: { url: "https://shop.example/privacy", version: "3" }, tag: false });
 });
 
 // An empty map compiled, and its reducer's CASE with no WHEN broke the migration.

@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { readCheckInputs } from "./check-inputs.ts";
 import { analyzeWorkflow, type WorkflowOptions } from "./check-workflows.ts";
+import { loadShell } from "./load-shell.ts";
 
 type Field = { name: string; type: string; pk?: boolean };
 type Entity = { table: string; fields: Field[] };
@@ -312,16 +313,15 @@ export type MarkupTools = {
 
 export async function loadOutcomeInputs(appDir: string, terminal: MarkupTools): Promise<OutcomeInputs> {
   const inputs = await readCheckInputs(appDir) as unknown as OutcomeInputs;
-  let shellText: string;
-  try { shellText = await Deno.readTextFile(`${appDir}/shell/shell.json`); }
-  catch (error) {
-    if (!(error instanceof Deno.errors.NotFound)) throw error;
+  const hasSplit = await Deno.stat(`${appDir}/.pronto/shell/index.json`).then(() => true, (e) => e instanceof Deno.errors.NotFound ? false : Promise.reject(e));
+  const hasLegacy = hasSplit ? false : await Deno.stat(`${appDir}/shell/shell.json`).then(() => true, (e) => e instanceof Deno.errors.NotFound ? false : Promise.reject(e));
+  if (!hasSplit && !hasLegacy) {
     if (inputs.terminal === true || Object.values(inputs.cortex ?? {}).some((chart) => chart.meta?.host !== "mecha")) {
-      throw new Error(`${appDir}/shell/shell.json: missing declared terminal input; regenerate the application`);
+      throw new Error(`${appDir}/.pronto/shell/index.json: missing declared terminal input; regenerate the application`);
     }
     return inputs;
   }
-  const shell = JSON.parse(shellText) as { actors?: Record<string, Actor>; cortex?: { actors?: Record<string, unknown> }; routes?: { screen: string; files?: { html?: string } }[] };
+  const shell = await loadShell(appDir, { inlineSeed: false }) as { actors?: Record<string, Actor>; cortex?: { actors?: Record<string, unknown> }; routes?: { screen: string; files?: { html?: string } }[] };
   const mounts: NonNullable<OutcomeInputs["mounts"]> = [];
   const mountGaps: NonNullable<OutcomeInputs["mountGaps"]> = [];
   const screens = new Map((shell.routes ?? []).map((route) => [route.screen, route.files?.html]));

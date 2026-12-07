@@ -1,0 +1,6 @@
+{"screen":"cascade","table":"tile","field":"state","from_state":"hidden","event":"click","to_state":"open"}
+{"screen":"cascade","table":"tile","field":"state","from_state":"hidden","event":"contextmenu","to_state":"flagged"}
+{"screen":"cascade","table":"tile","field":"state","from_state":"flagged","event":"contextmenu","to_state":"hidden"}
+{"screen":"timer","table":"clock","field":"run","from_state":"paused","event":"click@toggle","to_state":"running"}
+{"screen":"timer","table":"clock","field":"run","from_state":"running","event":"click@toggle","to_state":"paused"}
+{"screen":"timer","table":"clock","field":"run","from_state":"running","event":"after:1000","to_state":"running"}

@@ -128,7 +128,7 @@ Deno.test("capabilities.ai with model overrides and agent browser unit compiles 
   assert(vet.success, vet.stderr);
   const files = await emitFiles(code) as unknown as Record<string, { data: Record<string, unknown> }>;
   assertEquals((await renderedEndpoints(files)).draft, "http://tsbifrost:8090");
-  const shell = files["shell/shell.yaml"].data as { ai: { text: string[] } };
+  const shell = files[".pronto/shell/index.json"].data as { ai: { text: string[] } };
   assertEquals(shell.ai.text, ["device", "cheap", "heavy"]);
 });
 

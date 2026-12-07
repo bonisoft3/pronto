@@ -41,7 +41,7 @@ const program = () => paymentProgram().replace(
 
 Deno.test("a program without consent emits no telemetry step", async () => {
   const files = await emitFiles(paymentProgram());
-  assertEquals(files["services/database/migrations/804_telemetry.sql"], undefined);
+  assertEquals(files[".pronto/database/migrations/804_telemetry.sql"], undefined);
 });
 
 // A live database ran its initdb before the program declared consent, and initdb
@@ -55,7 +55,7 @@ const reconcileOf = async (code: string) => {
 
 Deno.test("a release reconciles the telemetry tables into a live database", async () => {
   const files = await emitFiles(program());
-  assertEquals((await reconcileOf(program())).telemetry, files["services/database/migrations/804_telemetry.sql"].text.trimEnd());
+  assertEquals((await reconcileOf(program())).telemetry, files[".pronto/database/migrations/804_telemetry.sql"].text.trimEnd());
   assertEquals("telemetry" in await reconcileOf(paymentProgram()), false);
 });
 
@@ -64,7 +64,7 @@ Deno.test({ name: "consent and attribution are rows written under the token's su
   const tag = crypto.randomUUID().slice(0, 8);
   const network = `tele-${tag}`, db = `tele-pg-${tag}`, rest = `tele-rest-${tag}`, door = `tele-door-${tag}`;
   const dir = await Deno.makeTempDir();
-  await Deno.writeTextFile(`${dir}/Caddyfile`, files["docker/Caddyfile"].text);
+  await Deno.writeTextFile(`${dir}/Caddyfile`, files[".pronto/docker/Caddyfile"].text);
   const psql = (sql: string) => run("docker", ["exec", "-i", db, "psql", "-qtAX", "-v", "ON_ERROR_STOP=1", "-U", "postgres"], sql);
   const must = async (r: Promise<{ ok: boolean; err: string }>) => {
     const done = await r;

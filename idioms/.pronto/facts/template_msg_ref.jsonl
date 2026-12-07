@@ -1,0 +1,15 @@
+{"screen":"counter","path":"shell/screens/counter.html","key":"nav_counter"}
+{"screen":"counter","path":"shell/screens/counter.html","key":"less"}
+{"screen":"counter","path":"shell/screens/counter.html","key":"more"}
+{"screen":"difficulty","path":"shell/screens/difficulty.html","key":"difficulty"}
+{"screen":"difficulty","path":"shell/screens/difficulty.html","key":"easy"}
+{"screen":"difficulty","path":"shell/screens/difficulty.html","key":"medium"}
+{"screen":"difficulty","path":"shell/screens/difficulty.html","key":"hard"}
+{"screen":"grid","path":"shell/screens/grid.html","key":"moves"}
+{"screen":"grid","path":"shell/screens/grid.html","key":"lit"}
+{"screen":"timer","path":"shell/screens/timer.html","key":"roll"}
+{"screen":"todo","path":"shell/screens/todo.html","key":"todo_placeholder"}
+{"screen":"todo","path":"shell/screens/todo.html","key":"add"}
+{"screen":"todo","path":"shell/screens/todo.html","key":"todo_empty"}
+{"screen":"todo","path":"shell/screens/todo.html","key":"done"}
+{"screen":"todo","path":"shell/screens/todo.html","key":"remove"}

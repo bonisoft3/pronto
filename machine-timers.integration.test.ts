@@ -19,7 +19,7 @@ Deno.test({ name: "an isolated database and ticker share held time across chaine
     }
     expired: type: "final"
   ` }).replace(/\n    effects: charge: \{[\s\S]*?\n    }\n/, "\n");
-  const emitted = await cue(["export", "-", "-e", 'out["services/database/migrations/010_machines.sql"].text', "--out", "text"], source);
+  const emitted = await cue(["export", "-", "-e", 'out[".pronto/database/migrations/010_machines.sql"].text', "--out", "text"], source);
   if (!emitted.success) throw new Error(emitted.stderr);
   const repo = path.resolve(import.meta.dirname!, "../..");
   const mecha = path.join(repo, "libraries/mecha");
@@ -131,7 +131,7 @@ async function run(cmd: string, args: string[], stdin?: string) {
 }
 
 Deno.test({ name: "server timers advance machines through durable ticker records", sanitizeOps: false, sanitizeResources: false, fn: async (t) => {
-  const result = await cue(["export", "-", "-e", '{sql: out["services/database/migrations/010_machines.sql"].text, check: _cluster.state.timerCheck, timers: _cluster.state.timers, ticker: _cluster.surface.targets.ticker.compose.environment, ready: _cluster.surface.targets.crud.compose.depends_on}', "--out", "json"], program());
+  const result = await cue(["export", "-", "-e", '{sql: out[".pronto/database/migrations/010_machines.sql"].text, check: _cluster.state.timerCheck, timers: _cluster.state.timers, ticker: _cluster.surface.targets.ticker.compose.environment, ready: _cluster.surface.targets.crud.compose.depends_on}', "--out", "json"], program());
   if (!result.success) throw new Error(result.stderr);
   const emitted = JSON.parse(result.stdout);
   assertEquals(emitted.timers, ["PaymentMachine"]);
@@ -230,7 +230,7 @@ Deno.test({ name: "server timers advance machines through durable ticker records
       const source = program().replaceAll("Payment", "Counter").replaceAll("payment", "counter")
         .replace('type: "uuid", pk: true', 'type: "int64", pk: true')
         .replace('type: "decimal", precision: 12, scale: 2', 'type: "decimal", precision: 12, scale: 2, pk: true');
-      const compiled = await cue(["export", "-", "-e", 'out["services/database/migrations/010_machines.sql"].text', "--out", "text"], source);
+      const compiled = await cue(["export", "-", "-e", 'out[".pronto/database/migrations/010_machines.sql"].text', "--out", "text"], source);
       if (!compiled.success) throw new Error(compiled.stderr);
       await sql(`CREATE TABLE counter (id bigint, status text NOT NULL, total numeric(12,2), failure text, PRIMARY KEY(id,total));
         ${compiled.stdout}
@@ -311,7 +311,7 @@ function delayed(delays: string) {
 }
 
 Deno.test({ name: "a delay is milliseconds or the entered row's duration, timed by the machine's clock", sanitizeOps: false, sanitizeResources: false, fn: async (t) => {
-  const result = await cue(["export", "-", "-e", 'out["services/database/migrations/010_machines.sql"].text', "--out", "text"], delayed(`delays: {review: "window", quick: 90000}`));
+  const result = await cue(["export", "-", "-e", 'out[".pronto/database/migrations/010_machines.sql"].text', "--out", "text"], delayed(`delays: {review: "window", quick: 90000}`));
   if (!result.success) throw new Error(result.stderr);
   const container = `pronto-delays-${crypto.randomUUID().slice(0, 8)}`;
   const started = await run("docker", ["run", "-d", "--rm", "--name", container, "-e", "POSTGRES_PASSWORD=pw", POSTGRES]);

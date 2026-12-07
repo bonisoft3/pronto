@@ -11,54 +11,54 @@ import (
 	pronto "github.com/bonisoft3/pronto"
 )
 
-rillFiles: list.SortStrings([for p, _ in _eventfulFiles if p =~ "^rill/" {p}]) & [
-	"rill/connectors/lake.yaml",
-	"rill/dashboards/events.yaml",
-	"rill/metrics/events.yaml",
-	"rill/models/events_dedup.sql",
-	"rill/rill.yaml",
+rillFiles: list.SortStrings([for p, _ in _eventfulFiles if p =~ "^[.]pronto/rill/" {p}]) & [
+	".pronto/rill/connectors/lake.yaml",
+	".pronto/rill/dashboards/events.yaml",
+	".pronto/rill/metrics/events.yaml",
+	".pronto/rill/models/events_dedup.sql",
+	".pronto/rill/rill.yaml",
 ]
-rillProject: _eventfulFiles["rill/rill.yaml"].data & {compiler: "rillv1", olap_connector: "lake"}
+rillProject: _eventfulFiles[".pronto/rill/rill.yaml"].data & {compiler: "rillv1", olap_connector: "lake"}
 // Rill serves a model's metrics from cache until the model refreshes, so the
 // models refresh on a schedule, in development as well.
-rillRefresh: _eventfulFiles["rill/rill.yaml"].data.models.refresh & {cron: "* * * * *", run_in_dev: true}
+rillRefresh: _eventfulFiles[".pronto/rill/rill.yaml"].data.models.refresh & {cron: "* * * * *", run_in_dev: true}
 
 // Rill's own DuckDB, the lake attached read-only, and only the extensions the
 // image baked loaded: none is fetched. LAKE_CATALOG is DuckLake's metadata
 // path, so rill@cloudflare's local catalog file attaches as compose's Postgres.
-_rillLake:          _eventfulFiles["rill/connectors/lake.yaml"].data
+_rillLake:          _eventfulFiles[".pronto/rill/connectors/lake.yaml"].data
 rillLakeDriver:     _rillLake.driver & "duckdb"
 rillLakeAttach:     strings.Contains(_rillLake.init_sql, "ATTACH 'ducklake:{{ .env.LAKE_CATALOG }}' AS lake (DATA_PATH '{{ .env.LAKE_DATA }}', READ_ONLY);") & true
 rillLakeNoInstall:  strings.HasPrefix(_rillLake.init_sql, "SET autoinstall_known_extensions = false;\nSET autoload_known_extensions = false;\n") & true
 rillLakeLoads:      strings.Contains(_rillLake.init_sql, "LOAD ducklake;\nLOAD postgres_scanner;\nLOAD aws;\nLOAD azure;\n") & true
 rillLakeNoExternal: (_rillLake.attach == _|_) & true
 
-rillEventsMetrics: _eventfulFiles["rill/metrics/events.yaml"].data & {
+rillEventsMetrics: _eventfulFiles[".pronto/rill/metrics/events.yaml"].data & {
 	type:       "metrics_view"
 	model:      "events_dedup"
 	timeseries: "at"
 	dimensions: [{name: "name", column: "name"}, {name: "type", column: "type"}, {name: "path", expression: "properties->>'path'"}]
 	measures:   [{name: "events", expression: "count(*)"}, {name: "actors", expression: "count(DISTINCT anonymous_id)"}]
 }
-rillEventsExplore: _eventfulFiles["rill/dashboards/events.yaml"].data & {type: "explore", metrics_view: "events"}
+rillEventsExplore: _eventfulFiles[".pronto/rill/dashboards/events.yaml"].data & {type: "explore", metrics_view: "events"}
 
 // One funnel widget per declared funnel, its stages in the funnel's order,
 // each a step's ordinal and event: two steps on one event are two stages.
-rillFunnelFiles: list.SortStrings([for p, _ in _funnelFiles if p =~ "^rill/(metrics|dashboards)/" {p}]) & [
-	"rill/dashboards/events.yaml",
-	"rill/dashboards/funnels.yaml",
-	"rill/metrics/events.yaml",
-	"rill/metrics/funnel_decks.yaml",
-	"rill/metrics/funnel_signup.yaml",
-	"rill/metrics/funnel_signup_person.yaml",
+rillFunnelFiles: list.SortStrings([for p, _ in _funnelFiles if p =~ "^[.]pronto/rill/(metrics|dashboards)/" {p}]) & [
+	".pronto/rill/dashboards/events.yaml",
+	".pronto/rill/dashboards/funnels.yaml",
+	".pronto/rill/metrics/events.yaml",
+	".pronto/rill/metrics/funnel_decks.yaml",
+	".pronto/rill/metrics/funnel_signup.yaml",
+	".pronto/rill/metrics/funnel_signup_person.yaml",
 ]
-rillFunnelMetrics: _funnelFiles["rill/metrics/funnel_signup.yaml"].data & {
+rillFunnelMetrics: _funnelFiles[".pronto/rill/metrics/funnel_signup.yaml"].data & {
 	type:       "metrics_view"
 	model:      "funnel_signup"
 	dimensions: [{name: "stage", column: "stage"}, {name: "event", column: "event"}]
 	measures:   [{name: "entrants", expression: "sum(entrants)"}]
 }
-_rillCanvas:      _funnelFiles["rill/dashboards/funnels.yaml"].data
+_rillCanvas:      _funnelFiles[".pronto/rill/dashboards/funnels.yaml"].data
 rillCanvasType:   _rillCanvas.type & "canvas"
 rillCanvasCharts: [for r in _rillCanvas.rows for i in r.items {i.funnel_chart.metrics_view}] & ["funnel_signup", "funnel_signup_person", "funnel_decks"]
 rillCanvasStages: _rillCanvas.rows[0].items[0].funnel_chart & {
@@ -92,13 +92,13 @@ rillHealth:      _rill.healthcheck & {port: 9009, path: "/v1/health"}
 rillContainer:   _rill.entrypoint.host & false
 // The project is the target's source: a CI image carries it, and a change to
 // it rebuilds the image.
-rillSrcs: [for g in _rill.srcs.globs {g}] & ["rill/**"]
+rillSrcs: [for g in _rill.srcs.globs {g}] & [".pronto/rill/**"]
 rillLaunch:      _eventfulTargets.launch.compose.depends_on["emit-rill"].condition & "service_healthy"
 rillHostLaunch:  (_eventfulTargets.launch.entrypoint.after.rill == _|_) & true
 rillNoDoorRoute: strings.Contains(_eventfulDoor, "rill") & false
 
 // Undeclared, no project and no service.
-rillEventless: [for p, _ in _eventlessFiles if p =~ "^rill/" {p}] & []
+rillEventless: [for p, _ in _eventlessFiles if p =~ "^[.]pronto/rill/" {p}] & []
 rillNoTarget:  (_eventlessTargets.rill == _|_) & true
 
 // On cloudflare the events land in Parquet on R2, which no compose lake

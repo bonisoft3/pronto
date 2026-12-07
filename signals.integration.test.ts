@@ -52,7 +52,7 @@ Deno.test({ name: "a signal moves a row once, is refused mid-check, and believes
   const network = `signals-${tag}`, db = `signals-pg-${tag}`, rest = `signals-rest-${tag}`, door = `signals-door-${tag}`;
   const dir = await Deno.makeTempDir();
   // The door the app is given, whole: its routes in the snippet every site block imports.
-  await Deno.writeTextFile(`${dir}/Caddyfile`, files["docker/Caddyfile"].text);
+  await Deno.writeTextFile(`${dir}/Caddyfile`, files[".pronto/docker/Caddyfile"].text);
   const psql = (sql: string) => run("docker", ["exec", "-i", db, "psql", "-qtAX", "-v", "ON_ERROR_STOP=1", "-U", "postgres"], sql);
   const must = async (r: Promise<{ ok: boolean; err: string }>) => {
     const done = await r;
@@ -77,8 +77,8 @@ Deno.test({ name: "a signal moves a row once, is refused mid-check, and believes
       ${await Deno.readTextFile(new URL("../../libraries/mecha/services/ticker/schedule.sql", import.meta.url))}
       ${await Deno.readTextFile(new URL("../../libraries/mecha/services/airlock/airlock.sql", import.meta.url))}
       ${await Deno.readTextFile(new URL("../../libraries/mecha/services/airlock/job_key.sql", import.meta.url))}
-      ${files["services/database/migrations/010_machines.sql"].text}
-      ${files["services/database/migrations/802_signals.sql"].text}
+      ${files[".pronto/database/migrations/010_machines.sql"].text}
+      ${files[".pronto/database/migrations/802_signals.sql"].text}
       INSERT INTO payment (id, status, total) VALUES ('00000000-0000-0000-0000-000000000001', 'pending', 1),
                                                      ('00000000-0000-0000-0000-000000000002', 'pending', 1),
                                                      ('00000000-0000-0000-0000-000000000003', 'pending', 1),

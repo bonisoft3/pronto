@@ -85,7 +85,7 @@ Stop any stack you launched once you are done with it
 One commit holding the check and the fix. Its message names the defect as
 behavior, the check that reproduced it, and the gates that now pass. Commit on
 the current branch, with every tracked file a gate rewrote (`sayt lint`
-rewrites `.pronto/facts.json` when a stylesheet changes): read
+rewrites `.pronto/facts/*.jsonl` when a stylesheet changes): read
 `git status --short` after the last gate and again after the commit. Do not push, open a pull request, merge, or release unless
 the user asks.
 

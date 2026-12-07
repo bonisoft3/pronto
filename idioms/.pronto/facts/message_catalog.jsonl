@@ -1,0 +1,44 @@
+{"locale":"en","key":"nav_counter","arm":"","value":"Counter"}
+{"locale":"en","key":"nav_todo","arm":"","value":"Todo"}
+{"locale":"en","key":"nav_grid","arm":"","value":"Lights out"}
+{"locale":"en","key":"nav_timer","arm":"","value":"Timer"}
+{"locale":"en","key":"less","arm":"","value":"Less"}
+{"locale":"en","key":"more","arm":"","value":"More"}
+{"locale":"en","key":"todo_placeholder","arm":"","value":"Something to do"}
+{"locale":"en","key":"todo_empty","arm":"","value":"Nothing to do."}
+{"locale":"en","key":"add","arm":"","value":"Add"}
+{"locale":"en","key":"done","arm":"","value":"Done"}
+{"locale":"en","key":"remove","arm":"","value":"Remove"}
+{"locale":"en","key":"moves","arm":"","value":"Moves"}
+{"locale":"en","key":"lit","arm":"","value":"Lit"}
+{"locale":"en","key":"paused","arm":"","value":"Start"}
+{"locale":"en","key":"running","arm":"","value":"Pause"}
+{"locale":"en","key":"roll","arm":"","value":"Roll"}
+{"locale":"en","key":"nav_difficulty","arm":"","value":"Level"}
+{"locale":"en","key":"difficulty","arm":"","value":"Difficulty"}
+{"locale":"en","key":"easy","arm":"","value":"Easy"}
+{"locale":"en","key":"medium","arm":"","value":"Medium"}
+{"locale":"en","key":"hard","arm":"","value":"Hard"}
+{"locale":"en","key":"nav_cascade","arm":"","value":"Cascade"}
+{"locale":"pt-BR","key":"nav_counter","arm":"","value":"Contador"}
+{"locale":"pt-BR","key":"nav_todo","arm":"","value":"Tarefas"}
+{"locale":"pt-BR","key":"nav_grid","arm":"","value":"Apague as luzes"}
+{"locale":"pt-BR","key":"nav_timer","arm":"","value":"Cronômetro"}
+{"locale":"pt-BR","key":"less","arm":"","value":"Menos"}
+{"locale":"pt-BR","key":"more","arm":"","value":"Mais"}
+{"locale":"pt-BR","key":"todo_placeholder","arm":"","value":"Algo a fazer"}
+{"locale":"pt-BR","key":"todo_empty","arm":"","value":"Nada a fazer."}
+{"locale":"pt-BR","key":"add","arm":"","value":"Adicionar"}
+{"locale":"pt-BR","key":"done","arm":"","value":"Feito"}
+{"locale":"pt-BR","key":"remove","arm":"","value":"Remover"}
+{"locale":"pt-BR","key":"moves","arm":"","value":"Jogadas"}
+{"locale":"pt-BR","key":"lit","arm":"","value":"Acesas"}
+{"locale":"pt-BR","key":"paused","arm":"","value":"Iniciar"}
+{"locale":"pt-BR","key":"running","arm":"","value":"Pausar"}
+{"locale":"pt-BR","key":"roll","arm":"","value":"Rolar"}
+{"locale":"pt-BR","key":"nav_difficulty","arm":"","value":"Nível"}
+{"locale":"pt-BR","key":"difficulty","arm":"","value":"Dificuldade"}
+{"locale":"pt-BR","key":"easy","arm":"","value":"Fácil"}
+{"locale":"pt-BR","key":"medium","arm":"","value":"Médio"}
+{"locale":"pt-BR","key":"hard","arm":"","value":"Difícil"}
+{"locale":"pt-BR","key":"nav_cascade","arm":"","value":"Cascata"}

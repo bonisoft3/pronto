@@ -1,14 +1,14 @@
 import { assertEquals, assert } from "jsr:@std/assert@1.0.13";
 import { expandTemplates } from "../omnishell/expand-templates.ts";
 import { resolveMachineMarkup } from "../omnishell/interpreter/lint.ts";
+import { loadShell } from "../omnishell/load-shell.ts";
 import { checkApp, evaluateOutcomes, loadOutcomeInputs, machineDeclarations, type OutcomeInputs, reducerChart } from "./check-outcomes.ts";
 
 const app = new URL("../../apps/snapcards/", import.meta.url);
-const read = (path: string) => Deno.readTextFile(new URL(path, app));
 
 Deno.test("Snapcards observed producer phases use the actual invocation and attempt mapping", async () => {
   const inputs = await loadOutcomeInputs(app.pathname, { expandTemplates, resolveMachineMarkup });
-  const shell = JSON.parse(await read("shell/shell.json"));
+  const shell = await loadShell(app, { inlineSeed: false }) as { actors: NonNullable<OutcomeInputs["actors"]> };
   const mount = inputs.mounts!.find((mount) => mount.table === "generation_form")!;
   assert(mount, "the authored chart reference must contribute an outcome mount");
   const chart = mount.chart as { states: Record<string, { on: Record<string, unknown> }> };
@@ -21,7 +21,7 @@ Deno.test("Snapcards observed producer phases use the actual invocation and atte
   assertEquals(outcome(evaluateOutcomes(input))?.status, "violation");
   chart.states.generating.on["signal:deck_progress.failed"] = { guard: "opaque", target: "failed" };
   assertEquals(outcome(evaluateOutcomes(input))?.status, "unchecked");
-  delete shell.actors.generationProgress.match.run;
+  delete shell.actors.generationProgress.match!.run;
   const correlation = evaluateOutcomes(input).obligations.find((o) => o.property === "attempt-correlation" && o.id.includes("generating:generationProgress"));
   assertEquals(correlation?.status, "unchecked");
   assert(!correlation?.evidence.some((v) => v.startsWith("run ->")));

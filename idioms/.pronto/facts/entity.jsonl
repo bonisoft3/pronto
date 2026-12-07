@@ -1,0 +1,7 @@
+{"name":"Counter","table":"counter","durability":"tab"}
+{"name":"Todo","table":"todo","durability":"device"}
+{"name":"Light","table":"light","durability":"tab"}
+{"name":"Board","table":"board","durability":"tab"}
+{"name":"Clock","table":"clock","durability":"tab"}
+{"name":"Tile","table":"tile","durability":"tab"}
+{"name":"Difficulty","table":"difficulty","durability":"tab"}

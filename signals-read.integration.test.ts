@@ -48,13 +48,13 @@ const DRIVER = `
 
 Deno.test({ name: "a signal moves a row into a read's state, whose answer is delivered and journaled; an anonymous client's own write there is refused", sanitizeOps: false, sanitizeResources: false, fn: async (t) => {
   const files = await emitFiles(signalledReadProgram());
-  const manifest = JSON.stringify(files["services/airlock/effects.json"].data);
+  const manifest = JSON.stringify(files[".pronto/airlock/effects.json"].data);
   const config = JSON.stringify(files["config.json"].data);
   const tag = crypto.randomUUID().slice(0, 8);
   const network = `signals-read-${tag}`, db = `signals-read-pg-${tag}`, rest = `signals-read-rest-${tag}`, door = `signals-read-door-${tag}`;
   const dir = await Deno.makeTempDir();
   // The door the app is given, whole: its routes in the snippet every site block imports.
-  await Deno.writeTextFile(`${dir}/Caddyfile`, files["docker/Caddyfile"].text);
+  await Deno.writeTextFile(`${dir}/Caddyfile`, files[".pronto/docker/Caddyfile"].text);
   await Deno.writeTextFile(`${dir}/driver.ts`, DRIVER);
   // The sink, standing where the airlock's daprd stands.
   const asked: string[] = [];
@@ -89,8 +89,8 @@ Deno.test({ name: "a signal moves a row into a read's state, whose answer is del
       ${await Deno.readTextFile(new URL("../../libraries/mecha/services/ticker/schedule.sql", import.meta.url))}
       ${await Deno.readTextFile(new URL("airlock.sql", AIRLOCK))}
       ${await Deno.readTextFile(new URL("job_key.sql", AIRLOCK))}
-      ${files["services/database/migrations/010_machines.sql"].text}
-      ${files["services/database/migrations/802_signals.sql"].text}
+      ${files[".pronto/database/migrations/010_machines.sql"].text}
+      ${files[".pronto/database/migrations/802_signals.sql"].text}
       INSERT INTO payment (id, status, total, failure) VALUES ('${one}', 'pending', 1, 'USD'), ('${two}', 'pending', 1, 'USD'), ('${three}', 'pending', 1, 'USD');`));
     await must(run("docker", ["run", "-d", "--rm", "--name", rest, "--network", network, "--network-alias", "crud",
       "-e", "PGRST_DB_URI=postgres://postgres:pw@database:5432/postgres", "-e", "PGRST_DB_ANON_ROLE=anon", pinned("postgrest/postgrest")]));
@@ -171,8 +171,8 @@ Deno.test({ name: "a signal moves a row into a read's state, whose answer is del
         ${await Deno.readTextFile(new URL("../../libraries/mecha/services/ticker/schedule.sql", import.meta.url))}
         ${await Deno.readTextFile(new URL("airlock.sql", AIRLOCK))}
         ${await Deno.readTextFile(new URL("job_key.sql", AIRLOCK))}
-        ${colliding["services/database/migrations/010_machines.sql"].text}
-        ${colliding["services/database/migrations/802_signals.sql"].text}
+        ${colliding[".pronto/database/migrations/010_machines.sql"].text}
+        ${colliding[".pronto/database/migrations/802_signals.sql"].text}
         INSERT INTO payment (id, status, total, failure) VALUES ('a:b', 'pending', 1, 'USD'), ('a', 'pending', 1, 'USD'), ('x', 'pending', 1, 'USD');`));
       const state = async () => (await there(`SELECT string_agg(id || '=' || status, ' ' ORDER BY id) || ' jobs=' || (SELECT count(*) FROM graphile_worker.added) FROM payment`)).out;
       // Without the nested write the function moves a row there, as it does above.
@@ -206,8 +206,8 @@ Deno.test({ name: "a signal moves a row into a read's state, whose answer is del
         ${await Deno.readTextFile(new URL("../../libraries/mecha/services/ticker/schedule.sql", import.meta.url))}
         ${await Deno.readTextFile(new URL("airlock.sql", AIRLOCK))}
         ${await Deno.readTextFile(new URL("job_key.sql", AIRLOCK))}
-        ${paired["services/database/migrations/010_machines.sql"].text}
-        ${paired["services/database/migrations/802_signals.sql"].text}
+        ${paired[".pronto/database/migrations/010_machines.sql"].text}
+        ${paired[".pronto/database/migrations/802_signals.sql"].text}
         INSERT INTO payment (id, status, total, failure) VALUES ('${one}', 'pending', 1, 'USD');`));
       // The second machine's own signal enters its state.
       const own = await there(`BEGIN; SET LOCAL ROLE anon; ${signalIn("phase", one)} SELECT zstatus FROM payment; ROLLBACK;`);

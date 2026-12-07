@@ -14,7 +14,7 @@ const model = (name: string) => models.get(name) ?? models.set(name, exported(na
 
 async function exported(name: string): Promise<string> {
   const out = await new Deno.Command("cue", {
-    args: ["export", "./testdata/emit", "-e", `_funnelFiles["rill/models/${name}.sql"].text`, "--out", "text"],
+    args: ["export", "./testdata/emit", "-e", `_funnelFiles[".pronto/rill/models/${name}.sql"].text`, "--out", "text"],
     cwd: here,
     stdout: "piped",
     stderr: "piped",
@@ -144,44 +144,44 @@ Deno.test("an empty meta.funnels is refused", async () => {
 Deno.test("a model DuckDB cannot plan is a lint finding, and the emitted ones are none", async () => {
   const app = await Deno.makeTempDir({ dir: import.meta.dirname });
   try {
-    await Deno.mkdir(`${app}/rill/models`, { recursive: true });
-    await Deno.writeTextFile(`${app}/rill/models/funnel_signup.sql`, await model("funnel_signup"));
-    await Deno.writeTextFile(`${app}/rill/models/events_dedup.sql`, await model("events_dedup"));
-    await Deno.writeTextFile(`${app}/rill/models/funnel_broken.sql`, "SELECT 1 FROM events_dedup WHERE (properties->>'deck' = )");
+    await Deno.mkdir(`${app}/.pronto/rill/models`, { recursive: true });
+    await Deno.writeTextFile(`${app}/.pronto/rill/models/funnel_signup.sql`, await model("funnel_signup"));
+    await Deno.writeTextFile(`${app}/.pronto/rill/models/events_dedup.sql`, await model("events_dedup"));
+    await Deno.writeTextFile(`${app}/.pronto/rill/models/funnel_broken.sql`, "SELECT 1 FROM events_dedup WHERE (properties->>'deck' = )");
     // DuckDB's planner refuses these with errors of other classes, which the
     // lint threw on instead of reporting; a second statement ran unchecked.
     await Deno.writeTextFile(
-      `${app}/rill/models/funnel_pattern.sql`,
+      `${app}/.pronto/rill/models/funnel_pattern.sql`,
       (await model("funnel_signup")).replace("properties->>'deck' = 'starter'", "regexp_matches(name, '[unclosed')"),
     );
-    await Deno.writeTextFile(`${app}/rill/models/funnel_limit.sql`, "SELECT 1 FROM events_dedup LIMIT 'x'");
-    await Deno.writeTextFile(`${app}/rill/models/funnel_range.sql`, "SELECT 1 FROM events_dedup LIMIT 2147483647::INTEGER + 1");
-    await Deno.writeTextFile(`${app}/rill/models/funnel_two.sql`, "SELECT 1 FROM events_dedup; SELECT 2");
+    await Deno.writeTextFile(`${app}/.pronto/rill/models/funnel_limit.sql`, "SELECT 1 FROM events_dedup LIMIT 'x'");
+    await Deno.writeTextFile(`${app}/.pronto/rill/models/funnel_range.sql`, "SELECT 1 FROM events_dedup LIMIT 2147483647::INTEGER + 1");
+    await Deno.writeTextFile(`${app}/.pronto/rill/models/funnel_two.sql`, "SELECT 1 FROM events_dedup; SELECT 2");
     // Rill's DuckDB fetches no extension and reads no file, so neither may the lint's.
-    await Deno.writeTextFile(`${app}/rill/models/funnel_file.sql`, "SELECT * FROM read_text('/etc/hosts')");
+    await Deno.writeTextFile(`${app}/.pronto/rill/models/funnel_file.sql`, "SELECT * FROM read_text('/etc/hosts')");
     await Deno.writeTextFile(
-      `${app}/rill/models/funnel_typo.sql`,
+      `${app}/.pronto/rill/models/funnel_typo.sql`,
       (await model("funnel_signup")).replace("properties->>'deck'", "propertes->>'deck'"),
     );
     const found = await checkRillModels(app, [
-      "rill/models/events_dedup.sql",
-      "rill/models/funnel_broken.sql",
-      "rill/models/funnel_file.sql",
-      "rill/models/funnel_limit.sql",
-      "rill/models/funnel_pattern.sql",
-      "rill/models/funnel_range.sql",
-      "rill/models/funnel_signup.sql",
-      "rill/models/funnel_two.sql",
-      "rill/models/funnel_typo.sql",
+      ".pronto/rill/models/events_dedup.sql",
+      ".pronto/rill/models/funnel_broken.sql",
+      ".pronto/rill/models/funnel_file.sql",
+      ".pronto/rill/models/funnel_limit.sql",
+      ".pronto/rill/models/funnel_pattern.sql",
+      ".pronto/rill/models/funnel_range.sql",
+      ".pronto/rill/models/funnel_signup.sql",
+      ".pronto/rill/models/funnel_two.sql",
+      ".pronto/rill/models/funnel_typo.sql",
     ], EVENTS_COLUMNS);
     assertEquals(found.map((f) => f.path), [
-      "rill/models/funnel_broken.sql",
-      "rill/models/funnel_file.sql",
-      "rill/models/funnel_limit.sql",
-      "rill/models/funnel_pattern.sql",
-      "rill/models/funnel_range.sql",
-      "rill/models/funnel_two.sql",
-      "rill/models/funnel_typo.sql",
+      ".pronto/rill/models/funnel_broken.sql",
+      ".pronto/rill/models/funnel_file.sql",
+      ".pronto/rill/models/funnel_limit.sql",
+      ".pronto/rill/models/funnel_pattern.sql",
+      ".pronto/rill/models/funnel_range.sql",
+      ".pronto/rill/models/funnel_two.sql",
+      ".pronto/rill/models/funnel_typo.sql",
     ]);
     assertStringIncludes(found[0].message, "syntax error");
     assertStringIncludes(found[1].message, "Permission Error");

@@ -73,7 +73,7 @@ tasks:
         ([\"#!/bin/sh\" \"exit 0\" \"\"] | str join (char nl)) | save -f (\$wbin | path join \"task\")
         ^chmod +x (\$wbin | path join \"task\")
       }
-      let subs = (if (\"shell/shell.json\" | path exists) { open shell/shell.json | get -o units | default {} | values | get -o subdomain | where (\$it != null and \$it != \"\") | uniq | each {|s| [\$\"(\$s).localhost\" \$\"(\$s).caddy\"] } | flatten } else { [] })
+      let subs = (if (\".pronto/shell/index.json\" | path exists) { open .pronto/shell/index.json | get -o units | default {} | values | get -o subdomain | where (\$it != null and \$it != \"\") | uniq | each {|s| [\$\"(\$s).localhost\" \$\"(\$s).caddy\"] } | flatten } else { [] })
       let dns_hosts = ([\"localhost\" \"caddy\"] | append \$subs)
       let san = (if (\".certs/localhost.pem\" | path exists) { try { ^openssl x509 -in .certs/localhost.pem -noout -ext subjectAltName } catch { \"\" } } else { \"\" })
       if (not (\".certs/localhost.pem\" | path exists)) or (not (\".certs/localhost-key.pem\" | path exists)) or (\$dns_hosts | any {|h| not (\$san | str contains \$\"DNS:(\$h)\") }) {

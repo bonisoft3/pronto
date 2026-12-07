@@ -16,7 +16,7 @@ Deno.test('Admin compiles one service-written membership list and a private auth
   const db = await PGlite.create()
   try {
     await db.exec('CREATE DOMAIN portable_decimal_12_2 AS numeric(12,2)')
-    await db.exec(files['services/database/migrations/005_create_tables.sql'].text)
+    await db.exec(files['.pronto/database/migrations/005_create_tables.sql'].text)
     const id = crypto.randomUUID()
     await db.query("INSERT INTO app_user(id,handle) VALUES ($1,'operator')", [id])
     await db.query("INSERT INTO pronto_admin_member(group_id,user_id) VALUES ('pronto/app/admin',$1)", [id])
@@ -24,7 +24,7 @@ Deno.test('Admin compiles one service-written membership list and a private auth
     await db.query('DELETE FROM app_user WHERE id=$1', [id])
     assertEquals((await db.query('SELECT * FROM pronto_admin_member')).rows, [])
   } finally { await db.close() }
-  assertStringIncludes(files['services/database/migrations/006_policies.sql'].text, 'pronto_admin_member')
+  assertStringIncludes(files['.pronto/database/migrations/006_policies.sql'].text, 'pronto_admin_member')
   const auth = await cue(['export', '-', '-e', '_cluster.surface.targets.auth.entrypoint.env.ADMIN_POLICY', '--out', 'text'], program)
   assertEquals(auth.success, true, auth.stderr)
   assertStringIncludes(auth.stdout, 'operator@example.test')

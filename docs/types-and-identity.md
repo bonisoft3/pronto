@@ -208,8 +208,8 @@ each mint ordinal 7 fail to merge on `_ordinals."7"`.
 **Identity is append-only, and no model mints it.** A model rewriting the ir
 from a changed brief cannot be trusted to copy 64 random bits, and a mistyped
 id is an add beside a silent retirement. A hop writes a new entity or field
-with no identity, and `identity.ts mint` stamps the program and the ir and is
-the only writer of `.pronto/identity.json`. `identity.ts check`, at `lint`,
+with no identity, and `identity.ts mint` stamps the program and is
+the only writer of `identity.json`. `identity.ts check`, at `lint`,
 refuses an identity that disappeared, changed type or came back from
 retirement, and an id or ordinal the snapshot never recorded, since one changed
 hex digit is otherwise indistinguishable from corruption. CUE keeps the half
@@ -222,7 +222,7 @@ has to read the program it stamps.
 | `ir.html` | `data-type-id` on the entity's section, `data-ordinal` on each field row |
 | `program.cue` | `id:` on the entity, `ordinal:` on each field |
 | PostgreSQL | the physical column number, kept by a rename and never reissued after a drop |
-| `.pronto/identity.json` | every identity ever minted |
+| `identity.json` | every identity ever minted |
 | the emitted `.proto` | field numbers are the ordinals; the message carries the entity's label |
 | the lake | DuckLake's own `field_id`, which a catalog rename leaves alone |
 

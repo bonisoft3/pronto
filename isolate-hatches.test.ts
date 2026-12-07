@@ -44,7 +44,7 @@ Deno.test("an isolate bridge is a container bridge whose container pronto derive
   // on the host alike, into its outs, and its process serves the build's
   // entry through the host, its old space bounded by V8's own limit.
   type Target = { name: string; cmd: Record<string, { do: string; shell: string }>; outs: { globs: string[] }; srcs: { globs: string[] }; entrypoint: { do: string }; dockerfile: { workdir: string; preamble?: string[]; epilogue?: string[] } };
-  const target = (files["bayt.json"].data as unknown as { targets: Record<string, Target> }).targets["pdf-appliance"];
+  const target = files[".pronto/bayt/targets/pdf-appliance.json"].data as unknown as Target;
   assertStringIncludes(target.cmd.builtin.do, "ISOLATE_ROOT=. ISOLATE_OUT='.isolate/pdf' ISOLATE_ENTRYPOINT='isolates/pdf/main.ts'");
   assertEquals(target.outs.globs, []);
   assertEquals(target.srcs.globs, ["isolates/pdf/main.ts", "isolates/pdf/deno.json", "isolates/pdf/add.wasm", "isolates/pdf/add.wasm.js"]);
@@ -165,7 +165,7 @@ Deno.test("an isolate's bundle and appliance port are its hatch's own", async ()
 // one directory beside the bundle, have names of their own.
 Deno.test("an isolate may sit at the app's root, and its WebAssembly files have names of their own", async () => {
   const root = await emitFiles(program('{isolate: "pdf", targets: ["cloudflare"]}', '{kind: "isolate", note: "renders", entrypoint: "main.ts", files: ["main.ts", "deno.json"]}')) as unknown as Emitted;
-  assertStringIncludes(JSON.stringify(root["bayt.json"]), "ISOLATE_ENTRYPOINT='main.ts'");
+  assertStringIncludes(JSON.stringify(root[".pronto/bayt/targets/pdf-appliance.json"]), "ISOLATE_ENTRYPOINT='main.ts'");
   const res = await cue(["export", "-", "-e", "out"], program('{isolate: "pdf"}', HATCH.replace('"isolates/pdf/add.wasm.js"', '"isolates/pdf/add.wasm.js", "isolates/pdf/lib/add.wasm.js"')));
   assert(!res.success, "two WebAssembly shims of one name were accepted");
   assertStringIncludes(res.stderr, "isolate hatch pdf has two files named add.wasm.js");
@@ -189,7 +189,7 @@ Deno.test("a published isolate is pronto's module, written into the app", async 
   assertEquals(bridge.isolate.entrypoint, ".pronto/isolates/pdf/main.ts");
   assertEquals(bridge.isolate.files, sources.map((f) => `.pronto/isolates/pdf/${f}`));
   // Its image builds from the files written, as any isolate's does.
-  const target = (files["bayt.json"].data as unknown as { targets: Record<string, { srcs: { globs: string[] }; cmd: Record<string, { do: string }> }> }).targets["pdf-appliance"];
+  const target = files[".pronto/bayt/targets/pdf-appliance.json"].data as unknown as { srcs: { globs: string[] }; cmd: Record<string, { do: string }> };
   assertEquals(target.srcs.globs, sources.map((f) => `.pronto/isolates/pdf/${f}`));
   assertStringIncludes(target.cmd.builtin.do, "ISOLATE_ENTRYPOINT='.pronto/isolates/pdf/main.ts'");
   // pdfmake is pinned to one version, the lock's.
@@ -217,7 +217,7 @@ Deno.test("a published isolate is pronto's module, written into the app", async 
 Deno.test("an isolate on k8s runs its hatch's image, reached by the hatch's name", async () => {
   const files = await emitFiles(program('{isolate: "pdf", targets: ["k8s"]}', HATCH, '["k8s"]') + K8S_DEPLOYMENT) as unknown as Emitted & Record<string, { data: { deployments?: Record<string, { effects?: unknown }> } }>;
   assertEquals(files["config.json"].data.deployments!.k8s.effects, { charge: { bridge: "fetch", url: "${BRIDGE_FETCH_URL:-http://pdf:8080}" } });
-  const target = (files["bayt.json"].data as unknown as { targets: Record<string, { entrypoint: { do: string }; dockerfile: { workdir: string } }> }).targets["pdf-appliance"];
+  const target = files[".pronto/bayt/targets/pdf-appliance.json"].data as unknown as { entrypoint: { do: string }; dockerfile: { workdir: string } };
   assertEquals(target.entrypoint.do, `exec deno 'run' '--no-config' '--allow-net' '--allow-read' '--allow-run' '--allow-sys=networkInterfaces' '.isolate/pdf/host.js' '.isolate/pdf/entry.js' "$PORT" '50000' '96'`);
   assertEquals(target.dockerfile.workdir, "/isolate");
 });

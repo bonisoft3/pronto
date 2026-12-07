@@ -30,9 +30,9 @@ export async function writeEdgeAdmin(publicDir: string, flags = false) {
   await Deno.remove(path.join(dest, 'chart.js'))
 }
 
-/** The compiler's dedup and funnel SQL (rill/models) the query Worker runs. */
+/** The compiler's dedup and funnel SQL (.pronto/rill/models) the query Worker runs. */
 export async function adminQueries(app: string, columns: string): Promise<AdminQueries> {
-  const models = path.join(app, 'rill/models')
+  const models = path.join(app, '.pronto/rill/models')
   const dedup = await Deno.readTextFile(path.join(models, 'events_dedup.sql'))
   const funnels: Record<string, string> = {}
   for await (const file of Deno.readDir(models)) if (file.isFile && /^funnel_.+\.sql$/.test(file.name)) funnels[file.name.slice(7, -4)] = await Deno.readTextFile(path.join(models, file.name))

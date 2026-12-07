@@ -1,0 +1,6 @@
+{"screen":"counter","name":"count","accept":"accept-count"}
+{"screen":"todo","name":"add","accept":"accept-todo"}
+{"screen":"grid","name":"press","accept":"accept-grid"}
+{"screen":"timer","name":"run","accept":"accept-timer"}
+{"screen":"difficulty","name":"pick","accept":"accept-difficulty"}
+{"screen":"cascade","name":"open","accept":"accept-cascade"}

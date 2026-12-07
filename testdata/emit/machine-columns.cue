@@ -77,8 +77,11 @@ _chartedFiles: (pronto.#emit & {
 	loop:     _chartedLoop
 	build:    _chartedBuild
 }).files
-_chartedTables: _chartedFiles["services/database/migrations/005_create_tables.sql"].text
-_chartedSchema: _chartedFiles["shell/shell.json"].data.schema
+_chartedTables: _chartedFiles[".pronto/database/migrations/005_create_tables.sql"].text
+_chartedSchema: {
+	parcel:  _chartedFiles[".pronto/shell/schema/parcel.json"].data
+	courier: _chartedFiles[".pronto/shell/schema/courier.json"].data
+}
 
 chartByName:     strings.Contains(_chartedTables, "\"stage\" TEXT DEFAULT 'packed' NOT NULL CHECK (\"stage\" IN ('packed', 'shipped', 'delivered'))") & true
 chartByTable:    strings.Contains(_chartedTables, "\"shift\" TEXT DEFAULT 'off' NOT NULL CHECK (\"shift\" IN ('off', 'on'))") & true

@@ -29,12 +29,12 @@ app: state: cortex: PaymentFlow: {
     assertEquals(invalid.success, false, `query chart with host ${host} must not silently omit its migration`);
   }
   const inferred = await emitFiles(program.replace('host: "mecha", ', ""));
-  assertEquals("services/database/migrations/019_payment.sql" in inferred, true);
+  assertEquals(".pronto/database/migrations/019_payment.sql" in inferred, true);
   const files = await emitFiles(program) as unknown as Record<string, { format: string; data: { charts: Parameters<typeof compileCortexSources>[0]; entities: Parameters<typeof compileCortexSources>[1] }; text: string }>;
-  const source = files["services/database/migrations/019_payment.sql"];
+  const source = files[".pronto/database/migrations/019_payment.sql"];
   assertEquals(source.format, "cortex-sql");
   assertStringIncludes(compileCortexSources(source.data.charts, source.data.entities), "advance_payment");
-  assertStringIncludes(files["services/database/migrations/010_machines.sql"].text, "@PRONTO_XSTATE");
+  assertStringIncludes(files[".pronto/database/migrations/010_machines.sql"].text, "@PRONTO_XSTATE");
   const lifecycle = await emitFiles(program + '\napp: state: mecha: rows: Audit: {entity: "Payment", on: insert: actions: [{assign: {failure: ""}}]}') as unknown as Record<string, { data: { machines: Record<string, { on?: unknown; states?: unknown }> } }>;
   assertEquals(lifecycle[".pronto/check-inputs.json"].data.machines.Audit.states, undefined);
   assertEquals(typeof lifecycle[".pronto/check-inputs.json"].data.machines.Audit.on, "object");
@@ -50,26 +50,23 @@ app: state: cortex: PaymentFlow: {
   setup: {actors: {facts: {via: "query", event: "facts", select: "SELECT id AS key, 'facts' AS event, '{}'::jsonb AS payload FROM payment"}}, guards: {}, actions: {}}
 }
 app: state: rawMigrations: [
-  {name: "003_rls.sql", src: "baseline/003.sql"},
-  {name: "004_types.sql", src: "baseline/004.sql"},
-  {name: "005_create_tables.sql", src: "baseline/005.sql"},
-  {name: "010_machines.sql", src: "baseline/010.sql"},
-  {name: "019_payment.sql", src: "baseline/019.sql"},
+  {name: "003_rls.sql", src: "baseline/003_rls.sql"},
+  {name: "004_types.sql", src: "baseline/004_types.sql"},
+  {name: "005_create_tables.sql", src: "baseline/005_create_tables.sql"},
+  {name: "010_machines.sql", src: "baseline/010_machines.sql"},
+  {name: "019_payment.sql", src: "baseline/019_payment.sql"},
 ]
 `;
   const files = await emitFiles(program) as unknown as Record<string, { src?: string; text?: string; data?: unknown }>;
-  // 004 and 005 too: a live baseline keeps the types and tables it applied, and later ones are migrations.
-  for (const [name, src] of [["003_rls.sql", "baseline/003.sql"], ["004_types.sql", "baseline/004.sql"], ["005_create_tables.sql", "baseline/005.sql"], ["010_machines.sql", "baseline/010.sql"], ["019_payment.sql", "baseline/019.sql"]]) {
-    const file = files[`services/database/migrations/${name}`];
-    assertEquals(file.src, src);
-    assertEquals(file.text, undefined);
-    assertEquals(file.data, undefined);
+  // Raw baselines are applied from src directly without emitting duplicate copies in .pronto/database/migrations/.
+  for (const name of ["003_rls.sql", "004_types.sql", "005_create_tables.sql", "010_machines.sql", "019_payment.sql"]) {
+    assertEquals(files[`.pronto/database/migrations/${name}`], undefined);
   }
   const listed = await cue(["export", "-", "-e", "_cluster.state.migrations", "--out", "json"], program);
   assertEquals(listed.success, true, listed.stderr);
   const names = JSON.parse(listed.stdout) as string[];
-  for (const name of ["003_rls.sql", "004_types.sql", "005_create_tables.sql", "010_machines.sql", "019_payment.sql"]) assertEquals(names.filter((path) => path.endsWith(`/${name}`)).length, 1);
-  const duplicate = await cue(["export", "-", "-e", "app.state", "--out", "json"], program.replace('{name: "019_payment.sql", src: "baseline/019.sql"}', '{name: "010_machines.sql", src: "baseline/019.sql"}'));
+  for (const src of ["baseline/003_rls.sql", "baseline/004_types.sql", "baseline/005_create_tables.sql", "baseline/010_machines.sql", "baseline/019_payment.sql"]) assertEquals(names.filter((path) => path === src).length, 1);
+  const duplicate = await cue(["export", "-", "-e", "app.state", "--out", "json"], program.replace('{name: "019_payment.sql", src: "baseline/019_payment.sql"}', '{name: "010_machines.sql", src: "other/010_machines.sql"}'));
   assertEquals(duplicate.success, false);
   assertStringIncludes(duplicate.stderr, "UniqueItems");
 });

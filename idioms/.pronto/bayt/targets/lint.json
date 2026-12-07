@@ -1,0 +1,125 @@
+{
+  "name": "lint",
+  "project": "idioms",
+  "dir": ".",
+  "activate": "mise x --",
+  "cache": {
+    "full": false,
+    "similar": false
+  },
+  "cmd": {
+    "builtin": {
+      "name": "builtin",
+      "priority": 0,
+      "do": "^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use task-leaf.nu; with-env {PRONTO_PROTO_BASELINE: (open --raw .pronto/proto-baseline.json)} { task-leaf lint }'",
+      "shell": "nu",
+      "stop": false,
+      "srcs": {
+        "globs": [],
+        "defaultGlobs": null,
+        "exclude": [],
+        "defaultExclude": null
+      },
+      "dockerfile": {
+        "do": "cue vet -c ./..."
+      }
+    }
+  },
+  "cmds": [
+    {
+      "name": "builtin",
+      "do": "^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use task-leaf.nu; with-env {PRONTO_PROTO_BASELINE: (open --raw .pronto/proto-baseline.json)} { task-leaf lint }'",
+      "shell": "nu",
+      "dockerfile": {
+        "do": "cue vet -c ./..."
+      },
+      "stop": false,
+      "srcs": {
+        "globs": [],
+        "defaultGlobs": null,
+        "exclude": [],
+        "defaultExclude": null
+      }
+    }
+  ],
+  "deps": [
+    ":generate",
+    ":lint-inputs"
+  ],
+  "dockerfile": {
+    "from": {
+      "ref": ":generate",
+      "name": "idioms-generate"
+    },
+    "preamble": [],
+    "defaultPreamble": null,
+    "add": [],
+    "mounts": [],
+    "secrets": {},
+    "extra_hosts": [],
+    "epilogue": [],
+    "copy": [],
+    "defaultCopy": null,
+    "healthcheck": null,
+    "expose": [],
+    "entrypoint": null,
+    "incremental": false,
+    "cmd": null
+  },
+  "env": {},
+  "outs": {
+    "globs": [],
+    "exclude": []
+  },
+  "srcs": {
+    "globs": [
+      ".bayt/checks.yaml",
+      ".pronto/facts/*.jsonl"
+    ],
+    "defaultGlobs": {
+      "pronto-tree": {
+        "glob": "**",
+        "name": "pronto-tree"
+      }
+    },
+    "exclude": [],
+    "defaultExclude": {
+      "pronto-bayt": null,
+      "pronto-tests": null,
+      "pronto-task": {
+        "glob": ".task/**",
+        "name": "pronto-task"
+      },
+      "pronto-history": null,
+      "pronto-live": {
+        "glob": ".pronto/live/**",
+        "name": "pronto-live"
+      },
+      "pronto-node": {
+        "glob": "**/node_modules/**",
+        "name": "pronto-node"
+      },
+      "pronto-local-lock": {
+        "glob": "mise.local.lock",
+        "name": "pronto-local-lock"
+      },
+      "pronto-host-mise": {
+        "glob": ".mise.host.toml",
+        "name": "pronto-host-mise"
+      },
+      "pronto-host-lock": {
+        "glob": "mise.host.lock",
+        "name": "pronto-host-lock"
+      }
+    }
+  },
+  "state": {
+    "globs": []
+  },
+  "taskfile": {
+    "run": "always",
+    "incremental": true,
+    "preconditions": []
+  },
+  "visibility": "internal"
+}

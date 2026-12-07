@@ -36,7 +36,7 @@ const checked = (p: string) => p.replace("  state: {\n", `  state: {\n    provis
 
 const dml = ["SELECT", "INSERT", "UPDATE", "DELETE"];
 const attrs = { superuser: false, createrole: false, createdb: false };
-const sql = (files: Record<string, { text: string }>, n: string) => files[`services/database/migrations/${n}.sql`].text;
+const sql = (files: Record<string, { text: string }>, n: string) => files[`.pronto/database/migrations/${n}.sql`].text;
 // The bounds are the resilience contract's, not this model's.
 const unbound = (t: string) => t.replace(/ = '[^']*';/g, " = '_';");
 
@@ -181,7 +181,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE O
 
 Deno.test("checked provisioning emits the owner's script, and generated provisioning does not", async () => {
   const files = await emitFiles(checked(paymentProgram()));
-  assertEquals(unbound(files["services/database/provision.sql"].text), `CREATE ROLE anon WITH NOLOGIN INHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS NOREPLICATION;
+  assertEquals(unbound(files[".pronto/database/provision.sql"].text), `CREATE ROLE anon WITH NOLOGIN INHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS NOREPLICATION;
 CREATE ROLE app_user WITH NOLOGIN INHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS NOREPLICATION;
 CREATE ROLE service WITH NOLOGIN INHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB BYPASSRLS NOREPLICATION;
 CREATE ROLE electric WITH LOGIN INHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB BYPASSRLS REPLICATION;
@@ -203,7 +203,7 @@ GRANT USAGE ON SCHEMA public TO app_user;
 GRANT USAGE ON SCHEMA public TO service;
 GRANT USAGE ON SCHEMA public TO electric;
 `);
-  assertEquals((await emitFiles(paymentProgram()))["services/database/provision.sql"], undefined);
+  assertEquals((await emitFiles(paymentProgram()))[".pronto/database/provision.sql"], undefined);
 });
 
 Deno.test("a keyword-named role is quoted in the check and its fixes", async () => {
@@ -212,7 +212,7 @@ Deno.test("a keyword-named role is quoted in the check and its fixes", async () 
   assertStringIncludes(check, `'CREATE ROLE "select" WITH NOLOGIN INHERIT NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS NOREPLICATION;'`);
   assertStringIncludes(check, `'GRANT "select" TO authenticator;'`);
   assertMatch(check, /'ALTER ROLE "select" SET statement_timeout = ''\d+s'';'/);
-  assertMatch(unbound(files["services/database/provision.sql"].text), /^GRANT "select" TO authenticator;$/m);
+  assertMatch(unbound(files[".pronto/database/provision.sql"].text), /^GRANT "select" TO authenticator;$/m);
 });
 
 async function reconcileRoles(program: string): Promise<string> {

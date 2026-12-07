@@ -20,7 +20,7 @@ import pronto "github.com/bonisoft3/pronto"
 	_loop:     (pronto.#DefaultLoop & {code: _app, terminal: _terminal, cluster: _cluster}).out
 	_build:    (pronto.#DefaultBuild & {code: _app, loop: _loop, cluster: _cluster, terminal: _terminal}).out
 	_files:    (pronto.#emit & {code: _app, cluster: _cluster, terminal: _terminal, loop: _loop, build: _build}).files
-	caddyfile: _files["docker/Caddyfile"].text
+	caddyfile: _files[".pronto/docker/Caddyfile"].text
 	brief:     _files["brief.html"].text
 	render:    _cluster.surface.targets.render
 	statics:   _cluster.meta.statics
@@ -51,14 +51,14 @@ import pronto "github.com/bonisoft3/pronto"
 	_loop:     (pronto.#DefaultLoop & {code: _app, terminal: _terminal, cluster: _cluster}).out
 	_build:    (pronto.#DefaultBuild & {code: _app, loop: _loop, cluster: _cluster, terminal: _terminal}).out
 	_files:    (pronto.#emit & {code: _app, cluster: _cluster, terminal: _terminal, loop: _loop, build: _build}).files
-	caddyfile: _files["docker/Caddyfile"].text
+	caddyfile: _files[".pronto/docker/Caddyfile"].text
 	entry:     _terminal.surface.entry
 	routes: {
-		release:     _files["shell/shell.json"].data.routes
+		release:     [for name in _files[".pronto/shell/index.json"].data.routeOrder {_files[".pronto/shell/routes/\(name).json"].data}]
 		development: _files[".pronto/development/shell.json"].data.routes
 	}
 
-	document: _files["documents/regras/index.html"]
+	document: _files[".pronto/documents/regras/index.html"]
 	sitemap:  _files["sitemap.xml"].text
 	robots:   _files["robots.txt"].text
 	door:     ["sh", "-c", _cluster.surface.targets.caddy.entrypoint.dockerfile.do]
@@ -93,7 +93,7 @@ import pronto "github.com/bonisoft3/pronto"
 			ssr:    _base.surface.screens.jogo.ssr
 		}
 		shellRoute: (pronto.#shellConfig & {code: _base}).out.routes[0]
-		caddyfile:  _files["docker/Caddyfile"].text
+		caddyfile:  _files[".pronto/docker/Caddyfile"].text
 		sitemap:    _files["sitemap.xml"].text
 	}
 }

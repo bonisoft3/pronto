@@ -30,6 +30,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { assetPaths, clusterPayload, clusterPins, pins } from './cluster-payload.ts'
 import { pageDefaults, pageFlagSql } from './pages-flags.ts'
 import { ASSET_FILES } from './database-assets.ts'
+import { loadShell } from '../load-shell.ts'
 
 function fail(msg: string): never {
   console.error(`bundle: ${msg}`)
@@ -59,7 +60,7 @@ const clock = flags['--clock'] ?? 'ticker'
 if (clock !== 'ticker' && clock !== 'disabled') fail('--clock must be ticker or disabled')
 
 const read = (p: string) => Deno.readTextFile(path.join(app, p))
-const shell = JSON.parse(await read('shell/shell.json')) as {
+const shell = await loadShell(app, { inlineSeed: true }) as {
   flagsOnlyDatabase?: boolean
   flags?: string[]
   staticFlags?: ReturnType<typeof pageDefaults>
@@ -81,10 +82,9 @@ if (presenters.length) fail(`presenter units are not bundled yet: ${presenters.j
 // A module carries the two sequences only in a string, a regex or a comment,
 // where `\/` and `\!` read as the character.
 const scriptText = (text: string) => text.replace(/\r\n?/g, '\n').replaceAll('\0', '\\x00').replaceAll('</script', '<\\/script').replaceAll('<!--', '<\\!--')
-// The served set is shell.json's: what its routes name, the catalogues its
-// locales name, agent worker units, and the shell's own three files. A file the terminal serves
-// from its own tree is named from the root, `/omnishell/...`, and read there.
-const served = new Set<string>(['shell/shell.json', 'shell/shell.css', 'shell/design.css'])
+// The served set is shell config's: what its routes name, the catalogues its
+// locales name, agent worker units, and the shell's own stylesheets (shell.json itself is written below).
+const served = new Set<string>(['shell/shell.css', 'shell/design.css'])
 const entryHtml = await read('shell/index.html')
 for (const [, href] of entryHtml.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)) {
   if (!isExternal(href)) served.add(new URL(href, 'file:///shell/').pathname.slice(1))

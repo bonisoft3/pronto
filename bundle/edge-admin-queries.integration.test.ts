@@ -24,7 +24,7 @@ const funnelModels = async (): Promise<{ dedup: string; funnel: string }> =>
       'export',
       './testdata/emit',
       '-e',
-      '{dedup: _funnelFiles["rill/models/events_dedup.sql"].text, funnel: _funnelFiles["rill/models/funnel_signup.sql"].text}',
+      '{dedup: _funnelFiles[".pronto/rill/models/events_dedup.sql"].text, funnel: _funnelFiles[".pronto/rill/models/funnel_signup.sql"].text}',
       '--out',
       'json',
     ]),

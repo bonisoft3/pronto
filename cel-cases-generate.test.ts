@@ -13,7 +13,7 @@ const decoder = new TextDecoder();
 async function copy(from: string, to: string): Promise<void> {
   await Deno.mkdir(to, { recursive: true });
   for await (const entry of Deno.readDir(from)) {
-    if ([".bayt", ".task", "node_modules", "dist", "bayt.cue", "bayt.json"].includes(entry.name)) continue;
+    if ([".bayt", ".task", "node_modules", "dist", "bayt.cue"].includes(entry.name)) continue;
     if (entry.isDirectory) await copy(join(from, entry.name), join(to, entry.name));
     else if (entry.isFile) await Deno.copyFile(join(from, entry.name), join(to, entry.name));
     else throw new Error(`unsupported fixture entry: ${join(from, entry.name)}`);
@@ -35,7 +35,7 @@ Deno.test("each CEL mutation operator fails generate once mint has written the r
   try {
     await copy(join(repo, "apps/idioms"), app);
     await Deno.writeTextFile(join(app, "place.cue"), `package idioms\n\nbuild: meta: dir: ${JSON.stringify(`apps/${app.split("/").pop()}`)}\n`);
-    await Deno.remove(join(app, ".pronto/identity.json"));
+    await Deno.remove(join(app, "identity.json"));
     const path = join(app, "program.cue");
     const stripped = (await Deno.readTextFile(path))
       .replace(/\{ordinal: \d+, /g, "{")

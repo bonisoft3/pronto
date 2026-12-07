@@ -105,4 +105,4 @@ if !_deriving {
 	code: meta: tests: [string]~(Id,_): accepts: _irAccepts[Id]
 }
 
-code: meta: ladder: ["ir/neighbourhood-app.svg","ir/neighbourhood-cascade.svg","ir/neighbourhood-counter.svg","ir/neighbourhood-difficulty.svg","ir/neighbourhood-grid.svg","ir/neighbourhood-timer.svg","ir/neighbourhood-todo.svg"]
+code: meta: ladder: [".pronto/ir/neighbourhood-app.svg",".pronto/ir/neighbourhood-cascade.svg",".pronto/ir/neighbourhood-counter.svg",".pronto/ir/neighbourhood-difficulty.svg",".pronto/ir/neighbourhood-grid.svg",".pronto/ir/neighbourhood-timer.svg",".pronto/ir/neighbourhood-todo.svg"]

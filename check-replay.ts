@@ -230,9 +230,9 @@ async function steps(initdb: string): Promise<string[]> {
  * sent to the file they can edit, and the image's path otherwise — a step that
  * came from mecha is not the app's to fix.
  */
-export async function locate(appDir: string, scriptPath: string): Promise<string> {
+export async function locate(appDir: string, scriptPath: string, migrations?: string[]): Promise<string> {
   const name = scriptPath.replaceAll("\\", "/").split("/").pop() ?? scriptPath;
-  const owned = `services/database/migrations/${name}`;
+  const owned = migrations?.find((m) => (m.replaceAll("\\", "/").split("/").pop() ?? m) === name) ?? `.pronto/database/migrations/${name}`;
   // Absence is the answer this asks for. A dangling link is still the app's
   // file, and a directory that cannot be read is raised: either, reported as
   // the image's, would send a person to a file that is not the one at fault.
@@ -240,12 +240,12 @@ export async function locate(appDir: string, scriptPath: string): Promise<string
 }
 
 export async function main(appDir: string): Promise<number> {
-  const facts = JSON.parse(await Deno.readTextFile(`${appDir}/.pronto/cluster.json`)) as { server: boolean; schema?: Published; actors?: string; rowMachines?: Record<string, unknown> };
+  const facts = JSON.parse(await Deno.readTextFile(`${appDir}/.pronto/cluster.json`)) as { server: boolean; schema?: Published; migrations?: string[]; actors?: string; rowMachines?: Record<string, unknown> };
   if (!facts.server || facts.schema === undefined) {
     throw new Error("this app's every entity is a browser tier: it has no schema to replay");
   }
   const fixtures = await loadFixtures(appDir);
-  const found = await replayDatabase({ appDir, published: facts.schema, env: Deno.env.toObject(), fixtures, actors: facts.actors, rowMachines: facts.rowMachines });
+  const found = await replayDatabase({ appDir, published: facts.schema, env: Deno.env.toObject(), fixtures, migrations: facts.migrations, actors: facts.actors, rowMachines: facts.rowMachines });
   console.log(JSON.stringify(found, null, 2));
   return found.some((f) => f.severity === "error") ? 1 : 0;
 }
@@ -277,8 +277,8 @@ export type Migrator = { entrypoint?: string[]; command?: string[]; env?: Record
  * against the catalog of the database it just bootstrapped. `rowMachines` are
  * the program's row machines, whose guards and expressions are held to the
  * same rule, their time read through machine_clock(). */
-export async function replayDatabase({ appDir, published, env, migrator, fixtures = [], actors, rowMachines }: {
-  appDir: string; published: Published; env: Record<string, string>; migrator?: Migrator; fixtures?: UpgradeFixture[]; actors?: string;
+export async function replayDatabase({ appDir, published, env, migrator, fixtures = [], migrations, actors, rowMachines }: {
+  appDir: string; published: Published; env: Record<string, string>; migrator?: Migrator; fixtures?: UpgradeFixture[]; migrations?: string[]; actors?: string;
   rowMachines?: Record<string, unknown>;
 }): Promise<Finding[]> {
   const settings = ["POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB", "POSTGRES_INITDB_ARGS"];
@@ -332,7 +332,7 @@ export async function replayDatabase({ appDir, published, env, migrator, fixture
         if (omitted.includes(script.split("/").at(-1)!)) continue;
         const applied = await psql(db, await Deno.readTextFile(script));
         if (!applied.ok) {
-          findings.push({ severity: "error", path: await locate(appDir, script), message: `${db}: bootstrap failed: ${plain(applied.stderr)}` });
+          findings.push({ severity: "error", path: await locate(appDir, script, migrations), message: `${db}: bootstrap failed: ${plain(applied.stderr)}` });
           return false;
         }
       }
@@ -342,7 +342,7 @@ export async function replayDatabase({ appDir, published, env, migrator, fixture
     if (actors !== undefined || rowMachines !== undefined) {
       const catalog = JSON.parse(await sql(REPLAY_DB, CATALOG_SQL)) as Catalog;
       if (actors !== undefined) {
-        const path = `services/database/migrations/${actors}`;
+        const path = migrations?.find((m) => (m.replaceAll("\\", "/").split("/").pop() ?? m) === actors) ?? `.pronto/database/migrations/${actors}`;
         for (const read of await unrecorded(await Deno.readTextFile(`${appDir}/${path}`), catalog)) {
           findings.push({ severity: "error", path, message: `${read}: a machine reads time and randomness only through its clock and draw` });
         }

@@ -119,7 +119,7 @@ Deno.test("default app without favicon preserves blank icon and answers 204", as
   assertEquals(res.files["shell/favicon.svg"], undefined);
   assertEquals(res.statics.some((s) => s.file === "shell/favicon.svg"), false);
 
-  const caddyfile = res.files["docker/Caddyfile"]?.text ?? "";
+  const caddyfile = res.files[".pronto/docker/Caddyfile"]?.text ?? "";
   assertStringIncludes(caddyfile, "handle /favicon.ico {");
   assertStringIncludes(caddyfile, "@favicon file /favicon.ico /shell/favicon.ico /favicon.svg /shell/favicon.svg /favicon.png /shell/favicon.png");
   assertStringIncludes(caddyfile, 'header Cache-Control "no-cache"');

@@ -115,8 +115,9 @@ const program = (access: string, more = "") =>
         fields: [{name: "id", type: "uuid", pk: true}, {name: "who_id", type: "uuid", default: "auth_uid()"}, {name: "body", type: "string"}]
       }${more}`).replace(`table: "payment", kind: "live"`, `table: "note", kind: "live"`);
 const shell = async (access: string) => {
-  const file = (await emitFiles(program(access)))["shell/shell.json"];
-  return file.data ?? JSON.parse(file.text);
+  const files = await emitFiles(program(access));
+  const index = files[".pronto/shell/index.json"].data;
+  return { ...index, routes: index.routeOrder.map((screen: string) => files[`.pronto/shell/routes/${screen}.json`].data) };
 };
 
 Deno.test("the terminal is told a table anyone reads is public, with the owner it states on an insert", async () => {

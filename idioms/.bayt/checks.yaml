@@ -48,7 +48,7 @@ say:
             where github:bonisoft3/omnishell | str trim)
       caddy:
         cmds:
-        - do: "with-env {ELECTRIC_SECRET: lint, ORIGIN: lint} { mise exec -- caddy adapt --config docker/Caddyfile --adapter caddyfile out> (if $nu.os-info.name == \"windows\" { \"NUL\" } else { \"/dev/null\" }) }"
+        - do: "with-env {ELECTRIC_SECRET: lint, ORIGIN: lint} { mise exec -- caddy adapt --config .pronto/docker/Caddyfile --adapter caddyfile out> (if $nu.os-info.name == \"windows\" { \"NUL\" } else { \"/dev/null\" }) }"
       handlers:
         cmds:
         - do: use tools.nu [run-mise]; run-mise exec -- omnishell check handlers .

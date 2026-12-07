@@ -21,7 +21,7 @@ import "list"
 	// on every projection. A table outside it has no collection, so a read
 	// embedding one is computed by the server.
 	#collections: {
-		for _, s in A.surface.screens for r in list.Concat([s.reads, s.writes]) if r.table != "flags" || A.flagDefinitions == _|_ {(r.table): A._entityByTable[r.table]}
+		for _, s in A.surface.screens for r in list.Concat([s.reads, s.writes]) if r.table != "flags" || (A.flagDefinitions == _|_ && A._entityByTable["flags"] != _|_) {(r.table): A._entityByTable[r.table]}
 		if A.capabilities.auth != _|_ if A.capabilities.auth.self != _|_ if A.capabilities.auth.self.name != _|_ {
 			(A.capabilities.auth.self.name.table): A._entityByTable[A.capabilities.auth.self.name.table]
 		}
@@ -92,7 +92,7 @@ import "list"
 	_readCompares:   {for n, cols in _readTypes {(n): {for c, t in cols if t.subset {(c): true}}}}
 
 	_readRead: {
-		for _, screen in A.surface.screens for read in screen.reads if read.table != "flags" || A.flagDefinitions == _|_ {
+		for _, screen in A.surface.screens for read in screen.reads if read.table != "flags" || (A.flagDefinitions == _|_ && A._entityByTable["flags"] != _|_) {
 			(A._entityByTable[read.table]): true
 			if read.embeds != _|_ for table in read.embeds if A._entityByTable[table] != _|_ {(A._entityByTable[table]): true}
 		}

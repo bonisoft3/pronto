@@ -23,7 +23,7 @@ Deno.test("table creation fails closed before policies and rolls back if enablin
     .replace('{name: "total", type: "decimal", precision: 12, scale: 2}', '{name: "total", type: "int32"}')
     .replace('capabilities: {hatches:', 'capabilities: {auth: {required: false, service: "/auth"}, hatches:');
   const files = await emitFiles(program);
-  const sql = (name: string) => files[`services/database/migrations/${name}.sql`].text;
+  const sql = (name: string) => files[`.pronto/database/migrations/${name}.sql`].text;
   const floor = await Deno.readTextFile(new URL("../../libraries/mecha/services/database/rls/rls.sql", import.meta.url));
   const name = `rls-install-${crypto.randomUUID().slice(0, 8)}`;
   const started = await docker(["run", "--rm", "-d", "--name", name, "-e", "POSTGRES_PASSWORD=test", POSTGRES]);

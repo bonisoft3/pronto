@@ -1,0 +1,15 @@
+{"cel":"this == 'board'"}
+{"cel":"this == 'clock'"}
+{"cel":"this == 'counter'"}
+{"cel":"this == 'difficulty'"}
+{"cel":"this >= -99 && this <= 99"}
+{"cel":"this >= 0"}
+{"cel":"this >= 0 && this <= 25"}
+{"cel":"this >= 1 && this <= 6"}
+{"cel":"this in ['easy', 'medium', 'hard']"}
+{"cel":"this in ['hidden', 'flagged', 'open']"}
+{"cel":"this in ['no', 'yes']"}
+{"cel":"this in ['paused', 'running']"}
+{"cel":"this.matches('^r[0-3]c[0-3]$')"}
+{"cel":"this.matches('^r[0-4]c[0-4]$')"}
+{"cel":"this.size() >= 1 && this.size() <= 80"}

@@ -1,0 +1,6 @@
+{"id":"cascade","route":"/cascade","where":"screens.cascade"}
+{"id":"counter","route":"/","where":"screens.counter"}
+{"id":"difficulty","route":"/difficulty","where":"screens.difficulty"}
+{"id":"grid","route":"/grid","where":"screens.grid"}
+{"id":"timer","route":"/timer","where":"screens.timer"}
+{"id":"todo","route":"/todo","where":"screens.todo"}

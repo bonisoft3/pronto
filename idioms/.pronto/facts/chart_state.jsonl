@@ -1,0 +1,5 @@
+{"screen":"cascade","table":"tile","field":"state","state":"hidden"}
+{"screen":"cascade","table":"tile","field":"state","state":"flagged"}
+{"screen":"cascade","table":"tile","field":"state","state":"open"}
+{"screen":"timer","table":"clock","field":"run","state":"paused"}
+{"screen":"timer","table":"clock","field":"run","state":"running"}

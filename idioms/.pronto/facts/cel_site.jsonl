@@ -1,0 +1,19 @@
+{"entity":"Counter","col":"id","cel":"this == 'counter'"}
+{"entity":"Counter","col":"n","cel":"this >= -99 && this <= 99"}
+{"entity":"Todo","col":"title","cel":"this.size() >= 1 && this.size() <= 80"}
+{"entity":"Todo","col":"done","cel":"this in ['no', 'yes']"}
+{"entity":"Light","col":"id","cel":"this.matches('^r[0-4]c[0-4]$')"}
+{"entity":"Light","col":"on","cel":"this in ['no', 'yes']"}
+{"entity":"Board","col":"id","cel":"this == 'board'"}
+{"entity":"Board","col":"moves","cel":"this >= 0"}
+{"entity":"Board","col":"lit","cel":"this >= 0 && this <= 25"}
+{"entity":"Clock","col":"id","cel":"this == 'clock'"}
+{"entity":"Clock","col":"n","cel":"this >= 0"}
+{"entity":"Clock","col":"run","cel":"this in ['paused', 'running']"}
+{"entity":"Clock","col":"face","cel":"this >= 1 && this <= 6"}
+{"entity":"Tile","col":"id","cel":"this.matches('^r[0-3]c[0-3]$')"}
+{"entity":"Tile","col":"state","cel":"this in ['hidden', 'flagged', 'open']"}
+{"entity":"Tile","col":"blank","cel":"this in ['no', 'yes']"}
+{"entity":"Tile","col":"want","cel":"this in ['no', 'yes']"}
+{"entity":"Difficulty","col":"id","cel":"this == 'difficulty'"}
+{"entity":"Difficulty","col":"level","cel":"this in ['easy', 'medium', 'hard']"}

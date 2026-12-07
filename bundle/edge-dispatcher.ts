@@ -85,7 +85,7 @@ export async function writeEdgeDispatcher(out: string, mecha: string, app: strin
   }
   const providers = providerKeyGroups(deployment.section.ai, 'cloudflare')
   const routes = routedSettings(deployment.section.ai, 'cloudflare')
-  const effectsManifest = await Deno.readTextFile(path.join(app, 'services/airlock/effects.json'))
+  const effectsManifest = await Deno.readTextFile(path.join(app, '.pronto/airlock/effects.json'))
   const { references } = await import(String(pathToFileURL(path.join(mecha, 'services/airlock/expand.ts')))) as { references: References }
   const { required: secrets, optional: optionalRefs } = dispatcherSecrets(effectsManifest, routes, deployment, references)
   const optional = [...new Set([...optionalRefs, ...optionalProviderKeys(deployment.section.ai, 'cloudflare')])].sort()

@@ -27,7 +27,6 @@ Deno.test("a handler-free release corpus compiles without an empty handlers dire
     await prepareTerminalCorpus(fixture);
     const config = JSON.parse(await Deno.readTextFile(join(fixture, "shell/shell.json")));
     assertEquals(config.routes.find((route: { screen: string }) => route.screen === "gallery").ssr, "spa");
-    assertEquals(await Deno.readTextFile(join(fixture, "shell/shell.yaml")), JSON.stringify(config));
     await assertRejects(() => Deno.stat(join(fixture, "storybook_bootstrap.cue")), Deno.errors.NotFound);
   } finally {
     if (trusted === undefined) Deno.env.delete("MISE_TRUSTED_CONFIG_PATHS");

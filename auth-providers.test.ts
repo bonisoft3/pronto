@@ -17,7 +17,7 @@ Deno.test("a provider reaches the terminal's auth, and the auth service as one a
   const code = withAuth(`{required: false, service: "/auth", providers: ["google"]}`);
   const files = await exported(code, "out");
   assertEquals(files.success, true, files.stderr);
-  assertEquals(files.value["shell/shell.json"].data.auth.providers, ["google"]);
+  assertEquals(files.value[".pronto/shell/index.json"].data.auth.providers, ["google"]);
   const env = await exported(code, "_cluster.surface.targets.auth.compose.environment");
   assertEquals(env.success, true, env.stderr);
   // On where the running deployment's section turns it on (mecha's
@@ -31,7 +31,7 @@ Deno.test("an app naming no provider leaves the terminal and the auth service as
   const code = withAuth(`{required: false, service: "/auth"}`);
   const files = await exported(code, "out");
   assertEquals(files.success, true, files.stderr);
-  assertEquals("providers" in files.value["shell/shell.json"].data.auth, false);
+  assertEquals("providers" in files.value[".pronto/shell/index.json"].data.auth, false);
   const env = await exported(code, "_cluster.surface.targets.auth.compose.environment");
   assertEquals(Object.keys(env.value).some((k) => k.startsWith("OIDC_")), false);
 });
@@ -69,8 +69,8 @@ Deno.test("a provider's settings reach the auth service as defaults and not the 
   const code = withAuth(`{required: false, service: "/auth", providers: ["google"], provider: google: {issuer: "http://localhost:28443", client: "origin", params: "provider=google"}}`);
   const files = await exported(code, "out");
   assertEquals(files.success, true, files.stderr);
-  assertEquals(files.value["shell/shell.json"].data.auth.providers, ["google"]);
-  assertEquals("provider" in files.value["shell/shell.json"].data.auth, false);
+  assertEquals(files.value[".pronto/shell/index.json"].data.auth.providers, ["google"]);
+  assertEquals("provider" in files.value[".pronto/shell/index.json"].data.auth, false);
   const env = await exported(code, "_cluster.surface.targets.auth.compose.environment");
   assertEquals(env.success, true, env.stderr);
   assertEquals(env.value.OIDC_GOOGLE_CLIENT_ID, "${OIDC_GOOGLE_CLIENT_ID:-origin}");
@@ -100,8 +100,8 @@ Deno.test("provider settings require a provider list while an empty settings map
   assertStringIncludes(stray.stderr, "_providersPresent");
   const empty = await exported(withAuth(`{required: false, service: "/auth", provider: {}}`), "out");
   assertEquals(empty.success, true, empty.stderr);
-  assertEquals("providers" in empty.value["shell/shell.json"].data.auth, false);
+  assertEquals("providers" in empty.value[".pronto/shell/index.json"].data.auth, false);
   const unauthenticated = await exported(paymentProgram(), "out");
   assertEquals(unauthenticated.success, true, unauthenticated.stderr);
-  assertEquals("auth" in unauthenticated.value["shell/shell.json"].data, false);
+  assertEquals("auth" in unauthenticated.value[".pronto/shell/index.json"].data, false);
 });

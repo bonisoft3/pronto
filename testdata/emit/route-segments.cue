@@ -22,7 +22,7 @@ import pronto "github.com/bonisoft3/pronto"
 	_build: (pronto.#DefaultBuild & {code: _app, loop: _loop, cluster: _cluster, terminal: _terminal}).out
 	out: {
 		routes: (pronto.#shellConfig & {code: _app}).out.routes
-		caddyfile: (pronto.#emit & {code: _app, terminal: _terminal, cluster: _cluster, loop: _loop, build: _build}).files["docker/Caddyfile"].text
+		caddyfile: (pronto.#emit & {code: _app, terminal: _terminal, cluster: _cluster, loop: _loop, build: _build}).files[".pronto/docker/Caddyfile"].text
 	}
 }
 

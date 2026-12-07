@@ -63,7 +63,7 @@ async function hs256(claims: unknown, key = SECRET, header: Record<string, unkno
 Deno.test({ name: "a client calls the function its declared role alone may execute, with a token only the operator's registration names", sanitizeOps: false, sanitizeResources: false, fn: async (t) => {
   const files = await emitFiles(program);
   // The door the app is given, whole: its rewrites in the snippet every site block imports.
-  const door = files["docker/Caddyfile"].text;
+  const door = files[".pronto/docker/Caddyfile"].text;
   if (door.match(/  @rewrite_\w+ \{\n/g)?.length !== 2) throw new Error("the door does not hold the two rewrites");
 
   const tag = crypto.randomUUID().slice(0, 8);
@@ -142,10 +142,10 @@ Deno.test({ name: "a client calls the function its declared role alone may execu
     // A database initdb built before the role was declared: the role
     // reaches it as every release reaches it, by the cluster's reconcile.
     const before = await emitFiles(program.replace(/    tokenRoles: residual_bot: note: .*\n/, ""));
-    if (before["services/database/migrations/001_roles.sql"].text.includes("residual_bot")) throw new Error("the earlier program declares the role");
-    await must(psql(before["services/database/migrations/001_roles.sql"].text));
+    if (before[".pronto/database/migrations/001_roles.sql"].text.includes("residual_bot")) throw new Error("the earlier program declares the role");
+    await must(psql(before[".pronto/database/migrations/001_roles.sql"].text));
     await must(psql(`CREATE TABLE advance_payment (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), amount numeric(12,2) NOT NULL, parent_id uuid REFERENCES advance_payment(id));`));
-    await must(psql(before["services/database/migrations/002_grants.sql"].text));
+    await must(psql(before[".pronto/database/migrations/002_grants.sql"].text));
     await must(psql(floor));
     // What every release restates, twice: the second over a database that holds it.
     const reconcile = await new Deno.Command("cue", { args: ["export", "-", "-e", "_cluster.state.reconcile.roles", "--out", "text"], stdin: "piped", stdout: "piped", stderr: "piped" }).spawn();
@@ -372,7 +372,7 @@ Deno.test({ name: "a removed token role is taken back whoever granted it, over a
       await new Promise((r) => setTimeout(r, 500));
     }
     await new Promise((r) => setTimeout(r, 1000));
-    await must((await emitFiles(program))["services/database/migrations/001_roles.sql"].text);
+    await must((await emitFiles(program))[".pronto/database/migrations/001_roles.sql"].text);
 
     await t.step("the framework revokes a grant another role made", async () => {
       await must(declared);

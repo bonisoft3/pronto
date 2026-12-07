@@ -1,0 +1,16 @@
+{"severity":"error","kind_a":"accept-citation","rung_a":"program","kind_b":"accept","rung_b":"acceptance","noun":"acceptance id","a_missing":"is accepted by the program, and acceptance.md does not promise it","b_missing":null}
+{"severity":"error","kind_a":"accept-citation","rung_a":"ir","kind_b":"accept","rung_b":"acceptance","noun":"acceptance id","a_missing":"is cited by an ir test, and acceptance.md does not promise it","b_missing":null}
+{"severity":"error","kind_a":"path","rung_a":"ir","kind_b":"path","rung_b":"program","noun":"storyboard path","a_missing":null,"b_missing":"is declared by the program, and no storyboard in ir.html designs it"}
+{"severity":"error","kind_a":"entity","rung_a":"ir","kind_b":"entity","rung_b":"program","noun":"entity","a_missing":"has no counterpart in program.cue","b_missing":"has no counterpart in ir.html"}
+{"severity":"error","kind_a":"pipeline","rung_a":"ir","kind_b":"pipeline","rung_b":"program","noun":"pipeline","a_missing":"has no counterpart in program.cue","b_missing":"has no counterpart in ir.html"}
+{"severity":"error","kind_a":"screen","rung_a":"ir","kind_b":"screen","rung_b":"program","noun":"screen","a_missing":"has no counterpart in program.cue","b_missing":"has no counterpart in ir.html"}
+{"severity":"error","kind_a":"state","rung_a":"ir","kind_b":"state","rung_b":"program","noun":"state","a_missing":"has no counterpart in program.cue","b_missing":"has no counterpart in ir.html"}
+{"severity":"error","kind_a":"flow","rung_a":"ir","kind_b":"flow","rung_b":"program","noun":"flow","a_missing":"has no counterpart in program.cue","b_missing":"has no counterpart in ir.html"}
+{"severity":"error","kind_a":"test","rung_a":"ir","kind_b":"test","rung_b":"program","noun":"test","a_missing":"has no counterpart in program.cue","b_missing":"has no counterpart in ir.html"}
+{"severity":"error","kind_a":"decision","rung_a":"ir","kind_b":"decision","rung_b":"program","noun":"decision","a_missing":"has no counterpart in program.cue","b_missing":"has no counterpart in ir.html"}
+{"severity":"error","kind_a":"handler","rung_a":"ir","kind_b":"handler","rung_b":"program","noun":"handler","a_missing":"has no counterpart in program.cue","b_missing":"has no counterpart in ir.html"}
+{"severity":"error","kind_a":"validation","rung_a":"ir","kind_b":"validation","rung_b":"program","noun":"validation","a_missing":"has no counterpart in program.cue","b_missing":"has no counterpart in ir.html"}
+{"severity":"error","kind_a":"hatch","rung_a":"ir","kind_b":"hatch","rung_b":"program","noun":"hatch","a_missing":"has no counterpart in program.cue","b_missing":"has no counterpart in ir.html"}
+{"severity":"error","kind_a":"unit","rung_a":"ir","kind_b":"unit","rung_b":"program","noun":"unit","a_missing":"has no counterpart in program.cue","b_missing":"has no counterpart in ir.html"}
+{"severity":"error","kind_a":"machine","rung_a":"ir","kind_b":"machine","rung_b":"program","noun":"machine","a_missing":"has no counterpart in program.cue","b_missing":"has no counterpart in ir.html"}
+{"severity":"error","kind_a":"effect","rung_a":"ir","kind_b":"effect","rung_b":"program","noun":"effect","a_missing":"has no counterpart in program.cue","b_missing":"has no counterpart in ir.html"}

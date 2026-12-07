@@ -184,7 +184,7 @@ Deno.test("shell.nav emits zero-specificity :where(...) rules for topbar, tabbar
 
   const noneFiles = await emitFiles(navProgram("none"));
   const noneCss = noneFiles["shell/design.css"].text;
-  assertEquals((noneFiles["shell/shell.yaml"].data as { nav?: string }).nav, "none");
+  assertEquals((noneFiles[".pronto/shell/index.json"].data as { nav?: string }).nav, "none");
   assertStringIncludes(noneCss, "None posture (`shell.nav: \"none\"`): no shell navigation strip is mounted,");
   assertFalse(noneCss.includes(":where(body > nav) {"));
   assertFalse(FLOW_PHYSICAL.test(noneCss));
@@ -250,13 +250,13 @@ app: surface: {
 }
 `;
   const files = await emitFiles(prog);
-  const shell = files["shell/shell.yaml"].data as {
+  const shell = files[".pronto/shell/index.json"].data as {
     brand?: { label: string; key?: string };
-    routes: Array<{ screen: string; nav: { label: string; icon?: string; display?: string } }>;
+    routeOrder: string[];
   };
   assertEquals(shell.brand, { label: "The Daily Five" });
-  const playRoute = shell.routes.find((r) => r.screen === "play")!;
-  const rulesRoute = shell.routes.find((r) => r.screen === "rules")!;
+  const playRoute = files[".pronto/shell/routes/play.json"].data as { screen: string; nav: { label: string; icon?: string; display?: string } };
+  const rulesRoute = files[".pronto/shell/routes/rules.json"].data as { screen: string; nav: { label: string; icon?: string; display?: string } };
   assertEquals(playRoute.nav, { label: "Play", icon: "grid-3x3" });
   assertEquals(rulesRoute.nav, { label: "Rules", icon: "circle-help", display: "icon-only" });
 

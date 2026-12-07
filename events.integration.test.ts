@@ -61,7 +61,7 @@ type Emitted = {
 };
 async function emitted(): Promise<Emitted> {
   const res = await cue(["export", "-", "-e", `{
-    door: out["docker/Caddyfile"].text
+    door: out[".pronto/docker/Caddyfile"].text
     databases: _cluster.state.reconcile.databases
     vector: _cluster.surface.targets.vector.dockerfile.epilogue
     lake: _cluster.surface.targets.lake.compose.environment
@@ -75,7 +75,7 @@ async function emitted(): Promise<Emitted> {
       do: r.entrypoint.do
       environment: r.compose.environment
     }
-    project: {for p, f in out if p =~ "^rill/" {(p): f}}
+    project: {for p, f in out if p =~ "^[.]pronto/rill/" {(p): f}}
   }`, "--out", "json"], program());
   if (!res.success) throw new Error(res.stderr);
   return JSON.parse(res.stdout);

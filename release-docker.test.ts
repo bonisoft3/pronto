@@ -396,11 +396,11 @@ Deno.test("release-docker runs the change feed as compose does: Conduit, the bus
     ":conduit/app/connectors/>/usr/local/bin/",
     ":transform/redpanda-connect>/usr/local/bin/redpanda-connect",
     ":transform/cdc-trace.yaml>/transform/cdc-trace.yaml",
-    "docker/*.yaml>docker/",
+    ".pronto/docker/*.yaml>.pronto/docker/",
   ]) assert(copied.includes(c), `${c} not copied: ${copied.join(" ")}`);
-  // The whole docker/ once came along, its Caddyfile with it, which the door
+  // The whole .pronto/docker/ once came along, its Caddyfile with it, which the door
   // prefers where it is: golaberto's appliance served its renderer's 502.
-  assert(!copied.includes("docker>docker"), "the app's docker/ is copied whole, its Caddyfile with it");
+  assert(!copied.includes(".pronto/docker>.pronto/docker"), "the app's .pronto/docker/ is copied whole, its Caddyfile with it");
   assert(rd.dockerfile.preamble.includes("ENV CADDY_CONFIG_FILE=/etc/caddy/Caddyfile"), "the door may load the app's docker/Caddyfile");
   assert(rd.dockerfile.preamble.includes("ENV CADDY_DATA_HOME=/var/lib/caddy"));
   const preamble = rd.dockerfile.preamble.join("\n");

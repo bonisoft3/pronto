@@ -5,7 +5,7 @@
 // what, and in which direction disagreement is a finding, is `pairing` — rows,
 // not queries. invariants.sql states the modality rule the pairings encode.
 //
-// Written to .pronto/facts.json at generate, read by check-facts.ts at lint.
+// Written to .pronto/facts/*.jsonl at generate, read by check-facts.ts at lint.
 // The tables are the seam: nothing downstream re-reads program.cue or ir.html.
 
 import type { IrAccept, IrPath } from "./acceptance.ts";
@@ -134,14 +134,48 @@ export function diagramFacts(nodes: Node[], edges: Edge[]): Facts {
   };
 }
 
-/** .pronto/facts.json: tables sorted by name, rows one per line so a changed
- * fact is a changed line under review. */
-export function renderFacts(facts: Facts): string {
-  const tables = Object.keys(facts).sort().map((t) => {
-    const rows = facts[t].map((r) => `    ${JSON.stringify(r)}`);
-    return `  ${JSON.stringify(t)}: [\n${rows.join(",\n")}\n  ]`;
+/** Writes each non-empty table to `.pronto/facts/<table>.jsonl` and sweeps stale files. */
+export async function writeFactFiles(appDir: string, facts: Facts): Promise<void> {
+  const dir = `${appDir}/.pronto/facts`;
+  await Deno.mkdir(dir, { recursive: true });
+  const keep = new Set<string>();
+  for (const t of Object.keys(facts).sort()) {
+    const rows = facts[t];
+    if (rows.length === 0) continue;
+    const file = `${t}.jsonl`;
+    keep.add(file);
+    const body = rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
+    const path = `${dir}/${file}`;
+    const prior = await Deno.readTextFile(path).catch((e) => {
+      if (e instanceof Deno.errors.NotFound) return null;
+      throw e;
+    });
+    if (prior !== body) await Deno.writeTextFile(path, body);
+  }
+  for await (const entry of Deno.readDir(dir)) {
+    if (entry.isFile && entry.name.endsWith(".jsonl") && !keep.has(entry.name)) {
+      await Deno.remove(`${dir}/${entry.name}`);
+    }
+  }
+  await Deno.remove(`${appDir}/.pronto/facts.json`).catch((e) => {
+    if (!(e instanceof Deno.errors.NotFound)) throw e;
   });
-  return `{\n${tables.join(",\n")}\n}\n`;
+}
+
+/** Reads every `.pronto/facts/*.jsonl` file into a `Facts` map. */
+export async function readFactFiles(appDir: string): Promise<Facts> {
+  const dir = `${appDir}/.pronto/facts`;
+  const facts: Facts = {};
+  const files: string[] = [];
+  for await (const entry of Deno.readDir(dir)) {
+    if (entry.isFile && entry.name.endsWith(".jsonl")) files.push(entry.name);
+  }
+  for (const file of files.sort()) {
+    const table = file.slice(0, -".jsonl".length);
+    const text = await Deno.readTextFile(`${dir}/${file}`);
+    facts[table] = text.split("\n").filter((l) => l.length > 0).map((l) => JSON.parse(l) as Record<string, unknown>);
+  }
+  return facts;
 }
 
 /**

@@ -46,7 +46,7 @@ Deno.test("a server entity's field behaviour is a trigger of its own step, first
   const program = behaved(`{name: "failure", type: "string", required: false, outputOnly: true, default: "'none'"},`, `\n          {name: "code", type: "json", immutable: true},`)
     .replace(`{name: "total", type: "decimal", precision: 12, scale: 2},`, `{name: "total", type: "decimal", precision: 12, scale: 2, outputOnly: true},`);
   const files = await emitFiles(program);
-  const step = files["services/database/migrations/799_field_behavior.sql"].text;
+  const step = files[".pronto/database/migrations/799_field_behavior.sql"].text;
   // A client is any role a token names, which authenticator may switch to,
   // but the service; the role the statement runs as says which one wrote, so
   // a SECURITY DEFINER machine's write is its owner's.
@@ -61,14 +61,14 @@ Deno.test("a server entity's field behaviour is a trigger of its own step, first
     RAISE EXCEPTION 'payment.code is immutable: it is set when the row is created and never changed' USING ERRCODE = 'invalid_parameter_value';`);
   assertStringIncludes(step, `CREATE TRIGGER "0_payment_field_behavior"\n  BEFORE INSERT OR UPDATE ON "payment"`);
   // The page learns it, for the store and the markup check.
-  const fields = files["shell/shell.json"].data.schema.payment.fields as { name: string; outputOnly?: true; immutable?: true }[];
+  const fields = files[".pronto/shell/schema/payment.json"].data.fields as { name: string; outputOnly?: true; immutable?: true }[];
   assertEquals(fields.filter((f) => f.outputOnly).map((f) => f.name), ["total", "failure"]);
   assertEquals(fields.filter((f) => f.immutable).map((f) => f.name), ["code"]);
 
   const cluster = await cue(["export", "-", "-e", "{migrations: _cluster.state.migrations, reconcile: _cluster.state.reconcile}", "--out", "json"], program);
   assertEquals(cluster.success, true, cluster.stderr);
   const { migrations, reconcile } = JSON.parse(cluster.stdout);
-  assertEquals(migrations.includes("services/database/migrations/799_field_behavior.sql"), true);
+  assertEquals(migrations.includes(".pronto/database/migrations/799_field_behavior.sql"), true);
   // The release reapplies the step, then takes it off app_user, which states none.
   assertEquals(reconcile.field_behavior.startsWith(step.trimEnd()), true);
   assertStringIncludes(reconcile.field_behavior, `FOREACH t IN ARRAY ARRAY['app_user']::text[] LOOP`);

@@ -12,7 +12,7 @@ import pronto "github.com/bonisoft3/pronto"
 	_cluster:   (pronto.#DefaultCluster & {code: app, statics: _terminal.surface.statics}).out
 	_loop:      (pronto.#DefaultLoop & {code: app, terminal: _terminal, cluster: _cluster}).out
 	_build:     (pronto.#DefaultBuild & {code: app, loop: _loop, cluster: _cluster, terminal: _terminal}).out
-	_shell:     (pronto.#emit & {code: app, cluster: _cluster, terminal: _terminal, loop: _loop, build: _build}).files["shell/shell.json"].data
+	_shell:     (pronto.#emit & {code: app, cluster: _cluster, terminal: _terminal, loop: _loop, build: _build}).files[".pronto/shell/index.json"].data
 	auth:       _cluster.capabilities.auth
 	server:     _cluster.capabilities.server
 	authTarget: _cluster.surface.targets.auth != _|_

@@ -30,7 +30,7 @@ const program = paymentProgram({ machine: `
   .replace(`{name: "failure", type: "string"},`, `{name: "failure", type: "string", required: false, outputOnly: true},\n          {name: "code", type: "string", required: false, immutable: true},\n          {name: "terms", type: "json", required: false, immutable: true},`);
 
 Deno.test({ name: "a client's output-only value is cleared and its immutable change refused, and the server writes both", sanitizeOps: false, sanitizeResources: false, fn: async (t) => {
-  const emitted = await cue(["export", "-", "-e", '{behavior: out["services/database/migrations/799_field_behavior.sql"].text, machines: out["services/database/migrations/010_machines.sql"].text}', "--out", "json"], program);
+  const emitted = await cue(["export", "-", "-e", '{behavior: out[".pronto/database/migrations/799_field_behavior.sql"].text, machines: out[".pronto/database/migrations/010_machines.sql"].text}', "--out", "json"], program);
   if (!emitted.success) throw new Error(emitted.stderr);
   const { behavior, machines } = JSON.parse(emitted.stdout);
   // The same program with no field behaving, whose release reconciles for a

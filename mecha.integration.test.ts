@@ -305,7 +305,7 @@ Deno.test({ name: "mecha commands serialize, replay and preserve private project
         ${await Deno.readTextFile(new URL("../../libraries/mecha/services/ticker/schedule.sql", import.meta.url))}
         ${await Deno.readTextFile(new URL("../../libraries/mecha/services/airlock/airlock.sql", import.meta.url))}
         ${await Deno.readTextFile(new URL("../../libraries/mecha/services/airlock/job_key.sql", import.meta.url))}
-        ${files["services/database/migrations/010_machines.sql"].text}
+        ${files[".pronto/database/migrations/010_machines.sql"].text}
         ${surface("effect_turn")}
         ${composed.sql}
         INSERT INTO payment VALUES ('${uuid(90)}', 'pending', 12.50, NULL);

@@ -47,7 +47,9 @@ const browser = (p: string) => import(String(pathToFileURL(path.join(mecha, 'pac
 const { createDatabase } = await browser('src/database.ts')
 const { browserTier } = await browser('fence.ts') as { browserTier: (sql: string) => string }
 
-const shell = JSON.parse(await Deno.readTextFile(path.join(app, 'shell/shell.json'))) as { migrations: string[]; flags?: string[] }
+import { loadShell } from '../load-shell.ts'
+
+const shell = await loadShell(app, { inlineSeed: false }) as { migrations: string[]; flags?: string[] }
 const deployment = flags['--deployment']
 if (shell.flags && !deployment) fail('--deployment names the deployment whose flags seed the directory')
 const defaults = deployment ? JSON.parse(await Deno.readTextFile(path.join(app, 'config.json'))).deployments[deployment].flags : undefined

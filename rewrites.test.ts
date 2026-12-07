@@ -21,7 +21,7 @@ Deno.test("a rewrite is the door asking crud for the destination, as /crud itsel
       "payment-by": {source: "/expense/by", methods: ["GET"], has: [{type: "query", key: "column"}], destination: "/crud/payment_list?select=:column"}
       "payment-export": {source: "/exports/:kind", methods: ["GET"], has: [{type: "query", key: "token"}, {type: "query", key: "job.id", value: "(?<job_id>[0-9a-f-]{36})(?:\\\\.(?<ext>pdf|xlsx))?"}, {type: "query", key: "v", value: "2"}], destination: "/crud/rpc/payment_export?kind=:kind&job_id=:job_id&ext=:ext&token=:token"}
     }`));
-  const door = files["docker/Caddyfile"].text;
+  const door = files[".pronto/docker/Caddyfile"].text;
   assertStringIncludes(door, `  @rewrite_payment_detail {
     method GET HEAD
     path_regexp rewrite_payment_detail ^/expense/payments/([A-Za-z0-9._~-]+)$
@@ -174,7 +174,7 @@ Deno.test("what Next.js's rewrites allow and this subset does not is refused, no
   // one answers every method, and a table's query is PostgREST's under every one.
   await emitFiles(rewritten(`{a: {source: "/expense/:id/total", destination: "/crud/rpc/payment_total?id=:id", methods: ["GET", "HEAD"]}, b: {source: "/expense/:id/sum", destination: "/crud/rpc/payment_total"}, c: {source: "/expense/:id", destination: "/crud/payment?id=eq.:id", methods: ["PATCH", "DELETE"]}, d: {source: "/expense/:id/all", destination: "/crud/payment?id=eq.:id"}}`));
   // A group is one wherever the expression has it: after an escaped backslash, beside a class, nested.
-  const grouped = (await emitFiles(rewritten(`{a: {source: "/exports/pdf", methods: ["GET"], has: [{type: "query", key: "token", value: "[(]\\\\\\\\(?<scope>b(?P<inner>c)?)"}], destination: "/crud/rpc/payment_rows?scope=:scope&inner=:inner"}}`)))["docker/Caddyfile"].text;
+  const grouped = (await emitFiles(rewritten(`{a: {source: "/exports/pdf", methods: ["GET"], has: [{type: "query", key: "token", value: "[(]\\\\\\\\(?<scope>b(?P<inner>c)?)"}], destination: "/crud/rpc/payment_rows?scope=:scope&inner=:inner"}}`)))[".pronto/docker/Caddyfile"].text;
   assertStringIncludes(grouped, "      rewrite * /rpc/payment_rows?scope={re.rewrite_a_has0.scope}&inner={re.rewrite_a_has0.inner}\n");
   // A literal the author writes is the author's, an operand or a reserved key among them, and a table's destination composes as it will.
   await emitFiles(rewritten(`{a: {source: "/exports/:kind", methods: ["GET"], destination: "/crud/rpc/payment_rows?scope=:kind&select=scope&order=scope.desc&asked=eq.all"}, b: {source: "/exports/:kind/list", methods: ["GET"], destination: "/crud/payment_list?status=eq.:kind&or=(id.eq.:kind,status.in.(:kind))&order=:kind"}}`));
@@ -182,7 +182,7 @@ Deno.test("what Next.js's rewrites allow and this subset does not is refused, no
   // letter giving none.
   const named = (await emitFiles(rewritten(`{
       a: {source: "/exports/:kind", methods: ["GET"], has: [{type: "query", key: "job_id"}, {type: "query", key: "dlToken"}, {type: "query", key: "page2"}, {type: "query", key: "Token"}, {type: "query", key: "42"}], destination: "/crud/rpc/download?job_id=:jobid&token=:dlToken&page=:page&t=:Token&kind=:kind"}
-    }`)))["docker/Caddyfile"].text;
+    }`)))[".pronto/docker/Caddyfile"].text;
   assertStringIncludes(named, "      rewrite * /rpc/download?job_id={re.rewrite_a_has0.1}&token={re.rewrite_a_has1.1}&page={re.rewrite_a_has2.1}&t={re.rewrite_a_has3.1}&kind={re.rewrite_a.1}\n");
   // A brace that counts, and one a class spells, are the expression's as written.
   await emitFiles(rewritten(`{a: {source: "/exports/pdf", has: [{type: "query", key: "x", value: "[0-9a-f]{8}[{][}]\\\\x7B"}], destination: "/crud/payment_list"}}`));

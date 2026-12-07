@@ -1,0 +1,8 @@
+{"path":"shell/handlers/count.js","completion":"arrow","role":"handler"}
+{"path":"shell/handlers/press.js","completion":"arrow","role":"handler"}
+{"path":"shell/handlers/remove.js","completion":"arrow","role":"handler"}
+{"path":"shell/handlers/roll.js","completion":"arrow","role":"handler"}
+{"path":"shell/handlers/spread.js","completion":"arrow","role":"handler"}
+{"path":"shell/handlers/tally.js","completion":"arrow","role":"handler"}
+{"path":"shell/handlers/tick.js","completion":"arrow","role":"handler"}
+{"path":"shell/handlers/wanted.js","completion":"arrow","role":"handler"}

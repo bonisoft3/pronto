@@ -12,7 +12,7 @@ async function run(cmd: string, args: string[], input?: string) {
 
 Deno.test("an effect's declared step-up is checked before its claim and queue, including direct API writes", async () => {
   const files = await emitFiles(program);
-  const machines = files["services/database/migrations/010_machines.sql"].text;
+  const machines = files[".pronto/database/migrations/010_machines.sql"].text;
   assertStringIncludes(machines, "insufficient_user_authentication");
   for (const replacement of ['level: "transaction"', 'level: "unknown"', 'maxAge: "0s"', 'maxAge: "5m; DROP TABLE payment"']) {
     const bad = program.replace(replacement.startsWith("level") ? 'level: "strong"' : 'maxAge: "5m"', replacement);
@@ -69,8 +69,8 @@ Deno.test("an effect's declared step-up is checked before its claim and queue, i
       .replace('{name: "failure", type: "string"},', '{name: "failure", type: "string"}, {name: "nudges", type: "int32"},')
       .replace('    effects: charge:', '    signals: vendor: {machine: "PaymentMachine", event: "pay", id: {path: true}, count: "nudges"}\n    effects: charge:'));
     await must(`ALTER TABLE payment ADD COLUMN nudges int DEFAULT 0;
-      ${signalled["services/database/migrations/010_machines.sql"].text}
-      ${signalled["services/database/migrations/802_signals.sql"].text}
+      ${signalled[".pronto/database/migrations/010_machines.sql"].text}
+      ${signalled[".pronto/database/migrations/802_signals.sql"].text}
       INSERT INTO payment VALUES ('00000000-0000-0000-0000-000000000006','pending',12,NULL,0);`);
     const claimDirect = await psql("BEGIN; SET LOCAL ROLE anon; UPDATE payment SET status='charging' WHERE id='00000000-0000-0000-0000-000000000006'; COMMIT;");
     assertEquals(claimDirect.ok, false);
@@ -82,8 +82,8 @@ Deno.test("an effect's declared step-up is checked before its claim and queue, i
     const read = await emitFiles(signalledReadProgram() + '\napp: capabilities: auth: stepUp: external: {level:"strong",maxAge:"5m"}');
     await must(`DROP TABLE payment CASCADE;
       CREATE TABLE payment (id uuid PRIMARY KEY, status text NOT NULL, total numeric(12,2) NOT NULL, failure text, pricings int, lineage uuid, nudges int);
-      ${read["services/database/migrations/010_machines.sql"].text}
-      ${read["services/database/migrations/802_signals.sql"].text}
+      ${read[".pronto/database/migrations/010_machines.sql"].text}
+      ${read[".pronto/database/migrations/802_signals.sql"].text}
       GRANT SELECT, INSERT, UPDATE ON payment TO app_user, anon, service;
       INSERT INTO payment VALUES ('00000000-0000-0000-0000-000000000002','pending',12,NULL,0,NULL,0);`);
     const direct = await psql("BEGIN; SET LOCAL ROLE anon; UPDATE payment SET status='pricing'; COMMIT;");

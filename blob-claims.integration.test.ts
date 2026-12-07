@@ -48,7 +48,7 @@ Deno.test({ name: "a session writes only the keys it claimed, once, and reads ba
   const network = `blobs-${tag}`, db = `blobs-pg-${tag}`, rest = `blobs-rest-${tag}`, store = `blobs-s3-${tag}`, door = `blobs-door-${tag}`;
   const dir = await Deno.makeTempDir();
   // The door the app is given, whole: its routes in the snippet every site block imports.
-  await Deno.writeTextFile(`${dir}/Caddyfile`, files["docker/Caddyfile"].text);
+  await Deno.writeTextFile(`${dir}/Caddyfile`, files[".pronto/docker/Caddyfile"].text);
   const psql = (sql: string) => run("docker", ["exec", "-i", db, "psql", "-qtAX", "-v", "ON_ERROR_STOP=1", "-U", "postgres"], sql);
   const must = async (r: Promise<{ ok: boolean; err: string }>) => {
     const done = await r;
@@ -64,7 +64,7 @@ Deno.test({ name: "a session writes only the keys it claimed, once, and reads ba
     await must(psql(`
       CREATE ROLE anon NOLOGIN; CREATE ROLE app_user NOLOGIN;
       ${await Deno.readTextFile(new URL("../../libraries/mecha/services/database/rls/rls.sql", import.meta.url)).then((s) => s.match(/CREATE OR REPLACE FUNCTION public\.auth_uid\(\)[\s\S]*?;\n/)?.[0] ?? "")}
-      ${files["services/database/migrations/803_blob_claims.sql"].text}`));
+      ${files[".pronto/database/migrations/803_blob_claims.sql"].text}`));
     await must(run("docker", ["run", "-d", "--rm", "--name", rest, "--network", network, "--network-alias", "crud",
       "-e", "PGRST_DB_URI=postgres://postgres:pw@database:5432/postgres", "-e", "PGRST_DB_ANON_ROLE=anon", "-e", `PGRST_JWT_SECRET=${SECRET}`, pinned("postgrest/postgrest")]));
     await must(run("docker", ["run", "-d", "--rm", "--name", store, "--network", network, "--network-alias", "rclone-s3", "--entrypoint", "sh", pinned("rclone/rclone"),

@@ -63,7 +63,7 @@ externalLintCaches:                  _externalBuild.targets.lint.taskfile.increm
 externalLintReadsHistory:            (_externalBuild.targets.lint.srcs.defaultExclude["pronto-history"] == null) & true
 externalLintRefreshesHistory:        _externalBuild.targets["lint-inputs"].taskfile.incremental & false
 externalTestIncludesFixtures:        (_externalBuild.targets.test.srcs.defaultExclude["pronto-tests"] == null) & true
-externalTestIncludesFacts:           list.Contains(_externalBuild.targets.test.srcs.globs, ".pronto/facts.json") & true
+externalTestIncludesFacts:           list.Contains(_externalBuild.targets.test.srcs.globs, ".pronto/facts/*.jsonl") & true
 externalTestLeafDoesNotReenterGate:  strings.Contains(_externalBuild.targets.test.cmd.builtin.do, "task-leaf test") & true
 // Its checkers are the runtime's, outside the app's source view in the
 // monorepo, so a go-task stamp over the app alone would call it fresh.

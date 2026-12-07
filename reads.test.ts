@@ -29,7 +29,7 @@ async function refusal(code: string): Promise<string> {
 
 Deno.test("entering a read's state counts the entry and enqueues the request with no claim, and only the answer to that entry leaves the state", async () => {
   const files = await emitFiles(readProgram());
-  const sql = files["services/database/migrations/010_machines.sql"].text;
+  const sql = files[".pronto/database/migrations/010_machines.sql"].text;
   assertStringIncludes(
     sql,
     `        IF current_setting('role', true) = 'anon' THEN
@@ -64,23 +64,23 @@ Deno.test("entering a read's state counts the entry and enqueues the request wit
 Deno.test("a signal enters a read's state by naming its move to the interpreter, and counts in a field of its own", async () => {
   const files = await emitFiles(signalledReadProgram());
   assertStringIncludes(
-    files["services/database/migrations/802_signals.sql"].text,
+    files[".pronto/database/migrations/802_signals.sql"].text,
     `        PERFORM set_config('airlock.signal', jsonb_build_array('payment', 'status', row_key::text, 'pricing')::text, true);
         UPDATE "payment" SET "status" = 'pricing', "nudges" = "nudges" + 1 WHERE "id" = row_key;
         PERFORM set_config('airlock.signal', '', true);
         RETURN 'moved';`,
   );
   assertStringIncludes(
-    files["services/database/migrations/010_machines.sql"].text,
+    files[".pronto/database/migrations/010_machines.sql"].text,
     `        IF current_setting('role', true) = 'anon' AND current_setting('airlock.signal', true) IS DISTINCT FROM jsonb_build_array(TG_TABLE_NAME, 'status', NEW."id"::text, 'pricing')::text THEN`,
   );
-  assertEquals((await emitFiles(readProgram()))["services/database/migrations/010_machines.sql"].text.includes("airlock.signal"), false);
+  assertEquals((await emitFiles(readProgram()))[".pronto/database/migrations/010_machines.sql"].text.includes("airlock.signal"), false);
   assertStringIncludes(await refusal(signalledReadProgram("pricings")), "signal vendor counts in pricings, where the read rate counts its entries and only its machine writes");
 });
 
 Deno.test("the airlock is handed each read's request and where its answer lands, and no handler", async () => {
   const files = await emitFiles(readProgram());
-  assertEquals(JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data, {
+  assertEquals(JSON.parse(JSON.stringify(files[".pronto/airlock/effects.json"])).data, {
     effects: {},
     reads: {
       rate: {
@@ -95,7 +95,7 @@ Deno.test("the airlock is handed each read's request and where its answer lands,
   assertEquals(JSON.parse(JSON.stringify(files["config.json"])).data.deployments.dev.effects.rate, { origin: "https://rates.example" });
   assertEquals(files["effects/rate.js"], undefined);
   // A read is asked by a row, so the door has no route to it.
-  assertEquals(files["docker/Caddyfile"].text.includes("/read/"), false);
+  assertEquals(files[".pronto/docker/Caddyfile"].text.includes("/read/"), false);
 });
 
 Deno.test("a cluster with a read runs its airlock as any effect's, with no handler", async () => {
@@ -116,7 +116,7 @@ Deno.test("a read's sink may be a bridge, its own or the one a tier names, and e
   const emitted = async (code: string) => {
     const files = await emitFiles(code.replace("targets: []", `targets: ["k8s"]`) + K8S_DEPLOYMENT);
     const config = JSON.parse(JSON.stringify(files["config.json"])).data;
-    const read = JSON.parse(JSON.stringify(files["services/airlock/effects.json"])).data.reads.rate;
+    const read = JSON.parse(JSON.stringify(files[".pronto/airlock/effects.json"])).data.reads.rate;
     return { bridge: read.bridge, credential: read.credential, compose: config.deployments.dev.effects.rate, k8s: config.deployments.k8s.effects.rate };
   };
   const simulator = { bridge: "rates", url: "${BRIDGE_RATES_URL:-http://vendor:3000}" };
@@ -215,7 +215,7 @@ Deno.test("what a GET cannot mean is refused at vet, with the reason", async () 
 
 Deno.test("a read's input may be an expression over the row, whose columns it holds, and /read is any rewrite's", async () => {
   const held = async (day: string) => {
-    const sql = (await emitFiles(readProgram({ rate: RATE.replace(`day: "2026-11-16"`, `day: {raw: ${JSON.stringify(day)}}`) })))["services/database/migrations/010_machines.sql"].text;
+    const sql = (await emitFiles(readProgram({ rate: RATE.replace(`day: "2026-11-16"`, `day: {raw: ${JSON.stringify(day)}}`) })))[".pronto/database/migrations/010_machines.sql"].text;
     return sql.match(/IF TG_OP = 'UPDATE' AND OLD."status" = 'pricing' AND \(([^\n]*)\) THEN/)![1].match(/OLD\."(\w+)"/g)!.map((c) => c.slice(5, -1));
   };
   // No row read: the input's own columns and the key; a string naming none.

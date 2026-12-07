@@ -37,7 +37,7 @@ _cluster: surface: targets: commerce: {activate: "", dockerfile: {from: name: "a
 // serves always carries the hatch's public attributes. Pages keeps its own.
 Deno.test('door hatch routes the cluster door, joins the launch and marks the served tree', async () => {
  const files = await emitFiles(paymentProgram() + door);
- const caddy = files['docker/Caddyfile'].text;
+ const caddy = files['.pronto/docker/Caddyfile'].text;
  assertStringIncludes(caddy, '@door_commerce path /commerce /commerce/*');
  assertStringIncludes(caddy, 'reverse_proxy {$PRONTO_UPSTREAM_COMMERCE:commerce:8080} {\n      header_up dapr-app-id commerce\n      import bounded-hatch');
  assertStringIncludes(caddy, '(bounded-hatch) {');

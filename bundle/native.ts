@@ -11,6 +11,7 @@ import { applyHatchAttributes, readEdgeHatches } from './edge-hatches.ts'
 import { type StaticAsset, writeEdgeAssets } from './edge-assets.ts'
 import { addressEdgeAssets, realmSubdomains, prepareAssets } from './edge-addresses.ts'
 import { builtRelease, holdIceServers } from './edge-ice.ts'
+import { loadShell, materializeShellTree } from '../load-shell.ts'
 
 export type NativePlatform = 'android' | 'ios'
 
@@ -75,7 +76,7 @@ function base64ToBytes(b64: string): Uint8Array {
   return out
 }
 
-const TEXT_RUNTIME_ASSET_RE = /\.(json|js|mjs|css|html|txt|svg|xml|webmanifest)$/i
+const TEXT_RUNTIME_ASSET_RE = /\.(json|jsonl|js|mjs|css|html|txt|svg|xml|webmanifest)$/i
 
 function sqlQuote(value: string): string {
   return `'${value.replaceAll('\0', '').replaceAll("'", "''")}'`
@@ -92,7 +93,7 @@ function stampProntoKept(html: string): string {
 
 function contentTypeForAsset(assetPath: string): string {
   const clean = assetPath.split('?')[0].toLowerCase()
-  if (clean.endsWith('.json')) return 'application/json; charset=utf-8'
+  if (clean.endsWith('.json') || clean.endsWith('.jsonl')) return 'application/json; charset=utf-8'
   if (clean.endsWith('.js') || clean.endsWith('.mjs')) return 'application/javascript; charset=utf-8'
   if (clean.endsWith('.css')) return 'text/css; charset=utf-8'
   if (clean.endsWith('.html') || clean.endsWith('.txt')) return 'text/html; charset=utf-8'
@@ -1362,6 +1363,17 @@ echo "\$PWD/\$APP_BUNDLE"
   }
 }
 
+async function servingInputs(app: string): Promise<StaticAsset[]> {
+  const result = await new Deno.Command('cue', {
+    args: ['export', '.', '-e', 'cluster.meta.served.inputs', '--out', 'json'],
+    cwd: app,
+    stdout: 'piped',
+    stderr: 'inherit',
+  }).output()
+  if (!result.success) throw new Error('cue export of public assets failed')
+  return JSON.parse(new TextDecoder().decode(result.stdout))
+}
+
 export async function buildNativeApp(options: BuildNativeOptions): Promise<BuildNativeResult> {
   const app = path.resolve(options.appDir)
   const omnishell = path.resolve(options.omnishellDir)
@@ -1375,7 +1387,7 @@ export async function buildNativeApp(options: BuildNativeOptions): Promise<Build
     throw new Error(`--domain ${JSON.stringify(domain)} is no host name`)
   }
 
-  const shell = JSON.parse(await Deno.readTextFile(path.join(app, 'shell/shell.json'))) as {
+  const shell = await loadShell(app, { inlineSeed: false }) as {
     app?: string
     brand?: { label?: string }
     native?: NativePlatform[]
@@ -1400,17 +1412,7 @@ export async function buildNativeApp(options: BuildNativeOptions): Promise<Build
   await prepareAssets(omnishell, { operation: 'check', tree: out, binding: { iceServers } })
   const hatches = await readEdgeHatches(app)
 
-  const staticsOut = await new Deno.Command('cue', {
-    args: ['export', '.', '-e', '{statics: terminal.surface.statics, clusterStatics: cluster.meta.statics}', '--out', 'json'],
-    cwd: app,
-    stdout: 'piped',
-    stderr: 'inherit',
-  }).output()
-  if (!staticsOut.success) throw new Error('cue export of public assets failed')
-  const { statics: terminalStatics, clusterStatics } = JSON.parse(new TextDecoder().decode(staticsOut.stdout)) as {
-    statics: StaticAsset[]
-    clusterStatics: StaticAsset[]
-  }
+  const inputs = await servingInputs(app)
 
   await Deno.remove(out, { recursive: true }).catch((e) => {
     if (!(e instanceof Deno.errors.NotFound)) throw e
@@ -1419,7 +1421,7 @@ export async function buildNativeApp(options: BuildNativeOptions): Promise<Build
   await Deno.mkdir(webDir, { recursive: true })
   out = await Deno.realPath(out)
 
-  await writeEdgeAssets(app, omnishell, webDir, [...terminalStatics, ...clusterStatics])
+  await writeEdgeAssets(app, omnishell, webDir, inputs)
   await applyHatchAttributes(webDir, hatches)
 
   const { projectAppNative } = await import(pathToFileURL(path.join(omnishell, 'project-native.ts')).href) as {
@@ -1549,7 +1551,8 @@ export async function buildNativeApp(options: BuildNativeOptions): Promise<Build
     if (isKinetic) {
       const kineticDir = path.join(out, 'app/src/main/assets/kinetic')
       await Deno.mkdir(kineticDir, { recursive: true })
-      await writeEdgeAssets(app, omnishell, kineticDir, [...terminalStatics, ...clusterStatics])
+      await writeEdgeAssets(app, omnishell, kineticDir, inputs)
+      await materializeShellTree(kineticDir, { inlineSeed: false })
       await applyHatchAttributes(kineticDir, hatches)
       await vendorUnitScripts(kineticDir)
       const appSeedDir = path.join(app, '.seed-assets')
@@ -1621,19 +1624,10 @@ export async function stageDesktopShare(options: {
   })
   await Deno.mkdir(outDir, { recursive: true })
 
-  const staticsOut = await new Deno.Command('cue', {
-    args: ['export', '.', '-e', '{statics: terminal.surface.statics, clusterStatics: cluster.meta.statics}', '--out', 'json'],
-    cwd: app,
-    stdout: 'piped',
-    stderr: 'inherit',
-  }).output()
-  if (!staticsOut.success) throw new Error('cue export of public assets failed')
-  const { statics: terminalStatics, clusterStatics } = JSON.parse(new TextDecoder().decode(staticsOut.stdout)) as {
-    statics: StaticAsset[]
-    clusterStatics: StaticAsset[]
-  }
+  const inputs = await servingInputs(app)
   const hatches = await readEdgeHatches(app)
-  await writeEdgeAssets(app, omnishell, outDir, [...terminalStatics, ...clusterStatics])
+  await writeEdgeAssets(app, omnishell, outDir, inputs)
+  await materializeShellTree(outDir, { inlineSeed: false })
   await applyHatchAttributes(outDir, hatches)
   await vendorUnitScripts(outDir)
 

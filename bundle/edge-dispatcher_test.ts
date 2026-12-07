@@ -6,6 +6,7 @@ import { clusterEntry } from './edge-entry.ts'
 import { edgeBridges, renderEffects } from './edge-effects.ts'
 import { dispatcherName, writeEdgeDispatcher } from './edge-dispatcher.ts'
 import { missingDispatcherSecrets } from './publish-edge-secrets.ts'
+import { loadShell } from '../../omnishell/load-shell.ts'
 import { deploymentNamed, notDeployed, parseConfig } from '../../../libraries/mecha/services/airlock/config.ts'
 import { edgeTarget } from '../../../libraries/mecha/packages/mecha-edge/src/deployment.ts'
 
@@ -244,11 +245,11 @@ Deno.test('a bridge with instance_type carries it into airlock/wrangler.jsonc', 
   const out = await Deno.makeTempDir()
   const app = await Deno.makeTempDir()
   try {
-    for (const rel of ['.pronto', '.bayt', 'services/airlock']) await Deno.mkdir(path.join(app, rel), { recursive: true })
+    for (const rel of ['.pronto/airlock', '.bayt']) await Deno.mkdir(path.join(app, rel), { recursive: true })
     const cluster = JSON.parse(await Deno.readTextFile(path.join(bridged, '.pronto/cluster.json')))
     cluster.bridges[0].instance_type = 'standard-1'
     await Deno.writeTextFile(path.join(app, '.pronto/cluster.json'), JSON.stringify(cluster))
-    for (const rel of ['.bayt/Dockerfile.transport-appliance', '.bayt/compose.transport-appliance.yaml', 'services/airlock/effects.json', 'config.json']) {
+    for (const rel of ['.bayt/Dockerfile.transport-appliance', '.bayt/compose.transport-appliance.yaml', '.pronto/airlock/effects.json', 'config.json']) {
       await Deno.copyFile(path.join(bridged, rel), path.join(app, rel))
     }
     await Deno.mkdir(path.join(out, 'src'))
@@ -466,9 +467,8 @@ Deno.test("the dispatcher endows Crypto to the conversion handlers, which sign a
   const app = await Deno.makeTempDir()
   const out = await Deno.makeTempDir()
   try {
-    await Deno.mkdir(path.join(app, 'services/airlock'), { recursive: true })
+    await Deno.mkdir(path.join(app, '.pronto/airlock'), { recursive: true })
     await Deno.mkdir(path.join(app, 'effects'))
-    await Deno.mkdir(path.join(app, '.pronto'))
     await Deno.mkdir(path.join(out, 'src'))
     await Deno.writeTextFile(path.join(app, '.pronto/cluster.json'), '{}')
     await Deno.writeTextFile(path.join(app, 'config.json'), JSON.stringify({ deployments: { fixture: { target: 'cloudflare' } } }))
@@ -477,7 +477,7 @@ Deno.test("the dispatcher endows Crypto to the conversion handlers, which sign a
     const declared = (field: string, handler: string, extra: Record<string, unknown>) => ({
       table: 'conversion', field, state: 'sending', onDone: 'sent', onError: 'failed', row: ['id'], key: ['id'], attempts: 5, handler, ...extra,
     })
-    await Deno.writeTextFile(path.join(app, 'services/airlock/effects.json'), JSON.stringify({
+    await Deno.writeTextFile(path.join(app, '.pronto/airlock/effects.json'), JSON.stringify({
       effects: {
         'conversion-google-ads': declared('google_status', 'effects/conversion-google-ads.js', {
           idempotent: true, secrets: ['GOOGLE_DATA_MANAGER_KEY'], endowments: ['Crypto', 'TextEncoder'],

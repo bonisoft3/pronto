@@ -20,7 +20,7 @@ code: {
 if !_deriving {code: meta: tests: uncited: ir: string}
 out: {
   scale: [1, 2]
-  files: {"shell/design.css": text: "authored design override", "shell/shell.css": text: "authored shell override", "shell/shell.json": data: endowments: "shell/handlers/local.js": ["Statechart"]}
+  designCss: "authored design override", shellCss: "authored shell override", endowments: "shell/handlers/local.js": ["Statechart"]
   terminal: surface: {screens: [{name: "home", shared: ["theme.css", "shell/shared/generated.css"]}], entry: "home", markupReader: "reader.js", machineSchema: "machine.cue", sw: "sw.js", boot: "boot.js", assets: boot: "", interpreterRoot: "interpreter"}
   cluster: meta: statics: [{file: "asset.svg", target: "/authored-asset.svg"}]
 }

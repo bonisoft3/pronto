@@ -1,5 +1,5 @@
 // Renders an edge release's src/effects.js: the app's external effects from
-// services/airlock/effects.json, each bound to its handler module, and the
+// .pronto/airlock/effects.json, each bound to its handler module, and the
 // bridges the release runs on cloudflare by binding, for mecha-edge's
 // dispatch.ts, which takes each effect's sink from the deployment's section
 // of config.json at each run.
@@ -38,7 +38,7 @@ export async function renderEffects(app: string, appDir: string, mecha: string, 
   const { parseManifest } = await import(pathToFileURL(path.join(mecha, 'services/airlock/reentry.ts')).href) as {
     parseManifest: (text: string) => Record<string, { handler: string; endowments?: string[] }>
   }
-  const effects = parseManifest(await Deno.readTextFile(path.join(appDir, 'services/airlock/effects.json')))
+  const effects = parseManifest(await Deno.readTextFile(path.join(appDir, '.pronto/airlock/effects.json')))
   const names = Object.keys(effects).sort()
   const imports: string[] = []
   const entries: string[] = []

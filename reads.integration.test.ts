@@ -47,7 +47,7 @@ const DRIVER = `
 
 Deno.test({ name: "a read enqueues with no claim, and the airlock's answer to the entry the row waits on moves it and is journaled; replay answers from the journal", sanitizeOps: false, sanitizeResources: false, fn: async (t) => {
   const files = await emitFiles(readProgram());
-  const manifest = JSON.stringify(files["services/airlock/effects.json"].data);
+  const manifest = JSON.stringify(files[".pronto/airlock/effects.json"].data);
   const config = JSON.stringify(files["config.json"].data);
   const container = `pronto-reads-${crypto.randomUUID().slice(0, 8)}`;
   const dir = await Deno.makeTempDir();
@@ -88,7 +88,7 @@ Deno.test({ name: "a read enqueues with no claim, and the airlock's answer to th
       ${await Deno.readTextFile(new URL("../../libraries/mecha/services/ticker/schedule.sql", import.meta.url))}
       ${await Deno.readTextFile(new URL("airlock.sql", AIRLOCK))}
       ${await Deno.readTextFile(new URL("job_key.sql", AIRLOCK))}
-      ${files["services/database/migrations/010_machines.sql"].text}
+      ${files[".pronto/database/migrations/010_machines.sql"].text}
       INSERT INTO payment VALUES ('00000000-0000-0000-0000-000000000001', 'pending', 12.50, 'USD', 7, '00000000-0000-0000-0000-00000000000a'),
                                  ('00000000-0000-0000-0000-000000000002', 'pending', 7.00, 'EUR', 7, '00000000-0000-0000-0000-00000000000a');`);
     if (!setup.ok) throw new Error(setup.err);

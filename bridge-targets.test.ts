@@ -16,7 +16,7 @@ type Config = { data: { deployments: Record<string, { effects?: Record<string, u
 Deno.test("an effect through a bridge is reached where the bridge runs: its simulator in the dev deployment, no release yet", async () => {
   const bare = await emitFiles(program('{container: "transport"}')) as unknown as Record<string, Manifest & Config>;
   // Each deployment's sink is its section's; the manifest names none.
-  assertEquals(bare["services/airlock/effects.json"].data.effects.charge.bridge, undefined);
+  assertEquals(bare[".pronto/airlock/effects.json"].data.effects.charge.bridge, undefined);
   assertEquals(bare["config.json"].data.deployments.dev.effects, { charge: { bridge: "fetch", deployed: false } });
   const simulated = await emitFiles(program('{container: "transport", simulator: dockerfile: from: name: "alpine:3.22"}').replace("targets: []", 'targets: ["docker"]')) as unknown as Record<string, Config>;
   assertEquals(simulated["config.json"].data.deployments.dev.effects, { charge: { bridge: "fetch", url: "${BRIDGE_FETCH_URL:-http://transport:8080}" } });
@@ -175,7 +175,7 @@ Deno.test("a bridge on k8s ships its built container, which the daprd there reac
   const k8s = await emitFiles(program('{container: "transport", targets: ["k8s"]}').replace("targets: []", 'targets: ["k8s"]') + K8S_DEPLOYMENT) as unknown as Emitted;
   assertEquals(k8s[".pronto/cluster.json"].data.bridges, [{ name: "fetch", container: "transport", port: 8080, targets: ["k8s"], build: "transport-appliance" }]);
   assertEquals(k8s["config.json"].data.deployments!.k8s.effects, { charge: { bridge: "fetch", url: "${BRIDGE_FETCH_URL:-http://transport:8080}" } });
-  assert((k8s["bayt.json"].data.targets as Record<string, unknown>)["transport-appliance"] !== undefined, "the k8s release has no target to bake the bridge's image from");
+  assert(k8s[".pronto/bayt/targets/transport-appliance.json"] !== undefined, "the k8s release has no target to bake the bridge's image from");
   const pulled = await cue(["export", "-", "-e", "out"], program('{container: "transport", targets: ["k8s"]}', '{activate: "", dockerfile: {from: null}, compose: image: "ghcr.io/example/transport:1"}'));
   assert(!pulled.success, "a bridge on k8s whose container pulls its image was accepted");
   assertStringIncludes(pulled.stderr, "names k8s but its container transport builds no image from a Dockerfile");

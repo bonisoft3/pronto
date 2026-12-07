@@ -75,12 +75,12 @@ Deno.test({ name: "a handler effect whose compose bridge has no simulator settle
       ${await Deno.readTextFile(new URL("services/ticker/schedule.sql", MECHA))}
       ${await Deno.readTextFile(new URL("airlock.sql", AIRLOCK))}
       ${await Deno.readTextFile(new URL("job_key.sql", AIRLOCK))}
-      ${files["services/database/migrations/010_machines.sql"].text}
+      ${files[".pronto/database/migrations/010_machines.sql"].text}
       INSERT INTO payment VALUES ('${one}', 'pending', 12.50, NULL);
       UPDATE payment SET status = 'charging' WHERE id = '${one}';`);
     if (!setup.ok) throw new Error(setup.err);
     const r = await run(Deno.execPath(), ["run", "--config", new URL("deno.json", AIRLOCK).pathname, "--frozen", "--unstable-worker-options", "--allow-net", "--allow-read", "--allow-env", "--allow-sys", `${dir}/driver.ts`,
-      `postgres://postgres:pw@127.0.0.1:${port}/postgres`, JSON.stringify(files["services/airlock/effects.json"].data), JSON.stringify(files["config.json"].data), one]);
+      `postgres://postgres:pw@127.0.0.1:${port}/postgres`, JSON.stringify(files[".pronto/airlock/effects.json"].data), JSON.stringify(files["config.json"].data), one]);
     if (!r.ok) throw new Error(r.err);
     // The row took its onError arrow, whose action reads the outcome's kind.
     assertEquals(r.out.split("\n").pop(), "failed");

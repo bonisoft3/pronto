@@ -105,7 +105,7 @@ _freshFiles: (pronto.#emit & {
 	loop:     _freshLoop
 	build: (pronto.#DefaultBuild & {code: _freshInputs, loop: _freshLoop, cluster: _freshCluster, terminal: _freshTerminal}).out
 }).files
-_freshCDC:                    strings.Split(_freshFiles["services/database/migrations/008_publication.sql"].text, "-- Electric")[0]
+_freshCDC:                    strings.Split(_freshFiles[".pronto/database/migrations/008_publication.sql"].text, "-- Electric")[0]
 serverInputStillCaptured:     strings.Contains(_freshCDC, "profile") & true
 liveInputStillCaptured:       strings.Contains(_freshCDC, "goal") & true
 offlineInputStillCaptured:    strings.Contains(_freshCDC, "retained") & true
@@ -113,9 +113,9 @@ computedOutputCaptured:       strings.Contains(_freshCDC, "chance") & true
 requestProjectionCaptured:    strings.Contains(_freshCDC, "request_projection") & true
 serverPipelineOutputCaptured: strings.Contains(_freshCDC, "server_pipeline") & true
 cdcSourceTables: json.Marshal(list.SortStrings(strings.Split(
-	_freshFiles["docker/conduit-pipeline.yaml"].data.pipelines[0].connectors[0].settings.tables, ","))) & json.Marshal(["app_user", "chance", "goal", "profile", "request_projection", "retained", "server_pipeline"])
+	_freshFiles[".pronto/docker/conduit-pipeline.yaml"].data.pipelines[0].connectors[0].settings.tables, ","))) & json.Marshal(["app_user", "chance", "goal", "profile", "request_projection", "retained", "server_pipeline"])
 computeWaitsForSourceSlot: _freshCluster.surface.targets.compute.compose.environment.CDC_SLOT &
-	_freshFiles["docker/conduit-pipeline.yaml"].data.pipelines[0].connectors[0].settings["logrepl.slotName"]
+	_freshFiles[".pronto/docker/conduit-pipeline.yaml"].data.pipelines[0].connectors[0].settings["logrepl.slotName"]
 
 _snapshotInputCode: pronto.#App & _appUser & {
 	meta: {name: "snapshot", targets: ["pages"]}

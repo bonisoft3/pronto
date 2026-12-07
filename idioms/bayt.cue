@@ -1,5 +1,5 @@
 // The build graph is authored in program.cue (the build seat) and
-// emitted as bayt.json, which bayt generate reads and validates
+// emitted under .pronto/bayt/, which bayt generate reads and validates
 // through bayt.#render. This file redeclares only the escape-hatch
 // seams.
 package idioms
@@ -10,7 +10,7 @@ import (
 	prontoloop "github.com/bonisoft3/pronto/loops:sayt"
 )
 
-_baytJson: true
+_baytProject: ".pronto/bayt"
 
 // Escape hatches: none (ir.html) — the default runtime,
 // redeclared unchanged. A program whose ir declares a hatch

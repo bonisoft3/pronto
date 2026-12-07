@@ -3,7 +3,7 @@
 // a tab row is machine-checked only; device or above owes an element.
 import { fileURLToPath } from "node:url";
 import { assertEquals, assertThrows } from "jsr:@std/assert@1.0.11";
-import { chartDeclarations, declarations, handlersOwed, KINDS, reachOf } from "./objects.ts";
+import { cardIrClaims, chartDeclarations, declarations, handlersOwed, hasCardsScript, KINDS, reachOf } from "./objects.ts";
 
 const program = {
   state: {
@@ -117,4 +117,45 @@ Deno.test("a lifecycle machine confined to a tab is claimed but does not owe an 
   assertEquals(declarations(p).filter(d => d.kind === "machine").map(d => [d.id, d.owed]), [
     ["LocalRules", false], ["SavedRules", true], ["SharedRules", true],
   ]);
+});
+
+Deno.test("cardIrClaims derives machine and effect IR claims only for entities present in the IR", () => {
+  const p = {
+    ...program,
+    state: {
+      ...program.state,
+      mecha: {
+        rows: {
+          PaymentMachine: {
+            ir: "PaymentMachine",
+            entity: "game",
+            states: { pending: { invoke: { src: "charge" } } },
+          },
+          TickMachine: { ir: "TickMachine", entity: "Tick" },
+        },
+      },
+    },
+  };
+  const charts = [
+    { screen: "board", table: "game", field: "mode", machine: JSON.stringify({ field: "mode", initial: "idle", states: { idle: {} } }) },
+    { screen: "board", table: "tick", field: "beat", machine: JSON.stringify({ field: "beat", initial: "idle", states: { idle: {} } }) },
+  ];
+  const ids = cardIrClaims(new Map([["entity", ["Game"]]]), p, charts);
+  assertEquals(ids.get("machine"), ["Game-mode", "PaymentMachine"]);
+  assertEquals(ids.get("effect"), ["charge"]);
+
+  // Preserve duplicate claims when an author also declares a mounted card's machine id.
+  const collide = cardIrClaims(new Map([["entity", ["Game"]], ["machine", ["PaymentMachine"]]]), p, charts);
+  assertEquals(collide.get("machine"), ["PaymentMachine", "Game-mode", "PaymentMachine"]);
+});
+
+Deno.test("hasCardsScript detects the required .pronto/ir/cards.js module script", () => {
+  assertEquals(hasCardsScript('<html><head><script type="module" src=".pronto/ir/cards.js"></script></head></html>'), true);
+  assertEquals(hasCardsScript('<html><head><script src=\'./.pronto/ir/cards.js\' type=\'module\'></script></head></html>'), true);
+  assertEquals(hasCardsScript('<html><head><script src=".pronto/ir/cards.js"></script></head></html>'), false);
+  assertEquals(hasCardsScript('<html><head><!-- <script type="module" src=".pronto/ir/cards.js"></script> --></head></html>'), false);
+  assertEquals(hasCardsScript('<html><head></head><body><section id="Game" data-kind="entity"></section></body></html>'), false);
+  assertEquals(hasCardsScript('<html><head><script type="module" src=".pronto/ir/other.js"></script></head></html>'), false);
+  assertEquals(hasCardsScript('<html><head><script data-type="module" src=".pronto/ir/cards.js"></script></head></html>'), false);
+  assertEquals(hasCardsScript('<html><head><script type="module" data-src=".pronto/ir/cards.js"></script></head></html>'), false);
 });

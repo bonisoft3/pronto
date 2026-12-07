@@ -1,4 +1,5 @@
-import { exists, ifMissing } from "./missing.ts";
+import { readFactFiles } from "./facts.ts";
+import { ifMissing } from "./missing.ts";
 
 export type SyntheticSeedOptions = {
   count?: number;
@@ -152,9 +153,10 @@ export async function generateSyntheticSeeds(
     }
   }
 
-  const factsText = await ifMissing(Deno.readTextFile(`${appDir}/.pronto/facts.json`), null);
-  if (factsText === null) throw new Error(`${appDir}/.pronto/facts.json is missing: run derive first`);
-  const facts: FactsJson = JSON.parse(factsText);
+  const facts = await readFactFiles(appDir).catch((e) => {
+    if (e instanceof Deno.errors.NotFound) throw new Error(`${appDir}/.pronto/facts is missing: run derive first`);
+    throw e;
+  }) as unknown as FactsJson;
 
   const entities = facts.entity ?? [];
   if (entities.length === 0) return {};
@@ -332,7 +334,8 @@ if (import.meta.main) {
   } else {
     for await (const entry of Deno.readDir("apps")) {
       if (entry.isDirectory) {
-        if (!(await exists(`apps/${entry.name}/.pronto/facts.json`))) continue;
+        const hasFacts = await Deno.stat(`apps/${entry.name}/.pronto/facts`).then((s) => s.isDirectory, () => false);
+        if (!hasFacts) continue;
         await writeSyntheticSeeds(`apps/${entry.name}`, { forceFresh: true });
       }
     }

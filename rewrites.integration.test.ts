@@ -49,7 +49,7 @@ const program = paymentProgram().replace("    effects: charge:", `    rewrites: 
 
 /** The door an app is given, whole: its rewrites inside the snippet every site block imports, as a release runs it. */
 async function doorFile(): Promise<string> {
-  const door = (await emitFiles(program))["docker/Caddyfile"].text;
+  const door = (await emitFiles(program))[".pronto/docker/Caddyfile"].text;
   if (door.match(/  @rewrite_\w+ \{\n/g)?.length !== 16) throw new Error("the door does not hold the sixteen rewrites");
   if (!/\n\(app\) \{\n[\s\S]*  @rewrite_\w+ \{\n[\s\S]*\n\}\n[\s\S]*\n  import app\n/.test(door)) throw new Error("the rewrites are not in the snippet the door's sites import");
   return door;

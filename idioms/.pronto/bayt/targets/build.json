@@ -1,0 +1,129 @@
+{
+  "name": "build",
+  "project": "idioms",
+  "dir": ".",
+  "activate": "mise x --",
+  "cmd": {
+    "builtin": {
+      "name": "builtin",
+      "priority": 0,
+      "do": "^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use task-leaf.nu; task-leaf build'",
+      "shell": "nu",
+      "stop": false,
+      "srcs": {
+        "globs": [],
+        "defaultGlobs": null,
+        "exclude": [],
+        "defaultExclude": null
+      }
+    }
+  },
+  "deps": [
+    ":generate"
+  ],
+  "dockerfile": {
+    "from": {
+      "ref": ":generate",
+      "name": "idioms-generate"
+    },
+    "preamble": [],
+    "defaultPreamble": null,
+    "add": [],
+    "mounts": [],
+    "secrets": {},
+    "extra_hosts": [],
+    "epilogue": [],
+    "copy": [],
+    "defaultCopy": null,
+    "healthcheck": null,
+    "expose": [],
+    "entrypoint": null,
+    "incremental": false,
+    "cmd": null
+  },
+  "env": {},
+  "outs": {
+    "globs": [],
+    "exclude": []
+  },
+  "srcs": {
+    "globs": [
+      ".bayt/checks.yaml"
+    ],
+    "defaultGlobs": {
+      "pronto-tree": {
+        "glob": "**",
+        "name": "pronto-tree"
+      }
+    },
+    "exclude": [],
+    "defaultExclude": {
+      "pronto-bayt": null,
+      "pronto-tests": {
+        "glob": "tests/**",
+        "name": "pronto-tests"
+      },
+      "pronto-task": {
+        "glob": ".task/**",
+        "name": "pronto-task"
+      },
+      "pronto-history": {
+        "glob": ".pronto/proto-baseline.json",
+        "name": "pronto-history"
+      },
+      "pronto-live": {
+        "glob": ".pronto/live/**",
+        "name": "pronto-live"
+      },
+      "pronto-node": {
+        "glob": "**/node_modules/**",
+        "name": "pronto-node"
+      },
+      "pronto-local-lock": {
+        "glob": "mise.local.lock",
+        "name": "pronto-local-lock"
+      },
+      "pronto-host-mise": {
+        "glob": ".mise.host.toml",
+        "name": "pronto-host-mise"
+      },
+      "pronto-host-lock": {
+        "glob": "mise.host.lock",
+        "name": "pronto-host-lock"
+      }
+    }
+  },
+  "state": {
+    "globs": []
+  },
+  "taskfile": {
+    "run": "once",
+    "incremental": true,
+    "preconditions": []
+  },
+  "visibility": "internal",
+  "vscode": {
+    "group": {
+      "kind": "build",
+      "isDefault": true
+    }
+  },
+  "cmds": [
+    {
+      "name": "builtin",
+      "do": "^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use task-leaf.nu; task-leaf build'",
+      "shell": "nu",
+      "stop": false,
+      "srcs": {
+        "globs": [],
+        "defaultGlobs": null,
+        "exclude": [],
+        "defaultExclude": null
+      }
+    }
+  ],
+  "cache": {
+    "full": false,
+    "similar": false
+  }
+}

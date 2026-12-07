@@ -30,7 +30,7 @@ Deno.test({ name: "placed steps build a database whose invoking state claims and
   const source: Record<string, string> = {
     "060_graphile_worker.sql": await Deno.readTextFile(new URL("services/durex/graphile.sql", mecha)),
     "061_airlock.sql": `${await Deno.readTextFile(new URL("services/ticker/schedule.sql", mecha))}\n${await Deno.readTextFile(new URL("services/airlock/airlock.sql", mecha))}`,
-    "062_machines.sql": files["services/database/migrations/062_machines.sql"].text,
+    "062_machines.sql": files[".pronto/database/migrations/062_machines.sql"].text,
     "063_airlock_job_key.sql": await Deno.readTextFile(new URL("services/airlock/job_key.sql", mecha)),
   };
   const order = [...staged, "062_machines.sql"].sort();

@@ -38,7 +38,7 @@ function answer(window: { from: string; to: string }, fault: Fault) {
 
 it('Admin draws server results under a CSP with no engine, and distinguishes refusals, revocation and empty data', async () => {
   const dir = await Deno.makeTempDir({ prefix: 'admin-browser-' })
-  let server: Deno.HttpServer | undefined
+  let server: Deno.HttpServer<Deno.NetAddr> | undefined
   try {
     await writeEdgeAdmin(`${dir}/public`, true)
     const headerRules = await Deno.readTextFile(`${dir}/public/_headers`)

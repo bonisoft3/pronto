@@ -32,7 +32,7 @@ const SUBJECTS = { requester, approver, finance, employee, admin, outsider };
 
 Deno.test({ name: "one shape per table holds what the policies show, as reach changes under it", sanitizeOps: false, sanitizeResources: false, fn: async () => {
   const files = await emitFiles(driveProgram());
-  const migrations = Object.entries(files).filter(([name]) => name.startsWith("services/database/migrations/")).sort(([a], [b]) => a < b ? -1 : 1);
+  const migrations = Object.entries(files).filter(([name]) => name.startsWith(".pronto/database/migrations/")).sort(([a], [b]) => a < b ? -1 : 1);
   const id = crypto.randomUUID().slice(0, 8);
   const [net, db, electric] = [`pronto-sync-${id}`, `pronto-sync-db-${id}`, `pronto-sync-electric-${id}`];
   const must = async (args: string[], input?: string) => {

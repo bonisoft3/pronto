@@ -86,7 +86,7 @@ finding rather than a drift.
 **Media follow altitude**: a screen is an SVG sketch in the ir and HTML only
 in the program, so nothing executable lives at the rung a person reads.
 `derive.ts` records the hash of every file it read and wrote in
-`.pronto/facts.json`, and `check-facts` refuses to grade facts about a file
+`.pronto/facts/*.jsonl`, and `check-facts` refuses to grade facts about a file
 that has since changed.
 
 After drawing generated IR cards and diagrams, the writer refreshes only IR
@@ -133,7 +133,7 @@ two sets, over the kinds and by the rule [SPEC](../SPEC.md#programcue) states.
   bootstrap owns, and any view of the ir, which is itself the pinned artifact.
 - **The shell is files, not a DSL.** Bindings, forms and states live in the
   HTML, CSS and Jessie the ir defines, written into the app tree;
-  `shell/shell.yaml` maps routes to files and carries what the terminal cannot
+  `.pronto/shell/` maps routes to files and carries what the terminal cannot
   derive, among them the schema, access, uniques, validations, the boot
   `tables`, the type table, migrations and pipelines (`#shellConfig` in
   [`emit.cue`](../emit.cue)). `program.cue` references assembly by path and
@@ -166,8 +166,8 @@ audited, contracted and visible as an ir box.
 ## The parts pronto configures
 
 Pronto configures sayt, bayt, omnishell and mecha and imports none of them:
-each receives files it consumes as configuration — `shell.yaml`, screens and
-handlers; entities, pipelines and access; `bayt.json`; `.say.yaml`. Each
+each receives files it consumes as configuration — `.pronto/shell/`, screens and
+handlers; entities, pipelines and access; `_baytProject` (`.pronto/bayt/`); `.say.yaml`. Each
 constrains its language until code becomes config, which is what makes `check
 markup`, `check handlers` and `check machines` possible: checkability bought
 with expressiveness, the right trade when the author is a model that produces

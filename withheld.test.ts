@@ -4,7 +4,7 @@
 
 import { assertEquals } from "jsr:@std/assert@1";
 import { fileURLToPath } from "node:url";
-import { findings as sqlFindings, withheld as sqlWithheld } from "./check-sql.ts";
+import { findings as sqlFindings, RETAINED_RLS_FLOOR_SHA256, retainedFloorSkip, withheld as sqlWithheld } from "./check-sql.ts";
 import { findings as protoFindings, gitInput, holdsProto, withheld as protoWithheld } from "./check-proto.ts";
 
 Deno.test("only a sql-kind hatch withholds SQL", () => {
@@ -14,28 +14,33 @@ Deno.test("only a sql-kind hatch withholds SQL", () => {
     vendored: { kind: "container", note: "a hand-written service" },
     legacy: { kind: "sql", files: ["services/database/sql/legacy.sql"], note: "predates the vocabulary" },
     api: { kind: "proto", files: ["hatch/vendor.proto"], note: "a vendored proto" },
-  }, []);
+  });
   assertEquals([...skip.keys()], ["services/database/sql/legacy.sql"]);
 });
 
-Deno.test("a rawMigration's generated copy is skipped, not its source", () => {
-  // write.ts copies src into migrations/<name>; reading both reports one file
-  // twice, the second time at a path nobody can edit.
-  const skip = sqlWithheld({}, [{ name: "011_owner.sql", src: "services/database/sql/011_owner.sql" }]);
-  assertEquals(skip.has("services/database/migrations/011_owner.sql"), true);
-  assertEquals(skip.has("services/database/sql/011_owner.sql"), false);
-});
-
-Deno.test("a rawMigration written in place is not skipped as its own copy", () => {
-  // An app whose src already sits at the emitted path would otherwise withhold
-  // the only copy there is, and read nothing.
-  const path = "services/database/migrations/011_owner.sql";
-  assertEquals(sqlWithheld({}, [{ name: "011_owner.sql", src: path }]).has(path), false);
+Deno.test("retained mecha 003_rls.sql floor is skipped only when unmodified", async () => {
+  const dir = await Deno.makeTempDir({ prefix: "withheld-rls-" });
+  try {
+    await Deno.mkdir(`${dir}/services/database/sql`, { recursive: true });
+    const mechaRls = new URL("../../apps/realworld/services/database/sql/003_rls.sql", import.meta.url);
+    const bytes = await Deno.readFile(mechaRls).catch(async () =>
+      await Deno.readFile(new URL("../../apps/snapcards/migrations/baseline/003_rls.sql", import.meta.url))
+    );
+    await Deno.writeFile(`${dir}/services/database/sql/003_rls.sql`, bytes);
+    const skip = await retainedFloorSkip(dir, [{ name: "003_rls.sql", src: "services/database/sql/003_rls.sql" }]);
+    assertEquals(skip.has("services/database/sql/003_rls.sql"), true);
+    await Deno.writeTextFile(`${dir}/services/database/sql/003_rls.sql`, "-- edited\n");
+    const edited = await retainedFloorSkip(dir, [{ name: "003_rls.sql", src: "services/database/sql/003_rls.sql" }]);
+    assertEquals(edited.has("services/database/sql/003_rls.sql"), false);
+    assertEquals(RETAINED_RLS_FLOOR_SHA256.length, 64);
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
 });
 
 Deno.test("the domain rule is forgiven only in the file pronto derives", () => {
   const reported = [
-    { file: "/app/services/database/migrations/004_types.sql", line: 9, rule_name: "ban-create-domain-with-constraint", message: "m" },
+    { file: "/app/.pronto/database/migrations/004_types.sql", line: 9, rule_name: "ban-create-domain-with-constraint", message: "m" },
     { file: "/app/services/database/sql/011_owner.sql", line: 2, rule_name: "ban-create-domain-with-constraint", message: "m" },
   ];
   const found = sqlFindings(reported, "/app");

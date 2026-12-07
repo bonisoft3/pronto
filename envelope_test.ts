@@ -146,7 +146,7 @@ Deno.test("manifest: true emits shell/manifest.webmanifest with defaults and lin
   const iconStat = res.statics.find((s) => s.target === "/srv/icon.png");
   assertEquals(iconStat?.file, "icon.png");
 
-  const caddyfile = res.files["docker/Caddyfile"]?.text ?? "";
+  const caddyfile = res.files[".pronto/docker/Caddyfile"]?.text ?? "";
   assertStringIncludes(caddyfile, "handle /manifest.webmanifest {");
   assertStringIncludes(caddyfile, '@manifest file /manifest.webmanifest /shell/manifest.webmanifest');
   assertStringIncludes(caddyfile, 'header Content-Type "application/manifest+json"');
@@ -207,7 +207,7 @@ Deno.test("meta.title is the name a reader sees, and meta.name stays the identif
     }
   `);
   const res = await titled(`title: "Pronto"`);
-  const shell = res.files["shell/shell.json"]?.data as { app: string; title?: string };
+  const shell = res.files[".pronto/shell/index.json"]?.data as { app: string; title?: string };
   assertEquals([shell.app, shell.title], ["pronto-site", "Pronto"]);
   const manifest = JSON.parse(res.files["shell/manifest.webmanifest"]?.text ?? "");
   assertEquals([manifest.name, manifest.short_name], ["Pronto", "Pronto"]);
@@ -216,7 +216,7 @@ Deno.test("meta.title is the name a reader sees, and meta.name stays the identif
   assertStringIncludes(indexHtml, '<meta name="apple-mobile-web-app-title" content="Pronto">');
   // Unset, it is the name, and the shell carries no second copy of it: every
   // app that names no title emits what it emitted before.
-  const plain = (await titled("")).files["shell/shell.json"]?.data as object;
+  const plain = (await titled("")).files[".pronto/shell/index.json"]?.data as object;
   assertEquals("title" in plain, false);
 });
 
@@ -322,7 +322,7 @@ Deno.test("llms metadata emits llms.txt, llms-full.txt, statics, and Caddyfile h
   const stat2 = res.statics.find((s) => s.target === "/srv/llms-full.txt");
   assertEquals(stat2?.file, "llms-full.txt");
 
-  const caddyfile = res.files["docker/Caddyfile"]?.text ?? "";
+  const caddyfile = res.files[".pronto/docker/Caddyfile"]?.text ?? "";
   assertStringIncludes(caddyfile, "handle /llms.txt {");
   assertStringIncludes(caddyfile, "handle /llms-full.txt {");
   assertStringIncludes(caddyfile, 'header Content-Type "text/markdown; charset=utf-8"');
@@ -355,7 +355,7 @@ Deno.test("wellKnown metadata emits .well-known files, statics, and Caddyfile ty
   const secStat = res.statics.find((s) => s.target === "/srv/.well-known/security.txt");
   assertEquals(secStat?.file, "security.txt");
 
-  const caddyfile = res.files["docker/Caddyfile"]?.text ?? "";
+  const caddyfile = res.files[".pronto/docker/Caddyfile"]?.text ?? "";
   assertStringIncludes(caddyfile, "handle /.well-known/* {");
   assertStringIncludes(caddyfile, "@extensionless path_regexp ^/\\.well-known/[^/.]+$");
   assertStringIncludes(caddyfile, 'header @extensionless Content-Type "application/json"');

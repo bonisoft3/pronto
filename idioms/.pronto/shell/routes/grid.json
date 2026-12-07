@@ -1,0 +1,22 @@
+{
+  "path": "/grid",
+  "screen": "grid",
+  "nav": {
+    "key": "nav_grid",
+    "label": "Lights out"
+  },
+  "files": {
+    "adapters": [],
+    "handlers": [
+      "shell/handlers/press.js",
+      "shell/handlers/tally.js"
+    ],
+    "html": "shell/screens/grid.html",
+    "css": "shell/screens/grid.css",
+    "shared": []
+  },
+  "ssr": "spa",
+  "states": [
+    "populated"
+  ]
+}

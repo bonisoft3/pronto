@@ -292,15 +292,18 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
         await Deno.writeTextFile(join(app, "shell/screens/about.html"), `<div data-live="row" data-filter="id=eq.the" data-machine='{"field":"phase","initial":"idle","context":{"old":true},"states":{"idle":{}}}'></div>`);
       }
       await deno(join(scratch, "pronto/write.ts"), ["."]);
-      const build = JSON.parse(await Deno.readTextFile(join(app, "bayt.json")));
+      const build = JSON.parse(await Deno.readTextFile(join(app, ".pronto/bayt/project.json")));
+      const targets: Record<string, unknown> = {};
+      for await (const entry of Deno.readDir(join(app, ".pronto/bayt/targets"))) {
+        if (entry.isFile && entry.name.endsWith(".json")) {
+          targets[entry.name.slice(0, -5)] = JSON.parse(await Deno.readTextFile(join(app, ".pronto/bayt/targets", entry.name)));
+        }
+      }
       assert(build.name === "jsfb", "standalone build has an invalid project name");
-      // bayt.cue carries only the escape-hatch seams; the build graph lives in
-      // bayt.json (which bayt.#render validates), so the probe embeds it for
-      // this export alone.
       const probe = join(app, "render_probe.cue");
       await Deno.writeTextFile(
         probe,
-        '@extern(embed)\npackage jsfb\n\nimport bayt "github.com/bonisoft3/bayt/core:bayt"\n\n_probeBaytJson: _ @embed(file="bayt.json")\n_render: bayt.#render & {project: _probeBaytJson, depManifests: {}}\n',
+        `@extern(embed)\npackage jsfb\n\nimport bayt "github.com/bonisoft3/bayt/core:bayt"\n\n_render: bayt.#render & {project: ${JSON.stringify({ ...build, targets })}, depManifests: {}}\n`,
       );
       let dockerfile: string;
       try {
@@ -312,7 +315,7 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
       const generated = await Deno.readTextFile(join(app, ".say.yaml"));
       assert(build.files["checks.yaml"].say.generate.rulemap.custom, "real writer lost the consumer rule");
       assert(!generated.includes("../../plugins"), "external writer emitted a monorepo command");
-      assert((await Deno.readTextFile(join(app, "documents/about/index.html"))).includes("<h1>About</h1>"), "the installed omnishell rendered no document");
+      assert((await Deno.readTextFile(join(app, ".pronto/documents/about/index.html"))).includes("<h1>About</h1>"), "the installed omnishell rendered no document");
       if (pass === 1) assert(generated === written, "real writer did not settle");
       written = generated;
     }

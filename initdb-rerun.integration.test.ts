@@ -87,11 +87,11 @@ for (const platform of ["k8s", "gcp"] as const) {
         ${await Deno.readTextFile(new URL("../../libraries/mecha/services/ticker/schedule.sql", import.meta.url))}
         ${await Deno.readTextFile(new URL("airlock.sql", AIRLOCK))}
         ${await Deno.readTextFile(new URL("job_key.sql", AIRLOCK))}
-        ${before["services/database/migrations/010_machines.sql"].text}
+        ${before[".pronto/database/migrations/010_machines.sql"].text}
         INSERT INTO payment (id, status, total, failure) VALUES ('${one}', 'pending', 1, 'USD');
         COMMENT ON DATABASE postgres IS 'pronto initdb';`);
       await must(run("docker", ["exec", db, "mkdir", "-p", "/docker-entrypoint-initdb.d"]));
-      for (const name of ["010_machines.sql", "802_signals.sql"]) await copy(name, after[`services/database/migrations/${name}`].text);
+      for (const name of ["010_machines.sql", "802_signals.sql"]) await copy(name, after[`.pronto/database/migrations/${name}`].text);
 
       // Pinning both keeps the old guard, so the next run must replace it.
       assertStringIncludes(await initdb(["010_machines.sql", "802_signals.sql"]), "initdb: already built");

@@ -135,7 +135,7 @@ export async function readAppBrand(appDir: string, origin: string | null): Promi
   const base = appDir.replace(/\/+$/, '')
   const [designMd, shellRaw, logo] = await Promise.all([
     readIfExists(`${base}/DESIGN.md`),
-    readIfExists(`${base}/shell/shell.json`),
+    await readIfExists(`${base}/.pronto/shell/index.json`) ?? await readIfExists(`${base}/shell/shell.json`),
     firstLogoPath(base),
   ])
   const palette = designMd ? parseDesignFrontmatter(designMd) : {}

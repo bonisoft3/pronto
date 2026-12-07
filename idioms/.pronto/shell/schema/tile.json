@@ -1,0 +1,42 @@
+{
+  "durability": "tab",
+  "fields": [
+    {
+      "bounds": {
+        "regex": "^r[0-3]c[0-3]$"
+      },
+      "name": "id",
+      "pk": true,
+      "type": "string",
+      "required": true
+    },
+    {
+      "enum": [
+        "hidden",
+        "flagged",
+        "open"
+      ],
+      "name": "state",
+      "type": "string",
+      "required": true
+    },
+    {
+      "enum": [
+        "no",
+        "yes"
+      ],
+      "name": "blank",
+      "type": "string",
+      "required": true
+    },
+    {
+      "enum": [
+        "no",
+        "yes"
+      ],
+      "name": "want",
+      "type": "string",
+      "required": true
+    }
+  ]
+}

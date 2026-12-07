@@ -21,7 +21,7 @@ const baseline = [
   "007_txid.sql",
   "008_publication.sql",
   "010_machines.sql",
-].map((name) => `services/database/migrations/${name}`);
+].map((name) => `.pronto/database/migrations/${name}`);
 
 Deno.test("an entity outside the baseline leaves the baseline's bytes alone and arrives in its own migration", async () => {
   const before = await emitFiles(paymentProgram());
@@ -29,7 +29,7 @@ Deno.test("an entity outside the baseline leaves the baseline's bytes alone and 
   const after = await emitFiles(program);
   for (const file of baseline) assertEquals(after[file]?.text, before[file]?.text, file);
   // Compose's migrate image copies each pgroll migration from its own file.
-  assert("services/database/pgroll/20261106_receipt.json" in after);
+  assert(".pronto/database/pgroll/20261106_receipt.json" in after);
 
   const up = await cue(["export", "-", "-e", `_cluster.state.pgroll["20261106_receipt"].operations[0].sql.up`, "--out", "text"], program);
   assert(up.success, up.stderr);
@@ -48,7 +48,7 @@ Deno.test("an entity outside the baseline leaves the baseline's bytes alone and 
 Deno.test("without a baseline every entity is in the baseline scripts and none gets a migration", async () => {
   const program = paymentProgram({ entity: receipt });
   const files = await emitFiles(program);
-  assertStringIncludes(files["services/database/migrations/005_create_tables.sql"].text, "CREATE TABLE IF NOT EXISTS receipt (");
+  assertStringIncludes(files[".pronto/database/migrations/005_create_tables.sql"].text, "CREATE TABLE IF NOT EXISTS receipt (");
   const pgroll = await cue(["export", "-", "-e", `_cluster.state.pgroll`, "--out", "json"], program);
   assert(pgroll.success, pgroll.stderr);
   assertEquals(JSON.parse(pgroll.stdout), {});
@@ -99,10 +99,15 @@ Deno.test("a released later entity keeps its applied migration, and moves on onl
 Deno.test("rawMigrations can override 006_policies.sql and 008_publication.sql for retained baselines", async () => {
   const program = paymentProgram({
     entity: `Catalog: {table: "catalog", durability: "server", access: {scope: "public"}, fields: [{name: "id", type: "uuid", pk: true}]}`,
-  }) + `\napp: state: rawMigrations: [{name: "006_policies.sql", src: "pinned/006.sql"}, {name: "008_publication.sql", src: "pinned/008.sql"}]\n`;
+  }) + `\napp: state: rawMigrations: [{name: "006_policies.sql", src: "pinned/006_policies.sql"}, {name: "008_publication.sql", src: "pinned/008_publication.sql"}]\n`;
   const files = await emitFiles(program) as Record<string, unknown>;
-  assertEquals(files["services/database/migrations/006_policies.sql"], { format: "sql", src: "pinned/006.sql" });
-  assertEquals(files["services/database/migrations/008_publication.sql"], { format: "sql", src: "pinned/008.sql" });
+  assertEquals(files[".pronto/database/migrations/006_policies.sql"], undefined);
+  assertEquals(files[".pronto/database/migrations/008_publication.sql"], undefined);
+  const listed = await cue(["export", "-", "-e", "_cluster.state.migrations", "--out", "json"], program);
+  assert(listed.success, listed.stderr);
+  const names = JSON.parse(listed.stdout) as string[];
+  assert(names.includes("pinned/006_policies.sql"), listed.stdout);
+  assert(names.includes("pinned/008_publication.sql"), listed.stdout);
 });
 
 // A live database that ran migrations past `after` refuses a later entity named
@@ -114,7 +119,7 @@ Deno.test("a later entity added after later migrations arrives under its own dat
   const pgroll = await cue(["export", "-", "-e", `[for n, _ in _cluster.state.pgroll {n}]`, "--out", "json"], program);
   assert(pgroll.success, pgroll.stderr);
   assertEquals(JSON.parse(pgroll.stdout), ["20261127_receipt"]);
-  assert("services/database/pgroll/20261127_receipt.json" in await emitFiles(program));
+  assert(".pronto/database/pgroll/20261127_receipt.json" in await emitFiles(program));
   const notLater = await cue(["export", "-", "-e", "_cluster.state.pgroll", "--out", "json"],
     paymentProgram({ entity: receipt }) + `\napp: state: baseline: {entities: ["Payment", "AppUser"], after: "20261106", arrived: Payment: "20261127"}\n`);
   assertEquals(notLater.success, false, "an arrival for an entity the baseline holds");
