@@ -1208,12 +1208,11 @@ import (
 				// the bus on daprd and Redis, and Redpanda Connect running the
 				// pipelines and the drains' streams. These are process-compose's own
 				// processes (.bayt/process-compose.yaml), given the images' binaries.
-				let _capture = B.cluster.capabilities.capture
+				let _capture = B.cluster.surface.containerCapture
 				let _compute = len(B.cluster.state.computations) > 0
 				let _risingwave = _compute && B.cluster.state.duckstreamEngine == "risingwave"
-				// External initdb's step for the owner, as whom the change feed
-				// reads the WAL.
-				let _ownerReplication = [if _capture {"\n" + """
+				// Both Conduit and RisingWave open replication connections as the owner.
+				let _ownerReplication = [if _capture || _risingwave {"\n" + """
 					  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND (rolsuper OR rolreplication)) THEN
 					    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rds_replication') THEN
 					      EXECUTE format('ALTER ROLE %I REPLICATION', current_user);
@@ -1404,6 +1403,7 @@ import (
 							}
 						}
 						if _streams {
+							if !_capture {transform: command: (_command & {args: ["redpanda-connect", "streams", "--no-api", for p in B.cluster.state.pipelines {p.file}]}).out}
 							transform: environment: list.Concat([
 								["CDC_GROUPS=\(B.cluster.surface.targets.transform.entrypoint.env.CDC_GROUPS)"],
 								[if len(_replays) > 0 {"CDC_REPLAY_PORT=\(_replayPort)"}],
@@ -1491,7 +1491,7 @@ import (
 						if _risingwave {[":risingwave:outs"]},
 						[for c, _ in _containers {":\(c)-appliance:outs"}],
 					])
-					srcs: globs: list.Concat([[".bayt/process-compose.yaml"], if _capture {[".pronto/docker/*.yaml"]}, _computed])
+					srcs: globs: list.Concat([[".bayt/process-compose.yaml"], if _capture || _streams {[".pronto/docker/*.yaml"]}, _computed])
 					compose: {
 						manual: true
 						// mecha's extensions image, which the runtime's targets are not.
@@ -1574,7 +1574,8 @@ import (
 								{from: {ref: ":mesh-events"}, srcs: ["/dapr/components/"], dst: "/mesh-events/dapr/components/"},
 								{from: {ref: ":conduit"}, srcs: ["/app/conduit"], dst: "/usr/local/bin/conduit"},
 								{from: {ref: ":conduit"}, srcs: ["/app/connectors/"], dst: "/usr/local/bin/"},
-								// The door uses the packaged config at /etc/caddy/Caddyfile.
+							]},
+							if _capture || _streams {[
 								{srcs: [".pronto/docker/*.yaml"], dst: ".pronto/docker/"},
 							]},
 							if _streams {[
@@ -1861,7 +1862,7 @@ import (
 							// The extensions came with compute's image: it installs none at start.
 							if _compute {"RUN --network=none deno check --cached-only --frozen --config /compute-app/deno.json /compute-app/main.ts /compute-app/cage.ts /compute-app/step-worker.ts && touch /compute-app/extensions/\(mecha.#DuckdbExtensionsMarker)"},
 							if _risingwave {
-								#"RUN nu -c 'let f = "/.bayt/process-compose.yaml"; open $f | upsert processes.compute.depends_on.risingwave {condition: "process_healthy"} | upsert processes.compute.availability.exit_on_end true | if ("transform" in $in.processes) { update processes.transform.entrypoint {|p| $p.processes.transform.entrypoint | each {|a| $a | str replace " ($$cdir | path join '\''events.yaml'\'')" "" } } } else { $in } | to yaml | save -f $f'"#
+								#"RUN nu -c 'let f = "/.bayt/process-compose.yaml"; open $f | upsert processes.compute.depends_on.risingwave {condition: "process_healthy"} | \#([if !_capture {"reject -o processes.compute.depends_on.conduit processes.transform.depends_on.redis | "}, ""][0])upsert processes.compute.availability.exit_on_end true | if ("transform" in $in.processes) { update processes.transform.entrypoint {|p| $p.processes.transform.entrypoint | each {|a| $a | str replace " ($$cdir | path join '\''events.yaml'\'')" "" } } } else { $in } | to yaml | save -f $f'"#
 							},
 							// Point base processes at PRONTO_* DB variables so external PGHOST
 							// rewires them without merging across process-compose -f files, and drop

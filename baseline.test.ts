@@ -77,6 +77,11 @@ Deno.test("a released later entity keeps its applied migration, and moves on onl
   // Kept and unchanged: the app's bytes are the emitter's.
   assertEquals(await generated(program("", kept)), applied);
 
+  const marked = await generated(program("", 'app: state: drains: receipts: {on: ["receipt"], call: "refresh_receipts"}'));
+  assertStringIncludes(marked, "CREATE OR REPLACE TRIGGER mark_txn");
+  const retired = kept.replace(JSON.stringify(applied), () => JSON.stringify(marked));
+  assertEquals(await generated(program("", retired)), marked, "retiring capture preserves the released migration");
+
   const moved = `\n          {name: "paid", type: "bool", required: false},`;
   const refused = await cue(["export", "-", "-e", "_cluster.state.pgroll", "--out", "json"], program(moved, kept));
   assertEquals(refused.success, false, "a kept migration the entity moved past");

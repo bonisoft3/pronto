@@ -4,7 +4,6 @@
 package emit
 
 import (
-	"encoding/json"
 	"list"
 	"strings"
 	pronto "github.com/bonisoft3/pronto"
@@ -56,8 +55,6 @@ scheduleNoNetworks: (_scheduledFiles["compose.networks.yaml"] == _|_) & true
 _scheduledCDC: strings.Split(_scheduledFiles["\(_migrations)/008_publication.sql"].text, "-- Electric")[0]
 scheduleServiceInputCaptured: strings.Contains(_scheduledCDC, "tick") & true
 scheduleOutcomeCaptured: strings.Contains(_scheduledCDC, "tick_done") & true
-scheduleCDCSourceTables: json.Marshal(list.SortStrings(strings.Split(
-	_scheduledFiles[".pronto/docker/conduit-pipeline.yaml"].data.pipelines[0].connectors[0].settings.tables, ","))) & json.Marshal(["app_user", "profile", "tick", "tick_done"])
 
 // Released to pages, a schedule asks the target for no clock: the page runs
 // its own while it is open, over the seed it takes whole, with the table the

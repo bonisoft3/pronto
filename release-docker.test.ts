@@ -470,7 +470,7 @@ Deno.test("release-docker runs a program's computations on RisingWave", async ()
     "ENV RISINGWAVE_URL=http://risingwave:4566",
   ]) assert(rd.dockerfile.preamble.includes(e), e);
   for (const p of ["risingwave", "compute"]) assert(rd.dockerfile.cmd.includes(p), `${p} not started: ${rd.dockerfile.cmd}`);
-  assert(!rd.dockerfile.cmd.includes("transform"), `transform started without pipelines: ${rd.dockerfile.cmd}`);
+  for (const service of ["transform", "conduit"]) assert(!rd.dockerfile.cmd.includes(service), `${service} started without a CDC reader`);
   assert(rd.dockerfile.epilogue.some((line) => line.includes("touch /compute-app/extensions/.installed-v1.5.6")), "compute would install extensions at start");
   assert(rd.dockerfile.epilogue.some((line) => line.includes("/compute-app/step-worker.ts")), "bounded worker must pass the offline dependency check");
   const overlay = overlayOf(rd).processes;
@@ -506,6 +506,8 @@ Deno.test("release-docker runs a program's computations on RisingWave", async ()
           "    depends_on:",
           "      database:",
           "        condition: process_healthy",
+          "      conduit:",
+          "        condition: process_healthy",
           "    availability:",
           "      restart: on_failure",
           "      max_restarts: 15",
@@ -536,7 +538,7 @@ Deno.test("release-docker runs a program's computations on RisingWave", async ()
           };
         };
       };
-      assertEquals(parsed.processes.compute.depends_on.risingwave, { condition: "process_healthy" });
+      assertEquals(parsed.processes.compute.depends_on, { database: { condition: "process_healthy" }, risingwave: { condition: "process_healthy" } });
       assertEquals(parsed.processes.compute.availability, { restart: "on_failure", max_restarts: 15, exit_on_end: true });
       assertEquals(parsed.processes.compute.environment, ['COMPUTATIONS=[{"pattern":"^a==$"}]']);
       if (withTransform) {

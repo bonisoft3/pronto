@@ -7,7 +7,7 @@ import { cue } from "./effects-fixtures.ts";
 const POSTGRES = "postgres:18-trixie@sha256:073e7c8b84e2197f94c8083634640ab37105effe1bc853ca4d5fbece3219b0e8";
 const RLS = new URL("../../libraries/mecha/services/database/rls/rls.sql", import.meta.url);
 
-// Auth on, so app_user writes under the floor; a schedule, so the feed runs.
+// Auth on, so app_user writes under the floor; a stream drain, so the feed runs.
 const program = `
 package test
 
@@ -30,7 +30,7 @@ app: pronto.#App & {
       Tick: {table: "tick", durability: "server", fields: list.Concat([pronto.#tickFields, [{name: "status", type: "text"}]])}
       AppUser: {table: "app_user", durability: "live", access: {scope: "internal"}, fields: [{name: "id", type: "uuid", pk: true}, {name: "handle", type: "string", unique: true}]}
     }
-    schedules: nightly: {cron: "0 3 * * *", emits: {entity: "Tick", values: status: "requested"}}
+    drains: refresh: {on: ["tick"], call: "refresh"}
   }
   capabilities: {hatches: {}, vendored: {}, auth: {required: false, service: "/auth"}}
   surface: {

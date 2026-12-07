@@ -718,7 +718,10 @@ def test_cloud_release_refused [] {
 def test_native_runtime [] {
 	print "test native CDC services persist state and never deploy compose credentials..."
 	let app = (resolve-app ($fixtures_dir | path join native))
-	let runtime = (runtime-services (open ($app.dir | path join compose.yaml)))
+	let compose = (open ($app.dir | path join compose.yaml))
+	let runtime = (runtime-services $compose)
+	let native_only = (runtime-services ($compose | upsert services.conduit.scale 1) {hostOnlyServices: [conduit mesh-events redis transform]})
+	assert equal ($native_only | columns | sort) [compute risingwave]
 	assert equal $runtime.compute.databaseEnvironment [DATABASE_URL]
 	assert equal $runtime.risingwave.databaseEnvironment []
 	assert not (($runtime | to json) | str contains "dev-password")

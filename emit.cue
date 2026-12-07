@@ -4268,8 +4268,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 #laterEntityMigrations: {
 	let L = self
 	code!: _
-	// mecha's rule for the change feed (#Cluster's capabilities.capture).
-	_capture:     len(L.code.state.pipelines)+len(L.code.state.computations)+len(L.code.state.schedules) > 0
+	capture!: bool
 	_authOn:      (#serverOn & {servers: [for _, e in L.code.state.entities {e.server}, if L.code.flagDefinitions != _|_ {true}], auth: L.code.capabilities.auth != _|_}).out || len([for _, e in L.code.state.entities if e.access != _|_ {e}]) > 0
 	_authRequired: [if L.code.capabilities.auth != _|_ {L.code.capabilities.auth.required}, false][0]
 	_pub:         "\(strings.Replace(L.code.meta.name, "-", "_", -1))_cdc"
@@ -4301,6 +4300,9 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	_up: {for x in L._all {
 		let e = x.entity
 		let machines = L._machines[e.name]
+		let marker = (#txnMarker & {pub: L._pub, tables: [e.table]}).out
+		// A released migration keeps its transaction marker when its feed is retired.
+		let marked = [if L.capture {true}, if L._declared[x.name] != _|_ {strings.Contains(L._declared[x.name].operations[0].sql.up, marker)}, false][0]
 		(e.name): strings.Join(list.Concat([
 			["SET LOCAL lock_timeout = '5s';\nSET LOCAL statement_timeout = '30s';"],
 			[if (#unaccented & {"e": e}).out {strings.TrimSuffix(mecha.#UnaccentSql, "\n")}],
@@ -4313,7 +4315,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				CREATE TRIGGER restamp_txid BEFORE UPDATE ON \(e.table)
 				  FOR EACH ROW EXECUTE FUNCTION restamp_txid();
 				"""],
-			["-- tier: container\n" + [if !list.Contains((#offFeed & {code: L.code}).out, e.table) {(#publication & {name: L._pub, tables: [e.table]}).out + [if L._capture {"\n" + (#txnMarker & {pub: L._pub, tables: [e.table]}).out}, ""][0] + "\n"}, ""][0] +
+			["-- tier: container\n" + [if !list.Contains((#offFeed & {code: L.code}).out, e.table) {(#publication & {name: L._pub, tables: [e.table]}).out + [if marked {"\n" + marker}, ""][0] + "\n"}, ""][0] +
 				(#publication & {name: "electric_publication_default", tables: [e.table]}).out + "\nALTER TABLE \(e.table) REPLICA IDENTITY FULL;\n-- tier: any"],
 			[[if L._authOn {"GRANT SELECT ON \(e.table) TO anon;"}, "GRANT SELECT, INSERT, UPDATE, DELETE ON \(e.table) TO anon;"][0]],
 			[if e.server if (#behaved & {"e": e}).out {(#fieldBehaviorSql & {"e": e, columns: L.code._machineColumns}).out}],
@@ -4802,7 +4804,7 @@ _pgrollDir: ".pronto/database/pgroll"
 			if D.code.state.migrations != _|_ || D.code.state.baseline != _|_ {
 				pgroll: {
 					if D.code.state.migrations != _|_ {D.code.state.migrations}
-					(#laterEntityMigrations & {code: D.code, later: _appMigrations.later}).out
+					(#laterEntityMigrations & {code: D.code, capture: D.out.capabilities.capture, later: _appMigrations.later}).out
 				}
 				if len([if D.code.state.migrations != _|_ for _, m in D.code.state.migrations {m}])+len(_appMigrations.later) > 0 {pgrollDir: _pgrollDir}
 			}
@@ -6942,6 +6944,8 @@ _pgrollDir: ".pronto/database/pgroll"
 					// (write.ts refuses to drop the last one where it does not).
 					if E.cluster.state.reconcile.roles != _|_ {prunesTokenRoles: true}
 					computations: E.cluster.state.computations
+					// Bayt's by-name Compose aliases re-arm manual services at scale one.
+					if len(E.cluster.surface.hostOnlyServices) > 0 {hostOnlyServices: E.cluster.surface.hostOnlyServices}
 					drains: list.Concat([
 						[for _, d in E.code.state.drains {name: d.name, on: d.on, call: d.call, body: d.body}],
 						[for _, p in E.code.state.pipelines if p.portableDrain != _|_ {let d = p.portableDrain
@@ -7115,7 +7119,7 @@ _pgrollDir: ".pronto/database/pgroll"
 			if E.code.state.migrations != _|_ for n, m in E.code.state.migrations {
 				"\(_pgrollDir)/\(n).json": {format: "json", data: m}
 			}
-			if E.code.state.baseline != _|_ for n, m in (#laterEntityMigrations & {code: E.code, later: E._appMigrations.later}).out {
+			if E.code.state.baseline != _|_ for n, m in (#laterEntityMigrations & {code: E.code, capture: E.cluster.capabilities.capture, later: E._appMigrations.later}).out {
 				"\(_pgrollDir)/\(n).json": {format: "json", data: m}
 			}
 			if len([for r in E._raw if r.name == "004_types.sql" {r}]) == 0 {

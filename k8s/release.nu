@@ -301,9 +301,9 @@ const runtime_supported = ["compute" "risingwave" "redis" "conduit" "mesh-events
 # The AI gateway (tsbifrost) is not among them: only the airlock's daprd calls
 # it, so an effect reaching it on k8s is refused (`airlock-services`) and an
 # app whose effects reach it elsewhere alone runs without it.
-export def runtime-services [compose: record]: nothing -> record {
-	let supported = $runtime_supported
-	let names = ($compose.services | columns | where {|s| $s in $supported })
+export def runtime-services [compose: record, facts: record = {}]: nothing -> record {
+	let supported = ($runtime_supported | where {|s| $s not-in ($facts.hostOnlyServices? | default []) })
+	let names = ($compose.services | columns | where {|s| $s in $supported and ($compose.services | get $s | get -o scale | default 1) != 0 })
 	$names | reduce -f {} {|name, acc|
 		let vars = ($compose.services | get $name | get -o environment | default {})
 		if $name == "compute" and ($vars.DUCKSTREAM_ENGINE? | default "") != "risingwave" {
@@ -600,7 +600,7 @@ export def render-manifests [
 	# What the program refuses to every release reaching real sinks; a
 	# dev-tier deployment reaches the stand-ins, which accept it.
 	if $deployment == null or $deployment.section.tier != "dev" { release-refusals $facts }
-	let runtime = (runtime-services $compose)
+	let runtime = (runtime-services $compose $facts)
 	let airlock = if $deployment == null { {} } else { airlock-services $compose $facts $deployment }
 	let inputs_path = ($app_dir | path join .pronto check-inputs.json)
 	let applied = if ($inputs_path | path exists) { open $inputs_path | get -o rawMigrations | default [] | each {|r| $r.name } } else { [] }
@@ -1281,10 +1281,11 @@ export def main [
 	# Read with no seal key in the environment, so the airlock's shows the
 	# local stack's default, the development key the release refuses.
 	let compose = (do { hide-env -i AIRLOCK_SEAL_KEY AIRLOCK_SEAL_KEY_PREVIOUS; cd $app_source_dir; docker compose --profile "*" config --format json } | from json)
-	let runtime = (runtime-services $compose)
+	let facts = (open ($app_source_dir | path join .pronto cluster.json))
+	let runtime = (runtime-services $compose $facts)
 	let config = (read-config $app_source_dir)
 	let deployment = (release-deployment $config (if $cluster_env == "gke" { "gcp" } else { "k8s" }))
-	let airlock = (airlock-services $compose (open ($app_source_dir | path join .pronto cluster.json)) $deployment)
+	let airlock = (airlock-services $compose $facts $deployment)
 	let has_airlock = ($airlock | is-not-empty)
 	let airlock_svcs = if $has_airlock { ["airlock" "airlock-mesh"] | append ($airlock.bridges | values | get build | uniq) } else { [] }
 	let events_svcs = if "vector" in $compose.services { ["vector" "lake"] } else { [] }
