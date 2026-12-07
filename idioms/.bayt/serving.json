@@ -53,6 +53,11 @@
       "watch": true
     },
     {
+      "file": "interpreter/feature-flags.js",
+      "target": "/omnishell/interpreter/feature-flags.js",
+      "watch": true
+    },
+    {
       "file": "interpreter/abort.js",
       "target": "/omnishell/interpreter/abort.js",
       "watch": true
@@ -235,6 +240,16 @@
     {
       "file": "interpreter/vendor/mecha-client.js",
       "target": "/omnishell/interpreter/vendor/mecha-client.js",
+      "watch": true
+    },
+    {
+      "file": "interpreter/vendor/flagd.js",
+      "target": "/omnishell/interpreter/vendor/flagd.js",
+      "watch": true
+    },
+    {
+      "file": "interpreter/vendor/openfeature.js",
+      "target": "/omnishell/interpreter/vendor/openfeature.js",
       "watch": true
     },
     {

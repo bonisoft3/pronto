@@ -22,7 +22,7 @@
     {"path":"shell/screens/grid.css","sha256":"0a0a8faea9e085a84b0e62484b3fc5d456057d622610178d11bd1c2f727ea260","derived":false},
     {"path":"shell/screens/timer.css","sha256":"cc2b8115dbcb569c8a3bbb50ef23a1a52d7bfd4794d862c69362b416ee160a85","derived":false},
     {"path":"shell/screens/todo.css","sha256":"50064d600905b02d451fd45d301cdc5d004165bc6a0d3bd7ef120ddc60a201fa","derived":false},
-    {"path":"shell/design.css","sha256":"bab4f3bb8d78abc8304fcec2569863b7beb828e2b2b5f29e498ca9a20d8c0710","derived":true}
+    {"path":"shell/design.css","sha256":"b73353b9f3bf6da842ce9631cfd83523f6495b6f89ec64b5ba46d5d21fb24246","derived":true}
   ],
   "cel_ir": [
     {"cel":"this == 'board'"},

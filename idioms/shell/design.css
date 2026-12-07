@@ -649,6 +649,13 @@ body:has(.shell-login) { background: var(--login-surface, var(--surface)); }
   box-sizing: border-box; width: 100%; margin: 0; padding-block: 40px;
   border-block: 1px solid var(--shell-rule);
 }
+.shell-login .shell-name-form { display: grid; gap: 12px; }
+.shell-login .shell-name-form svg { width: 20px; height: 20px; flex: none; }
+.shell-login .shell-name-form .shell-name-back { width: 44px; min-height: 44px; padding: 0; }
+.shell-login .shell-name-form input { box-sizing: border-box; width: 100%; min-height: 48px; padding: 8px 12px;
+  color: inherit; background: var(--surface); border: 1px solid var(--shell-rule); border-radius: var(--r-sm, 6px); font: inherit; }
+.shell-login .shell-name-continue { gap: 10px; background: var(--primary, var(--shell-fg)); color: var(--surface); }
+.shell-login form[hidden] { display: none; }
 .shell-login .login-actions { display: grid; gap: 12px; }
 .shell-login button, .shell-login .login-provider {
   box-sizing: border-box; display: flex; align-items: center; justify-content: center;

@@ -10,7 +10,7 @@ const ADDRESSED_CACHE = "pronto-addressed-v1";
 const ENTRY_CACHE = "pronto-entries-v2";
 
 const ADDRESSED = /\/_immutable-[0-9a-f]{64}-[^/]*$/;
-const BYPASS_PREFIXES = ["/electric/", "/crud/", "/auth/", "/events/"];
+const BYPASS_PREFIXES = ["/electric/", "/crud/", "/auth/", "/events/", "/blobs/", "/img/"];
 
 // A document's request-only reads are current only as it arrives
 // (interpreter/data-sync.js), so the copy kept for a later paint goes
@@ -19,6 +19,13 @@ const BYPASS_PREFIXES = ["/electric/", "/crud/", "/auth/", "/events/"];
 // landed since (shell.js) and one painted from the network does not.
 const SERVED_READS = /<script type="application\/json" id="pronto-reads">[\s\S]*?<\/script>/;
 const HEAD = /<head\b[^>]*>/;
+
+function isHtmlEntry(response) {
+  const disp = (response.headers.get("Content-Disposition") || "").trim().toLowerCase();
+  if (disp.startsWith("attachment")) return false;
+  const ct = (response.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
+  return ct === "" || ct === "text/html" || ct === "text/plain";
+}
 
 async function keptCopy(response) {
   const html = await response.text();
@@ -93,9 +100,9 @@ function revalidate(req, scope) {
     const cc = fresh.headers.get("Cache-Control") || "";
     const privateResponse = /(?:^|,)\s*private(?:\s|,|=|$)/i.test(cc);
     const keepable = !privateResponse && !/(?:^|,)\s*no-store(?:\s|,|$)/i.test(cc);
-    if ([401, 403, 404, 410].includes(fresh.status) || fresh.redirected || privateResponse) {
+    if ([401, 403, 404, 410].includes(fresh.status) || fresh.redirected || privateResponse || !isHtmlEntry(fresh)) {
       await cache.delete(req);
-    } else if (fresh.status === 200 && keepable) {
+    } else if (fresh.status === 200 && keepable && isHtmlEntry(fresh)) {
       await cache.put(req, await keptCopy(fresh));
     }
   })();
@@ -119,7 +126,22 @@ self.addEventListener("activate", (event) => {
   // preloadResponse makes Chromium discard the preload and replay OAuth callbacks.
   event.waitUntil(
     Promise.all([
-      caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== ADDRESSED_CACHE && k !== ENTRY_CACHE).map((k) => caches.delete(k)))),
+      caches.keys().then((keys) => Promise.all([
+        ...keys.filter((k) => k !== ADDRESSED_CACHE && k !== ENTRY_CACHE).map((k) => caches.delete(k)),
+        ...(keys.includes(ENTRY_CACHE) ? [caches.open(ENTRY_CACHE).then(async (cache) => {
+          if (typeof cache.keys !== "function") return;
+          const reqs = await cache.keys();
+          await Promise.all(reqs.map(async (req) => {
+            const pathname = new URL(req.url).pathname;
+            if (BYPASS_PREFIXES.some((p) => pathname.startsWith(p))) {
+              await cache.delete(req);
+              return;
+            }
+            const res = await cache.match(req);
+            if (res && !isHtmlEntry(res)) await cache.delete(req);
+          }));
+        })] : []),
+      ])),
       self.registration?.navigationPreload?.disable(),
     ]).then(() => self.clients.claim()),
   );
@@ -161,7 +183,7 @@ self.addEventListener("fetch", (event) => {
     const cc = fresh.headers.get("Cache-Control") || "";
     const privateResponse = /(?:^|,)\s*private(?:\s|,|=|$)/i.test(cc);
     const noStore = /(?:^|,)\s*no-store(?:\s|,|$)/i.test(cc);
-    if (fresh.status === 200 && !fresh.redirected && !privateResponse) {
+    if (fresh.status === 200 && !fresh.redirected && !privateResponse && isHtmlEntry(fresh)) {
       if (!noStore) {
         event.waitUntil(keptCopy(fresh.clone()).then((copy) =>
           scope.generation === entryGeneration ? cache.put(req, copy) : undefined));
