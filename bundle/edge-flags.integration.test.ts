@@ -33,6 +33,9 @@ Deno.test({ name: 'edge upgrades recover pending audits, reject conflicting over
     const db = await PGlite.create({ dataDir: tmp + '/pgdata' })
     try {
       await recordScripts(db, [release.files[0], { name: '009_flags.sql', sql: '-- previous bootstrap\n' + sql }])
+      await db.exec('CREATE ROLE service NOLOGIN BYPASSRLS; GRANT USAGE ON SCHEMA public TO service;')
+      await db.exec(await Deno.readTextFile(new URL('../../../libraries/mecha/services/ticker/schedule.sql', import.meta.url)))
+      await db.exec('CREATE TABLE tick (id uuid PRIMARY KEY, schedule text, tick_at timestamptz, late boolean, caller text); GRANT ALL ON tick TO service;')
       await db.exec(store)
       await db.query('SELECT pronto_flags.seed($1,$2,$3)', ['old', { flags: { banner: { ...flag, variants: { ...flag.variants, red: 'red' } }, legacy: flag } }, { banner: 'blue', legacy: 'blue' }])
       await db.exec("INSERT INTO pronto_flags.pending_events VALUES ('00000000-0000-4000-8000-000000000001', '{\"name\":\"flag_override\"}');")
@@ -86,21 +89,30 @@ import initdbWasm from '${packages}pglite-workerd/dist/initdb.wasm'
 import pgliteData from '${packages}pglite-workerd/dist/pglite.data'
 import icu from '${packages}pglite-workerd/dist/icu-root.tgz'
 const delivered = []
-const Base = edgeObject({ tables: ['board', 'pronto_client_flags'],
-  admin: {emails: [], membership: {table:'membership', group:'group_id', user:'user_id'}, flags: true}, clock: 'disabled', assets: { pgliteWasm, initdbWasm, pgliteData, icu },
+let refuseAudit = true
+const Base = edgeObject({ tables: ['board', 'pronto_client_flags', 'tick', 'schedule'],
+  admin: {emails: [], membership: {table:'membership', group:'group_id', user:'user_id'}, flags: true}, clock: 'ticker', assets: { pgliteWasm, initdbWasm, pgliteData, icu },
   config: {deployments: {test: {target:'cloudflare', flags:{banner:'blue'}}}},
   flags: ${JSON.stringify({ store, declaration: { flags: { banner: flag } } })} })
 export class Cluster extends Base {
   constructor(ctx, env) {
-    super(ctx, {...env, EVENTS: {send: async rows => delivered.push(...rows)}})
+    super(ctx, {...env, EVENTS: {send: async rows => { if (refuseAudit) throw new Error('audit offline'); delivered.push(...rows) }}})
   }
   async fetch(req) {
     const path = new URL(req.url).pathname
     if (path === '/test/audit-recovery') {
       const db = await this.booted()
       const armed = await this.ctx.storage.getAlarm() !== null
-      await this.alarm()
-      return Response.json({ armed, names: delivered.map(e => e.name), pending: (await db.query('SELECT id FROM pronto_flags.pending_events')).rows })
+      await db.exec("INSERT INTO schedule (name, due_at, emits_entity) VALUES ('during-audit-outage', now(), 'tick')")
+      let error
+      try { await this.alarm() } catch (e) { error = e.message }
+      const ticks = (await db.query("SELECT schedule FROM tick")).rows
+      await db.exec('REVOKE SELECT ON schedule FROM service')
+      refuseAudit = false
+      let tickerError
+      try { await this.alarm() } catch (e) { tickerError = e.message }
+      await db.exec('GRANT SELECT ON schedule TO service')
+      return Response.json({ armed, error, ticks, tickerError, names: delivered.map(e => e.name), pending: (await db.query('SELECT id FROM pronto_flags.pending_events')).rows })
     }
     if (path === '/test/clear') {
       await (await this.booted()).exec('UPDATE pronto_flags.definitions SET override_variant=NULL')
@@ -119,7 +131,9 @@ export default { fetch(req,env,ctx) {
     try {
       const headers = { 'x-pronto-flag-release': 'candidate', authorization: 'Bearer test-import', 'content-type': 'application/json' }
       await load(tmp + '/pgdata', (route, init) => fetch(worker.origin + '/import/' + route, { ...init, headers }), { log: () => {} })
-      assert.deepEqual(await (await fetch(worker.origin + '/test/audit-recovery')).json(), { armed: true, names: ['flag_override'], pending: [] })
+      const { tickerError, ...audit } = await (await fetch(worker.origin + '/test/audit-recovery')).json()
+      assert.match(tickerError, /schedule/)
+      assert.deepEqual(audit, { armed: true, error: 'audit offline', ticks: [{ schedule: 'during-audit-outage' }], names: ['flag_override'], pending: [] })
       const migrate = (candidate = 'candidate') => fetch(worker.origin + '/import/migrate', { method: 'POST', headers: { ...headers, 'x-pronto-flag-release': candidate }, body: JSON.stringify(release.scripts) })
       const rejected = await migrate()
       assert.equal(rejected.status, 422)
