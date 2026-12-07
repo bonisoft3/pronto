@@ -82,3 +82,52 @@ app: state: mecha: rows: PaymentRules_A: {
   const branch = sql.slice(sql.indexOf('CREATE OR REPLACE FUNCTION "trg_payment_PaymentRules_reducer"'));
   assertEquals(branch.indexOf("payment_validation_second") < branch.indexOf("payment_validation_positive"), true);
 });
+
+// Flags, functions and validations all default to 009; mecha refuses two initdb steps on one prefix.
+// Either may move, so the one a retained database applied first keeps its name and bytes.
+const functions = (program: string) => program.replace("    effects: charge: {", `    functions: round: {rules: "rules/round.js", fuel: 10000, note: "a provider's round"}\n    effects: charge: {`);
+const steps = (placed: string) => `\napp: state: steps: {${placed}, note: "no payment row is written below 020"}\n`;
+const cluster = (code: string) => cue(["export", "-", "-e", "_cluster.surface.targets.database.dockerfile.copy", "--out", "json"], code);
+
+Deno.test("validations beside database functions run where the program places either", async () => {
+  const flags = `\napp: flagDefinitions: flags: banner: {state: "ENABLED", variants: {red: true, blue: false}, defaultVariant: "red"}\n`;
+  for (const [code, named] of [[functions(paymentProgram() + lifecycle), "database functions and validations"], [functions(paymentProgram()) + flags, "flags and database functions"], [paymentProgram() + lifecycle + flags, "flags and validations"]]) {
+    const unplaced = await cue(["export", "-", "-e", "out", "--out", "json"], code);
+    assertEquals(unplaced.success, false, code);
+    assertStringIncludes(unplaced.stderr, `${named} all default to step 009`);
+  }
+  for (const [placed, validations, fns] of [['validations: "020"', "020", "009"], ['functions: "020"', "009", "020"]]) {
+    const code = functions(paymentProgram() + lifecycle) + steps(placed);
+    const files = await emitFiles(code);
+    assertStringIncludes(files[`.pronto/database/migrations/${validations}_validations.sql`].text, "payment_validation_positive");
+    assertEquals(files[`.pronto/database/migrations/${fns}_functions.sql`].data, { functions: { round: { rules: "rules/round.js", fuel: 10000, note: "a provider's round" } } });
+    const copied = await cluster(code);
+    assertEquals(copied.success, true, copied.stderr);
+  }
+});
+
+// An applied script may never change, so a raw entry holding it replaces the generated one.
+Deno.test("a raw migration named as the validations step holds it", async () => {
+  const code = paymentProgram() + lifecycle + `\napp: state: rawMigrations: [{name: "009_validations.sql", src: "baseline/009_validations.sql"}]\n`;
+  assertEquals((await emitFiles(code))[".pronto/database/migrations/009_validations.sql"], undefined);
+  const copied = await cluster(code);
+  assertEquals(copied.success, true, copied.stderr);
+});
+
+// A raw entry left at a step's old digits would run beside the regenerated step, which overwrites its predicates.
+Deno.test("a raw validations or functions migration off its placed step is refused", async () => {
+  const raw = (name: string) => `\napp: state: rawMigrations: [{name: "${name}", src: "baseline/${name}"}]\n`;
+  for (const code of [
+    paymentProgram() + lifecycle + raw("009_validations.sql") + steps('validations: "020"'),
+    functions(paymentProgram()) + raw("009_functions.sql") + steps('functions: "020"'),
+  ]) {
+    const out = await cue(["export", "-", "-e", "out", "--out", "json"], code);
+    assertEquals(out.success, false, code);
+    assertStringIncludes(out.stderr, "names a step at other digits");
+  }
+});
+
+Deno.test("an app's own raw migration that merely ends in a step's suffix is its own", async () => {
+  const out = await cue(["export", "-", "-e", "out", "--out", "json"], paymentProgram() + lifecycle + `\napp: state: rawMigrations: [{name: "015_util_functions.sql", src: "sql/015_util_functions.sql"}]\n`);
+  assertEquals(out.success, true, out.stderr);
+});

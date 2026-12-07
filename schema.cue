@@ -38,8 +38,7 @@ import (
 #Jessie: string & =~"^([a-z0-9_-]+/)*[a-z0-9_-]+\\.js$"
 
 // A framework step's digits an app may place it at: after the schema's own
-// steps through validations (000-009), below the framework's 800s and the
-// seed at 900.
+// steps (000-009), below the framework's 800s and the seed at 900.
 #StepDigits: string & =~"^(0[1-9][0-9]|[1-7][0-9]{2})$"
 
 // The framework's steps an app's program runs, by name: the defaults unless
@@ -50,15 +49,19 @@ import (
 	code:    _
 	_placed: [if S.code.state.steps != _|_ {S.code.state.steps}, {}][0]
 	_digits: {
-		machines: [if _placed.machines != _|_ {_placed.machines}, "010"][0]
-		actors:   [if _placed.actors != _|_ {_placed.actors}, "016"][0]
-		graphile: [if _placed.graphile != _|_ {_placed.graphile}, "011"][0]
-		airlock:  [if _placed.airlock != _|_ {_placed.airlock}, "012"][0]
-		jobKey:   [if _placed.jobKey != _|_ {_placed.jobKey}, "013"][0]
+		machines:    [if _placed.machines != _|_ {_placed.machines}, "010"][0]
+		validations: [if _placed.validations != _|_ {_placed.validations}, "009"][0]
+		functions:   [if _placed.functions != _|_ {_placed.functions}, "009"][0]
+		actors:      [if _placed.actors != _|_ {_placed.actors}, "016"][0]
+		graphile:    [if _placed.graphile != _|_ {_placed.graphile}, "011"][0]
+		airlock:     [if _placed.airlock != _|_ {_placed.airlock}, "012"][0]
+		jobKey:      [if _placed.jobKey != _|_ {_placed.jobKey}, "013"][0]
 	}
 	_ledgerFirst:  true & (_digits.graphile < _digits.airlock)
 	_airlockFirst: true & (_digits.airlock < _digits.jobKey)
 	machines:      "\(_digits.machines)_machines.sql"
+	validations:   "\(_digits.validations)_validations.sql"
+	functions:     "\(_digits.functions)_functions.sql"
 	actors:        "\(_digits.actors)_mecha_actors.sql"
 	graphile:      "\(_digits.graphile)_graphile_worker.sql"
 	airlock:       "\(_digits.airlock)_airlock.sql"
@@ -2272,7 +2275,7 @@ import (
 			src:  string
 			_sameBase: true & (src == name || strings.HasSuffix(src, "/\(name)"))
 		}]
-		// What a live database's baseline scripts (005-010) were applied with.
+		// What a live database's baseline scripts (005 through the machines step) were applied with.
 		// Set once a database outlives a release: those scripts then hold
 		// `entities` alone, since an applied script may never change, and each
 		// later server entity arrives in a pgroll migration of its own,
@@ -2313,15 +2316,21 @@ import (
 		// hold their default digits (#steps). The program writes each step's
 		// three digits; its name keeps the step's suffix, so a release finds it
 		// by name. `note` states why the app's steps sorting below a placed
-		// machines or airlock step write no row it governs: a row written
-		// before its machine's trigger exists is never judged or claimed.
+		// machines, airlock or validations step write no row it governs: a row
+		// written before its machine's trigger exists is never judged or
+		// claimed, and one before its predicates is refused. Flags, database
+		// functions and validations all open at 009; flags stay, so an app
+		// declaring two places functions or validations, and the one its live
+		// database applied first keeps 009.
 		steps?: {
-			machines?: #StepDigits
-			actors?:   #StepDigits
-			graphile?: #StepDigits
-			airlock?:  #StepDigits
-			jobKey?:   #StepDigits
-			note!:     string & !=""
+			machines?:    #StepDigits
+			validations?: #StepDigits
+			functions?:   #StepDigits
+			actors?:      #StepDigits
+			graphile?:    #StepDigits
+			airlock?:     #StepDigits
+			jobKey?:      #StepDigits
+			note!:        string & !=""
 		}
 		cortex?: [string]: #CortexMachine
 		// A Mecha machine as XState writes it, its Jessie rules, and the

@@ -33,7 +33,7 @@ Deno.test('a placement is refused out of order, out of range, unexplained or on 
   await refused(placed('graphile: "013", note: "n"'));
   await refused(placed('airlock: "014", note: "n"'));
   await refused(placed('jobKey: "012", note: "n"'));
-  // 000-009 are the schema's own steps through validations; 800-899 the framework's; 900 the seed.
+  // 000-009 are the schema's own steps; 800-899 the framework's; 900 the seed.
   await refused(placed('machines: "009", note: "n"'));
   await refused(placed('machines: "810", note: "n"'));
   await refused(placed('machines: "900", note: "n"'));

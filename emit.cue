@@ -4193,7 +4193,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	let M = self
 	code!: _
 	// A database that outlives a release has applied the baseline scripts
-	// (005-010), and an applied script may never change. An app with one names
+	// (005 through the machines step), and an applied script may never change. An app with one names
 	// the entities that baseline holds (#App.state.baseline); each later server
 	// entity is carried by a migration of its own (#laterEntityMigrations).
 	held: {for n, e in M.code.state.entities if M.code.state.baseline == _|_ || !e.server {(n): true}}
@@ -4201,8 +4201,20 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	later:            [for n, e in M.code.state.entities if M.held[n] == _|_ {e}]
 	_base:            {for n, e in M.code.state.entities if M.held[n] != _|_ {(n): e}}
 	_validatedTables: [for _, e in M._base if e.server if len([for n, _ in e.validations {n}]) > 0 {e.table}]
-	// A later entity's validations would rewrite 009_validations.sql.
+	// A later entity's validations would rewrite the applied validations step.
 	_laterUnvalidated: [] & [for e in M.later if len([for n, _ in e.validations {n}]) > 0 {e.name}]
+	_validationsHeld:  len([for r in M.raw if r.name == M._steps.validations {r}]) > 0
+	_functionsHeld:    len([for r in M.raw if r.name == M._steps.functions {r}]) > 0
+	// Flags, database functions and validations all open at 009; flags stay.
+	_at009: [
+		if M.code.flagDefinitions != _|_ {"flags"},
+		if M._steps.functions == "009_functions.sql" if M.code.state.functions != _|_ || M._functionsHeld {"database functions"},
+		if M._steps.validations == "009_validations.sql" if len(M._validatedTables) > 0 {"validations"},
+	]
+	_validationsPlaced: [if len(M._at009) > 1 {error("\(strings.Join(M._at009, " and ")) all default to step 009: place database functions or validations with state.steps.functions or state.steps.validations")}, true][0]
+	// A raw entry at a placed step's old digits would run beside the step's
+	// regenerated script, which restates every function it held.
+	_rawOffStep: [for r in M.raw for step in [M._steps.validations, M._steps.functions] if r.name =~ "^[0-9]{3}\(strings.SliceRunes(step, 3, len(step)))$" if r.name != step {error("raw migration \(r.name) names a step at other digits than \(step)")}]
 	seeded:            [for _, e in M.code.state.entities if len(e.seed) > 0 if e.server {e}]
 	_seedFile:         len(M.seeded) > 0 || M.code.state.seed != _|_
 	accessed:          [for _, e in M._base if e.access != _|_ {e}]
@@ -4230,8 +4242,8 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		".pronto/database/migrations/007_txid.sql",
 		if len([for r in M.raw if r.name == "008_publication.sql" {r}]) == 0 {".pronto/database/migrations/008_publication.sql"},
 		if M.code.flagDefinitions != _|_ {".pronto/database/migrations/009_flags.sql"},
-		if M.code.state.functions != _|_ if len([for r in M.raw if r.name == "009_functions.sql" {r}]) == 0 {".pronto/database/migrations/009_functions.sql"},
-		if len(M._validatedTables) > 0 {".pronto/database/migrations/009_validations.sql"},
+		if M.code.state.functions != _|_ if !M._functionsHeld {".pronto/database/migrations/\(M._steps.functions)"},
+		if len(M._validatedTables) > 0 if !M._validationsHeld {".pronto/database/migrations/\(M._steps.validations)"},
 		if len(M.machines) > 0 if len([for r in M.raw if r.name == M._steps.machines {r}]) == 0 {".pronto/database/migrations/\(M._steps.machines)"},
 		if M.code.state.signals != _|_ if len([for r in M.raw if r.name == "802_signals.sql" {r}]) == 0 {".pronto/database/migrations/802_signals.sql"},
 		if M.code.capabilities.blobs {".pronto/database/migrations/803_blob_claims.sql"},
@@ -4250,7 +4262,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 }
 
 // Each server entity an app's applied baseline lacks, as one pgroll
-// migration, <baseline.after>_<table> (or its baseline.arrived date): what 005-010 would hold for it, so the
+// migration, <baseline.after>_<table> (or its baseline.arrived date): what the baseline scripts would hold for it, so the
 // baseline's bytes never change. A live database applies it as a migration
 // its ledger lacks; a fresh one runs it after the baseline.
 #laterEntityMigrations: {
@@ -7329,8 +7341,8 @@ _pgrollDir: ".pronto/database/pgroll"
 				}
 			}
 
-			if len(E._validated) > 0 {
-				".pronto/database/migrations/009_validations.sql": {
+			if len(E._validated) > 0 if !E._appMigrations._validationsHeld {
+				".pronto/database/migrations/\(E._steps.validations)": {
 					format: "sql"
 					text: strings.Join(list.Concat([
 						[#validationPrecondition],
@@ -7351,8 +7363,8 @@ _pgrollDir: ".pronto/database/pgroll"
 				".pronto/database/migrations/009_flags.sql": {format: "sql", text: schema}
 			}
 			if E._serverOn {".pronto/flags-release": {format: "flag-release"}}
-			if E.code.state.functions != _|_ if len([for r in E._raw if r.name == "009_functions.sql" {r}]) == 0 {
-				".pronto/database/migrations/009_functions.sql": {format: "function-sql", data: functions: E.code.state.functions}
+			if E.code.state.functions != _|_ if !E._appMigrations._functionsHeld {
+				".pronto/database/migrations/\(E._steps.functions)": {format: "function-sql", data: functions: E.code.state.functions}
 			}
 			if E.code.state.functions != _|_ {
 				// Each function's module as the engine evaluates it, with its fuel,

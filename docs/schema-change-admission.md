@@ -24,13 +24,17 @@ entity rewrites no applied script and arrives in a forward migration alone.
 One named `000_extensions.sql` keeps the extensions it applied, so a generated
 column a baseline entity gains over `immutable_unaccent` carries
 `CREATE EXTENSION IF NOT EXISTS unaccent` and the wrapper (mecha's `#UnaccentSql`) in
-that forward migration instead. Entries named as the row machines'
-or the reducers' step (`010_machines.sql` and `016_mecha_actors.sql`, or where
-`state.steps` places them), or as a declared Cortex source migration, replace
-those generated scripts. Each name may be declared once; its source is copied
+that forward migration instead. Entries named as the row machines', the
+reducers', the validations' or the database functions' step
+(`010_machines.sql`, `016_mecha_actors.sql`, `009_validations.sql` and
+`009_functions.sql`, or where `state.steps` places them), or as a declared
+Cortex source migration, replace those generated scripts; one named as the
+validations' or functions' step at other digits than the program places it is
+refused. Each name may be declared once; its source is copied
 without regenerating it. Omitted entries keep the current generated or mecha-provided
 scripts, and a k8s or gcp release runs the re-runnable ones again when the
-initialization set changes on a database it already built: tables, policies, txid, publication, the row machines, the
+initialization set changes on a database it already built: tables, policies,
+txid, publication, database functions, validations, the row machines, the
 reducers' step and `802_signals.sql`. Carry changes to an applied baseline in a forward `state.migrations`
 pgroll migration; the ledger still refuses a changed digest. A machine added
 after `010_machines.sql` was pinned takes its guard from the same generator,
@@ -233,7 +237,7 @@ Folding a change into initdb remains a deployment discipline
 
 ### A new entity on a live database
 
-The baseline scripts, `005_create_tables` through `010_machines`, are each
+The baseline scripts, `005_create_tables` through the machines step, are each
 emitted over every entity, so declaring one rewrites them, and a database that
 applied them refuses a changed script: the edge's ledger checks every applied
 script's digest before it applies anything. The first path above cannot help,
@@ -272,7 +276,7 @@ the migration that carries it and acknowledges the new digest. The emitter
 cannot tell that a release ran a migration it still generates: keeping the
 bytes is the release's step.
 
-A later entity cannot declare validations, which `009_validations` holds for
+A later entity cannot declare validations, which the validations step holds for
 every entity, and a change to an entity the baseline already holds still
 rewrites its script, so it is a pgroll migration as above. What a later entity
 cannot drive is below.

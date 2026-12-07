@@ -488,10 +488,12 @@ before mutation; on delete, the event row and prior item are the deleted row.
 A false result is a named non-retriable refusal; every non-boolean is a program
 error. The predicate ABI and authoring contract are in [[GUIDE#validations|the guide]].
 
-For a retained database, apply the generated `009_validations.sql` and
-`010_machines.sql` together in an application migration while writes are
-stopped. The former keeps predicate function identities and removes the old
-validation-only trigger; the latter installs guarded lifecycle interpreters.
+For a retained database, apply the generated validations step
+(`009_validations.sql`, or where `state.steps.validations` places it beside
+database functions) and the machines step together in an
+application migration while writes are stopped. The former keeps predicate
+function identities and removes the old validation-only trigger; the latter
+installs guarded lifecycle interpreters.
 Changing declarations alone does not upgrade an initialized volume.
 
 **A server machine's `after` is a durable timer.** As in XState, a key is a
