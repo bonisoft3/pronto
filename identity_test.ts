@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { collisions, identitiesOf, importStrings, irDisagreements, lost, stampCue } from "./identity.ts";
+import { collisions, identitiesOf, importStrings, irDisagreements, irFindings, lost, stampCue } from "./identity.ts";
 
 const row = {
   name: "Row",
@@ -126,6 +126,21 @@ Deno.test("irDisagreements ignores unstamped ir sections and rejects mismatched 
   assert.deepEqual(irDisagreements(stamped, [row]), []);
   assert.deepEqual(irDisagreements(stamped.replace("<td>label</td>", "<td>title</td>"), [row]).length, 1);
   assert.deepEqual(irDisagreements(stamped.replace('data-type-id="0xc75ee275aaa2d971"', 'data-type-id="0x8000000000000001"'), [row]).length, 1);
+});
+
+Deno.test("irFindings checks a section that lives in an ir/*.html fragment", async () => {
+  const appDir = await Deno.makeTempDir();
+  try {
+    await Deno.mkdir(`${appDir}/ir`);
+    await Deno.writeTextFile(`${appDir}/ir.html`, '<!doctype html><body><h2 id="entities">Entities</h2>\n<link rel="import" href="ir/rows.html">\n</body>');
+    const stamped = '<section id="Row" data-kind="entity" data-durability="tab" data-type-id="0xc75ee275aaa2d971">\n<tr data-ordinal="1"><td>id</td></tr>\n<tr data-ordinal="2"><td>label</td></tr>\n</section>\n';
+    await Deno.writeTextFile(`${appDir}/ir/rows.html`, stamped);
+    assert.deepEqual(await irFindings(appDir, [row]), []);
+    await Deno.writeTextFile(`${appDir}/ir/rows.html`, stamped.replace("<td>label</td>", "<td>title</td>"));
+    assert.deepEqual((await irFindings(appDir, [row])).length, 1);
+  } finally {
+    await Deno.remove(appDir, { recursive: true });
+  }
 });
 
 // A rule's cases are minted with its field, once: a field that already has

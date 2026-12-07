@@ -15,6 +15,7 @@ import { types, type Types } from "./portable-types.ts";
 import { exportJson } from "./cue.ts";
 import { readCheckInputs } from "./check-inputs.ts";
 import { ifMissing } from "./missing.ts";
+import { composeIr } from "./ir-render.ts";
 
 export type FieldId = { name: string; type: string; retired: boolean; precision?: number; scale?: number };
 export type EntityId = { name: string; fields: Record<string, FieldId> };
@@ -101,6 +102,13 @@ export function irDisagreements(ir: string, entities: ProgramEntity[]): Finding[
     }
   }
   return findings;
+}
+
+/** irDisagreements over ir.html with its ir/*.html fragments, where an entity's section may live. */
+export async function irFindings(appDir: string, entities: ProgramEntity[]): Promise<Finding[]> {
+  const composed = await composeIr(appDir, "ir.html");
+  if (composed === null) throw new Error(`${appDir}/ir.html: missing`);
+  return irDisagreements(composed.html, entities);
 }
 
 function sectionOf(ir: string, name: string): { open: string; body: string; at: number } | undefined {
@@ -313,7 +321,7 @@ async function check(appDir: string): Promise<void> {
       }
     }
   }
-  findings.push(...irDisagreements(await Deno.readTextFile(`${appDir}/ir.html`), entities));
+  findings.push(...await irFindings(appDir, entities));
   console.log(JSON.stringify(findings, null, 2));
   if (findings.some((f) => f.severity === "error")) Deno.exit(1);
 }
