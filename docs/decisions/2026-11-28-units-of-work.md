@@ -63,7 +63,7 @@ defect — so it is named for that.
 ## Open
 
 - `rollout` / `observe` are reserved in sayt and unbuilt
-  ([rollout / observe](https://github.com/bonisoft3/sayt/blob/v0.50.0/docs/2026-11-12-rollout-observe.md)). Until
+  ([rollout / observe](https://github.com/bonisoft3/sayt/blob/v0.51.0/docs/2026-11-12-rollout-observe.md)). Until
   they are, an epic rolls out by publishing the release to its production
   target and running `verify` there, and reports observe as not run when the
   app has no telemetry to read.
