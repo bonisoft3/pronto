@@ -43,8 +43,9 @@ say:
         priority: -1
         cmds:
           - do: "cue vet -c ./testdata/emit"
-          - do: "deno test --parallel --no-config --allow-read --allow-write --allow-run=cue,nu,sh read.test.ts ssr.test.ts builder-inputs.test.ts release-gcp.test.ts release-docker.test.ts host-postgres.test.ts"
+          - do: "deno test --parallel --no-config --allow-read --allow-write --allow-run=cue,nu,sh read.test.ts ssr.test.ts builder-inputs.test.ts release-gcp.test.ts release-docker.test.ts host-postgres.test.ts check-application.test.ts cortex-coverage.test.ts"
           - do: "deno test --config deno.json --allow-read --allow-write --allow-run=cue,nu,sh bridge-targets.test.ts isolate-hatches.test.ts deployments.test.ts"
+          - do: "deno test --config deno.json --unstable-raw-imports --allow-read --allow-env effect-machine.test.ts"
           - do: "deno test --no-config --allow-read --allow-write --allow-env --allow-run=git,nu,tar,sh gcp-build.test.ts"
       # The event at /e: its module, held to the files Vector and CUE read.
       events:
@@ -165,6 +166,9 @@ say:
       machines:
         priority: -1
         cmds:
+          - do: "mise exec -- deno test --no-config --unstable-raw-imports --allow-read --allow-env --allow-run=cue mecha-coverage.test.ts"
+          - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-env --allow-run=cue mecha-row-coverage.test.ts"
+          - do: "mise exec -- deno test --config ../../libraries/mecha/packages/machine-test/deno.json --allow-read --allow-env ../../libraries/mecha/packages/machine-test/cow-fs.test.ts ../../libraries/mecha/packages/machine-test/snapshot.test.ts ../../libraries/mecha/packages/machine-test/postman.test.ts ../../libraries/mecha/packages/machine-test/history.test.ts"
           - do: "mise exec -- deno test --no-config --unstable-raw-imports --allow-env --allow-read --allow-write --allow-run=deno,docker,cue mecha-xstate.test.ts xstate-host.integration.test.ts"
           - do: "mise exec -- deno test --parallel --config deno.json --allow-read --allow-run=cue mecha-machine.test.ts rewrites.test.ts drive-access.test.ts lifecycle-machine.test.ts field-behavior.test.ts vendored-unit.test.ts kinetic-child.test.ts browser-security.test.ts conversions_test.ts objects_test.ts ai-capabilities.test.ts reads.test.ts token-roles.test.ts access-model.test.ts"
           # pronto's conversion handlers, each admitted by the airlock (which runs
@@ -246,6 +250,7 @@ say:
         platform: edge
         priority: -1
         cmds:
+          - do: "mise exec -- deno test --config ../../libraries/mecha/packages/machine-test/deno.json --unstable-raw-imports --allow-read --allow-env --allow-net=127.0.0.1 --allow-run=cue,docker mecha-coverage.integration.test.ts ../../libraries/mecha/packages/machine-test/workerd.test.ts"
           - do: "mise exec -- deno test -A --config bundle/deno.json bundle/mecha-edge-compute_test.ts bundle/mecha-edge-retention_test.ts bundle/mecha-edge-compression_test.ts bundle/edge-isolate-workerd_test.ts bundle/edge-flags.integration.test.ts"
           # unaccent in PostgreSQL, npm PGlite and the edge object, whose
           # PGlite links it in; Docker beside wrangler dev, on that job's runner.

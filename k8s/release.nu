@@ -1276,7 +1276,7 @@ export def main [
 		error make { msg: $"Only Pronto applications are supported for k8s release: ($workload_name)" }
 	}
 
-	# migrate runs where the app has ledger migrations or permissions to reconcile, as in compose.
+	# migrate runs where the app has ledger migrations, permissions to reconcile or engines, as in compose.
 	let has_migrate = ("migrate" in $compose_services)
 	# Read with no seal key in the environment, so the airlock's shows the
 	# local stack's default, the development key the release refuses.

@@ -5,6 +5,90 @@ import { cue, paymentProgram } from "./effects-fixtures.ts";
 import { generateTypeAggregatesSQL, generateTypeSQL } from "./type-sql.ts";
 import { heldClock } from "./bundle/held-clock.ts";
 
+Deno.test({ name: "an isolated database and ticker share held time across chained deadlines", sanitizeOps: false, sanitizeResources: false, fn: async () => {
+  const source = paymentProgram({ machine: `
+    pending: after: "5000": {
+      target: "armed"
+      guard: "machine_clock() = to_timestamp(105)"
+      actions: assign: failure: {raw: "extract(epoch FROM machine_clock())::bigint::text"}
+    }
+    armed: after: "3000": {
+      target: "expired"
+      guard: "machine_clock() = to_timestamp(108)"
+      actions: assign: failure: {raw: "NEW.failure || ',' || extract(epoch FROM machine_clock())::bigint::text"}
+    }
+    expired: type: "final"
+  ` }).replace(/\n    effects: charge: \{[\s\S]*?\n    }\n/, "\n");
+  const emitted = await cue(["export", "-", "-e", 'out["services/database/migrations/010_machines.sql"].text', "--out", "text"], source);
+  if (!emitted.success) throw new Error(emitted.stderr);
+  const repo = path.resolve(import.meta.dirname!, "../..");
+  const mecha = path.join(repo, "libraries/mecha");
+  const module = (name: string) => JSON.stringify(String(pathToFileURL(path.join(mecha, name))));
+  const dir = await Deno.makeTempDir({ prefix: "isolated-held-ticker-" });
+  try {
+    await Deno.writeTextFile(path.join(dir, "machines.sql"), emitted.stdout);
+    await Deno.writeTextFile(path.join(dir, "test.ts"), `
+      import { PGlite } from '@electric-sql/pglite'
+      import { createRestHandler } from '@mecha/postgrest-js'
+      import { rowClockSql } from ${module("packages/machine-test/row-session.ts")}
+      import { serviceCrud } from ${module("packages/mecha-browser/clock.ts")}
+      import { handler } from ${module("services/ticker/main.ts")}
+      const db = await PGlite.create()
+      try {
+        await db.exec('CREATE ROLE anon; CREATE ROLE app_user; CREATE TABLE payment (id uuid PRIMARY KEY, status text NOT NULL, total numeric NOT NULL, failure text);')
+        await db.exec(await Deno.readTextFile(Deno.args[0]))
+        await db.exec(rowClockSql(100000))
+        await db.exec("INSERT INTO payment VALUES ('00000000-0000-4000-8000-000000000001', 'pending', 10, '')")
+        const rest = createRestHandler(db)
+        const crud = serviceCrud(async (req) => {
+          const url = new URL(req.url)
+          url.pathname = url.pathname.replace(/^\\/crud/, '')
+          return rest(new Request(url, req))
+        })
+        let now = 100000
+        let wakes = 0
+        const poke = handler(crud, async () => { wakes++ }, 'test-secret', () => new Date(now))
+        const observe = async () => ({
+          ...(await db.query('SELECT status, failure FROM payment')).rows[0],
+          due: (await db.query('SELECT due_at FROM schedule ORDER BY due_at')).rows.map(r => r.due_at.toISOString()),
+          ticks: (await db.query('SELECT tick_at FROM machine_timer_tick ORDER BY tick_at')).rows.map(r => r.tick_at.toISOString()),
+        })
+        const seen = [await observe()]
+        // Only the test owner moves this database; caller input cannot choose the instant.
+        for (const at of [104999, 105000, 105000, 107999, 108000, 108000]) {
+          now = at
+          await db.query('UPDATE machine_test.clock SET now = $1', [now])
+          const response = await poke(new Request('http://ticker/poke?caller=test&now=9999999999999', {
+            method: 'POST', headers: { authorization: 'Bearer test-secret' },
+          }))
+          const report = await response.json()
+          if (response.status !== 200) throw new Error(JSON.stringify(report))
+          if (report.at !== new Date(now).toISOString()) throw new Error('caller changed the ticker instant')
+          seen.push(await observe())
+        }
+        console.log(JSON.stringify({ seen, wakes }))
+      } finally {
+        await db.close()
+      }
+    `);
+    const ran = await new Deno.Command(Deno.execPath(), {
+      args: ["run", "-A", "--no-config", "--import-map", path.join(mecha, "packages/mecha-browser/cluster.deno.json"), "--lock", path.join(mecha, "packages/mecha-browser/deno.lock"), "--frozen", path.join(dir, "test.ts"), path.join(dir, "machines.sql")],
+      stdout: "piped", stderr: "inherit",
+    }).output();
+    assertEquals(ran.success, true, "the isolated ticker did not run");
+    const first = "1970-01-01T00:01:45.000Z";
+    const second = "1970-01-01T00:01:48.000Z";
+    const pending = { status: "pending", failure: "", due: [first], ticks: [] };
+    const armed = { status: "armed", failure: "105", due: [second], ticks: [first] };
+    const expired = { status: "expired", failure: "105,108", due: [], ticks: [first, second] };
+    assertEquals(JSON.parse(new TextDecoder().decode(ran.stdout)), {
+      seen: [pending, pending, armed, armed, armed, expired, expired], wakes: 2,
+    });
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+} });
+
 const POSTGRES = "postgres:18-trixie@sha256:073e7c8b84e2197f94c8083634640ab37105effe1bc853ca4d5fbece3219b0e8";
 const append = (value: string) => `{assign: failure: {raw: "coalesce(NEW.failure, '') || '${value}'"}}`;
 

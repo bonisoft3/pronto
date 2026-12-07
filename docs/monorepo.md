@@ -204,6 +204,17 @@ containers, under `MISE_ENV=host`. The extra tools come from
 write` (in `just generate-all`) copies the roster and lock into each host app,
 and `check` refuses a copy that differs.
 
+A build can declare `hostIntegration: suites: ["replay", "check-commerce",
+"check-acceptance"]` to run an ordered roster in one service lifetime. Each name
+must be a distinct generated suite. Success dependencies serialize the checks;
+application services can become ready concurrently. A failed or skipped check
+fails the group. This opt-in declares that those checks own the intended host
+coverage, including any fixture suites they replace. It does not provide database
+isolation: checks must use scratch databases, explicit sessions or their own
+fixtures where needed. `PRONTO_HOST_PROFILE=isolated` runs the complete original
+roster with separate lifetimes. Builds without an explicit roster keep that
+behavior by default. Container integration is unchanged.
+
 ## Rejected
 
 - **Raw mirror URLs, rewritten by an import map.** Tests imported

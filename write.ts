@@ -284,14 +284,33 @@ async function rendered(emission: Emission, cueReads: (rel: string) => boolean):
     if (f.format === "mecha-reducer-local") {
       const { reducers } = f.data as { reducers: Record<string, { machine: MechaReducerMachine; rules: string }> };
       const terminalOf = await terminal();
-      const compiled: Record<string, { source: string; engine: { sha256: string } }> = {};
+      const compiled: Record<string, { source: string; engine: { sha256: string; sql: string } }> = {};
       for (const name of Object.keys(reducers).sort()) {
         const mecha = reducers[name];
         if (unsafe(mecha.rules)) fail(`${rel}: unsafe mecha rules path`);
         const { source, engine } = await compileMechaReducer(mecha.machine, await Deno.readTextFile(`${appDir}/${mecha.rules}`), terminalOf);
-        compiled[name] = { source, engine: { sha256: await sha256Hex(new TextEncoder().encode(engine)) } };
+        compiled[name] = { source, engine: { sha256: await sha256Hex(new TextEncoder().encode(engine)), sql: engine } };
       }
       contents.set(rel, JSON.stringify(compiled, null, 2) + "\n");
+      continue;
+    }
+    if (f.format === "mecha-engine-sql") {
+      const { reducers } = f.data as { reducers: Record<string, { machine: MechaReducerMachine; rules: string }> };
+      const terminalOf = await terminal();
+      const statements: string[] = [
+        "SET lock_timeout = '5s';",
+        "SET statement_timeout = '60s';",
+        "-- Each machine's engine as the program compiles it now, over the schema its",
+        "-- migrations built: the migrate step runs this after them, every time, so a",
+        "-- database runs the engine of the release it serves. Engines are code, not",
+        "-- schema; a changed protocol still takes a migration to carry its instances.",
+      ];
+      for (const name of Object.keys(reducers).sort()) {
+        const mecha = reducers[name];
+        if (unsafe(mecha.rules)) fail(`${rel}: unsafe mecha rules path`);
+        statements.push((await compileMechaReducer(mecha.machine, await Deno.readTextFile(`${appDir}/${mecha.rules}`), terminalOf)).upgrade);
+      }
+      contents.set(rel, sqlFile(rel, statements.join("\n") + "\n"));
       continue;
     }
     if (f.format === "mecha-reducer-sql") {

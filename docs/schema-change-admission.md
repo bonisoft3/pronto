@@ -191,12 +191,24 @@ takes them in, which is pgroll's own, so an operation pgroll lacks fails
 `cue vet`. A migration's key is its name: lowercase letters, digits and `_`,
 opening with a letter or digit, never the baseline's `00_initdb`, and never
 stated again as a `name` field inside it, which the pinned pgroll refuses.
-They are not emitted as files: `#DefaultCluster` hands them to the cluster,
-whose migrate step applies each one the database's ledger lacks, before the
-readers start ([mecha's schema](https://github.com/bonisoft3/mecha/blob/v0.47.0/docs/schema.md#carrying-a-live-database-forward)).
+They are emitted as JSON under `services/database/pgroll`, and `#DefaultCluster`
+hands them to the cluster, whose migrate step applies each one the database's
+ledger lacks, before the readers start ([mecha's schema](https://github.com/bonisoft3/mecha/blob/v0.47.0/docs/schema.md#carrying-a-live-database-forward)).
 pgroll keeps a ledger, so a migration runs once and running it again is a
 no-op; that is what lets these be written plainly, with no `IF NOT EXISTS` and
 no `DO` block to hide from squawk.
+
+A Mecha machine's engine is not a migration. It is the program's code, compiled
+from the rules, and the emitter writes every machine's current engine to
+`services/database/pgroll/engines.sql`, which the migrate step applies after
+the set and its reconciliations on every run (`CREATE OR REPLACE`, refused over
+a schema no migration built or one built under another protocol). So the engine
+a database runs is the one the release it serves compiles to, with nothing
+carried by hand. Two things stay a migration's: what a changed protocol does to
+its instances, and any step a migration itself takes through a machine, which
+runs against the engine installed before it. The edge object installs the
+release's engine over its host import when it boots, held to the same protocol
+comment before anything is created.
 
 The two paths must not claim the same column:
 

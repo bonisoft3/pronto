@@ -114,7 +114,7 @@ pronto: say: say: generate: rulemap: custom: {priority: 3, cmds: [{do: "print cu
 
 Deno.test("gates retain options and delegate every declared platform to the raw leaf", () => {
   const cmd = { use: "./bayt-task.nu", do: "bayt-task test --generate" };
-  const raw = { test: { args: "default", keep_going: true, flags: "--platform browser", rulemap: {
+  const raw = { test: { jobs: 4, args: "default", keep_going: true, flags: "--platform browser", rulemap: {
     custom: { platform: "browser", cmds: [{ do: "custom-check" }] },
   } }, verify: { do: "original-verify" } };
   const projected = projectGates(raw, { lint: { rulemap: { builtin: { stop: true, cmds: [cmd] } } }, test: { rulemap: { builtin: { stop: true, cmds: [cmd] } } } });
@@ -125,6 +125,7 @@ Deno.test("gates retain options and delegate every declared platform to the raw 
   assertEquals(projected.say.verify, raw.verify);
   assertEquals(projected.say.lint, { rulemap: { builtin: { stop: true, cmds: [cmd] } } });
   assertEquals(raw.test.args, "default");
+  assertEquals(raw.test.jobs, 4);
   assertEquals(Object.keys(projected.gates), ["lint", "test"]);
 });
 

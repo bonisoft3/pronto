@@ -157,6 +157,82 @@ not establish native isolation, layout, delivery or race freedom. Differential
 checks between hosts establish framework conformance; they are not independent
 application oracles.
 
+## Verification subject and execution selection
+
+The subject being validated is independent of oracle provenance. A generated
+oracle may validate the framework, the application's composition, or its domain
+requirements. Passing framework conformance must not count as independent
+application correctness evidence.
+
+| Subject | Question | Default execution |
+| --- | --- | --- |
+| Framework conformance | Does the compiler/runtime honor declared semantics? | A selected framework battery covering feature combinations and host differences |
+| Application composition | Do this app's declarations connect into a coherent system? | Structural checks on every app; bounded execution for properties needing concrete data |
+| Application requirements | Does the coherent system implement the intended behavior? | The app's contracts and acceptance cases, across relevant histories |
+| App/framework integration | Does this app's generated artifact work on its actual migrated schema and hosts? | A small per-app smoke battery; expand after relevant contract, migration, or host changes |
+
+Quality policies apply across these subjects. Their reuse does not make their
+evaluation on each app redundant: one app can have obstructed controls while
+the framework correctly renders both apps.
+
+### Recorded implementation candidates
+
+These are proposed oracle implementations, not completed verification gates.
+The [IVM/CDC spike](https://github.com/bonisoft3/mecha/blob/v0.47.0/docs/decisions/2026-11-23-ivm-oracles.md)
+establishes a possible execution mechanism, not their application semantics.
+
+| Candidate | Framework obligation | Application-composition obligation |
+| --- | --- | --- |
+| Canonical state, membership and published surfaces | Settlement preserves phase, revision, membership linkage and declared projections | Readers bind to the intended instance, seat and visibility scope |
+| Timers and persisted schedules | Entry/reentry, firing and cancellation maintain outstanding timer identity and deadline | Required finite workflows have a disposition for silence; timeout paths release the resources they claim to release |
+| Invocations, work and outcomes | Declared work is claimed atomically; only matching recorded outcomes authorize completion | Every declared outcome has a disposition; invocation keys and inputs are compatible with the intended lifetime and request identity |
+| Query-driven machines and watched data | Reconciliation dispatches facts and reaches its supported fixed point before commit | Declared dependencies cover source reads; source selection reaches intended instances; guards and transitions cover required outcomes and avoid contradictory obligations |
+| Declared database actions and lifecycle provisioning | Accepted actions produce their declared effects at the required transaction boundary | The composed producers establish prerequisites required by consumers; keys, runs, scopes and lifetimes agree |
+
+Some composition checks require a semantic contract that the app does not yet
+declare. Report that absence rather than guess intent. Opaque SQL/Jessie reads
+cannot establish dependency completeness; a one-time `ensure` does not imply
+permanent ownership; a correctly reconciled machine can still encode the wrong
+business rule. Detecting a missing watcher declaration is application analysis;
+detecting that a declared watcher was not installed is framework conformance.
+
+Build the framework battery around semantic features, not a fixed list of app
+names: guarded timer alternatives, compound states, duplicate outcomes, rollback,
+reentry, retained migrations, memberships and cross-machine effects. Keep small
+focused framework fixtures; Snapcards is the sole application host for this
+framework-validation battery. Missing feature combinations need explicit
+fixtures, not additional application-wide batteries. ApexRun retains its
+application obligations and integration checks.
+
+Do not repeat exhaustive framework exploration on every app. Cheap conformance
+monitors may accompany already-generated app histories when their marginal cost
+is measured and acceptable. Per-app smoke cases exercise actual declarations,
+migrations and custom boundaries; native execution replays selected obligations
+instead of repeating input discovery. Changes to a host, compiler contract or
+migration expand the relevant selection. Framework and application findings
+remain separately attributed in reports, even when one execution checks both.
+
+## Proposed planning budgets and shared histories
+
+The [solver comparison](https://github.com/bonisoft3/mecha/blob/v0.47.0/docs/decisions/2026-11-23-test-planner.md)
+validates joint selection of cases and snapshots under a precomputed planning
+budget. The author supplies required obligations and optional priorities;
+automation selects a finite execution plan. Planning costs are versioned model
+inputs, not elapsed time. Observed execution expense is advisory, including for
+manual tests. Assuming the framework enforces its operation bounds, the planner
+does not introduce another runtime fuel mechanism.
+
+Cases retain reachable history, stimuli, oracle identity and host requirements.
+The default case advances one external event through settlement; acceptance
+cases declare an ordered shared history. Snapshots share setup without coupling
+unrelated mutable test state. Required obligations cannot be silently pruned;
+infeasible budgets and unsupported obligations remain explicit. Expensive hosts
+replay selected witnesses for their own obligations.
+
+The current spike uses one host, serial replay and snapshots retained until the
+plan ends. Its exact optimum applies only to those restrictions and declared
+costs. Runner integration, host assignment and snapshot eviction are unbuilt.
+
 ## Authoring and test retirement
 
 Start with reusable consistency and quality policies, then derive obligations
@@ -181,3 +257,8 @@ current apps alone is not evidence that a verifier detects their past defects.
 The navigation lifetime implementation restores the committed machine attachment
 when presentation recovers from failure. These are framework corrections; they
 must not be counted as newly discovered application bugs.
+
+The generated Mecha test and integration checks are described in
+[automated machine coverage](https://github.com/bonisoft3/mecha/blob/v0.47.0/docs/machine-testing.md).
+They retain uncovered obligations and concrete replay histories; graph coverage
+alone is not an independent behavioral oracle.

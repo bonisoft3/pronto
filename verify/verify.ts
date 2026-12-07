@@ -400,6 +400,17 @@ export async function main(argv = Deno.args) {
       }
     }
 
+    if (customJourneys?.some(journey => journey.spec?.battery)) {
+      const { batteryJourney } = await import(pathToFileURL(path.join(mechaRoot(flags), "packages/machine-test/journey.ts")).href);
+      const directory = path.join(appDir, ".pronto/development/batteries");
+      customJourneys = customJourneys.map(journey => journey.spec?.battery
+        ? batteryJourney(journey, async (report: unknown) => {
+          await Deno.mkdir(directory, { recursive: true });
+          await Deno.writeTextFile(path.join(directory, `${encodeURIComponent(journey.spec.battery.id)}.json`), JSON.stringify(report, null, 2) + "\n");
+        })
+        : journey);
+    }
+
     const headlessFlag = flags.headless ?? Deno.env.get("SAY_VERIFY_ARGS_HEADLESS");
     const rawSession = flags.session ?? Deno.env.get("SAY_VERIFY_ARGS_SESSION");
     const session = rawSession ? JSON.parse(rawSession) : undefined;

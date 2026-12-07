@@ -38,7 +38,7 @@ import (
 )
 
 #File: {
-	format: "flag-release" | "sql" | "cortex-sql" | "local-handler" | "mecha-reducer-sql" | "mecha-reducer-local" | "function-sql" | "function-local" | "type-sql" | "type-aggregates-sql" | "carrier-sql" | "seed-sql" | "proto" | "yaml" | "json" | "caddyfile" | "html" | "css" | "cue" | "bloblang" | "jessie" | "js" | "text" | "toml" | "document"
+	format: "flag-release" | "sql" | "cortex-sql" | "local-handler" | "mecha-reducer-sql" | "mecha-engine-sql" | "mecha-reducer-local" | "function-sql" | "function-local" | "type-sql" | "type-aggregates-sql" | "carrier-sql" | "seed-sql" | "proto" | "yaml" | "json" | "caddyfile" | "html" | "css" | "cue" | "bloblang" | "jessie" | "js" | "text" | "toml" | "document"
 	text?:  string // raw formats, writer-materialized
 	data?:  _      // structured formats, writer-serialized
 	src?:   string // assembly file authored in place; writer verifies presence
@@ -791,9 +791,11 @@ _sqlType: {
 
 	_onTransitions: [if ST.state["on"] != _|_ {[
 		for ev, tr in ST.state.on
-		for t in [if (tr & string) != _|_ {[{target: tr}]}, if (tr & [...]) != _|_ {tr}, [tr]][0] {
+		for idx, t in [if (tr & string) != _|_ {[{target: tr}]}, if (tr & [...]) != _|_ {tr}, [tr]][0] {
 			if t["target"] != _|_ {target: t.target}
 			event: ev
+			key:   ev
+			index: idx
 			if t["guard"] != _|_ {guard: t.guard}
 			actions: [if t["actions"] != _|_ {[if (t.actions & [...]) != _|_ {t.actions}, [t.actions]][0]}, []][0]
 		},
@@ -804,6 +806,8 @@ _sqlType: {
 		for idx, t in [if (tr & string) != _|_ {[{target: tr}]}, if (tr & [...]) != _|_ {tr}, [tr]][0] {
 			if t["target"] != _|_ {target: t.target}
 			event:   "after"
+			key:     "after:\(d)"
+			index:   idx
 			delayMs: d
 			branch:  idx
 			if t["guard"] != _|_ {guard: t.guard}
@@ -814,10 +818,12 @@ _sqlType: {
 	_invoking: ST.state["invoke"] != _|_
 	_invokeTransitions: list.Concat([if _invoking for kind, tr in {done: ST.state.invoke.onDone, failed: ST.state.invoke.onError} {
 		let choices = [if (tr & string) != _|_ {[{target: tr}]}, if (tr & [...]) != _|_ {tr}, [tr]][0]
-		[for t in choices {
+		[for idx, t in choices {
 			target:      t.target
 			delivery:    choices[len(choices)-1].target
 			outcomeKind: kind
+			key:         "invoke:" + [if kind == "done" {"done"}, "error"][0]
+			index:       idx
 			if t.guard != _|_ {guard: t.guard}
 			actions: [if t.actions != _|_ {[if (t.actions & [...]) != _|_ {t.actions}, [t.actions]][0]}, []][0]
 		}]
@@ -863,6 +869,8 @@ _sqlType: {
 		mode: "dispatch"
 		transitions: [if !_invoking for t in _onTransitions {
 			event: t.event
+			key:   t.key
+			index: t.index
 			if t.target != _|_ {target: t.target}
 			if t.guard != _|_ {guard: t.guard}
 			unchanged: strings.Join(list.Concat([["NEW.\"\(ST.field)\" IS NOT DISTINCT FROM OLD.\"\(ST.field)\""], [for col, _ in {for a in t.actions if a.assign != _|_ for c, _ in a.assign {(c): true}} {"NEW.\"\(col)\" IS NOT DISTINCT FROM OLD.\"\(col)\""}]]), " AND ")
@@ -881,6 +889,8 @@ _sqlType: {
 		transitions: list.Concat([
 			[for t in _allTransitions if t.target != _|_ if t.event == _|_ || _sourceEventSet[t.event] == _|_ {
 				event:  "direct:\(t.target)" + [if t.delayMs != _|_ {":\(t.delayMs):\(t.branch)"}, ""][0]
+				key:    t.key
+				index:  t.index
 				when:   "NEW.\"\(ST.field)\" = '\(t.target)'" + [if ST.timed {[if t.delayMs != _|_ {" AND timer_delay = '\(t.delayMs)' AND timer_branch = \(t.branch)"}, " AND timer_delay IS NULL"][0]}, ""][0]
 				target: t.target
 				if t.guard != _|_ if t.delayMs == _|_ {guard: t.guard}
@@ -888,6 +898,8 @@ _sqlType: {
 			}],
 			[for t in _invokeTransitions {
 				event:  "outcome:\(t.outcomeKind):\(t.delivery)"
+				key:    t.key
+				index:  t.index
 				when:   "NEW.\"\(ST.field)\" = '\(t.delivery)' AND " + [if t.outcomeKind == "done" {"outcome->>'kind' = 'done'"}, "outcome->>'kind' <> 'done'"][0]
 				target: t.target
 				if t.guard != _|_ {guard: t.guard}
@@ -4416,6 +4428,12 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				// What a Mecha machine can do, over its declarations.
 				if len(D.code.state.mecha.reducers) > 0 {
 					mecha: {verb: "lint", cmds: [_distribution.checks.mecha], note: "Pronto Mecha machines"}
+					mechaCoverage: {verb: "test", cmds: *[_distribution.checks.mechaCoverage] | [...string], note: *"chart-derived Mecha transition cases" | string}
+					mechaSqlCoverage: {verb: "integrate", cmds: [*_distribution.checks.mechaSqlCoverage | string, _distribution.checks.mechaNativeCoverage], note: *"Mecha cases through isolated generated SQL" | string}
+				}
+
+				if len(D.code.state.mecha.reducers) == 0 if D.code.state.mecha.rows != _|_ if len(D.code.state.mecha.rows) > 0 {
+					mechaSqlCoverage: {verb: "integrate", cmds: [*_distribution.checks.mechaSqlCoverage | string, _distribution.checks.mechaNativeCoverage], note: *"Mecha cases through isolated generated SQL" | string}
 				}
 
 				// A computation's tests run it as mecha's compute service does.
@@ -4749,6 +4767,9 @@ _pgrollDir: "services/database/pgroll"
 				}
 				if len([if D.code.state.migrations != _|_ for _, m in D.code.state.migrations {m}])+len(_appMigrations.later) > 0 {pgrollDir: _pgrollDir}
 			}
+			// The engines the program compiles to, installed after the set on every
+			// migrate (the emission below the pgroll set).
+			if len(D.code.state.mecha.reducers) > 0 {engines: "\(_pgrollDir)/engines.sql"}
 			if _model._serverOn if D.code.flagDefinitions != _|_ || D.code.flagsRetired != _|_ {
 				reconcileFiles: "flags.release": ".pronto/flags-release"
 				if D.code.flagDefinitions != _|_ {
@@ -7304,9 +7325,16 @@ _pgrollDir: "services/database/pgroll"
 			if len(E.code.state.mecha.reducers) > 0 {
 				// Each machine compiled bare, without its surface: the step as
 				// PostgreSQL runs it, for the app's tests to step in omnishell's
-				// executor (test/mecha-local.ts), and its engine statement's digest,
-				// for a retained baseline's upgrade to be held to the current engine.
+				// executor (test/mecha-local.ts), and its engine statement with its
+				// digest, the code identity histories replay under.
 				".pronto/mecha-reducers.json": {format: "mecha-reducer-local", data: reducers: {for n, h in E.code.state.mecha.reducers {(n): {machine: h.reducer, rules: h.rules}}}}
+			}
+			if len(E.code.state.mecha.reducers) > 0 {
+				// Each machine's engine as the program compiles it now, which the
+				// cluster's migrate step installs after the pgroll set and its
+				// reconciliations on every run (mecha's migrate runners): the engine
+				// is the program's code, never one of its migrations.
+				"\(_pgrollDir)/engines.sql": {format: "mecha-engine-sql", data: reducers: {for n, h in E.code.state.mecha.reducers {(n): {machine: h.reducer, rules: h.rules}}}}
 			}
 			if len(E.code.state.mecha.reducers) > 0 if len([for r in E._raw if r.name == E._steps.actors {r}]) == 0 {
 				// Each machine's surface is entities the app declares; the writer

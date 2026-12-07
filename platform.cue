@@ -1,5 +1,7 @@
 package pronto
 
+import "strings"
+
 // A check that runs code of a platform tree runs it under that tree's own
 // config and lock, found where mise puts the tree as the command runs
 // (docs/monorepo.md#commands-find-the-platform-with-mise-where): the
@@ -31,4 +33,15 @@ package pronto
 	rule:  "use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); let omnishell = (run-mise where github:bonisoft3/omnishell | str trim); let mecha = (run-mise where github:bonisoft3/mecha | str trim)"
 	check: "let pronto = (^mise where github:bonisoft3/pronto | str trim); let omnishell = (^mise where github:bonisoft3/omnishell | str trim); let mecha = (^mise where github:bonisoft3/mecha | str trim)"
 	flags: "--no-config --import-map ([([$pronto deno.json] | \(_ext)) ([$mecha services compute deno.json] | \(_ext)) {'@bonisoft3/pronto/': ($pronto | \(_url) '/' | str join) '@bonisoft3/omnishell/': ($omnishell | \(_url) '/' | str join) '@bonisoft3/mecha/': ($mecha | \(_url) '/' | str join) '@mecha/compute/': ($mecha | \(_url) '/services/compute/' | str join) '@mecha/client/types': ($mecha | \(_url) '/services/compute/portable-contract.ts' | str join)}] | into record | {imports: $in} | to json --raw | url encode | prepend 'data:application/json,' | str join) --lock tests/deno.lock --frozen"
+
+	// The same map over the configs an app's batteries read: nushell path
+	// expressions such as `$mecha packages machine-test deno.json`, each
+	// contributing its external imports, with external specifiers held against
+	// the app's `tests/deno.lock`.
+	battery: {
+		configs: [...string]
+		let _maps = strings.Join([for c in configs {"([\(c)] | \(_ext))"}], " ")
+		imports: "([\(_maps) {'@bonisoft3/pronto/': ($pronto | \(_url) '/' | str join) '@bonisoft3/omnishell/': ($omnishell | \(_url) '/' | str join) '@bonisoft3/mecha/': ($mecha | \(_url) '/' | str join) '@mecha/compute/': ($mecha | \(_url) '/services/compute/' | str join) '@mecha/client/types': ($mecha | \(_url) '/services/compute/portable-contract.ts' | str join) '@mecha/incremental-views': ($mecha | \(_url) '/packages/incremental-views/runtime.ts' | str join) '@mecha/postgrest-js': ($mecha | \(_url) '/packages/postgrest-js/src/index.ts' | str join)}] | into record | {imports: $in} | to json --raw | url encode | prepend 'data:application/json,' | str join)"
+		flags:   "--no-config --import-map \(imports) --lock tests/deno.lock --frozen"
+	}
 }

@@ -57,6 +57,7 @@ export function projectGates(
         rules: _normalized,
         do: _command,
         args: _args,
+        jobs: _jobs,
         ...options
       } = settings as Record<string, unknown>;
       const gate = gates[name] as { rulemap: Record<string, unknown> };

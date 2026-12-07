@@ -13,6 +13,7 @@ import (
 _besideBuild: (pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _cluster, terminal: _terminal}).out & {
 	checks: plain: {priority: 2, cmds: ["deno run tests/plain.ts $HOME"], note: "plain"}
 	checks: painted: {browser: true, srcs: ["fixtures/**"], cmds: ["deno run tests/painted.ts ."], note: "painted"}
+	checks: isolated: {application: false, browser: true, cmds: ["deno run tests/isolated.ts"], note: "isolated"}
 }
 _besideTargets: _besideBuild.project.targets
 _besideRules: (pronto.#emit & {
@@ -28,6 +29,13 @@ besideRunner: _besideTargets["ci-plain"] & {#closure: "check-plain", #check: "pl
 besidePriority: _besideRules["pronto-integrate-2"].priority & 2
 besideWaits:    _besideTargets["check-plain"].compose.depends_on["\(_code.meta.name)-launch"].condition & "service_healthy"
 besideDoor:     _besideTargets["check-plain"].compose.environment.APP_URL & "https://caddy:8443"
+besideIsolatedDeps: _besideTargets["check-isolated"].deps & [":browser", ":launch:outs"]
+besideIsolatedBrowser: _besideTargets["check-isolated"].dockerfile.from.ref & ":browser"
+besideIsolatedNoHostRuntime: (_besideTargets["check-isolated"].entrypoint.after.launch == _|_) & true
+besideIsolatedNoHostPeers: (_besideTargets["check-isolated"].entrypoint.env.APP_URL == _|_) & true
+besideIsolatedNoComposeRuntime: (_besideTargets["check-isolated"].compose.depends_on["\(_code.meta.name)-launch"] == _|_) & true
+besideIsolatedNoComposePeers: (_besideTargets["check-isolated"].compose.environment.APP_URL == _|_) & true
+besideDatabaseNeedsApplication: ((pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _cluster, terminal: _terminal, checks: invalid: {application: false, database: true, cmds: ["deno run tests/invalid.ts"], note: "invalid"}}).out == _|_) & true
 // One shell on both paths, so a command finds the platform the same way
 // beside a launched stack and in its image.
 besideEscaped: _besideTargets["check-plain"].compose.command & ["mise", "x", "--", "nu", "-c", "deno run tests/plain.ts $$HOME"]
@@ -49,3 +57,12 @@ besideBrowserToolchain: list.Contains(_besideTargets.browser.dockerfile.epilogue
 // A check reaches the database only when it asks to: the URL carries the
 // superuser's credentials.
 besideNoDatabase: (_besideTargets["check-plain"].compose.environment.DATABASE_URL == _|_) & true
+
+_generationOnlyTest: _besideBuild & {
+    project: targets: test: {
+        deps: [":generate"]
+        dockerfile: from: ref: ":generate"
+    }
+}
+besideGenerationTestBase: _generationOnlyTest.project.targets.test.dockerfile.from.ref & ":generate"
+besideGenerationTestDeps: _generationOnlyTest.project.targets.test.deps & [":generate"]

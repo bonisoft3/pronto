@@ -53,6 +53,19 @@ Deno.test("visual integration carries authored screens outside the default direc
   }
 });
 
+Deno.test("host integration can select several suites without changing the isolated roster", async () => {
+  const got = await built(`{
+    original: #installedWithTerminal.out.project.targets.integrate.cmd.builtin.do
+    shared: (#installedWithTerminal.out & {hostIntegration: suites: ["replay", "visual"]}).project.targets.integrate.cmd.builtin.do
+  }`);
+  if (!got.ok) throw new Error(got.out);
+  const { original, shared } = JSON.parse(got.out);
+  if (!original.includes("let shared_suites = []")) throw new Error("Default host roster changed");
+  if (!shared.includes("let shared_suites = ['replay' 'visual']")) throw new Error("Shared suites were not emitted independently");
+  const roster = (script: string) => script.split("\n").find((line: string) => line.includes("let original_suites ="));
+  if (roster(original) !== roster(shared)) throw new Error("Shared selection erased the isolated roster");
+});
+
 // Agent runners may allocate a PTY; terminal detection must not enable a TUI.
 Deno.test("automated host and replay commands explicitly disable the process-compose TUI", async () => {
   const got = await built(`{

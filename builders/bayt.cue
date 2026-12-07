@@ -105,6 +105,10 @@ import (
 	// with bare names, lowered into this project by mecha's own #Runtime.
 	cluster!: _
 
+	// A declared host battery may own several checks' fixtures in one service lifetime.
+	// The isolated profile retains the complete generated roster for comparison.
+	hostIntegration: *null | {suites: [string, ...string]}
+
 	// A stage that runs cue over the app: it starts from the image the program
 	// evaluates in and reads the app's whole tree, since its subpackages, embeds
 	// and derived sources are its own to add. The set sits in the
@@ -167,10 +171,13 @@ import (
 		priority?: int
 		// Playwright's base, with its browsers; without, setup's image.
 		browser: *false | true
+		// Disable only when the check owns its servers and needs no app peers.
+		application: *true | false
 		// The cluster's database and the secret its sessions are signed under,
 		// for a check that grades or seeds what the app stores. Only a cluster
 		// with a database publishes them.
 		database: *false | true
+		if C.database {application: true}
 		// The cluster's lake (meta.events), as a reader attaches it: the
 		// catalog as the database's own role at LAKE_CATALOG, the writer's
 		// data, read-only, at LAKE_DATA, where the catalog names its files,
@@ -221,6 +228,7 @@ import (
 		[for _, name in B._checkOrder {"check-\(name)"}],
 		["visual"],
 	]) {"'\(s)'"}], " ")
+	_sharedSuites: strings.Join([if B.hostIntegration != null for s in B.hostIntegration.suites {"'\(s)'"}], " ")
 	_prepareHostWork: """
 		let subs = (if ("shell/shell.json" | path exists) { open shell/shell.json | get -o units | default {} | values | get -o subdomain | where ($it != null and $it != "") | uniq | each {|s| [$"($s).localhost" $"($s).caddy"] } | flatten } else { [] })
 		let dns_hosts = (["localhost" "caddy"] | append $subs)
@@ -470,19 +478,42 @@ import (
 		  DENO_CERT: $cert_p
 		}
 		let pc_bin = (^mise which process-compose | str trim)
+		let profile = ($env.PRONTO_HOST_PROFILE? | default "default")
+		if $profile not-in ["default" "isolated"] { error make {msg: $"Unknown PRONTO_HOST_PROFILE: ($profile)"} }
+		let original_suites = [\(B._localSuites)]
+		let shared_suites = [\(B._sharedSuites)]
+		let shared = ($profile == "default" and ($shared_suites | is-not-empty))
+		if ($shared_suites | uniq | length) != ($shared_suites | length) or ($shared_suites | any {|s| $s not-in $original_suites }) {
+		  error make {msg: "Host integration must name distinct generated suites"}
+		}
+		let chain = (if $shared {
+		  $shared_suites | enumerate | skip 1 | each {|s| {($s.item): {depends_on: {($shared_suites | get ($s.index - 1)): {condition: "process_completed_successfully"}}}} } | reduce -f {} {|item, acc| $acc | merge $item }
+		} else { {} })
+		let group = (if $shared { {"host-cycle": {entrypoint: ["nu" "-c" "exit"], depends_on: {($shared_suites | last): {condition: "process_completed_successfully"}}, availability: {exit_on_skipped: true}}} } else { {} })
+		let suites = (if $shared { ["host-cycle"] } else { $original_suites })
+		# Host integration polls promptly without shortening the startup failure window.
+		let probes = (open .bayt/process-compose.yaml | get processes | transpose name spec
+		  | where {|p| (($p.spec.readiness_probe?.period_seconds? | default 1) > 1) and ($p.spec.readiness_probe?.failure_threshold? != null) }
+		  | each {|p| {($p.name): {readiness_probe: ($p.spec.readiness_probe | merge {
+		      period_seconds: 1
+		      failure_threshold: ($p.spec.readiness_probe.failure_threshold * $p.spec.readiness_probe.period_seconds)
+		    })}} }
+		  | reduce -f {} {|item, acc| $acc | merge $item })
 		let pvars = (open --raw .bayt/process-compose.yaml | lines | parse -r '(?<var>[A-Z0-9_]+_PORT):-(?<def>[0-9]+)' | where (($it.def | into int) >= 10000) | get var | uniq | sort)
 		mut next_p = (15000 + (((($nu.pid * 2654435761) + (random int 0..999999)) mod 85) * 200))
 		let ok = (try {
-		  for suite in [\(B._localSuites)] {
+		  for suite in $suites {
 		    let sdir = ($work | path join $"suite-($suite)")
 		    mkdir $sdir
 		    let alloc = (^mise x -- deno eval --no-config 'const vars = JSON.parse(Deno.args[0]); let p = Number(Deno.args[1]); const out = {}; for (const k of vars) { while (true) { try { const l = Deno.listen({ hostname: "127.0.0.1", port: p }); l.close(); break; } catch { p++; } } out[k] = String(p++); } out._next = String(p); console.log(JSON.stringify(out));' ($pvars | to json -r) ($next_p | into string) | from json)
 		    $next_p = ($alloc._next | into int)
 		    load-env ($alloc | reject _next | merge { BAYT_LOCAL_WORK_DIR: $sdir })
 		    let sdir_fwd = ($sdir | str replace -a (char -u 5c) '/')
-		    $"log_location: ($sdir_fwd)/proc.log\n" | save -f ($sdir | path join "pc-logs.yaml")
+		    # One merged file: process-compose drops the environment of a process a
+		    # second config file touches, and the probes touch every service.
+		    (open .bayt/process-compose.yaml | merge deep {log_location: $"($sdir_fwd)/proc.log", processes: ($probes | merge deep $chain | merge deep $group)}) | to yaml | save -f ($sdir | path join "pc.yaml")
 		    let suite_err = (try {
-		      ^$pc_bin --no-server -L ($sdir | path join "pc.log") -f .bayt/process-compose.yaml -f ($sdir | path join "pc-logs.yaml") run $suite
+		      ^$pc_bin --no-server -L ($sdir | path join "pc.log") -f ($sdir | path join "pc.yaml") run $suite
 		      null
 		    } catch {|err|
 		      $err
@@ -865,7 +896,7 @@ import (
 					defaultExclude: {"pronto-tests": null, "pronto-bayt": null}
 				}
 				cmd: builtin: {do: B._actions.test, shell: "nu", dockerfile: do: B.meta.testCmd}
-				dockerfile: from: ref: ":build"
+				dockerfile: from: ref: *":build" | string
 			}
 			for verb in ["launch", "integrate"] {
 				"\(verb)-action": {
@@ -1075,9 +1106,11 @@ import (
 						let lakeData = [if c.lake {"$env.LAKE_DATA = (($env.BAYT_LOCAL_WORK_DIR? | default $nu.temp-dir) | path join 'lake-data'); $env.LAKE_EXTENSIONS = (($env.BAYT_LOCAL_WORK_DIR? | default $nu.temp-dir) | path join 'lake-extensions'); "}, ""][0]
 						do: lakeData + strings.Replace(strings.Join(c.cmds, "; "), "--unsafely-ignore-certificate-errors=caddy", "--unsafely-ignore-certificate-errors=caddy,localhost,127.0.0.1", -1)
 						env: {
-							APP_URL: {peer: "caddy", port: "door", host: "localhost", prefix: "https://"}
-							DOOR:    {peer: "caddy", port: "http", prefix: "http://"}
-							ORIGIN:  ["${ORIGIN:-\(B.cluster.meta.door.scheme)://", {peer: "caddy", port: "door", host: "localhost"}, "}"]
+							if c.application {
+								APP_URL: {peer: "caddy", port: "door", host: "localhost", prefix: "https://"}
+								DOOR:    {peer: "caddy", port: "http", prefix: "http://"}
+								ORIGIN:  ["${ORIGIN:-\(B.cluster.meta.door.scheme)://", {peer: "caddy", port: "door", host: "localhost"}, "}"]
+							}
 							if c.browser {
 								let door = resilience.resilience.timeouts.door
 								SETTLE_TIMEOUT_MS: "\((door.auth+door.crud)*1000)"
@@ -1090,9 +1123,7 @@ import (
 								LAKE_CATALOG: ["postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@", {peer: "database", port: "pg"}, "/lake"]
 							}
 						}
-						after: {
-							launch: "healthy"
-						}
+						if c.application {after: launch: "healthy"}
 					}
 					dockerfile: {
 						from: ref: base
@@ -1105,11 +1136,11 @@ import (
 						build: additional_contexts: (B._omnishell): B._omnishellContext
 						environment: {
 							// The TLS door, whose certificate Caddy's own CA signs.
-							APP_URL: "https://caddy:8443"
+							if c.application {APP_URL: "https://caddy:8443"}
 							// The plain listener, where a check reaches the door under any Host.
-							DOOR: "http://caddy:8080"
+							if c.application {DOOR: "http://caddy:8080"}
 							// What the app's absolute addresses are spelled against.
-							ORIGIN: B.cluster.surface.origin
+							if c.application {ORIGIN: B.cluster.surface.origin}
 							// A browser check waits on screens as visual lint does.
 							if c.browser {
 								let door = resilience.resilience.timeouts.door
@@ -1128,7 +1159,7 @@ import (
 							}
 						}
 						if c.lake {volumes_from: ["\(B.meta.app)-lake:ro"]}
-						depends_on: "\(B.meta.app)-launch": condition: "service_healthy"
+						if c.application {depends_on: "\(project.name)-launch": condition: "service_healthy"}
 						// `$$` so compose leaves a variable to the container's shell.
 						command: ["mise", "x", "--", "nu", "-c", strings.Join([for x in c.cmds {strings.Replace(x, "$", "$$", -1)}], "; ")]
 					}

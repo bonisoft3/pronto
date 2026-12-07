@@ -445,7 +445,7 @@ def deploy [app_info: record, preview: string, dry_run: bool, snapshot: bool, fr
 
 	let gcp_meta = (^cue export --expression '{name: GCP.name, oidc: GCP.auth.oidc, authSecrets: [for k, _ in GCP.auth.secrets {k}], sidecars: {for n, c in GCP.sidecars {(n): [for k, _ in c.env {k}]}}}' --out json $app_info.cue_path | from json)
 	let name = ($gcp_meta.name | str trim)
-	# The cluster's migrate step runs where the app has ledger migrations or permissions to reconcile, as in compose.
+	# The cluster's migrate step runs where the app has ledger migrations, permissions to reconcile or engines, as in compose.
 	let has_migrate = ("migrate" in $services)
 	let has_render = ("render" in $services)
 	let has_airlock = ("airlock" in $services)

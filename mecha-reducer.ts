@@ -120,7 +120,7 @@ export async function compileMechaReducer(
   terminal: Terminal,
   surface: Surface = { seat: [], public: [] },
   options: { serverOnly?: boolean; beforeTransitionSql?: string; afterTransitionSql?: string } = {},
-): Promise<{ source: string; sql: string; engine: string }> {
+): Promise<{ source: string; sql: string; engine: string; upgrade: string }> {
   if (!MECHA_NAME.test(spec.name)) throw new Error("invalid mecha name");
   if (!Number.isSafeInteger(spec.version) || spec.version < 1) throw new Error("invalid mecha version");
   if (!Number.isSafeInteger(spec.fuel) || spec.fuel < 1 || spec.fuel > 1000000) throw new Error("invalid mecha fuel");
@@ -216,21 +216,36 @@ return JSON.parse(run(JSON.stringify(input)));
   const parts = options.serverOnly ? [] : partsOf(spec);
   const protocol = literal(mechaProtocol(spec));
   const isolation = options.serverOnly ? "serializable" : "read committed";
-  // The engine statement alone is what a retained baseline's upgrade is held to.
+  // The engine statement alone is the machine's code identity: its digest is
+  // what histories replay under.
   const engine = `CREATE OR REPLACE FUNCTION ${schema}.engine(input jsonb) RETURNS jsonb LANGUAGE plv8 AS ${tag}${body}${tag};`;
+  // A new protocol is a migration's to carry instances forward, refused here
+  // rather than half applied.
+  const guard = `DO $protocol$ BEGIN
+  IF to_regnamespace(${literal(schema)}) IS NOT NULL AND obj_description(to_regnamespace(${literal(schema)}), 'pg_namespace') IS DISTINCT FROM ${protocol} THEN
+    RAISE EXCEPTION '${schema} holds instances of another protocol than ${spec.version}' USING ERRCODE = '55000';
+  END IF;
+END $protocol$;`;
+  // The engine over a database the step built: what every migrate installs
+  // after the migrations, so the engine a database runs is the one the
+  // program compiles to now (write.ts's engines.sql). A machine whose schema
+  // no migration built has nothing to install over.
+  const upgrade = `DO $schema$ BEGIN
+  IF to_regnamespace(${literal(schema)}) IS NULL THEN
+    RAISE EXCEPTION '${schema} does not exist: a migration creates a machine''s schema before its engine installs' USING ERRCODE = '55000';
+  END IF;
+END $schema$;
+${guard}
+${engine}
+REVOKE ALL ON FUNCTION ${schema}.engine(jsonb) FROM PUBLIC;`;
   const sql = `
 -- tier: container
 CREATE EXTENSION IF NOT EXISTS plv8;
 -- tier: any
 -- Run again on a database it built, as each release runs it, this replaces the
 -- machine's code and keeps its instances: its tables keep the shape they were
--- made with, and each instance the protocol it was made under. A new protocol
--- is a migration's to carry them forward, refused here rather than half applied.
-DO $protocol$ BEGIN
-  IF to_regnamespace(${literal(schema)}) IS NOT NULL AND obj_description(to_regnamespace(${literal(schema)}), 'pg_namespace') IS DISTINCT FROM ${protocol} THEN
-    RAISE EXCEPTION '${schema} holds instances of another protocol than ${spec.version}' USING ERRCODE = '55000';
-  END IF;
-END $protocol$;
+-- made with, and each instance the protocol it was made under.
+${guard}
 CREATE SCHEMA IF NOT EXISTS ${schema};
 REVOKE ALL ON SCHEMA ${schema} FROM PUBLIC;
 ${options.serverOnly ? `-- Durable publication and its receipt share the caller's serializable transaction.` : `-- A machine's steps run read committed, ordered by locks rather than by a
@@ -517,5 +532,5 @@ $private$;
 ` : ""}
 COMMENT ON SCHEMA ${schema} IS ${protocol};
 `;
-  return { source: script, sql, engine };
+  return { source: script, sql, engine, upgrade };
 }
