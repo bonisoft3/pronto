@@ -58,7 +58,7 @@
     "preambleCopyContexts": [
       {
         "name": "bayt",
-        "image": "bonitao/bayt-runtime:1.5.5@sha256:62216c5abe99583fccaf1976446ba6cb59619fea047b6109a72dc7195a8e62fe"
+        "image": "bonitao/bayt-runtime:1.6.0@sha256:4f548c6a8a5726d9206859730a6546e49869599f8b1984b49105975d2f8ba208"
       },
       {
         "name": "alpine/socat:1.8.0.0@sha256:a6be4c0262b339c53ddad723cdd178a1a13271e1137c65e27f90a08c16de02b8"

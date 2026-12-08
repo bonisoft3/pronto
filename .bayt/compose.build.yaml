@@ -17,6 +17,18 @@ services:
           docker/dockerfile:1.27@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
     image: bayt-plugins_pronto-build:${BAYT_IMAGE_TAG:-${COMPOSE_PROJECT_NAME}}
     scale: 0
+  plugins_pronto-build_srcs:
+    build:
+      additional_contexts:
+        plugins_pronto-setup_srcs: service:plugins_pronto-setup_srcs
+      context: ".."
+      dockerfile: .bayt/Dockerfile.build
+      target: build_srcs
+      args:
+        BUILDKIT_SYNTAX: >-
+          docker/dockerfile:1.27@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
+    image: bayt-plugins_pronto-build_srcs:latest
+    scale: 0
   plugins_pronto-build_bayt:
     build:
       additional_contexts:
@@ -30,16 +42,4 @@ services:
         BUILDKIT_SYNTAX: >-
           docker/dockerfile:1.27@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
     image: bayt-plugins_pronto-build_bayt:latest
-    scale: 0
-  plugins_pronto-build_srcs:
-    build:
-      additional_contexts:
-        plugins_pronto-setup_srcs: service:plugins_pronto-setup_srcs
-      context: ".."
-      dockerfile: .bayt/Dockerfile.build
-      target: build_srcs
-      args:
-        BUILDKIT_SYNTAX: >-
-          docker/dockerfile:1.27@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
-    image: bayt-plugins_pronto-build_srcs:latest
     scale: 0
