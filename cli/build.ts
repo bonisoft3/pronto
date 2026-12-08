@@ -6,8 +6,9 @@
 //
 // The program's Rust is <appDir>/abi, a staticlib exporting its utilities
 // through pronto-cli-abi. A platform is one release asset, against the
-// system's libc: linux-x64 and linux-arm64 (glibc 2.36), macos-arm64 and
-// macos-x64. The binary lands in <appDir>/dist/<platform>/.
+// system's libc / CRT: linux-x64 and linux-arm64 (glibc 2.36), macos-arm64 and
+// macos-x64, windows-x64 and windows-arm64 (MinGW-w64 UCRT). The binary lands
+// in <appDir>/dist/<platform>/.
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,16 +24,19 @@ const WABT = {
     "macos-arm64": "3f654779b436c628db3ca4323c51538815f5fbc887a6d5f3bb1c18d36281e240",
     "linux-x64": "84895407a6bbb80e918f33b16b2fb2206021c150b6bc9ff6f761263a745ab131",
     "linux-arm64": "a7632c1cc66f70886441842ecf5a2ffa91a98c79e026059458451234ad013ea8",
+    "windows-x64": "62f1eb2b51aa57cf0f0b8ba333bf2c72a049930aa9c5de01dcad271c4fe48c88",
   } as Record<string, string>,
   sourceSha256: "a76cda3c174a43097863a07fc0b0c202f770f53e21806ea2636f167d1ffb1e30",
 };
 
-type Platform = { zig: string; rust: string; os: "linux" | "macos" };
+type Platform = { zig: string; rust: string; os: "linux" | "macos" | "windows" };
 export const PLATFORMS: Record<string, Platform> = {
   "linux-x64": { zig: "x86_64-linux-gnu.2.36", rust: "x86_64-unknown-linux-gnu", os: "linux" },
   "linux-arm64": { zig: "aarch64-linux-gnu.2.36", rust: "aarch64-unknown-linux-gnu", os: "linux" },
   "macos-arm64": { zig: "aarch64-macos", rust: "aarch64-apple-darwin", os: "macos" },
   "macos-x64": { zig: "x86_64-macos", rust: "x86_64-apple-darwin", os: "macos" },
+  "windows-x64": { zig: "x86_64-windows-gnu", rust: "x86_64-pc-windows-gnullvm", os: "windows" },
+  "windows-arm64": { zig: "aarch64-windows-gnu", rust: "aarch64-pc-windows-gnullvm", os: "windows" },
 };
 
 export function nativePlatform(): string {
@@ -57,14 +61,96 @@ async function run(cmd: string, args: string[], cwd?: string, env?: Record<strin
 const exists = (p: string) => Deno.stat(p).then(() => true, (e) => e instanceof Deno.errors.NotFound ? false : Promise.reject(e));
 
 function cacheDir(): string {
-  return path.join(Deno.env.get("XDG_CACHE_HOME") ?? path.join(Deno.env.get("HOME") ?? fail("no HOME"), ".cache"), "pronto-cli");
+  const base = Deno.env.get("XDG_CACHE_HOME")
+    ?? (Deno.build.os === "windows" ? (Deno.env.get("LOCALAPPDATA") ?? Deno.env.get("USERPROFILE")) : undefined)
+    ?? path.join(Deno.env.get("HOME") ?? fail("no HOME"), ".cache");
+  return path.join(base, "pronto-cli");
+}
+
+async function sha256Hex(bytes: BufferSource): Promise<string> {
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 async function fetchVerified(url: string, sha256: string, label: string): Promise<Uint8Array> {
   const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
-  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const digest = await sha256Hex(bytes);
   if (digest !== sha256) fail(`${label} hashes to ${digest}, not ${sha256}`);
   return bytes;
+}
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+async function syncFile(src: string, dst: string): Promise<void> {
+  const data = await Deno.readFile(src);
+  const current = await Deno.readFile(dst).catch((e) => e instanceof Deno.errors.NotFound ? undefined : Promise.reject(e));
+  if (current && bytesEqual(current, data)) return;
+  await Deno.mkdir(path.dirname(dst), { recursive: true });
+  await Deno.writeFile(dst, data);
+}
+
+async function syncTree(srcDir: string, dstDir: string, skip: Set<string> = new Set()): Promise<void> {
+  await Deno.mkdir(dstDir, { recursive: true });
+  const keep = new Set<string>();
+  const tasks: Promise<void>[] = [];
+  for await (const entry of Deno.readDir(srcDir)) {
+    if (skip.has(entry.name)) continue;
+    keep.add(entry.name);
+    const src = path.join(srcDir, entry.name);
+    const dst = path.join(dstDir, entry.name);
+    if (entry.isDirectory) {
+      tasks.push(syncTree(src, dst, skip));
+    } else if (entry.isFile) {
+      tasks.push(syncFile(src, dst));
+    }
+  }
+  await Promise.all(tasks);
+  for await (const entry of Deno.readDir(dstDir)) {
+    if (!keep.has(entry.name)) await Deno.remove(path.join(dstDir, entry.name), { recursive: true });
+  }
+}
+
+async function rewriteManifest(manifestPath: string, cliDir: string): Promise<void> {
+  const text = await Deno.readTextFile(manifestPath);
+  const next = text.replace(/(?:\.\.\/)+plugins\/pronto\/cli\//g, `${cliDir.replaceAll("\\", "/")}/`);
+  if (next !== text) await Deno.writeTextFile(manifestPath, next);
+}
+
+/** In a mirror or against an installed pronto, stage Cargo manifests under
+ * target/pronto-stage with path dependencies rewritten to this pronto tree so
+ * the mirror's committed Cargo.toml files stay clean. */
+async function resolveCargoWorkspace(appDir: string): Promise<{ root: string; abiEnv: Record<string, string>; guestEnv: Record<string, string> }> {
+  const localCore = path.resolve(appDir, "../../plugins/pronto/cli/core");
+  const hereCore = path.join(here, "core");
+  const [localReal, hereReal] = await Promise.all([
+    Deno.realPath(localCore).catch((e) => e instanceof Deno.errors.NotFound ? "" : Promise.reject(e)),
+    Deno.realPath(hereCore),
+  ]);
+  if (localReal && localReal === hereReal) {
+    return { root: appDir, abiEnv: {}, guestEnv: {} };
+  }
+  const stage = path.join(appDir, "target/pronto-stage");
+  await Promise.all([
+    syncFile(path.join(appDir, "Cargo.toml"), path.join(stage, "Cargo.toml")),
+    syncFile(path.join(appDir, "Cargo.lock"), path.join(stage, "Cargo.lock")),
+    syncFile(path.join(appDir, ".pronto/charts.min.json"), path.join(stage, ".pronto/charts.min.json")),
+    syncTree(path.join(appDir, "src"), path.join(stage, "src")),
+    syncTree(path.join(appDir, "abi"), path.join(stage, "abi"), new Set(["target"])),
+    exists(path.join(appDir, "guest")).then((ok) => ok ? syncTree(path.join(appDir, "guest"), path.join(stage, "guest"), new Set(["target"])) : undefined),
+  ]);
+  await rewriteManifest(path.join(stage, "Cargo.toml"), here);
+  await rewriteManifest(path.join(stage, "abi/Cargo.toml"), here);
+  if (await exists(path.join(stage, "guest/Cargo.toml"))) {
+    await rewriteManifest(path.join(stage, "guest/Cargo.toml"), here);
+  }
+  return {
+    root: stage,
+    abiEnv: { CARGO_TARGET_DIR: path.join(appDir, "target") },
+    guestEnv: { CARGO_TARGET_DIR: path.join(appDir, "guest/target") },
+  };
 }
 
 /** libuv for a platform, compiled once into the cache by zig: the sources its
@@ -83,16 +169,39 @@ async function libuv(platform: Platform): Promise<{ archive: string; include: st
     await run("tar", ["xzf", tarball, "-C", cache]);
   }
   const common = ["fs-poll", "idna", "inet", "random", "strscpy", "strtok", "thread-common", "threadpool", "timer", "uv-common", "uv-data-getter-setters", "version"].map((f) => `src/${f}.c`);
-  const unix = ["async", "core", "dl", "fs", "getaddrinfo", "getnameinfo", "loop-watcher", "loop", "pipe", "poll", "process", "random-devurandom", "signal", "stream", "tcp", "thread", "tty", "udp", "proctitle"].map((f) => `src/unix/${f}.c`);
-  const system = platform.os === "linux"
-    ? { sources: ["linux", "procfs-exepath", "random-getrandom", "random-sysctl-linux"], defines: ["_GNU_SOURCE", "_POSIX_C_SOURCE=200112"] }
-    : { sources: ["darwin-proctitle", "darwin", "fsevents", "bsd-ifaddrs", "kqueue", "random-getentropy"], defines: ["_DARWIN_UNLIMITED_SELECT=1", "_DARWIN_USE_64_BIT_INODE=1"] };
-  const sources = [...common, ...unix, ...system.sources.map((f) => `src/unix/${f}.c`)];
-  const defines = ["_FILE_OFFSET_BITS=64", "_LARGEFILE_SOURCE", ...system.defines].map((d) => `-D${d}`);
+  const osSetup = platform.os === "windows"
+    ? {
+      sources: [
+        "async", "core", "detect-wakeup", "dl", "error", "fs", "fs-event",
+        "getaddrinfo", "getnameinfo", "handle", "loop-watcher", "pipe",
+        "thread", "poll", "process", "process-stdio", "signal", "snprintf",
+        "stream", "tcp", "tty", "udp", "util", "winapi", "winsock",
+      ].map((f) => `src/win/${f}.c`),
+      defines: ["WIN32_LEAN_AND_MEAN", "_WIN32_WINNT=0x0A00", "_CRT_DECLARE_NONSTDC_NAMES=0"],
+      extra: [] as string[],
+    }
+    : {
+      sources: [
+        ...["async", "core", "dl", "fs", "getaddrinfo", "getnameinfo", "loop-watcher", "loop", "pipe", "poll", "process", "random-devurandom", "signal", "stream", "tcp", "thread", "tty", "udp", "proctitle"],
+        ...(platform.os === "linux"
+          ? ["linux", "procfs-exepath", "random-getrandom", "random-sysctl-linux"]
+          : ["darwin-proctitle", "darwin", "fsevents", "bsd-ifaddrs", "kqueue", "random-getentropy"]),
+      ].map((f) => `src/unix/${f}.c`),
+      defines: [
+        "_FILE_OFFSET_BITS=64",
+        "_LARGEFILE_SOURCE",
+        ...(platform.os === "linux"
+          ? ["_GNU_SOURCE", "_POSIX_C_SOURCE=200112"]
+          : ["_DARWIN_UNLIMITED_SELECT=1", "_DARWIN_USE_64_BIT_INODE=1"]),
+      ],
+      extra: ["-fPIC"],
+    };
+  const sources = [...common, ...osSetup.sources];
+  const defines = osSetup.defines.map((d) => `-D${d}`);
   const objects = path.join(cache, `libuv-${LIBUV.version}-${platform.zig}`);
   await Deno.mkdir(objects, { recursive: true });
   await Promise.all(sources.map((s) =>
-    run("zig", ["cc", "-target", platform.zig, "-Os", "-ffunction-sections", "-fdata-sections", "-fPIC", "-w", ...defines, "-I", include, "-I", path.join(source, "src"), "-c", s, "-o", path.join(objects, path.basename(s, ".c") + ".o")], source)
+    run("zig", ["cc", "-target", platform.zig, "-Os", "-ffunction-sections", "-fdata-sections", ...osSetup.extra, "-w", ...defines, "-I", include, "-I", path.join(source, "src"), "-c", s, "-o", path.join(objects, path.basename(s, ".c") + ".o")], source)
   ));
   await run("zig", ["ar", "rcs", archive, ...sources.map((s) => path.join(objects, path.basename(s, ".c") + ".o"))]);
   return { archive, include };
@@ -101,23 +210,24 @@ async function libuv(platform: Platform): Promise<{ archive: string; include: st
 /** Pinned wabt toolchain for running wasm2c and compiling its C runtime. */
 async function wabt(): Promise<{ wasm2c: string; include: string; runtimeDir: string }> {
   const host = nativePlatform();
-  const sha256 = WABT.assets[host];
+  const assetKey = host === "windows-arm64" ? "windows-x64" : host;
+  const sha256 = WABT.assets[assetKey];
   if (!sha256 && host !== "macos-x64") {
     fail(`no pinned wabt ${WABT.version} asset for host ${host}`);
   }
   const cache = cacheDir();
-  const root = path.join(cache, `wabt-${WABT.version}-${host}`);
-  const wasm2c = path.join(root, "bin/wasm2c");
+  const root = path.join(cache, `wabt-${WABT.version}-${assetKey}`);
+  const wasm2c = path.join(root, Deno.build.os === "windows" ? "bin/wasm2c.exe" : "bin/wasm2c");
   const include = path.join(root, "include");
   const runtimeDir = path.join(root, "share/wabt/wasm2c");
   if (!(await exists(wasm2c))) {
-    const tmp = path.join(cache, `wabt-${WABT.version}-${host}-tmp`);
+    const tmp = path.join(cache, `wabt-${WABT.version}-${assetKey}-tmp`);
     await Deno.remove(tmp, { recursive: true }).catch(() => {});
     await Deno.mkdir(tmp, { recursive: true });
     if (sha256) {
-      const name = `wabt-${WABT.version}-${host}.tar.gz`;
+      const name = `wabt-${WABT.version}-${assetKey}.tar.gz`;
       const url = `https://github.com/WebAssembly/wabt/releases/download/${WABT.version}/${name}`;
-      const bytes = await fetchVerified(url, sha256, `wabt ${WABT.version} (${host})`);
+      const bytes = await fetchVerified(url, sha256, `wabt ${WABT.version} (${assetKey})`);
       const tarball = path.join(tmp, name);
       await Deno.writeFile(tarball, bytes);
       await run("tar", ["xzf", tarball, "-C", tmp]);
@@ -157,6 +267,12 @@ async function wabt(): Promise<{ wasm2c: string; include: string; runtimeDir: st
 async function zigCcWrapper(): Promise<string> {
   const cache = cacheDir();
   await Deno.mkdir(cache, { recursive: true });
+  if (Deno.build.os === "windows") {
+    const zigBin = (await run("where", ["zig"])).trim().split(/\r?\n/)[0].trim();
+    const wrapper = path.join(cache, "zig-cc.cmd");
+    await Deno.writeTextFile(wrapper, `@echo off\r\n"${zigBin}" cc %*\r\n`);
+    return wrapper;
+  }
   const zigBin = (await run("which", ["zig"])).trim();
   const wrapper = path.join(cache, "zig-cc");
   await Deno.writeTextFile(wrapper, `#!/bin/sh\nexec "${zigBin}" cc "$@"\n`);
@@ -164,17 +280,26 @@ async function zigCcWrapper(): Promise<string> {
   return wrapper;
 }
 
-async function compileGuest(appDir: string, app: string, platform: Platform, work: string): Promise<string[]> {
-  const manifest = path.join(appDir, "guest/Cargo.toml");
+async function cargoTool(): Promise<{ bin: string; env: Record<string, string> }> {
+  const [bin, rustc] = await Promise.all([
+    run("rustup", ["which", "cargo"]).then((s) => s.trim()),
+    run("rustup", ["which", "rustc"]).then((s) => s.trim()),
+  ]);
+  return { bin, env: { RUSTC: rustc } };
+}
+
+async function compileGuest(appDir: string, workspaceRoot: string, guestEnv: Record<string, string>, app: string, platform: Platform, work: string): Promise<string[]> {
+  const manifest = path.join(workspaceRoot, "guest/Cargo.toml");
   const crate = /^name\s*=\s*"([^"]+)"/m.exec(await Deno.readTextFile(manifest))?.[1] ?? fail("guest/Cargo.toml names no package");
   await run("rustup", ["target", "add", "wasm32-unknown-unknown"]);
+  const cargo = await cargoTool();
   const hostCc = await zigCcWrapper();
   const hostPlatform = PLATFORMS[nativePlatform()];
   const hostRust = hostPlatform?.rust.toUpperCase().replaceAll("-", "_");
-  const cargoEnv: Record<string, string> = { CC: hostCc, HOST_CC: hostCc };
+  const cargoEnv: Record<string, string> = { CC: hostCc, HOST_CC: hostCc, ...cargo.env, ...guestEnv };
   if (hostRust) cargoEnv[`CARGO_TARGET_${hostRust}_LINKER`] = hostCc;
-  await run("cargo", ["build", "--release", "--locked", "--target", "wasm32-unknown-unknown", "--manifest-path", manifest], undefined, cargoEnv);
-  const meta = JSON.parse(await run("cargo", ["metadata", "--format-version", "1", "--no-deps", "--manifest-path", manifest])) as { target_directory: string };
+  await run(cargo.bin, ["build", "--release", "--locked", "--target", "wasm32-unknown-unknown", "--manifest-path", manifest], undefined, cargoEnv);
+  const meta = JSON.parse(await run(cargo.bin, ["metadata", "--format-version", "1", "--no-deps", "--manifest-path", manifest], undefined, cargoEnv)) as { target_directory: string };
   const builtWasm = path.join(meta.target_directory, "wasm32-unknown-unknown", "release", `${crate.replaceAll("-", "_")}.wasm`);
   const wasmBytes = await Deno.readFile(builtWasm);
   const mod = new WebAssembly.Module(wasmBytes);
@@ -211,69 +336,215 @@ async function compileGuest(appDir: string, app: string, platform: Platform, wor
 
   const flags = ["-DWASM_RT_USE_MMAP=0", "-DWASM_RT_USE_SEGUE=0", "-DWASM_RT_MAX_CALL_STACK_DEPTH=8192"];
   const inc = ["-I", tools.include, "-I", tools.runtimeDir, "-I", work];
-  const baseCc = ["cc", "-target", platform.zig, "-Os", "-ffunction-sections", "-fdata-sections", "-fPIC", ...flags, ...inc];
+  const pic = platform.os === "windows" ? [] : ["-fPIC"];
+  const baseCc = ["cc", "-target", platform.zig, "-Os", "-ffunction-sections", "-fdata-sections", ...pic, ...flags, ...inc];
 
   await Promise.all(cUnits.map(([src, dst, warn]) => run("zig", [...baseCc, ...warn, "-c", src, "-o", dst])));
   await Deno.writeTextFile(stampPath, stamp);
   return objs;
 }
 
+const CRC32_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    t[i] = c >>> 0;
+  }
+  return t;
+})();
+
+function crc32(bytes: Uint8Array): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC32_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+async function deflateRaw(bytes: Uint8Array): Promise<Uint8Array> {
+  const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+function concatBytes(parts: Uint8Array[]): Uint8Array {
+  const total = parts.reduce((n, p) => n + p.length, 0);
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+async function writeZip(dir: string, outFile: string): Promise<void> {
+  const names: string[] = [];
+  for await (const e of Deno.readDir(dir)) {
+    if (e.isFile) names.push(e.name);
+  }
+  names.sort();
+  const enc = new TextEncoder();
+  const localParts: Uint8Array[] = [];
+  const cdParts: Uint8Array[] = [];
+  let offset = 0;
+  for (const name of names) {
+    const raw = await Deno.readFile(path.join(dir, name));
+    const comp = await deflateRaw(raw);
+    const crc = crc32(raw);
+    const nameBytes = enc.encode(name);
+
+    const lfh = new Uint8Array(30 + nameBytes.length);
+    const lv = new DataView(lfh.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, 0x0800, true);
+    lv.setUint16(8, 8, true);
+    lv.setUint16(10, 0, true);
+    lv.setUint16(12, 0x0021, true);
+    lv.setUint32(14, crc, true);
+    lv.setUint32(18, comp.length, true);
+    lv.setUint32(22, raw.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    lfh.set(nameBytes, 30);
+    localParts.push(lfh, comp);
+
+    const cdh = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(cdh.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 0x0314, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, 8, true);
+    cv.setUint16(12, 0, true);
+    cv.setUint16(14, 0x0021, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, comp.length, true);
+    cv.setUint32(24, raw.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint32(38, (0o100755 << 16) >>> 0, true);
+    cv.setUint32(42, offset, true);
+    cdh.set(nameBytes, 46);
+    cdParts.push(cdh);
+
+    offset += lfh.length + comp.length;
+  }
+  const cd = concatBytes(cdParts);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, names.length, true);
+  ev.setUint16(10, names.length, true);
+  ev.setUint32(12, cd.length, true);
+  ev.setUint32(16, offset, true);
+  await Deno.writeFile(outFile, concatBytes([...localParts, cd, eocd]));
+}
+
 export async function build(appDir: string, name: string): Promise<{ binary: string; utilities: string[] }> {
   const platform = PLATFORMS[name] ?? fail(`no platform ${name}; one of ${Object.keys(PLATFORMS).join(", ")}`);
-  const emitted = JSON.parse(await Deno.readTextFile(path.join(appDir, ".pronto/charts.json"))) as { watches: boolean; charts: Record<string, unknown> };
-  const crate = /^name\s*=\s*"([^"]+)"/m.exec(await Deno.readTextFile(path.join(appDir, "abi/Cargo.toml")))?.[1] ?? fail("abi/Cargo.toml names no package");
-  const app = path.basename(path.resolve(appDir));
+  const emitted = JSON.parse(await Deno.readTextFile(path.join(appDir, ".pronto/charts.json"))) as { name?: string; watches: boolean; charts: Record<string, unknown> };
+  const workspace = await resolveCargoWorkspace(appDir);
+  const abiManifest = path.join(workspace.root, "abi/Cargo.toml");
+  const crate = /^name\s*=\s*"([^"]+)"/m.exec(await Deno.readTextFile(abiManifest))?.[1] ?? fail("abi/Cargo.toml names no package");
+  const app = emitted.name ?? path.basename(path.resolve(appDir));
 
   const uv = await libuv(platform);
   // A release asset's standard library, fetched as libuv's sources are.
   await run("rustup", ["target", "add", platform.rust]);
-  await run("cargo", ["build", "--release", "--locked", "--target", platform.rust, "--manifest-path", path.join(appDir, "abi/Cargo.toml")]);
-  const metadata = JSON.parse(await run("cargo", ["metadata", "--format-version", "1", "--no-deps", "--manifest-path", path.join(appDir, "abi/Cargo.toml")])) as { target_directory: string };
+  const cargo = await cargoTool();
+  const abiEnv = { ...cargo.env, ...workspace.abiEnv };
+  await run(cargo.bin, ["build", "--release", "--locked", "--target", platform.rust, "--manifest-path", abiManifest], undefined, abiEnv);
+  const metadata = JSON.parse(await run(cargo.bin, ["metadata", "--format-version", "1", "--no-deps", "--manifest-path", abiManifest], undefined, abiEnv)) as { target_directory: string };
   const library = path.join(metadata.target_directory, platform.rust, "release", `lib${crate.replaceAll("-", "_")}.a`);
 
   const work = path.join(metadata.target_directory, "pronto-cli", app, name);
   await Deno.mkdir(work, { recursive: true });
-  await Deno.writeTextFile(path.join(work, "options.zig"), `pub const watches = ${emitted.watches};\n`);
+  const utilities = Object.keys(emitted.charts).sort();
+  await Deno.writeTextFile(
+    path.join(work, "options.zig"),
+    `pub const watches = ${emitted.watches};\npub const app_name = ${JSON.stringify(app)};\npub const utilities: []const []const u8 = &.{ ${utilities.map((u) => JSON.stringify(u)).join(", ")} };\n`,
+  );
   const host = path.join(work, "host.o");
+  const pic = platform.os === "windows" ? [] : ["-fPIC"];
   // `zig build-exe` keeps libc's functions written in Zig whether called or
   // not; linked by `zig cc`, libc is an archive and only what is called stays.
   await run("zig", [
-    "build-obj", "-OReleaseSmall", "-fsingle-threaded", "-fno-unwind-tables", "-fPIC", "-target", platform.zig, "-lc",
+    "build-obj", "-OReleaseSmall", "-fsingle-threaded", "-fno-unwind-tables", ...pic, "-target", platform.zig, "-lc",
     "--dep", "options", `-Mroot=${path.join(here, "host/main.zig")}`, `-Moptions=${path.join(work, "options.zig")}`,
     `-femit-bin=${host}`,
   ]);
   const shim = path.join(work, "uv.o");
-  await run("zig", ["cc", "-target", platform.zig, "-Os", "-ffunction-sections", "-fdata-sections", "-fPIC", "-I", uv.include, "-c", path.join(here, "host/uv.c"), "-o", shim]);
+  await run("zig", ["cc", "-target", platform.zig, "-Os", "-ffunction-sections", "-fdata-sections", ...pic, "-I", uv.include, "-c", path.join(here, "host/uv.c"), "-o", shim]);
 
-  const hasGuest = await exists(path.join(appDir, "guest/Cargo.toml"));
-  const guestObjs = hasGuest ? await compileGuest(appDir, app, platform, work) : [];
+  const hasGuest = await exists(path.join(workspace.root, "guest/Cargo.toml"));
+  const guestObjs = hasGuest ? await compileGuest(appDir, workspace.root, workspace.guestEnv, app, platform, work) : [];
 
   const out = path.join(appDir, "dist", name);
   await Deno.mkdir(out, { recursive: true });
-  const binary = path.join(out, app);
+  const binary = path.join(out, platform.os === "windows" ? `${app}.exe` : app);
   const gc = platform.os === "macos" ? "-Wl,-dead_strip" : "-Wl,--gc-sections";
-  const extraLibs = hasGuest ? ["-lm"] : [];
+  const extraLibs = platform.os === "windows"
+    ? ["-lpsapi", "-luser32", "-ladvapi32", "-liphlpapi", "-luserenv", "-lws2_32", "-ldbghelp", "-lole32", "-lshell32", "-lapi-ms-win-core-synch-l1-2-0"]
+    : hasGuest ? ["-lm"] : [];
   await run("zig", ["cc", "-target", platform.zig, "-Os", host, shim, ...guestObjs, library, uv.archive, ...extraLibs, gc, "-s", "-o", binary]);
-  const utilities = Object.keys(emitted.charts);
-  for (const u of utilities) {
-    await Deno.remove(path.join(out, u)).catch((e) => { if (!(e instanceof Deno.errors.NotFound)) throw e });
-    await Deno.symlink(app, path.join(out, u));
+  if (platform.os !== "windows") {
+    for (const u of utilities) {
+      await Deno.remove(path.join(out, u)).catch((e) => { if (!(e instanceof Deno.errors.NotFound)) throw e });
+      await Deno.symlink(app, path.join(out, u));
+    }
   }
   return { binary, utilities };
 }
 
+export async function packageRelease(appDir: string, targets: string[]): Promise<string[]> {
+  const emitted = JSON.parse(await Deno.readTextFile(path.join(appDir, ".pronto/charts.json"))) as { name?: string };
+  const app = emitted.name ?? path.basename(path.resolve(appDir));
+  const releaseDir = path.join(appDir, "dist", "release");
+  await Deno.remove(releaseDir, { recursive: true }).catch((e) => { if (!(e instanceof Deno.errors.NotFound)) throw e });
+  await Deno.mkdir(releaseDir, { recursive: true });
+  const assets: string[] = [];
+  for (const target of targets) {
+    const platform = PLATFORMS[target];
+    if (platform?.os === "windows") {
+      const archive = `${app}-${target}.zip`;
+      await writeZip(path.join(appDir, "dist", target), path.join(releaseDir, archive));
+      assets.push(archive);
+    } else {
+      const archive = `${app}-${target}.tar.gz`;
+      await run("tar", ["-czf", path.join(releaseDir, archive), "-C", path.join(appDir, "dist", target), "."], undefined, { ...Deno.env.toObject(), COPYFILE_DISABLE: "1" });
+      assets.push(archive);
+    }
+  }
+  const wasm = path.join(appDir, "dist", "wasm", `${app}.wasm`);
+  if (await exists(wasm)) {
+    const name = `${app}.wasm`;
+    await Deno.copyFile(wasm, path.join(releaseDir, name));
+    assets.push(name);
+  }
+  assets.sort();
+  const lines = await Promise.all(assets.map(async (name) => `${await sha256Hex(await Deno.readFile(path.join(releaseDir, name)))}  ${name}`));
+  await Deno.writeTextFile(path.join(releaseDir, "checksums.txt"), lines.join("\n") + "\n");
+  return [...assets, "checksums.txt"].map((name) => path.join(releaseDir, name));
+}
+
 if (import.meta.main) {
   const args = Deno.args.slice();
-  const appDir = path.resolve(args.shift() ?? fail("usage: build.ts <appDir> [--target <platform>]"));
+  const appDir = path.resolve(args.shift() ?? fail("usage: build.ts <appDir> [--target <platform> | --all] [--package]"));
   let targets = [nativePlatform()];
+  let pack = false;
   while (args.length) {
     const flag = args.shift();
     if (flag === "--target") targets = [args.shift() ?? fail("--target takes a platform")];
     else if (flag === "--all") targets = Object.keys(PLATFORMS);
+    else if (flag === "--package") pack = true;
     else fail(`unknown flag ${flag}`);
   }
   for (const target of targets) {
     const { binary, utilities } = await build(appDir, target);
     console.error(`build: ${binary}, ${(await Deno.stat(binary)).size} bytes: ${utilities.join(", ")}`);
+  }
+  if (pack) {
+    const files = await packageRelease(appDir, targets);
+    for (const f of files) {
+      console.error(`package: ${f}, ${(await Deno.stat(f)).size} bytes`);
+    }
   }
 }

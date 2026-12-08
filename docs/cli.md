@@ -56,7 +56,11 @@ was built with.
     the binary;
   - `.say.yaml` and `.vscode/tasks.json`, from sayt's loop seat: `generate`
     runs [write.ts](../cli/write.ts), `build` runs [build.ts](../cli/build.ts),
+    `release` runs `build.ts --all --package` to archive every platform (`.tar.gz`
+    on Linux/macOS, `.zip` on Windows) and `checksums.txt` under `dist/release/`,
     and the program's `checks` are its `lint`, `test` and `integrate`;
+  - `.goreleaser.yaml` and `.github/workflows/cd.yml`, which Copybara moves to
+    the mirror root so tagged releases build and publish GitHub Release assets;
   - `bayt.json`, the build graph ([#CliBuild](../builders/bayt.cue)): the pinned
     toolchain with, in the monorepo, pronto's trees, then generate, lint,
     build, test and integrate, each check also its stage's RUN; `bayt.cue`
@@ -64,25 +68,37 @@ was built with.
 - `cli/write.ts` writes them, projecting the verbs onto bayt's gates as
   `write.ts` does a web program's, and in a checkout `mise.local.toml`, which
   pins pronto, bayt and sayt to their trees. So `./saytw setup`, `doctor`,
-  `generate`, `lint`, `build`, `test`, `integrate` and `integrate@host` are
-  a CLI program's as they are any app's, and CI takes it up by its `bayt.cue`.
+  `generate`, `lint`, `build`, `test`, `launch`, `launch@host`, `integrate`,
+  `integrate@host` and `release` are a CLI program's as they are any app's,
+  and CI takes it up by its `bayt.cue`. (`launch` brings up a container with
+  the binary installed at `/usr/local/bin/<app>` via sayt's default `launch.nu`;
+  `launch@host` runs the host binary directly.)
+- Outside the monorepo (in a mirror or against an installed pronto),
+  [build.ts](../cli/build.ts) stages Cargo manifests into `target/pronto-stage`
+  with path dependencies rewritten to the active pronto tree so committed
+  manifests stay clean.
 - The binary embeds the charts and [interprets](../cli/core/src/chart.rs)
   them. A chart naming a guard or reduction its rules do not implement
   refuses to start, and an `always` arrow back to its own state does not
   load: XState checks `always` again only when something it sees has
   changed, and the context is the rules', which it does not see.
-- `build.ts` links one binary per platform, against the system's libc: the
+- `build.ts` links one binary per platform, against the system's libc / CRT: the
   program's staticlib, libuv from its pinned tarball compiled by `zig cc`,
-  any compiled `guest/` objects plus `-lm`, and the [host](../cli/host/host.zig)
+  any compiled `guest/` objects plus `-lm` (on Unix) or Win32 system libraries
+  (on Windows), and the [host](../cli/host/host.zig)
   in Zig over [uv.c](../cli/host/uv.c), libuv behind plain types. It fetches a
   platform's Rust standard library (and `wasm32-unknown-unknown` when `guest/`
-  exists) with `rustup target add`, as it fetches libuv and `wabt`. The binary
-  runs the utility it is called as, or the one its first argument names, as
-  busybox's do; `dist/<platform>/` holds it and a link per utility. Only a
-  program with a utility that watches links libuv's event loop.
+  exists) with `rustup target add`, as it fetches libuv and `wabt`. On Linux
+  and macOS, the binary runs the utility it is called as, or the one its first
+  argument names, as busybox's do (`dist/<platform>/` holds it and a link per
+  utility); on Windows, it runs as `<app>.exe <utility> [args...]` without
+  per-utility symlinks. Only a program with a utility that watches links
+  libuv's event loop.
 - The host confines every path to the working directory — via
-  `openat2(RESOLVE_BENEATH)` on Linux and a component-by-component walk on
-  macOS — so symlinks inside the working directory cannot escape it. It records
+  `openat2(RESOLVE_BENEATH)` on Linux, a component-by-component walk on macOS,
+  and a component-by-component walk + `GetFinalPathNameByHandleW` verification
+  (plus rejection of `:`, drive paths, and reserved DOS device names) on
+  Windows — so symlinks inside the working directory cannot escape it. It records
   a run with `--ledger FILE`, replays it with `--replay FILE` performing
   nothing, resumes an interrupted run with `--resume FILE` (replaying until
   EOF then switching live), pins the Newtonian starting epoch with
@@ -110,6 +126,6 @@ Two checks, each a test the program runs:
 ## Platforms
 
 `linux-x64` and `linux-arm64` against glibc 2.36, `macos-arm64` and
-`macos-x64`. Static musl, a Cosmopolitan build and Windows are not built; the
-host compiles for Windows, which runs it nowhere yet. The alternatives
-measured are [[decisions/2026-11-27-pronto-cli|the CLI record]]'s.
+`macos-x64`, and `windows-x64` and `windows-arm64` against MinGW-w64 UCRT
+(`*-pc-windows-gnullvm`). Static musl and a Cosmopolitan build are not built.
+The alternatives measured are [[decisions/2026-11-27-pronto-cli|the CLI record]]'s.

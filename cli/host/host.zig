@@ -37,7 +37,7 @@ extern fn pc_not_empty(r: c_int) c_int;
 extern fn pc_is_exdev(r: c_int) c_int;
 extern fn pc_is_epipe(r: c_int) c_int;
 extern fn pc_is_eexist(r: c_int) c_int;
-extern fn pc_is_etimedout(r: c_long) c_int;
+extern fn pc_is_etimedout(r: i64) c_int;
 extern fn pc_stat_beneath(path: [*:0]const u8, follow: c_int, out: *Stat) c_int;
 extern fn pc_scandir_beneath(path: [*:0]const u8, err: *c_int) ?*anyopaque;
 extern fn pc_scandir_next_stat(dir: *anyopaque, name_buf: [*]u8, name_cap: usize, st: *Stat, err: *c_int) c_int;
@@ -54,13 +54,13 @@ extern fn pc_rename_noreplace_beneath(src: [*:0]const u8, dst: [*:0]const u8) c_
 extern fn pc_set_meta_beneath(path: [*:0]const u8, flags: u8, mode: u32, atime_ns: u64, mtime_ns: u64) c_int;
 extern fn pc_symlink_beneath(target: [*:0]const u8, link_path: [*:0]const u8) c_int;
 extern fn pc_link_beneath(src: [*:0]const u8, dst: [*:0]const u8) c_int;
-extern fn pc_readlink_beneath(path: [*:0]const u8, buf: [*]u8, cap: usize) c_long;
-extern fn pc_realpath_beneath(path: [*:0]const u8, buf: [*]u8, cap: usize) c_long;
+extern fn pc_readlink_beneath(path: [*:0]const u8, buf: [*]u8, cap: usize) i64;
+extern fn pc_realpath_beneath(path: [*:0]const u8, buf: [*]u8, cap: usize) i64;
 extern fn pc_watch_beneath(path: [*:0]const u8, callback: *const fn ([*:0]const u8, c_int) callconv(.c) void) c_int;
 extern fn pc_open(path: [*:0]const u8, how: c_int) c_int;
-extern fn pc_read(fd: c_int, into: [*]u8, n: usize) c_long;
-extern fn pc_read_timeout(fd: c_int, into: [*]u8, n: usize, timeout_ms: i64) c_long;
-extern fn pc_write(fd: c_int, data: [*]const u8, n: usize) c_long;
+extern fn pc_read(fd: c_int, into: [*]u8, n: usize) i64;
+extern fn pc_read_timeout(fd: c_int, into: [*]u8, n: usize, timeout_ms: i64) i64;
+extern fn pc_write(fd: c_int, data: [*]const u8, n: usize) i64;
 extern fn pc_run_once() c_int;
 extern fn pc_run_nowait() void;
 extern fn pc_sleep(ms: c_uint) void;
@@ -73,7 +73,7 @@ extern fn pc_mkfifo_beneath(path: [*:0]const u8, mode: u32) c_int;
 extern fn pc_truncate_beneath(path: [*:0]const u8, size: u64, create: c_int) c_int;
 extern fn pc_get_env(buf: ?[*]u8, cap: usize) usize;
 extern fn pc_random_bytes(buf: [*]u8, n: usize) c_int;
-extern fn pc_getcwd(buf: [*]u8, cap: usize) c_long;
+extern fn pc_getcwd(buf: [*]u8, cap: usize) i64;
 extern fn malloc(n: usize) ?*anyopaque;
 extern fn realloc(p: ?*anyopaque, n: usize) ?*anyopaque;
 extern fn free(p: ?*anyopaque) void;
@@ -704,7 +704,9 @@ fn perform(comptime watches: bool, request: u8, data: []const u8) void {
         RENAME => {
             maybeHold();
             if (data.len < 20) die(&.{"malformed RENAME"});
-            const has_pre = data[0];
+            const has_pre_raw = data[0];
+            const no_replace = (has_pre_raw & 0x80) != 0;
+            const has_pre = (has_pre_raw & 0x7f) != 0;
             const kind = data[1];
             const size = std.mem.readInt(u64, data[2..10], .little);
             const mtime = std.mem.readInt(u64, data[10..18], .little);
@@ -714,7 +716,7 @@ fn perform(comptime watches: bool, request: u8, data: []const u8) void {
             defer free(@ptrCast(src));
             const dst = cstr(data[20 + src_len ..]);
             defer free(@ptrCast(dst));
-            if (has_pre != 0) {
+            if (has_pre) {
                 const r = pc_stat_beneath(src, 0, &st);
                 if (r != 0) return done(2, uvError(r));
                 if (st.kind != kind or (kind != KIND_DIR and (st.size != size or st.mtime != mtime))) {
@@ -722,8 +724,8 @@ fn perform(comptime watches: bool, request: u8, data: []const u8) void {
                 }
             }
             if (force_exdev) return done(3, "cross-device link");
-            const rr = pc_rename_beneath(src, dst);
-            if (rr == 0) done(0, "") else if (pc_is_exdev(rr) != 0) done(3, uvError(rr)) else done(2, uvError(rr));
+            const rr = if (no_replace) pc_rename_noreplace_beneath(src, dst) else pc_rename_beneath(src, dst);
+            if (rr == 0) done(0, "") else if (no_replace and pc_is_eexist(rr) != 0) done(4, uvError(rr)) else if (pc_is_exdev(rr) != 0) done(3, uvError(rr)) else done(2, uvError(rr));
         },
         SET_META => {
             maybeHold();
@@ -1016,11 +1018,68 @@ fn tryRecall(fd: c_int, request: u8, req_data: []const u8) bool {
     return true;
 }
 
+fn writeStdout(data: []const u8) void {
+    const r = writeTo(STDOUT_FD, data);
+    if (r < 0 and pc_is_epipe(r) == 0) die(&.{ "writing stdout: ", uvError(r) });
+}
+
+fn printMulticallHelp(app_name: []const u8, utilities: []const []const u8) void {
+    writeStdout(app_name);
+    writeStdout(" — CWD-confined BusyBox-style multicall binary\n\nUsage:\n  ");
+    writeStdout(app_name);
+    writeStdout(" <utility> [pronto-flags] [args...]\n  <utility> [pronto-flags] [args...]        (when invoked via symlink)\n  ");
+    writeStdout(app_name);
+    writeStdout(" --list                           list all supported utilities\n  ");
+    writeStdout(app_name);
+    writeStdout(" --help [utility]                 show this help or help for a utility\n  ");
+    writeStdout(app_name);
+    writeStdout(" help [utility]                   show help for any utility\n  ");
+    writeStdout(app_name);
+    writeStdout(" --version                        show binary version summary\n\nPronto runtime flags (after <utility>, before '--'):\n" ++
+        "  --ledger=FILE, --ledger FILE      record effect ledger for deterministic replay\n" ++
+        "  --replay=FILE, --replay FILE      replay a recorded ledger without performing host I/O\n" ++
+        "  --resume=FILE, --resume FILE      replay until EOF then continue live\n" ++
+        "  --clock=MS,    --clock MS         pin starting UTC epoch in milliseconds\n" ++
+        "  --fast-time                       advance virtual timers without sleeping\n" ++
+        "  --hold                            wait for newline on stdin before first mutation\n" ++
+        "  --exdev                           simulate EXDEV on rename for testing fallback\n\nUtilities (");
+    var nbuf: [24]u8 = undefined;
+    const count_str = std.fmt.bufPrint(&nbuf, "{d}", .{utilities.len}) catch "many";
+    writeStdout(count_str);
+    writeStdout("):\n  ");
+    var col: usize = 2;
+    for (utilities, 0..) |u, idx| {
+        const extra: usize = if (idx + 1 < utilities.len) 2 else 0;
+        if (col > 2 and col + u.len + extra > 78) {
+            writeStdout("\n  ");
+            col = 2;
+        }
+        writeStdout(u);
+        if (idx + 1 < utilities.len) writeStdout(", ");
+        col += u.len + extra;
+    }
+    writeStdout("\n");
+}
+
+fn parseHostFlagVal(a: []const u8, flag: []const u8, args: [][*:0]u8, i: *usize) ?[:0]const u8 {
+    if (std.mem.eql(u8, a, flag)) {
+        if (i.* + 1 >= args.len) die(&.{ "option '", a, "' requires an argument" });
+        i.* += 1;
+        return std.mem.span(args[i.*]);
+    }
+    if (a.len > flag.len and std.mem.startsWith(u8, a, flag) and a[flag.len] == '=') {
+        const val = a[flag.len + 1 ..];
+        if (val.len == 0) die(&.{ "option '", a, "' requires an argument" });
+        return cstr(val)[0..val.len :0];
+    }
+    return null;
+}
+
 /// The utility the binary is called as, or, called by its own name, the one
 /// its first argument names, as busybox's are. `watches`: whether any asks
 /// for WATCH and NEXT, which bring libuv's event loop and watchers into the
 /// binary.
-pub fn run(comptime watches: bool, argc: c_int, argv: [*][*:0]u8) c_int {
+pub fn run(comptime watches: bool, app_name: []const u8, utilities: []const []const u8, argc: c_int, argv: [*][*:0]u8) c_int {
     pc_init();
     for (&handles) |*slot| slot.* = .{};
     for (&shadow_handles) |*slot| slot.* = .{};
@@ -1030,34 +1089,73 @@ pub fn run(comptime watches: bool, argc: c_int, argv: [*][*:0]u8) c_int {
     var name: []const u8 = called[if (std.mem.lastIndexOfAny(u8, called, "/\\")) |at| at + 1 else 0..];
     if (std.mem.endsWith(u8, name, ".exe")) name = name[0 .. name.len - 4];
     var i: usize = 1;
+    var synth_help = false;
     const session = pronto_new(name.ptr, name.len) orelse found: {
-        if (args.len < 2) die(&.{ name, ": name a utility" });
+        if (args.len < 2) {
+            printMulticallHelp(app_name, utilities);
+            return 0;
+        }
         const asked = std.mem.span(args[1]);
+        if (std.mem.eql(u8, asked, "--list")) {
+            for (utilities) |u| {
+                writeStdout(u);
+                writeStdout("\n");
+            }
+            return 0;
+        }
+        if (std.mem.eql(u8, asked, "--version") or std.mem.eql(u8, asked, "-V")) {
+            var nbuf: [24]u8 = undefined;
+            const count_str = std.fmt.bufPrint(&nbuf, "{d}", .{utilities.len}) catch "";
+            writeStdout(app_name);
+            writeStdout(" (pronto CLI multicall binary, ");
+            writeStdout(count_str);
+            writeStdout(" utilities)\n");
+            return 0;
+        }
+        if (std.mem.eql(u8, asked, "--help") or std.mem.eql(u8, asked, "-h") or std.mem.eql(u8, asked, "help")) {
+            if (args.len < 3) {
+                printMulticallHelp(app_name, utilities);
+                return 0;
+            }
+            if (pronto_new("help", 4)) |help_sess| {
+                i = 2;
+                break :found help_sess;
+            }
+            const sub = std.mem.span(args[2]);
+            i = 3;
+            synth_help = true;
+            break :found pronto_new(sub.ptr, sub.len) orelse die(&.{
+                name, ": unknown utility '", sub, "'\nRun '", name, " --list' to see available utilities or '", name, " --help' for usage.",
+            });
+        }
         i = 2;
-        break :found pronto_new(asked.ptr, asked.len) orelse die(&.{ name, ": no utility named ", asked });
+        break :found pronto_new(asked.ptr, asked.len) orelse die(&.{
+            name, ": unknown utility '", asked, "'\nRun '", name, " --list' to see available utilities or '", name, " --help' for usage.",
+        });
     };
     if (getenv("PRONTO_CHART_TRACE")) |file| trace = open(file, 2);
     if (getenv("PRONTO_EFFECT_LOG")) |file| effect_log = open(file, 2);
     while (i < args.len) : (i += 1) {
         const a = std.mem.span(args[i]);
-        if (std.mem.eql(u8, a, "--ledger") and i + 1 < args.len) {
-            i += 1;
-            ledger = open(args[i], 1);
-        } else if (std.mem.eql(u8, a, "--replay") and i + 1 < args.len) {
-            i += 1;
-            replay = open(args[i], 0);
-        } else if (std.mem.eql(u8, a, "--resume") and i + 1 < args.len) {
-            i += 1;
-            resume_fd = open(args[i], 0);
-        } else if (std.mem.eql(u8, a, "--clock") and i + 1 < args.len) {
-            i += 1;
-            const ms = std.fmt.parseInt(i64, std.mem.span(args[i]), 10) catch die(&.{"invalid --clock epoch ms"});
+        if (parseHostFlagVal(a, "--ledger", args, &i)) |v| {
+            ledger = open(v.ptr, 1);
+        } else if (parseHostFlagVal(a, "--replay", args, &i)) |v| {
+            replay = open(v.ptr, 0);
+        } else if (parseHostFlagVal(a, "--resume", args, &i)) |v| {
+            resume_fd = open(v.ptr, 0);
+        } else if (parseHostFlagVal(a, "--clock", args, &i)) |v| {
+            const ms = std.fmt.parseInt(i64, v, 10) catch die(&.{ "invalid --clock epoch ms '", v, "'" });
             clock_pinned = true;
             clock_base_ns = ms * 1_000_000;
         } else if (std.mem.eql(u8, a, "--fast-time")) {
             fast_time = true;
-        } else if (std.mem.eql(u8, a, "--hold")) hold = true else if (std.mem.eql(u8, a, "--exdev")) force_exdev = true else break;
+        } else if (std.mem.eql(u8, a, "--hold")) {
+            hold = true;
+        } else if (std.mem.eql(u8, a, "--exdev")) {
+            force_exdev = true;
+        } else break;
     }
+    if (replay != null and resume_fd != null) die(&.{"--replay and --resume cannot be used together"});
     {
         var rt: i64 = 0;
         var mn: u64 = 0;
@@ -1074,9 +1172,14 @@ pub fn run(comptime watches: bool, argc: c_int, argv: [*][*:0]u8) c_int {
         }
         start_live = 1;
         event(EV_START, "");
-        for (args[i..]) |a| {
-            put(std.mem.span(a));
+        if (synth_help) {
+            put("--help");
             put(&.{0});
+        } else {
+            for (args[i..]) |a| {
+                put(std.mem.span(a));
+                put(&.{0});
+            }
         }
     }
     if (ledger != null) record(0);

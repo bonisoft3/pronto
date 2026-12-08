@@ -2006,20 +2006,34 @@ _toolchainTrees: {
 	}
 
 	project: core.#project & sayt.gate & {
-		dir: B.meta.dir
+		dir:      "."
+		name:     B.meta.app
+		imageDir: "${MONOREPO_COMPOSE_MODE:+\(B.meta.dir)}"
 		// The switch's file (cli-tier.cue writes both): in the monorepo, the service
 		// pronto's trees are copied from.
 		compose: includes: ["monorepo/${MONOREPO_COMPOSE_MODE:-docker-image}.yaml"]
 		// Integrate runs its command, not the checks leaf, as #Build's stack
 		// does: baked as the stage's RUN by default, on the host at `@host`.
-		files: "say.yaml": say: integrate: {
-			args: "--bake --no-up"
-			rulemap: {
-				builtin: {stop: true, cmds: [{use: "./integrate.nu", do: "integrate"}]}
-				host: {
-					platform: "host"
-					stop:     true
-					cmds: [{use: "./bayt-task.nu", do: "bayt-task integrate --generate"}]
+		files: "say.yaml": say: {
+			launch: {
+				rulemap: {
+					builtin: {stop: true, cmds: [{use: "./bayt-task.nu", do: "bayt-task launch-action --generate"}]}
+					host: {
+						platform: "host"
+						stop:     true
+						cmds: [{use: "./bayt-task.nu", do: "bayt-task launch --generate"}]
+					}
+				}
+			}
+			integrate: {
+				args: "--bake --no-up"
+				rulemap: {
+					builtin: {stop: true, cmds: [{use: "./integrate.nu", do: "integrate"}]}
+					host: {
+						platform: "host"
+						stop:     true
+						cmds: [{use: "./bayt-task.nu", do: "bayt-task integrate --generate"}]
+					}
 				}
 			}
 		}
@@ -2047,6 +2061,65 @@ _toolchainTrees: {
 				srcs: B._program.srcs & {globs: [".bayt/checks.yaml"], defaultExclude: "pronto-bayt": null}
 				cmd: builtin: {do: B._leaf.test, shell: "nu", dockerfile: do: B.meta.testCmd}
 				dockerfile: from: ref: ":build"
+			}
+			"launch-action": {
+				taskfile: {incremental: false, run: "always"}
+				cmd: builtin: {do: "^nu -I \(B._sayt) -c 'use task-leaf.nu; task-leaf launch'", shell: "nu"}
+			}
+			"launch": sayt.launch & {
+				deps:     [":build"]
+				activate: ""
+				taskfile: incremental: false
+				dockerfile: {
+					from: ref: ":build"
+					// Keep applet symlinks out of /usr/local/bin so Debian's /bin/sleep and
+					// /usr/bin/test aren't shadowed by confined utilities; expose only the
+					// multi-call binary there and the full applet dir at /opt/<app>/bin.
+					epilogue: [
+						"RUN mkdir -p /opt/\(B.meta.app)/bin /work && cp -a dist/linux-*/* /opt/\(B.meta.app)/bin/ && ln -sf /opt/\(B.meta.app)/bin/\(B.meta.app) /usr/local/bin/\(B.meta.app)",
+						"WORKDIR /work",
+					]
+					cmd: ["/bin/sleep", "infinity"]
+					healthcheck: {
+						test:         ["CMD", "/usr/bin/test", "-x", "/usr/local/bin/\(B.meta.app)"]
+						interval:     "1s"
+						timeout:      "5s"
+						retries:      5
+						start_period: "0s"
+					}
+				}
+				compose: healthcheck: {
+					test:         ["CMD", "/usr/bin/test", "-x", "/usr/local/bin/\(B.meta.app)"]
+					interval:     "1s"
+					timeout:      "5s"
+					retries:      5
+					start_period: "0s"
+				}
+				cmd: "launch": {
+					shell:      "nu"
+					dockerfile: null
+					do: """
+						let args = (if (($env.SAYT_TASK_ARGS? | default "") != "") { $env.SAYT_TASK_ARGS | from json } else { [] })
+						if "--down" in $args { exit 0 }
+						let os = (match $nu.os-info.name { "macos" => "macos", "windows" => "windows", _ => $nu.os-info.name })
+						let arch = (match $nu.os-info.arch { "aarch64" => "arm64", "x86_64" => "x64", _ => $nu.os-info.arch })
+						let dir = (pwd | path join "dist" $"($os)-($arch)")
+						let bin_name = (if $os == "windows" { "\(B.meta.app).exe" } else { "\(B.meta.app)" })
+						let bin = ($dir | path join $bin_name)
+						if not ($bin | path exists) { error make {msg: $"launch@host: ($bin) not found"} }
+						if ($args | is-not-empty) {
+						  ^$bin ...$args
+						} else if $os == "windows" {
+						  print $"launch@host: ($bin)"
+						  print $"launch@host: $env:PATH = \"($dir);$env:PATH\""
+						  print "launch@host: run a utility: ./saytw launch@host <utility> [args...]"
+						} else {
+						  print $"launch@host: ($bin)"
+						  print $"launch@host: export PATH=\\"($dir):$PATH\\""
+						  print "launch@host: run a utility: ./saytw launch@host <utility> [args...]"
+						}
+						"""
+				}
 			}
 			"integrate": sayt.integrate & mise.exec & {
 				deps: [":build"]
