@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { expandK8sCommand } from "./effects-fixtures.ts";
 
 const here = new URL(".", import.meta.url);
 const entity = (write: boolean | string | undefined) => JSON.stringify({
@@ -75,5 +76,7 @@ export async function releaseJobs(): Promise<Record<string, { initdb: { command:
     cwd: new URL("./testdata/emit", import.meta.url), stdout: "piped", stderr: "piped",
   }).output();
   assert(out.success, new TextDecoder().decode(out.stderr));
-  return JSON.parse(new TextDecoder().decode(out.stdout));
+  const jobs = JSON.parse(new TextDecoder().decode(out.stdout)) as Record<string, { initdb: { command: string[] }; migrate: { image: string } }>;
+  jobs.k8s.initdb.command = expandK8sCommand(jobs.k8s.initdb.command);
+  return jobs;
 }

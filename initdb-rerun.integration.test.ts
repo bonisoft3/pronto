@@ -8,7 +8,7 @@
 // needs Docker.
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
 import { compileFunction } from "./database-functions.ts";
-import { cue, emitFiles, paymentProgram, readProgram, signalledReadProgram } from "./effects-fixtures.ts";
+import { cue, emitFiles, expandK8sCommand, paymentProgram, readProgram, signalledReadProgram } from "./effects-fixtures.ts";
 import { DATABASE, terminal } from "./mecha-fixtures.ts";
 
 const POSTGRES = "postgres:18-trixie@sha256:073e7c8b84e2197f94c8083634640ab37105effe1bc853ca4d5fbece3219b0e8";
@@ -43,7 +43,8 @@ out: k8s: [for o in (k8sschema.#BuildManifests & {release: {name: "rerun", datab
 out: gcp: (gcpschema.#Build & {release: {name: "rerun", project: "rerun-test", database: {tokenRoles: ["anon", "app_user", "service"], applied: ${a}}}}).job.spec.template.spec.template.spec.containers[0].command
 `);
   if (!res.success) throw new Error(res.stderr);
-  return JSON.parse(res.stdout);
+  const commands = JSON.parse(res.stdout) as Record<"k8s" | "gcp", string[]>;
+  return { k8s: expandK8sCommand(commands.k8s), gcp: commands.gcp };
 }
 
 const one = "00000000-0000-0000-0000-000000000001";

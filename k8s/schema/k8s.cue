@@ -21,6 +21,14 @@ import (
 	url: "\([if release.gateway.tls.enabled {"https"}, "http"][0])://\(host)"
 }
 
+// #Verbatim is a script string kept byte for byte through Kubernetes' command
+// and args expansion, which reads $(VAR) and reduces $$ to $: every $ doubles,
+// so $$(X) comes back as the literal $(X) and PL/pgSQL's DO $$ as itself.
+#Verbatim: {
+	in:  string
+	out: strings.Replace(in, "$", "$$", -1)
+}
+
 // #BuildManifests maps a ReleaseSpec and Environment into standard Kubernetes manifests.
 #BuildManifests: {
 	release: #ReleaseSpec
@@ -251,7 +259,7 @@ import (
 					name: "\(strings.ToUpper(role))_PASSWORD"
 					valueFrom: secretKeyRef: {name: "\(release.name)-\(role)-db", key: "password"}
 				}]])
-				command: ["bash", "-c", """
+				command: ["bash", "-c", (#Verbatim & {in: """
 					set -euo pipefail
 					pronto_initdb_psql() { psql "$@"; }
 					\(initdb.#Functions)
@@ -286,7 +294,7 @@ import (
 					docker_process_init_files /docker-entrypoint-initdb.d/*
 					pronto_generated_set record "${replayed[@]}"
 					psql -XqAc "COMMENT ON DATABASE \\"$POSTGRES_DB\\" IS 'pronto initdb'"
-					"""]
+					"""}).out]
 			}).out
 		},
 		if release.type == "pronto" && release.migrate != _|_ {

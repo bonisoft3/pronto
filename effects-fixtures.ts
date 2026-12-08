@@ -235,3 +235,27 @@ export async function edgeTargets(files: Record<string, { data?: any }>, name = 
     notDeployed(deployment, effect, "failed") === null ? edgeTarget(deployment, effect, bridges, env) : "not deployed",
   ]));
 }
+
+/** Kubernetes' command/args expansion (k8s.io/kubernetes expansion.Expand):
+ * reduces $$ to $ and refuses unescaped $(VAR) references in verbatim scripts,
+ * so Docker-run k8s Job tests execute what kubelet hands the container. */
+export function expandK8sCommand(command: string[]): string[] {
+  return command.map((s) => {
+    let out = "";
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === "$" && i + 1 < s.length) {
+        if (s[i + 1] === "$") {
+          out += "$";
+          i++;
+          continue;
+        }
+        if (s[i + 1] === "(") {
+          const end = s.indexOf(")", i + 2);
+          if (end !== -1) throw new Error(`unescaped Kubernetes reference in command: ${s.slice(i, end + 1)}`);
+        }
+      }
+      out += s[i];
+    }
+    return out;
+  });
+}
