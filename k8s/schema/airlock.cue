@@ -120,7 +120,7 @@ import (
 							name:            "daprd"
 							image:           images["airlock-mesh"]
 							imagePullPolicy: environment.imagePullPolicy
-							command:         ["sh", "-c", mesh]
+							command:         ["sh", "-c", (#Verbatim & {in: mesh}).out]
 							ports:           [{name: "http", containerPort: meshPort}]
 							env: list.Concat([
 								[{name: "PRONTO_DEPLOYMENT", value: A.deployment}],

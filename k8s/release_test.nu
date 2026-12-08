@@ -334,7 +334,13 @@ def test_schema_jobs [] {
 	assert ($yaml | str contains "docker_process_init_files /docker-entrypoint-initdb.d/*")
 	# A built database without the queue's or the airlock's schema, which the
 	# program's first effect needs, is refused rather than half upgraded.
-	let rerun = ($yaml | from yaml | where kind == Job and metadata.name == sample-initdb | first | get spec.template.spec.containers.0.command.2)
+	let raw = ($yaml | from yaml | where kind == Job and metadata.name == sample-initdb | first | get spec.template.spec.containers.0.command.2)
+	# Kubernetes reads $(VAR) in a command and reduces $$ to $, so psql got
+	# `DO $` for apply.sql's `DO $$` and the Job never completed: every $ is
+	# doubled, and the container sees the script byte for byte.
+	assert (not (($raw | str replace --all '$$' '') | str contains '$')) "a single $ is expanded by Kubernetes"
+	let rerun = ($raw | str replace --all '$$' '$')
+	assert ($rerun | str contains "DO $$") "apply.sql keeps its PL/pgSQL dollar quotes"
 	assert ($rerun | str contains "for step in graphile_worker airlock; do") $rerun
 	assert ($rerun | str contains "SELECT 1 FROM pg_namespace WHERE nspname = '${step}'") $rerun
 	# A script the program holds as applied bytes is history: its CREATE
