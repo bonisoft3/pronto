@@ -50,6 +50,7 @@ import (
 	_placed: [if S.code.state.steps != _|_ {S.code.state.steps}, {}][0]
 	_digits: {
 		machines:    [if _placed.machines != _|_ {_placed.machines}, "010"][0]
+		flags:       [if _placed.flags != _|_ {_placed.flags}, "009"][0]
 		validations: [if _placed.validations != _|_ {_placed.validations}, "009"][0]
 		functions:   [if _placed.functions != _|_ {_placed.functions}, "009"][0]
 		actors:      [if _placed.actors != _|_ {_placed.actors}, "016"][0]
@@ -60,6 +61,7 @@ import (
 	_ledgerFirst:  true & (_digits.graphile < _digits.airlock)
 	_airlockFirst: true & (_digits.airlock < _digits.jobKey)
 	machines:      "\(_digits.machines)_machines.sql"
+	flags:         "\(_digits.flags)_flags.sql"
 	validations:   "\(_digits.validations)_validations.sql"
 	functions:     "\(_digits.functions)_functions.sql"
 	actors:        "\(_digits.actors)_mecha_actors.sql"
@@ -2316,14 +2318,16 @@ import (
 		// hold their default digits (#steps). The program writes each step's
 		// three digits; its name keeps the step's suffix, so a release finds it
 		// by name. `note` states why the app's steps sorting below a placed
-		// machines, airlock or validations step write no row it governs: a row
-		// written before its machine's trigger exists is never judged or
-		// claimed, and one before its predicates is refused. Flags, database
-		// functions and validations all open at 009; flags stay, so an app
-		// declaring two places functions or validations, and the one its live
-		// database applied first keeps 009.
+		// machines, airlock, validations or flags step write no row it governs
+		// or read no flag before its store stands: a row written before its
+		// machine's trigger exists is never judged or claimed, and one before
+		// its predicates is refused. Flags, database functions and validations
+		// all open at 009, so an app declaring two places one (or two when
+		// declaring all three), and the one its live database applied first
+		// keeps 009.
 		steps?: {
 			machines?:    #StepDigits
+			flags?:       #StepDigits
 			validations?: #StepDigits
 			functions?:   #StepDigits
 			actors?:      #StepDigits

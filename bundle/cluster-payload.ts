@@ -6,7 +6,7 @@
 import * as path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { seedBlobInliner } from './edge-blobs.ts'
-import { clusterDrains, clusterSteps, releaseFiles } from './edge-scripts.ts'
+import { clusterDrains, clusterSteps, FLAGS_SCRIPT, releaseFiles } from './edge-scripts.ts'
 import { ASSET_FILES, type DatabaseAssets } from './database-assets.ts'
 
 export interface ClusterPayload {
@@ -28,11 +28,13 @@ export async function clusterPayload(
 ): Promise<ClusterPayload> {
   // The scripts the edge's data directory is built from, so this database is
   // the same: mecha's schedule table before the seed among them.
-  const scripts = await releaseFiles(app, mecha, shell.migrations, await clusterSteps(path.join(app, '.pronto/cluster.json')))
+  const placed = await clusterSteps(path.join(app, '.pronto/cluster.json'))
+  const scripts = await releaseFiles(app, mecha, shell.migrations, placed)
+  const flagStep = placed.flags ?? FLAGS_SCRIPT
   const steps = [...scripts.map((f) => f.name), ...(opts.derived ? [opts.derived] : [])]
   // No blob storage stands behind this cluster, so a seed object's URL is its bytes.
   const seedInlined = shell.seedBlobs && scripts.length > 0 ? await seedBlobInliner(path.join(app, shell.seedBlobs.dir)) : (text: string) => text
-  const sql = [...scripts.map((f) => opts.flagSql && f.name === "009_flags.sql" ? opts.flagSql : f.sql), ...(opts.derived ? [await Deno.readTextFile(path.resolve(opts.derived))] : [])].map(seedInlined)
+  const sql = [...scripts.map((f) => opts.flagSql && f.name === flagStep ? opts.flagSql : f.sql), ...(opts.derived ? [await Deno.readTextFile(path.resolve(opts.derived))] : [])].map(seedInlined)
   // A publication and a replica identity are a WAL reader's, which this tier
   // has none of: the cluster skips them by the fence the emitter and an author
   // write, read here by the cluster's own grammar, so one outside a fence is refused.

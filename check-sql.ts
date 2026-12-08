@@ -80,7 +80,7 @@ async function sqlFiles(appDir: string): Promise<string[]> {
         if (entry.name.startsWith(".") || SKIP.has(entry.name)) continue;
         await walk(`${dir}/${entry.name}`, `${prefix}${entry.name}/`);
       } else if (entry.isFile && entry.name.endsWith(".sql")) {
-        // The flag reconciler runs this body in its own transaction. The 009_flags migration covers its SQL.
+        // The flag reconciler runs this body in its own transaction. The generated flags migration covers its SQL.
         if (prefix === ".pronto/" && entry.name === "flags.schema.sql") continue;
         found.push(`${prefix}${entry.name}`);
       }
@@ -321,8 +321,48 @@ export async function checkDuckStreams(
   return out;
 }
 
+export async function generatedFlagMigrationPath(appDir: string, flags: string[] | undefined): Promise<string | null> {
+  if (flags === undefined) return null;
+  let flagStep = "009_flags.sql";
+  try {
+    const cluster = JSON.parse(await Deno.readTextFile(resolve(appDir, ".pronto/cluster.json"))) as {
+      steps?: { flags?: string };
+    };
+    if (typeof cluster.steps?.flags === "string") flagStep = cluster.steps.flags;
+  } catch (e) {
+    if (!(e instanceof Deno.errors.NotFound)) throw e;
+  }
+  return `.pronto/database/migrations/${flagStep}`;
+}
+
+export async function collectFlagFindings(
+  appDir: string,
+  read: string[],
+  flags: string[] | undefined,
+  effects: Record<string, { precondition?: { sql: string } }> = {},
+): Promise<Finding[]> {
+  const generatedFlagMigration = await generatedFlagMigrationPath(appDir, flags);
+  const flagFindings: Finding[] = [];
+  const known = new Set(flags ?? []);
+  const checkFlags = async (path: string, sql: string) => {
+    if (!/pronto_flags/i.test(sql)) return;
+    const { sqlFlagKeys } = await import("./flags/sql-refs.ts");
+    for (const key of await sqlFlagKeys(sql)) if (!known.has(key)) {
+      flagFindings.push({ severity: "error", path, message: `pronto_flags.value reads undeclared flag ${JSON.stringify(key)}` });
+    }
+  };
+  for (const path of read) {
+    // The framework migration embeds the entire plv8 evaluator and defines the SQL API itself.
+    if (path !== generatedFlagMigration) await checkFlags(path, await Deno.readTextFile(resolve(appDir, path)));
+  }
+  for (const [name, effect] of Object.entries(effects)) {
+    if (effect.precondition) await checkFlags(`program.cue: effects.${name}.precondition`, effect.precondition.sql);
+  }
+  return flagFindings;
+}
+
 async function main(appDir: string) {
-  const { hatches, rawMigrations: raw, duckstreams, flags = [], effects = {} } = await readCheckInputs<unknown, Hatch, DuckStream>(appDir);
+  const { hatches, rawMigrations: raw, duckstreams, flags, effects = {} } = await readCheckInputs<unknown, Hatch, DuckStream>(appDir);
 
   const declared = withheld(hatches);
   const retained = await retainedFloorSkip(appDir, raw);
@@ -347,22 +387,7 @@ async function main(appDir: string) {
 
   const duckFindings = [...await checkDuckStreams(duckstreams, appDir), ...(rill.length > 0 ? await checkRillModels(appDir, rill, await lakeColumns(appDir)) : [])];
 
-  const flagFindings: Finding[] = [];
-  const known = new Set(flags);
-  const checkFlags = async (path: string, sql: string) => {
-    if (!/pronto_flags/i.test(sql)) return;
-    const { sqlFlagKeys } = await import("./flags/sql-refs.ts");
-    for (const key of await sqlFlagKeys(sql)) if (!known.has(key)) {
-      flagFindings.push({ severity: "error", path, message: `pronto_flags.value reads undeclared flag ${JSON.stringify(key)}` });
-    }
-  };
-  for (const path of read) {
-    // The framework migration embeds the entire plv8 evaluator and defines the SQL API itself.
-    if (path !== ".pronto/database/migrations/009_flags.sql") await checkFlags(path, await Deno.readTextFile(resolve(appDir, path)));
-  }
-  for (const [name, effect] of Object.entries(effects)) {
-    if (effect.precondition) await checkFlags(`program.cue: effects.${name}.precondition`, effect.precondition.sql);
-  }
+  const flagFindings = await collectFlagFindings(appDir, read, flags, effects);
 
   let squawkReported: Squawk[] = [];
   if (read.length > 0) {

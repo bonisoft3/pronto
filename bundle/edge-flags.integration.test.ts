@@ -72,7 +72,10 @@ Deno.test({ name: 'edge upgrades recover pending audits, reject conflicting over
     } finally { await carried.close() }
 
     await Deno.writeTextFile(tmp + '/001_roles.sql', 'CREATE ROLE anon; CREATE ROLE app_user;')
-    await Deno.writeTextFile(tmp + '/.pronto/shell/index.json', JSON.stringify({ flags: [], migrations: ['001_roles.sql', path, 'new.sql'] }))
+    const placedPath = '.pronto/database/migrations/020_flags.sql'
+    await Deno.copyFile(tmp + '/' + path, tmp + '/' + placedPath)
+    await Deno.writeTextFile(tmp + '/.pronto/cluster.json', JSON.stringify({ steps: { graphile: '060_graphile_worker.sql', airlock: '061_airlock.sql', jobKey: '062_airlock_job_key.sql', flags: '020_flags.sql', note: 'n' } }))
+    await Deno.writeTextFile(tmp + '/.pronto/shell/index.json', JSON.stringify({ flags: [], migrations: ['001_roles.sql', placedPath, 'new.sql'] }))
     await buildDirectory(tmp + '/cold')
     const cold = await PGlite.create({ dataDir: tmp + '/cold' })
     try {

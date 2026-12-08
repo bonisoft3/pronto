@@ -19,11 +19,13 @@ export interface ReleaseScripts {
   /** The files, each to be applied through the browser tier's fence. */
   files: { name: string; sql: string }[]
   flagStore?: string
+  flagStep?: string
   pgroll: Script[]
   /** Both, in the order a directory applies them: what it records, and what a carry is handed. */
   scripts: Script[]
 }
 
+export const FLAGS_SCRIPT = '009_flags.sql'
 const SCHEDULE_SEED = '801_schedule_seed.sql'
 
 const scripts = (mecha: string) => import(String(pathToFileURL(path.join(mecha, 'packages/pglite-workerd/scripts.ts')))) as Promise<{
@@ -45,9 +47,9 @@ export async function hasEffects(app: string): Promise<boolean> {
   }
 }
 
-/** Where the program places the effect steps (.pronto/cluster.json); a
- * program that places none runs them at mecha's names. */
-export interface Steps { graphile?: string; airlock?: string; jobKey?: string; note?: string }
+/** Where the program places the effect and flag steps (.pronto/cluster.json);
+ * a program that places none runs them at their default names. */
+export interface Steps { graphile?: string; airlock?: string; jobKey?: string; flags?: string; note?: string }
 
 export async function releaseFiles(app: string, mecha: string, migrations: string[], steps: Steps = {}): Promise<ReleaseScripts['files']> {
   const { AIRLOCK_SCRIPT, GRAPHILE_SCRIPT, JOB_KEY_SCRIPT, SCHEDULE_SCRIPT, TENANCY_SCRIPT } = await scripts(mecha)
@@ -91,15 +93,16 @@ export async function releaseScripts(app: string, mecha: string, migrations: str
   if (!hasFlags) return { files, pgroll: set, scripts: [...files, ...set] }
   const store = await Deno.readTextFile(new URL('../flags/store.sql', import.meta.url))
   const { browserTier } = await import(String(pathToFileURL(path.join(mecha, 'packages/mecha-browser/fence.ts'))))
-  const bootstrap = files.find(f => f.name === '009_flags.sql')
+  const flagStep = steps.flags ?? FLAGS_SCRIPT
+  const bootstrap = files.find(f => f.name === flagStep)
   // Only the compiler's bootstrap moves outside the immutable ledger. Every retained
   // directory reconciles that same store before applying its pending migrations.
-  const generated = ['.pronto/database/migrations/009_flags.sql', 'services/database/migrations/009_flags.sql']
+  const generated = [`.pronto/database/migrations/${flagStep}`, `services/database/migrations/${flagStep}`]
   if (!generated.some(file => migrations.includes(file)) || !bootstrap ||
       browserTier(bootstrap.sql) !== migrationSql(`-- tier: any\n${store}\n`)) {
-    throw new Error('009_flags.sql differs from the generated flag store: regenerate the app')
+    throw new Error(`${flagStep} differs from the generated flag store: regenerate the app`)
   }
-  return { files, flagStore: store, pgroll: set, scripts: [...files.filter(f => f !== bootstrap), ...set] }
+  return { files, flagStore: store, flagStep, pgroll: set, scripts: [...files.filter(f => f !== bootstrap), ...set] }
 }
 
 /** The drain table the emitter writes into an app's .pronto/cluster.json,

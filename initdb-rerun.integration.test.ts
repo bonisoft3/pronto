@@ -7,7 +7,9 @@
 // migrations carry it on, and its old bytes must never run over them. It
 // needs Docker.
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
-import { cue, emitFiles, readProgram, signalledReadProgram } from "./effects-fixtures.ts";
+import { compileFunction } from "./database-functions.ts";
+import { cue, emitFiles, paymentProgram, readProgram, signalledReadProgram } from "./effects-fixtures.ts";
+import { DATABASE, terminal } from "./mecha-fixtures.ts";
 
 const POSTGRES = "postgres:18-trixie@sha256:073e7c8b84e2197f94c8083634640ab37105effe1bc853ca4d5fbece3219b0e8";
 const AIRLOCK = new URL("../../libraries/mecha/services/airlock/", import.meta.url);
@@ -244,5 +246,191 @@ Deno.test({ name: "unchanged generated initdb steps do not lock a live table", s
       await run("docker", ["rm", "-f", db]);
       await Deno.remove(dir, { recursive: true });
     }
+  }
+} });
+
+// Regression: an already-built database without plv8 that gains database
+// functions and validations must install plv8 during replay even when
+// 000_extensions.sql is held as applied, replace the machine guard before
+// dropping a legacy validation trigger, and run on k8s, gcp and docker.
+Deno.test({ name: "retained-database replay upgrades a database without plv8 across k8s, gcp and docker", sanitizeOps: false, sanitizeResources: false, fn: async () => {
+  const validated = paymentProgram()
+    .replace("targets: []", 'targets: ["docker"]')
+    .replace("    effects: charge: {", `    functions: double: {rules: "rules/double.js", fuel: 1000, note: "double an integer"}\n    effects: charge: {`) + `
+app: state: rawMigrations: [{name: "000_extensions.sql", src: "baseline/000_extensions.sql"}]
+app: state: steps: {validations: "020", note: "no payment row is written below 020"}
+app: state: mecha: rows: PaymentRules: {
+  entity: "Payment"
+  guards: positive: {
+    src: "shell/validations/positive.js"
+    note: "payments have positive totals"
+    edges: []
+    module: {statements: "", completion: "({ event }) => event.row.total > 0"}
+  }
+  on: {
+    insert: guard: "positive"
+    update: guard: ["positive"]
+  }
+}
+`;
+  const before = await emitFiles(paymentProgram());
+  const after = await emitFiles(validated);
+  const fnSql = compileFunction({ name: "double", fuel: 1000 }, "(n) => n * 2\n", terminal);
+  const commands: Record<string, string[]> = await initdbCommands(["000_extensions.sql"]);
+  const rendered = await cue(["export", "-", "-e", '_build.project.targets["release-docker"].dockerfile.epilogue', "--out", "json"], validated);
+  if (!rendered.success) throw new Error(rendered.stderr);
+  const external = (JSON.parse(rendered.stdout) as string[]).find((s) => s.startsWith("COPY <<'EXTERNAL_INITDB'"))!;
+  commands.docker = ["sh", "-c", external.split("\n").slice(1, -1).join("\n")];
+
+  const container = `initdb-plv8-${crypto.randomUUID().slice(0, 8)}`;
+  const dir = await Deno.makeTempDir();
+  const psql = (database: string, sql: string) => run("docker", ["exec", "-i", container, "psql", "-qtAX", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", database], sql);
+  try {
+    await must(run("docker", ["run", "-d", "--rm", "--name", container, "-e", "POSTGRES_PASSWORD=pw", DATABASE]));
+    for (let i = 0; !(await run("docker", ["exec", container, "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"])).ok; i++) {
+      if (i > 60) throw new Error("mecha PostgreSQL did not start");
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    await must(psql("postgres", "CREATE ROLE anon NOLOGIN; CREATE ROLE app_user; CREATE ROLE service; CREATE ROLE authenticator LOGIN PASSWORD 'authpw'; CREATE ROLE electric LOGIN REPLICATION PASSWORD 'elecpw'; GRANT anon, app_user, service TO authenticator;"));
+    const scheduleSql = await Deno.readTextFile(new URL("../../libraries/mecha/services/ticker/schedule.sql", import.meta.url));
+    const airlockSql = await Deno.readTextFile(new URL("airlock.sql", AIRLOCK));
+    const jobKeySql = await Deno.readTextFile(new URL("job_key.sql", AIRLOCK));
+    for (const [platform, command] of Object.entries(commands)) {
+      const database = `upgrade_${platform}`;
+      await must(psql("postgres", `CREATE DATABASE ${database};`));
+      await must(psql(database, `
+        DROP EXTENSION IF EXISTS plv8 CASCADE;
+        CREATE SCHEMA graphile_worker;
+        CREATE FUNCTION graphile_worker.add_job(identifier text, payload json DEFAULT NULL, queue_name text DEFAULT NULL,
+          run_at timestamptz DEFAULT NULL, max_attempts int DEFAULT NULL, job_key text DEFAULT NULL, priority int DEFAULT NULL,
+          flags text[] DEFAULT NULL, job_key_mode text DEFAULT 'replace') RETURNS void LANGUAGE sql AS $$ SELECT; $$;
+        CREATE TABLE payment (id uuid PRIMARY KEY, status text NOT NULL, total numeric(12,2) NOT NULL, failure text);
+        GRANT ALL ON payment TO anon, app_user;
+        CREATE FUNCTION payment_validate() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'legacy trigger survived'; END $$;
+        CREATE TRIGGER payment_validate AFTER INSERT ON payment FOR EACH ROW EXECUTE FUNCTION payment_validate();
+        ${scheduleSql}
+        ${airlockSql}
+        ${jobKeySql}
+        ${before[".pronto/database/migrations/010_machines.sql"].text}
+        COMMENT ON DATABASE ${database} IS 'pronto initdb';`));
+      assertEquals(await must(psql(database, "SELECT count(*) FROM pg_extension WHERE extname = 'plv8'")), "0", platform);
+      await must(run("docker", ["exec", container, "sh", "-c", "rm -rf /docker-entrypoint-initdb.d && mkdir -p /docker-entrypoint-initdb.d"]));
+      for (const [name, text] of Object.entries({
+        "000_extensions.sql": "SELECT 1/0;\n",
+        "009_functions.sql": fnSql,
+        "010_machines.sql": after[".pronto/database/migrations/010_machines.sql"].text,
+        "020_validations.sql": after[".pronto/database/migrations/020_validations.sql"].text,
+      })) {
+        await Deno.writeTextFile(`${dir}/${name}`, text);
+        await must(run("docker", ["cp", `${dir}/${name}`, `${container}:/docker-entrypoint-initdb.d/${name}`]));
+      }
+      await must(run("docker", [
+        "exec",
+        "-e", "PGHOST=127.0.0.1",
+        "-e", "PGPORT=5432",
+        "-e", `PGDATABASE=${database}`,
+        "-e", "PGUSER=postgres",
+        "-e", "PGPASSWORD=pw",
+        "-e", "POSTGRES_USER=postgres",
+        "-e", `POSTGRES_DB=${database}`,
+        "-e", `PRONTO_ADMIN_DB_URL=postgres://postgres:pw@127.0.0.1/${database}`,
+        container,
+        ...command,
+      ]));
+      assertEquals(await must(psql(database, "SELECT count(*) FROM pg_extension WHERE extname = 'plv8'")), "1", platform);
+      assertEquals(await must(psql(database, "SELECT public.fn_double('21'::jsonb)::text")), "42", platform);
+      const negative = await psql(database, `INSERT INTO payment VALUES ('${one}', 'pending', -5.00, NULL);`);
+      assertEquals(negative.ok, false, platform);
+      assertStringIncludes(negative.err, "validation payment.positive", platform);
+      await must(psql(database, `INSERT INTO payment VALUES ('${one}', 'pending', 12.50, NULL);`));
+      assertEquals(await must(psql(database, "SELECT count(*) FROM payment")), "1", platform);
+    }
+
+    // Regression: on a retained external appliance database with _pronto_migrations,
+    // pending migrations below placed triggers run before those triggers (matching
+    // fresh initdb order), pending Airlock prerequisites apply before 802_signals.sql,
+    // replayed steps enter _pronto_migrations so pinning one later does not
+    // re-execute it, and timer signature checks run under the replay lock.
+    const signalled = await emitFiles(signalledReadProgram());
+    const placedAfterBackfill = validated.replace('validations: "020"', 'machines: "020", validations: "021"');
+    const placedEmitted = await emitFiles(placedAfterBackfill);
+    const placedDocker = await cue(["export", "-", "-e", '_build.project.targets["release-docker"].dockerfile.epilogue', "--out", "json"], placedAfterBackfill);
+    if (!placedDocker.success) throw new Error(placedDocker.stderr);
+    const placedExternal = (JSON.parse(placedDocker.stdout) as string[]).find((s) => s.startsWith("COPY <<'EXTERNAL_INITDB'"))!;
+    const placedCommand = ["sh", "-c", placedExternal.split("\n").slice(1, -1).join("\n")];
+    const pinnedDocker = await cue(
+      ["export", "-", "-e", '_build.project.targets["release-docker"].dockerfile.epilogue', "--out", "json"],
+      placedAfterBackfill.replace(
+        'rawMigrations: [{name: "000_extensions.sql", src: "baseline/000_extensions.sql"}]',
+        'rawMigrations: [{name: "000_extensions.sql", src: "baseline/000_extensions.sql"}, {name: "019_backfill.sql", src: "sql/019_backfill.sql"}, {name: "021_validations.sql", src: "baseline/021_validations.sql"}]',
+      ),
+    );
+    if (!pinnedDocker.success) throw new Error(pinnedDocker.stderr);
+    const pinnedExternal = (JSON.parse(pinnedDocker.stdout) as string[]).find((s) => s.startsWith("COPY <<'EXTERNAL_INITDB'"))!;
+    const pinnedCommand = ["sh", "-c", pinnedExternal.split("\n").slice(1, -1).join("\n")];
+    const ledgerDb = "upgrade_appliance_ledger";
+    const runDocker = (cmd: string[]) => run("docker", [
+      "exec",
+      "-e", "PGHOST=127.0.0.1",
+      "-e", "PGPORT=5432",
+      "-e", `PGDATABASE=${ledgerDb}`,
+      "-e", "PGUSER=postgres",
+      "-e", "PGPASSWORD=pw",
+      "-e", "POSTGRES_USER=postgres",
+      "-e", `POSTGRES_DB=${ledgerDb}`,
+      "-e", `PRONTO_ADMIN_DB_URL=postgres://postgres:pw@127.0.0.1/${ledgerDb}`,
+      container,
+      ...cmd,
+    ]);
+    await must(psql("postgres", `CREATE DATABASE ${ledgerDb};`));
+    await must(psql(ledgerDb, `
+      CREATE TABLE _pronto_migrations (name text PRIMARY KEY, applied_at timestamptz DEFAULT now());
+      INSERT INTO _pronto_migrations (name) VALUES ('000_extensions.sql');
+      CREATE TABLE payment (id uuid PRIMARY KEY, status text NOT NULL, total numeric(12,2) NOT NULL, failure text, pricings int, lineage uuid, nudges int NOT NULL DEFAULT 0);
+      GRANT ALL ON payment TO anon, app_user;
+      COMMENT ON DATABASE ${ledgerDb} IS 'pronto initdb';`));
+    await must(run("docker", ["exec", container, "sh", "-c", "rm -rf /docker-entrypoint-initdb.d && mkdir -p /docker-entrypoint-initdb.d"]));
+    for (const [name, text] of Object.entries({
+      "000_extensions.sql": "SELECT 1/0;\n",
+      "009_functions.sql": fnSql,
+      "011_graphile_worker.sql": `CREATE SCHEMA graphile_worker;
+        CREATE FUNCTION graphile_worker.add_job(identifier text, payload json DEFAULT NULL, queue_name text DEFAULT NULL,
+          run_at timestamptz DEFAULT NULL, max_attempts int DEFAULT NULL, job_key text DEFAULT NULL, priority int DEFAULT NULL,
+          flags text[] DEFAULT NULL, job_key_mode text DEFAULT 'replace') RETURNS void LANGUAGE sql AS $$ SELECT; $$;\n`,
+      "012_airlock.sql": `${scheduleSql}\n${airlockSql}\n`,
+      "013_airlock_job_key.sql": jobKeySql,
+      "019_backfill.sql": `INSERT INTO payment (id, status, total) VALUES ('${one}', 'pending', -99); UPDATE payment SET total = 7 WHERE id = '${one}';\n`,
+      "020_machines.sql": placedEmitted[".pronto/database/migrations/020_machines.sql"].text,
+      "021_validations.sql": placedEmitted[".pronto/database/migrations/021_validations.sql"].text,
+      "802_signals.sql": signalled[".pronto/database/migrations/802_signals.sql"].text,
+    })) {
+      await Deno.writeTextFile(`${dir}/${name}`, text);
+      await must(run("docker", ["cp", `${dir}/${name}`, `${container}:/docker-entrypoint-initdb.d/${name}`]));
+    }
+    await must(runDocker(placedCommand));
+    assertEquals(await must(psql(ledgerDb, `SELECT total::text FROM payment WHERE id = '${one}'`)), "7.00");
+    const badAfterBackfill = await psql(ledgerDb, `UPDATE payment SET total = -1 WHERE id = '${one}';`);
+    assertEquals(badAfterBackfill.ok, false);
+    assertStringIncludes(badAfterBackfill.err, "validation payment.positive");
+    assertEquals(
+      await must(psql(ledgerDb, "SELECT string_agg(name, ',' ORDER BY name) FROM _pronto_migrations")),
+      "000_extensions.sql,009_functions.sql,011_graphile_worker.sql,012_airlock.sql,013_airlock_job_key.sql,019_backfill.sql,020_machines.sql,021_validations.sql,802_signals.sql",
+    );
+    assertEquals(await must(psql(ledgerDb, "SELECT to_regprocedure('public.signal_in(json)') IS NOT NULL")), "t");
+
+    await Deno.writeTextFile(`${dir}/021_validations.sql`, "SELECT 1/0;\n");
+    await must(run("docker", ["cp", `${dir}/021_validations.sql`, `${container}:/docker-entrypoint-initdb.d/021_validations.sql`]));
+    await must(runDocker(pinnedCommand));
+
+    await must(psql(ledgerDb, "CREATE FUNCTION trg_payment_status_timer_arm() RETURNS void LANGUAGE sql AS ''; COMMENT ON FUNCTION trg_payment_status_timer_arm() IS 'old';"));
+    await Deno.writeTextFile(`${dir}/020_machines.sql`, `CREATE OR REPLACE FUNCTION "trg_payment_status_timer_arm"() RETURNS void LANGUAGE sql AS '';\nCOMMENT ON FUNCTION "trg_payment_status_timer_arm"() IS 'new';\n`);
+    await must(run("docker", ["cp", `${dir}/020_machines.sql`, `${container}:/docker-entrypoint-initdb.d/020_machines.sql`]));
+    const refusedTimer = await runDocker(pinnedCommand);
+    assertEquals(refusedTimer.ok, false);
+    assertStringIncludes(refusedTimer.err, "020_machines.sql changes trg_payment_status_timer_arm");
+    assertEquals(await must(psql(ledgerDb, "SELECT obj_description('trg_payment_status_timer_arm()'::regprocedure, 'pg_proc')")), "old");
+  } finally {
+    await run("docker", ["rm", "-f", container]);
+    await Deno.remove(dir, { recursive: true });
   }
 } });

@@ -1189,3 +1189,10 @@ Deno.test("integrate host action installs playwright without sudo --with-deps", 
   assert(!text.includes("--with-deps"), "integrate host action must not pass --with-deps to playwright install");
   assertStringIncludes(text, "install chromium");
 });
+
+Deno.test("external initdb classifies declared rawMigrations as applied regardless of source directory", async () => {
+  const code = paymentProgram().replace("targets: []", 'targets: ["docker"]') +
+    '\napp: state: rawMigrations: [{name: "005_create_tables.sql", src: ".pronto/database/migrations/held/005_create_tables.sql"}]\n';
+  const script = extractHeredoc((await releaseDocker(code)).dockerfile.epilogue, "/usr/local/bin/appliance-external-initdb.sh");
+  assertStringIncludes(script, "case ' 005_create_tables.sql ' in");
+});

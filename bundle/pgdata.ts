@@ -103,7 +103,7 @@ if (from) {
   console.error(`pgdata: ${applied.length} scripts applied over ${from}`)
 } else {
   for (const script of [...release.files, ...release.pgroll]) {
-    if (release.flagStore && script.name === '009_flags.sql') {
+    if (release.flagStore && script.name === release.flagStep) {
       await reconcileFlags()
       continue
     }

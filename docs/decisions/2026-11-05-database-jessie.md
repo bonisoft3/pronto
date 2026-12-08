@@ -54,9 +54,9 @@ stricter is the predicate's polarity: `every` over an empty edge passes where
   referenced row changes; a rule that must survive that is a set constraint.
 - **A backward edge costs its fan-in** on every write; a batch pays it once.
 - **One engine per seat.** The database image builds pljs from its pinned tag and
-  commit, so a cluster lacking it fails at `000_extensions.sql`. PGlite hosts no
+  commit, so a cluster lacking it fails at the step that creates `plv8`. PGlite hosts no
   JavaScript engine yet, so
-  the browser tier runs the store seat alone and `pages` refuses a validation.
+  the browser tier runs the store seat alone and `pages`, `deno` and `cloudflare` refuse a validation.
   The edge's `pgl_step` already runs Mecha reducer steps inside PGlite's transaction;
   validations do not use it yet.
 

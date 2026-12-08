@@ -159,12 +159,32 @@ Deno.test('a placement written before the job key step is refused, not defaulted
     const file = path.join(dir, 'cluster.json')
     await Deno.writeTextFile(file, JSON.stringify({ steps: { graphile: '060_graphile_worker.sql', airlock: '061_airlock.sql', note: 'n' } }))
     await assert.rejects(() => clusterSteps(file), /generate the app with this pronto/)
-    await Deno.writeTextFile(file, JSON.stringify({ steps: { graphile: '060_graphile_worker.sql', airlock: '061_airlock.sql', jobKey: '064_airlock_job_key.sql', note: 'n' } }))
-    assert.equal((await clusterSteps(file)).jobKey, '064_airlock_job_key.sql')
+    await Deno.writeTextFile(file, JSON.stringify({ steps: { graphile: '060_graphile_worker.sql', airlock: '061_airlock.sql', jobKey: '064_airlock_job_key.sql', flags: '020_flags.sql', note: 'n' } }))
+    const loaded = await clusterSteps(file)
+    assert.equal(loaded.jobKey, '064_airlock_job_key.sql')
+    assert.equal(loaded.flags, '020_flags.sql')
     await Deno.writeTextFile(file, JSON.stringify({}))
     assert.deepEqual(await clusterSteps(file), {})
   } finally {
     await Deno.remove(dir, { recursive: true })
+  }
+})
+
+Deno.test('placed flags move outside the immutable ledger at their placed digits', async () => {
+  const { migrationSql } = await import('../migration-sql.ts')
+  const app = await Deno.makeTempDir()
+  try {
+    const store = await Deno.readTextFile(new URL('../flags/store.sql', import.meta.url))
+    const flagPath = '.pronto/database/migrations/020_flags.sql'
+    await Deno.mkdir(path.join(app, '.pronto/database/migrations'), { recursive: true })
+    await Deno.writeTextFile(path.join(app, '001_roles.sql'), 'CREATE ROLE anon;\n')
+    await Deno.writeTextFile(path.join(app, flagPath), migrationSql(`-- tier: any\n${store}\n-- tier: container\nALTER TABLE public.pronto_client_flags REPLICA IDENTITY FULL;\n-- tier: any\n`))
+    const steps = { graphile: '060_graphile_worker.sql', airlock: '061_airlock.sql', jobKey: '062_airlock_job_key.sql', flags: '020_flags.sql', note: 'n' }
+    const release = await releaseScripts(app, mecha, ['001_roles.sql', flagPath], {}, steps, true)
+    assert.equal(release.flagStep, '020_flags.sql')
+    assert.deepEqual(release.scripts.map((s) => s.name), ['003_rls.sql', '001_roles.sql'])
+  } finally {
+    await Deno.remove(app, { recursive: true })
   }
 })
 

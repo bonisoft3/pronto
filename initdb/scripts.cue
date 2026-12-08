@@ -57,18 +57,55 @@ BEGIN
     ON CONFLICT (table_name) DO UPDATE SET reason = EXCLUDED.reason WHERE rls_exempt.reason IS DISTINCT FROM EXCLUDED.reason;
   END IF;
 END $$;
+PRONTO_BUNDLE_SQL
+  # A timer interpreter the database runs changes only with its deadlines'
+  # migration (emit.cue's timer check), checked under the replay lock before
+  # any replayed step stamps a new signature over old deadlines.
+  if [ "$mode" = "apply" ]; then
+    for file in "$@"; do
+      if grep -q '^COMMENT ON FUNCTION "[^"]*_timer_arm"() IS ' "$file"; then
+        base=${file##*/}
+        sq_base=$(printf "%s" "$base" | sed "s/'/''/g")
+        grep '^COMMENT ON FUNCTION "[^"]*_timer_arm"() IS ' "$file" | while IFS= read -r line; do
+          fn=${line#*\"}; fn=${fn%%\"*}; sig=${line#*\'}; sig=${sig%\'*}
+          sq_fn=$(printf "%s" "$fn" | sed "s/'/''/g")
+          sq_sig=$(printf "%s" "$sig" | sed "s/'/''/g")
+          cat >> "$work/apply.sql" <<PRONTO_TIMER_SQL
+DO \$\$
+DECLARE installed text := obj_description(to_regprocedure('"$fn"()'), 'pg_proc');
+BEGIN
+  IF installed IS NOT NULL AND installed <> '$sq_sig' THEN
+    RAISE EXCEPTION 'initdb: % changes %, a timer interpreter the database runs: migrate it and its state-entry deadlines, holding the step as applied', '$sq_base', '$sq_fn';
+  END IF;
+END \$\$;
+PRONTO_TIMER_SQL
+        done
+      fi
+    done
+  fi
+  cat >> "$work/apply.sql" <<'PRONTO_BUNDLE_SQL'
 SELECT :'pronto_mode' = 'apply' AND NOT EXISTS (SELECT 1 FROM _pronto_initdb.bundle WHERE sha256 = :'pronto_digest') AS pronto_apply \gset
 \if :pronto_apply
 PRONTO_BUNDLE_SQL
   for file in "$@"; do
-    printf '%s\n' "\i '$file'" 'RESET ROLE; RESET ALL; SET client_min_messages = warning;' >> "$work/apply.sql"
+    base=${file##*/}
+    sq_file=$(printf "%s" "$file" | sed "s/'/''/g")
+    sq_base=$(printf "%s" "$base" | sed "s/'/''/g")
+    printf '%s\n' "\i '$sq_file'" 'RESET ROLE; RESET ALL; SET client_min_messages = warning;' "DO \$\$ BEGIN IF to_regclass('public._pronto_migrations') IS NOT NULL THEN INSERT INTO public._pronto_migrations (name) VALUES ('$sq_base') ON CONFLICT DO NOTHING; END IF; END \$\$;" >> "$work/apply.sql"
   done
   cat >> "$work/apply.sql" <<'PRONTO_BUNDLE_SQL'
 \endif
+DO $$ BEGIN
+  IF to_regclass('mecha.rls_exempt') IS NOT NULL THEN
+    INSERT INTO mecha.rls_exempt (table_name, reason)
+    VALUES ('_pronto_initdb.bundle', 'initialization hashes: accessible only to the migration owner, never application roles')
+    ON CONFLICT (table_name) DO UPDATE SET reason = EXCLUDED.reason WHERE rls_exempt.reason IS DISTINCT FROM EXCLUDED.reason;
+  END IF;
+END $$;
 INSERT INTO _pronto_initdb.bundle (singleton, sha256) VALUES (true, :'pronto_digest')
 ON CONFLICT (singleton) DO UPDATE SET sha256 = EXCLUDED.sha256 WHERE bundle.sha256 <> EXCLUDED.sha256;
 PRONTO_BUNDLE_SQL
-  pronto_initdb_psql -Xq -v ON_ERROR_STOP=1 -v pronto_digest="$digest" -v pronto_mode="$mode" -f "$work/apply.sql"
+  (pronto_initdb_psql -Xq -v ON_ERROR_STOP=1 -v pronto_digest="$digest" -v pronto_mode="$mode" -f "$work/apply.sql")
   recorded=$(pronto_initdb_psql -XqAt -v ON_ERROR_STOP=1 -c 'SELECT sha256 FROM _pronto_initdb.bundle WHERE singleton')
   if [ "$recorded" != "$digest" ]; then
     echo 'initdb: initialization digest was not committed' >&2

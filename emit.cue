@@ -517,6 +517,8 @@ _sqlType: {
 // that owns these functions decides whether the server seat judges against the
 // truth or against one caller's slice.
 #validationPrecondition: """
+	CREATE EXTENSION IF NOT EXISTS plv8;
+
 	DO $$ BEGIN
 	  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
 	    RAISE EXCEPTION 'validation triggers require a migration role that bypasses RLS (superuser or BYPASSRLS): %', current_user;
@@ -4205,16 +4207,21 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	_laterUnvalidated: [] & [for e in M.later if len([for n, _ in e.validations {n}]) > 0 {e.name}]
 	_validationsHeld:  len([for r in M.raw if r.name == M._steps.validations {r}]) > 0
 	_functionsHeld:    len([for r in M.raw if r.name == M._steps.functions {r}]) > 0
-	// Flags, database functions and validations all open at 009; flags stay.
+	// Flags, database functions and validations all open at 009.
 	_at009: [
-		if M.code.flagDefinitions != _|_ {"flags"},
+		if M._steps.flags == "009_flags.sql" if M.code.flagDefinitions != _|_ {"flags"},
 		if M._steps.functions == "009_functions.sql" if M.code.state.functions != _|_ || M._functionsHeld {"database functions"},
 		if M._steps.validations == "009_validations.sql" if len(M._validatedTables) > 0 {"validations"},
 	]
-	_validationsPlaced: [if len(M._at009) > 1 {error("\(strings.Join(M._at009, " and ")) all default to step 009: place database functions or validations with state.steps.functions or state.steps.validations")}, true][0]
+	_validationsPlaced: [if len(M._at009) > 1 {error("\(strings.Join(M._at009, " and ")) all default to step 009: place all but one with state.steps.flags, state.steps.functions or state.steps.validations")}, true][0]
 	// A raw entry at a placed step's old digits would run beside the step's
-	// regenerated script, which restates every function it held.
-	_rawOffStep: [for r in M.raw for step in [M._steps.validations, M._steps.functions] if r.name =~ "^[0-9]{3}\(strings.SliceRunes(step, 3, len(step)))$" if r.name != step {error("raw migration \(r.name) names a step at other digits than \(step)")}]
+	// regenerated script, which restates every function it held; flags are never
+	// held in rawMigrations because retained edge and page directories reconcile
+	// only the compiler's generated flag store outside the immutable ledger.
+	_rawOffStep: [
+		for r in M.raw for step in [M._steps.validations, M._steps.functions, if M.code.flagDefinitions != _|_ {M._steps.flags}] if r.name =~ "^[0-9]{3}\(strings.SliceRunes(step, 3, len(step)))$" if r.name != step {error("raw migration \(r.name) names a step at other digits than \(step)")},
+		if M.code.flagDefinitions != _|_ for r in M.raw if r.name == M._steps.flags {error("raw migration \(r.name) cannot replace the generated flags step \(M._steps.flags)")},
+	]
 	seeded:            [for _, e in M.code.state.entities if len(e.seed) > 0 if e.server {e}]
 	_seedFile:         len(M.seeded) > 0 || M.code.state.seed != _|_
 	accessed:          [for _, e in M._base if e.access != _|_ {e}]
@@ -4241,7 +4248,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		if len(M.accessed) > 0 if len([for r in M.raw if r.name == "006_policies.sql" {r}]) == 0 {".pronto/database/migrations/006_policies.sql"},
 		".pronto/database/migrations/007_txid.sql",
 		if len([for r in M.raw if r.name == "008_publication.sql" {r}]) == 0 {".pronto/database/migrations/008_publication.sql"},
-		if M.code.flagDefinitions != _|_ {".pronto/database/migrations/009_flags.sql"},
+		if M.code.flagDefinitions != _|_ {".pronto/database/migrations/\(M._steps.flags)"},
 		if M.code.state.functions != _|_ if !M._functionsHeld {".pronto/database/migrations/\(M._steps.functions)"},
 		if len(M._validatedTables) > 0 if !M._validationsHeld {".pronto/database/migrations/\(M._steps.validations)"},
 		if len(M.machines) > 0 if len([for r in M.raw if r.name == M._steps.machines {r}]) == 0 {".pronto/database/migrations/\(M._steps.machines)"},
@@ -4594,6 +4601,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			// The keys each of them requires: those of the effects it reaches.
 			dockerSecrets: {for n, d in D.code._deployments.deployments if d.target == "docker" {(n): D.code._deployments.keys[n].airlock}}
 			deploymentTargets: {for n, d in D.code._deployments.deployments if n != "dev" if n != d.target {(n): d.target}}
+			appliedMigrations: [if D.code.state.rawMigrations != _|_ for r in D.code.state.rawMigrations {r.name}]
 			// The key the airlock signs Google's token with against the ads
 			// simulator, compose's default in containers (#conversionState).
 			if D.code.meta.ads != _|_ if D.code.meta.ads.buy != _|_ if D.code.meta.ads.buy.conversions != _|_ if D.code.meta.ads.buy.google != _|_ if D.code.meta.ads.buy.google.customer != _|_ {
@@ -5502,8 +5510,11 @@ _pgrollDir: ".pronto/database/pgroll"
 	// yet, so those targets are refused rather than released without it.
 	// The edge serves a shared entity's reach (mecha-edge's cluster.ts) and no
 	// test holds it there to what the policies show, so the target is refused
-	// until one does.
-	_sharedTargets: cloudflare: true & [if E._targetSet["cloudflare"] != _|_ {len([for _, e in E.code.state.entities if e.access != _|_ if (#isShared & {a: e.access}).out {e}]) == 0}, true][0]
+	// until one does; it also builds its directory on PGlite (bundle/pgdata.ts),
+	// which has no plv8, and validations do not compile to pgl_step yet
+	// (docs/decisions/2026-11-05-database-jessie.md#validations).
+	_sharedTargets:    cloudflare: true & [if E._targetSet["cloudflare"] != _|_ {len([for _, e in E.code.state.entities if e.access != _|_ if (#isShared & {a: e.access}).out {e}]) == 0}, true][0]
+	_validatedTargets: cloudflare: true & [if E._targetSet["cloudflare"] != _|_ {len(E._validated) == 0}, true][0]
 
 	_rewriteTargets: {
 		if E.code.state.rewrites != _|_ if len(E.code.state.rewrites) > 0 {
@@ -6843,6 +6854,7 @@ _pgrollDir: ".pronto/database/pgroll"
 		if E.code._lifecycleRefusal {}
 		if E.code._screenAccessRefusal {}
 		for _, h in E.code.capabilities.hatches if h.kind == "host-dom" {if E.terminal.capabilities.hostDom != true {_unsupportedHostDom: error("terminal does not offer host-dom")}}
+		if E._targetSet["cloudflare"] != _|_ if len(E._validated) > 0 {_unsupportedEdgeValidations: error("cloudflare: server validations require plv8, which the edge's PGlite does not run yet")}
 	}
 	// The compose file every closure includes, one per MONOREPO_COMPOSE_MODE
 	// (builders/bayt.cue): `service` declares the monorepo's targets the
@@ -6980,9 +6992,9 @@ _pgrollDir: ".pronto/database/pgroll"
 				let realms = (#doorFrames & {vendored: E.code.capabilities.vendored, app: E.code.meta.name}).labels
 				if len(realms) > 0 {"realms": realms}
 
-				// The effect steps a page or edge release places among the
+				// The effect and flag steps a page or edge release places among the
 				// migrations, where the program places them, and why it may.
-				if E.code.state.steps != _|_ {steps: {graphile: E._steps.graphile, airlock: E._steps.airlock, jobKey: E._steps.jobKey, note: E.code.state.steps.note}}
+				if E.code.state.steps != _|_ {steps: {graphile: E._steps.graphile, airlock: E._steps.airlock, jobKey: E._steps.jobKey, if E.code.state.steps.flags != _|_ {flags: E._steps.flags}, note: E.code.state.steps.note}}
 
 				// What each k8s and gcp deployment requires of the release's
 				// environment (#Deployments keys): its airlock's keys, and the
@@ -7131,19 +7143,11 @@ _pgrollDir: ".pronto/database/pgroll"
 			if len([for r in E._raw if r.name == "000_extensions.sql" {r}]) == 0 {
 				".pronto/database/migrations/000_extensions.sql": {
 					format: "sql"
-					// plv8 is required exactly when a server entity declares
-					// validations: it is the language their predicates run in.
-					// unaccent exactly when a baseline entity's generated column
-					// calls it (mecha.#UnaccentSql); a later entity's migration carries
-					// its own. gen_random_uuid() is core since PostgreSQL 13, so
-					// an app without either needs no extension at all.
-					//
-					// IF NOT EXISTS because a migration is restated, not replayed
-					// once: a correction below it reaches a database that already
-					// holds the extension, and CREATE EXTENSION alone would abort
-					// the whole file before the correction ran.
+					// Each generated plv8 step creates plv8 itself, so adding a first
+					// validation never rewrites an applied 000_extensions.sql. unaccent
+					// stands here when a baseline entity's generated column calls it
+					// (mecha.#UnaccentSql); a later entity's migration carries its own.
 					_lines: [
-						if len(E._validated) > 0 {"CREATE EXTENSION IF NOT EXISTS plv8;\n"},
 						if len([for e in E._baseServer if (#unaccented & {"e": e}).out {e}]) > 0 {mecha.#UnaccentSql},
 					]
 					text: [
@@ -7363,8 +7367,8 @@ _pgrollDir: ".pronto/database/pgroll"
 			}
 			if E.code.flagDefinitions != _|_ {
 				let schema = "-- tier: any\n" + _flagStore + "\n-- tier: container\nALTER TABLE public.pronto_client_flags REPLICA IDENTITY FULL;\n" + mecha.#FlagdPostgres + "\n" + (#publication & {name: "electric_publication_default", tables: ["pronto_client_flags"]}).out + "\n-- tier: any\n"
-				".pronto/flags.schema.sql":                  {format: "sql", text: schema}
-				".pronto/database/migrations/009_flags.sql": {format: "sql", text: schema}
+				".pronto/flags.schema.sql":                          {format: "sql", text: schema}
+				".pronto/database/migrations/\(E._steps.flags)": {format: "sql", text: schema}
 			}
 			if E._serverOn {".pronto/flags-release": {format: "flag-release"}}
 			if E.code.state.functions != _|_ if !E._appMigrations._functionsHeld {

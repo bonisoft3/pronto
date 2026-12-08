@@ -719,24 +719,11 @@ import (
 							# Replay selection matches the k8s release; applied bytes stay history.
 							replayed=()
 							for f in /docker-entrypoint-initdb.d/000_extensions.sql /docker-entrypoint-initdb.d/005_create_tables.sql /docker-entrypoint-initdb.d/006_policies.sql /docker-entrypoint-initdb.d/007_txid.sql /docker-entrypoint-initdb.d/008_publication.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_functions.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_machines.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_validations.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_mecha_actors.sql /docker-entrypoint-initdb.d/802_signals.sql; do
-							  case " \(strings.Join(R.database.applied, " ")) " in *" ${f##*/} "*) continue ;; esac
+							  case ' \(strings.Join([for a in R.database.applied if a =~ "^[0-9]{3}_[a-z_]+\\.sql$" {a}], " ")) ' in *" ${f##*/} "*) continue ;; esac
 							  if [ -f "$f" ]; then replayed+=("$f"); fi
 							done
 							marker=$(psql -XtAc "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()")
 							if [ "$marker" = "pronto initdb" ]; then echo "initdb: already built"
-							  # A timer interpreter the database runs changes only with its
-							  # deadlines' migration (emit.cue's timer check), which replaying the
-							  # step would pass by stamping the new one over deadlines it misreads.
-							  for f in "${replayed[@]}"; do
-							    while IFS= read -r line; do
-							      fn=${line#*\\"}; fn=${fn%%\\"*}; sig=${line#*\\'}; sig=${sig%\\'*}
-							      installed=$(psql -XtAc "SELECT obj_description(to_regprocedure('\\"$fn\\"()'), 'pg_proc')")
-							      if [ -n "$installed" ] && [ "$installed" != "$sig" ]; then
-							        echo "initdb: ${f##*/} changes $fn, a timer interpreter the database runs: migrate it and its state-entry deadlines, holding the step as applied" >&2
-							        exit 1
-							      fi
-							    done < <(grep '^COMMENT ON FUNCTION "[^"]*_timer_arm"() IS ' "$f")
-							  done
 							  pronto_generated_set apply "${replayed[@]}"
 							else
 							  source /usr/local/bin/docker-entrypoint.sh

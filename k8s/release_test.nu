@@ -339,7 +339,7 @@ def test_schema_jobs [] {
 	assert ($rerun | str contains "SELECT 1 FROM pg_namespace WHERE nspname = '${step}'") $rerun
 	# A script the program holds as applied bytes is history: its CREATE
 	# SCHEMA, run again on a built database, failed the second release.
-	assert ($rerun | str contains 'case " 016_mecha_actors.sql " in *" ${f##*/} "*) continue ;; esac') $rerun
+	assert ($rerun | str contains r#'case ' 016_mecha_actors.sql ' in *" ${f##*/} "*) continue ;; esac'#) $rerun
 	assert ($yaml | str contains "name: sample-migrate")
 	assert ($yaml | str contains "image: localhost:5001/sample-migrate:latest")
 	assert ($yaml | str contains "value: schedule")

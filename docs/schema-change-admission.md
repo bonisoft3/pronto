@@ -29,11 +29,12 @@ reducers', the validations' or the database functions' step
 (`010_machines.sql`, `016_mecha_actors.sql`, `009_validations.sql` and
 `009_functions.sql`, or where `state.steps` places them), or as a declared
 Cortex source migration, replace those generated scripts; one named as the
-validations' or functions' step at other digits than the program places it is
+validations', functions' or flags' step at other digits than the program places it,
+or replacing the generated flags step when `flagDefinitions` is declared, is
 refused. Each name may be declared once; its source is copied
 without regenerating it. Omitted entries keep the current generated or mecha-provided
-scripts, and a k8s or gcp release runs the re-runnable ones again when the
-initialization set changes on a database it already built: tables, policies,
+scripts, and a k8s, gcp or external-database appliance release runs the re-runnable ones again when the
+initialization set changes on a database it already built: extensions, tables, policies,
 txid, publication, database functions, validations, the row machines, the
 reducers' step and `802_signals.sql`. Carry changes to an applied baseline in a forward `state.migrations`
 pgroll migration; the ledger still refuses a changed digest. A machine added

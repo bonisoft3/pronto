@@ -124,6 +124,8 @@ _toolchainTrees: {
 		// The declared deployments released at a platform of their own
 		// (#DeploymentRules), each to its target, whose gates it takes.
 		deploymentTargets: *{} | {[string]: string}
+		// Declared raw migration step names held as already-applied history.
+		appliedMigrations: *[] | [...string]
 		// What a launch or integrate on the host sets where its environment
 		// does not, as compose's defaults do in containers: the local stack's
 		// fixtures, which process-compose's file, the appliance's too, never holds.
@@ -1476,6 +1478,7 @@ _toolchainTrees: {
 				// no port a bridge's process of it listens on.
 				let _portCheck = strings.Join([for c, a in _containers {"'if [ \"$PORT\" = \(a.port) ]; then echo \"appliance: PORT \(a.port) is where the bridge process \(c) listens; set another\" >&2; exit 1; fi' "}], "")
 				let _hosts = strings.Join(list.Concat([["crud", "database", "auth"], if _effects {["airlock-mesh", "airlock"]}, if _wakes {["ticker"]}, if _events {["lake", "vector"]}, if _risingwave {["risingwave"]}, [for c, _ in _containers {c}]]), " ")
+				let _applied = B.meta.appliedMigrations
 				"release-docker": {
 					activate: ""
 					deps: list.Concat([
@@ -1753,7 +1756,8 @@ _toolchainTrees: {
 								pronto_replay_generated() (
 								  mode=$1
 								  set --
-								  for f in /docker-entrypoint-initdb.d/005_create_tables.sql /docker-entrypoint-initdb.d/006_policies.sql /docker-entrypoint-initdb.d/007_txid.sql /docker-entrypoint-initdb.d/008_publication.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_mecha_actors.sql; do
+								  for f in /docker-entrypoint-initdb.d/000_extensions.sql /docker-entrypoint-initdb.d/005_create_tables.sql /docker-entrypoint-initdb.d/006_policies.sql /docker-entrypoint-initdb.d/007_txid.sql /docker-entrypoint-initdb.d/008_publication.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_functions.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_machines.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_validations.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_mecha_actors.sql /docker-entrypoint-initdb.d/802_signals.sql; do
+								    case ' \#(strings.Join([for a in _applied if a =~ "^[0-9]{3}_[a-z_]+\\.sql$" {a}], " ")) ' in *" ${f##*/} "*) continue ;; esac
 								    if [ -f "$f" ]; then
 								      set -- "$@" "$f"
 								    fi
@@ -1763,28 +1767,32 @@ _toolchainTrees: {
 								marker=$(psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -XtAc "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()")
 								if [ "$marker" = "pronto initdb" ]; then
 								  echo "initdb: already built"
-								  pronto_replay_generated apply
 								  has_ledger=$(psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -XtAc "SELECT to_regclass('public._pronto_migrations') IS NOT NULL")
 								  if [ "$has_ledger" = "t" ]; then
 								    for f in /docker-entrypoint-initdb.d/*.sql; do
 								      [ -f "$f" ] || continue
-								      base=$(basename "$f")
-								      case "$base" in *seed*|005_create_tables.sql|006_policies.sql|007_txid.sql|008_publication.sql|[0-7][0-9][0-9]_mecha_actors.sql) continue;; esac
+								      base=${f##*/}
+								      case "$base" in *seed*) continue ;; esac
+								      case ' \#(strings.Join([for a in _applied if a =~ "^[0-9]{3}_[a-z_]+\\.sql$" {a}], " ")) ' in
+								        *" $base "*) ;;
+								        *) case "$base" in 000_extensions.sql|005_create_tables.sql|006_policies.sql|007_txid.sql|008_publication.sql|[0-7][0-9][0-9]_functions.sql|[0-7][0-9][0-9]_machines.sql|[0-7][0-9][0-9]_validations.sql|[0-7][0-9][0-9]_mecha_actors.sql|802_signals.sql) continue ;; esac ;;
+								      esac
 								      applied=$(psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -XtA -v name="$base" <<'SQL'
-								SELECT count(*) FROM _pronto_migrations WHERE name = :'name';
+								SELECT count(*) FROM public._pronto_migrations WHERE name = :'name';
 								SQL
 								)
 								      if [ "$applied" = "0" ]; then
 								        echo "Applying pending migration $f..."
 								        psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -X -f "$f"
 								        psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -X -v name="$base" <<'SQL'
-								INSERT INTO _pronto_migrations (name) VALUES (:'name') ON CONFLICT DO NOTHING;
+								INSERT INTO public._pronto_migrations (name) VALUES (:'name') ON CONFLICT DO NOTHING;
 								SQL
 								      fi
 								    done
 								  fi
+								  pronto_replay_generated apply
 								else
-								  psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -X -c "CREATE TABLE IF NOT EXISTS _pronto_migrations (name text primary key, applied_at timestamptz default now())"
+								  psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -X -c "CREATE TABLE IF NOT EXISTS public._pronto_migrations (name text primary key, applied_at timestamptz default now())"
 								  docker_process_sql() { psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -X "$@"; }
 								  for f in /docker-entrypoint-initdb.d/*; do
 								    [ -f "$f" ] || continue
@@ -1794,7 +1802,7 @@ _toolchainTrees: {
 								        psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -X -f "$f"
 								        base=$(basename "$f")
 								        psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -X -v name="$base" <<'SQL'
-								INSERT INTO _pronto_migrations (name) VALUES (:'name') ON CONFLICT DO NOTHING;
+								INSERT INTO public._pronto_migrations (name) VALUES (:'name') ON CONFLICT DO NOTHING;
 								SQL
 								        ;;
 								      *.sh)
