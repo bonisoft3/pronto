@@ -111,13 +111,21 @@ Deno.test({ name: "a batch at /e lands in lake.events, and a refused one reaches
     // image trusts loopback, and only `host all all all` asks the password.
     run("docker", ["exec", "-i", "-e", `LAKE_PASSWORD=${deployment.LAKE_PASSWORD}`, "-e", `LAKE_READER_PASSWORD=${deployment.LAKE_READER_PASSWORD}`, "-e", `PGPASSWORD=${password}`, db, "psql", "-qtAX", "-v", "ON_ERROR_STOP=1",
       ...(user === "postgres" ? [] : ["-h", "database"]), "-U", user, "-d", "postgres"], sql);
+  // Detach and close DuckDB explicitly before exit; leaking the postgres/ducklake catalog into process teardown trips glibc fastbins corruption.
   const rows = async () => JSON.parse(await must(run("docker", ["exec", "-i", lake, "deno", "run", "-A", "--config", "/app/deno.json", "-"], `
     import { duckdb } from "/app/lake.ts";
-    const con = await (await duckdb()).connect();
-    await con.run("LOAD postgres; LOAD ducklake");
-    await con.run("ATTACH 'ducklake:postgres:" + Deno.env.get("LAKE_CATALOG") + "' AS lake (DATA_PATH '/lake/data/', READ_ONLY)");
-    const r = await con.runAndReadAll('SELECT message_id, type, name, anonymous_id, user_id, properties FROM lake.events ORDER BY message_id');
-    console.log(JSON.stringify(r.getRowObjectsJson()));`))) as Record<string, unknown>[];
+    const db = await duckdb();
+    const con = await db.connect();
+    try {
+      await con.run("LOAD postgres; LOAD ducklake");
+      await con.run("ATTACH 'ducklake:postgres:" + Deno.env.get("LAKE_CATALOG") + "' AS lake (DATA_PATH '/lake/data/', READ_ONLY)");
+      const r = await con.runAndReadAll('SELECT message_id, type, name, anonymous_id, user_id, properties FROM lake.events ORDER BY message_id');
+      console.log(JSON.stringify(r.getRowObjectsJson()));
+      await con.run("DETACH lake");
+    } finally {
+      con.closeSync();
+      db.closeSync();
+    }`))) as Record<string, unknown>[];
   try {
     await must(run("docker", ["compose", "-f", new URL(".bayt/compose.lake-image.yaml", MECHA).pathname, "build", "libraries_mecha-lake-image"]));
     await must(run("docker", ["tag", "bayt-libraries_mecha-lake-image:latest", image]));
@@ -260,10 +268,17 @@ Deno.test({ name: "a batch at /e lands in lake.events, and a refused one reaches
       // volume Rill mounts read-only, which DuckDB 1.5.5 reads from 1.5.6.
       await must(run("docker", ["exec", "-i", lake, "deno", "run", "-A", "--config", "/app/deno.json", "-"], `
         import { duckdb } from "/app/lake.ts";
-        const con = await (await duckdb()).connect();
-        await con.run("LOAD postgres; LOAD ducklake");
-        await con.run("ATTACH 'ducklake:postgres:" + Deno.env.get("LAKE_CATALOG") + "' AS lake (DATA_PATH '/lake/data/')");
-        await con.run("CALL ducklake_flush_inlined_data('lake')");`));
+        const db = await duckdb();
+        const con = await db.connect();
+        try {
+          await con.run("LOAD postgres; LOAD ducklake");
+          await con.run("ATTACH 'ducklake:postgres:" + Deno.env.get("LAKE_CATALOG") + "' AS lake (DATA_PATH '/lake/data/')");
+          await con.run("CALL ducklake_flush_inlined_data('lake')");
+          await con.run("DETACH lake");
+        } finally {
+          con.closeSync();
+          db.closeSync();
+        }`));
       assertEquals((await must(run("docker", ["exec", lake, "find", "/lake/data", "-name", "*.parquet"]))).split("\n").filter(Boolean).length > 0, true);
       assertEquals((await rows()).length, 5);
       // Every resource the project declares, reconciled: a model answering

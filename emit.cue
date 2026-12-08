@@ -7063,6 +7063,41 @@ _pgrollDir: ".pronto/database/pgroll"
 		".pronto/check-inputs.json": {
 			format: "json"
 			data: {
+				let _handlerContracts = {
+					for _, h in E.code.surface.handlers
+					if h.reads != _|_ || h.writes != _|_ || h.requires != _|_ || h.ensures != _|_ || h.examples != _|_ {
+						(h.src): {
+							if h.reads != _|_ {reads: h.reads}
+							if h.writes != _|_ {writes: h.writes}
+							if h.requires != _|_ {requires: h.requires}
+							if h.ensures != _|_ {ensures: h.ensures}
+							if h.examples != _|_ {examples: h.examples}
+						}
+					}
+					if E.code.state.cortex != _|_ for _, cm in E.code.state.cortex if cm.setup != _|_ for name, actor in cm.setup.actors
+					if (actor.via == "session" || actor.via == "sync" || actor.via == "local") && actor.handler != _|_
+					if actor.reads != _|_ || actor.writes != _|_ || actor.requires != _|_ || actor.ensures != _|_ || actor.examples != _|_ {
+						("shell/handlers/\(name).js"): {
+							if actor.reads != _|_ {reads: actor.reads}
+							if actor.writes != _|_ {writes: actor.writes}
+							if actor.requires != _|_ {requires: actor.requires}
+							if actor.ensures != _|_ {ensures: actor.ensures}
+							if actor.examples != _|_ {examples: actor.examples}
+						}
+					}
+				}
+				let _simBridges = {
+					if E.code.state.bridges != _|_ for bn, b in E.code.state.bridges if b.simulatorSrc != _|_ {
+						(bn): {simulatorSrc: b.simulatorSrc, port: b.port}
+					}
+				}
+				let _effectBridges = {
+					if E.code.state.effects != _|_ for en, _ in E.code.state.effects
+					let at = E.code._deployments._resolved.dev.effects[en].at
+					if at != null if at.bridge != _|_ if _simBridges[at.bridge] != _|_ {
+						(en): at.bridge
+					}
+				}
 				version:       1
 				terminal:      true
 				if E.code.flagDefinitions != _|_ {flags: [for k, _ in E.code.flagDefinitions.flags {k}]}
@@ -7074,6 +7109,12 @@ _pgrollDir: ".pronto/database/pgroll"
 				rawMigrations: [if E.code.state.rawMigrations != _|_ {E.code.state.rawMigrations}, []][0]
 				duckstreams:   [if E.code.state.duckstreams != _|_ {E.code.state.duckstreams}, {}][0]
 				effects:       [if E.code.state.effects != _|_ {E.code.state.effects}, {}][0]
+				if len(_simBridges) > 0 {bridges: _simBridges}
+				if len(_effectBridges) > 0 {effectBridges: _effectBridges}
+				if E.code.state.signals != _|_ if len(E.code.state.signals) > 0 {signals: E.code.state.signals}
+				if E.code.state.effectScenarios != _|_ if len(E.code.state.effectScenarios) > 0 {effectScenarios: E.code.state.effectScenarios}
+				if E.code.state.invariants != _|_ if len(E.code.state.invariants) > 0 {invariants: E.code.state.invariants}
+				if len(_handlerContracts) > 0 {handlers: _handlerContracts}
 				if E.code.state.cortex != _|_ {
 					cortex:                {for n, c in E.code.state.cortex if c.config != _|_ {(n): c.config}}
 					cortexImplementations: {for n, c in E.code.state.cortex if c.config != _|_ {(n): c.setup}}

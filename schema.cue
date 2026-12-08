@@ -1300,6 +1300,19 @@ import (
 		note: string & !=""
 		// Thrown errors tolerated before the outcome is unknown.
 		attempts: *5 | int & >=1
+		ensures?: [string]: string
+		examples?: [...{
+			input:    {...}
+			secrets?: {[string]: string}
+			flags?:   {...}
+			key?:     string & !=""
+			origin?:  string & !=""
+			at?:      string & !=""
+			blobs?:   {[string]: string}
+			answers?: [...({status: int & >=100 & <=599, body?: _} | {throw: string & !=""})]
+			expect?:  string
+			throws?:  string & !=""
+		}]
 	}
 	if request != _|_ {
 		// Refused below with the reason, rather than as words a read lacks.
@@ -1369,6 +1382,32 @@ import (
 	// {skipped: skip} and its handler is not called. The handler's realm
 	// reads no database, so a condition of the send's own moment is the host's.
 	precondition?: {sql: string & !="", skip: string & !=""}
+}
+
+#EffectScenario: {
+	origin?: string & !=""
+	at?:     string & !=""
+	blobs?:  {[string]: string}
+	steps: [...({
+		effect:     string & !=""
+		input:      {...}
+		inputCel?:  {[string]: string}
+		secrets?:   {[string]: string}
+		flags?:     {...}
+		key?:       string & !=""
+		saveBlobs?: {[string]: string}
+		expect?:    string
+		throws?:    string & !=""
+	} | {
+		bridge:   string & !=""
+		method:   *"POST" | "GET" | "PUT" | "DELETE"
+		path?:    string & !=""
+		pathCel?: string & !=""
+		headers?: {[string]: string}
+		body?:    _
+		expect?:  string
+	})]
+	expect?: string
 }
 
 // A provider's word that a row may have changed: `POST /signal/<name>[/<id>]`.
@@ -2337,6 +2376,14 @@ import (
 			note!:        string & !=""
 		}
 		cortex?: [string]: #CortexMachine
+		// Cross-table relational invariants enforced at transaction commit in
+		// machine-test via pg_ivm zero-size-collection IMMVs. Emitted only into
+		// .pronto/check-inputs.json, never into production migrations or bundles.
+		invariants?: [=~"^[a-z][a-z0-9-]{0,47}$"]: {
+			sql:  string & !=""
+			note: string & !=""
+		}
+		effectScenarios?: [string]: #EffectScenario
 		// A Mecha machine as XState writes it, its Jessie rules, and the
 		// internal form the compilers read, derived.
 		mecha: reducers: [string]~(Name,_): {
@@ -2864,7 +2911,23 @@ import (
 		// Jessie handlers, bijection surface (ir kind "handler"): `of` is the
 		// screen, `src` the assembly module, served by the terminal. The loader
 		// resolves the screen's files.handlers, which markup binding derives.
-		handlers: [string]~(Name,_): {ir: *Name | string, of: string, src: #Jessie, note: string}
+		handlers: [string]~(Name,_): {
+			ir:        *Name | string
+			of:        string
+			src:       #Jessie
+			note:      string
+			reads?:    [...string]
+			writes?:   [...string]
+			requires?: string
+			ensures?:  [string]: string
+			examples?: [...{
+				state:   {...}
+				event:   {...}
+				params?: {...}
+				expect?: string
+				throws?: string & !=""
+			}]
+		}
 		// The kinetic plane's Jessie module graphs: `src` is the entry, its
 		// static imports relative paths to the app's own modules. derive links
 		// it (engine-link.ts) into shell/engines/<Name>.json, which the

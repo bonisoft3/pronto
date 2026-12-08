@@ -316,3 +316,143 @@ Deno.test("a reducer's compound state is explored as XState nests it", () => {
   const reached = report.obligations.filter((o) => o.property === "workflow-control-completion").map((o) => o.id.slice(o.id.indexOf("#reducers.race:") + "#reducers.race:".length)).sort();
   assertEquals(reached, ['"abandoned"', '"waiting"', '{"racing":"closing"}', '{"racing":"open"}']);
 });
+
+Deno.test("handler contracts validate schema reads/writes and CEL syntax", () => {
+  const entities = {
+    Draft: { table: "draft", fields: [{ name: "id", type: "string", pk: true }, { name: "text", type: "string" }] },
+  };
+  const valid = evaluateOutcomes({
+    entities,
+    types: { types: {}, aliases: {} },
+    handlers: {
+      "shell/handlers/edit.js": {
+        reads: ["draft"],
+        writes: ["draft.text"],
+        requires: "event.type == 'edit'",
+        ensures: { "kept": "after.draft.size() == before.draft.size()" },
+        examples: [{ state: {}, event: { type: "edit" }, expect: "result.updates.size() == 1" }],
+      },
+    },
+  });
+  assertEquals(valid.counts.violation, 0);
+  assertEquals(valid.obligations.filter((o) => o.property.startsWith("handler-")).every((o) => o.status === "satisfied"), true);
+
+  const invalid = evaluateOutcomes({
+    entities,
+    types: { types: {}, aliases: {} },
+    handlers: {
+      "shell/handlers/bad.js": {
+        reads: ["missing_table"],
+        writes: ["draft.no_such_col"],
+        requires: "event.type ==",
+        ensures: { "bad": "after.draft.size() +" },
+        examples: [{ state: {}, event: {}, expect: "1 +" }],
+      },
+    },
+  });
+  const violations = invalid.obligations.filter((o) => o.status === "violation").map((o) => o.property).sort();
+  assertEquals(violations, ["handler-cel", "handler-cel", "handler-cel", "handler-reads", "handler-writes"]);
+});
+
+Deno.test("state invariants validate single SELECT syntax and non-empty notes", () => {
+  const report = evaluateOutcomes({
+    entities: {},
+    types: { types: {}, aliases: {} },
+    invariants: {
+      "valid-select": { sql: "-- comment\nSELECT 1 WHERE 'a;b' = 'a;b'", note: "valid" },
+      "not-select": { sql: "DELETE FROM public.card_art", note: "bad statement" },
+      "multi-stmt": { sql: "SELECT 1; DROP TABLE public.card_art", note: "semi" },
+      "blank-note": { sql: "SELECT 1", note: "   " },
+    },
+  });
+  const byKey = new Map(
+    report.obligations.filter((o) => o.property === "state-invariant").map((o) => [o.evidence[0], o.status]),
+  );
+  assertEquals(byKey.get("valid-select"), "satisfied");
+  assertEquals(byKey.get("not-select"), "violation");
+  assertEquals(byKey.get("multi-stmt"), "violation");
+  assertEquals(byKey.get("blank-note"), "violation");
+});
+
+Deno.test("effect contracts and effectScenarios validate references, paths, and CEL syntax", () => {
+  const valid = evaluateOutcomes({
+    entities: {},
+    types: { types: {}, aliases: {} },
+    effects: {
+      charge: {
+        ensures: { envelope: "has(result.done)" },
+        examples: [{ input: { amount: 1 }, expect: "result.done.ok == true" }],
+      },
+      status: {
+        request: { method: "GET", path: "/status/{id}" },
+      },
+    },
+    bridges: { sim: { simulatorSrc: "sim.ts", port: 8080 } },
+    effectScenarios: {
+      ok: {
+        steps: [
+          { effect: "charge", input: { amount: 1 }, inputCel: { token: "steps[0].body.id" }, expect: "has(result.done)" },
+          { bridge: "sim", method: "POST", pathCel: "'/pay/' + steps[0].result.done.id", expect: "status == 200" },
+        ],
+        expect: "size(steps) == 2",
+      },
+    },
+  });
+  assertEquals(valid.counts.violation, 0);
+  assertEquals(valid.obligations.filter((o) => o.property.startsWith("effect-")).every((o) => o.status === "satisfied"), true);
+
+  const invalid = evaluateOutcomes({
+    entities: {},
+    types: { types: {}, aliases: {} },
+    effects: {
+      charge: {
+        ensures: { bad: "has(result.done) +" },
+        examples: [{ input: {}, expect: "1 +" }],
+      },
+      status: {
+        request: { method: "GET", path: "/status/{id}" },
+      },
+    },
+    bridges: { sim: { simulatorSrc: "sim.ts" } },
+    effectScenarios: {
+      broken: {
+        steps: [
+          { effect: "missing", input: {}, inputCel: { a: "steps[" } },
+          { effect: "status", input: {} },
+          { bridge: "unknown", path: "/x" },
+          { bridge: "sim", path: "/a", pathCel: "'/b'", expect: "status ==" },
+        ],
+        expect: "size(steps) +",
+      },
+    },
+  });
+  const violations = invalid.obligations.filter((o) => o.status === "violation").map((o) => o.property).sort();
+  assertEquals(violations, [
+    "effect-cel",
+    "effect-cel",
+    "effect-scenario",
+    "effect-scenario",
+    "effect-scenario",
+    "effect-scenario",
+    "effect-scenario-cel",
+    "effect-scenario-cel",
+    "effect-scenario-cel",
+  ]);
+});
+
+Deno.test("handler writes wildcard '*' matches runtime checkWritesFrame", () => {
+  const report = evaluateOutcomes({
+    entities: {
+      Draft: { table: "draft", fields: [{ name: "id", type: "string" }] },
+    },
+    types: { types: {}, aliases: {} },
+    handlers: {
+      "handlers/any.js": { writes: ["*"] },
+    },
+  });
+  assertEquals(report.counts.violation, 0);
+  assertEquals(
+    report.obligations.find((o) => o.property === "handler-writes")?.status,
+    "satisfied",
+  );
+});

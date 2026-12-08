@@ -163,3 +163,152 @@ Deno.test("collectFlagFindings exempts only the declared generated flag bootstra
     await Deno.remove(app, { recursive: true });
   }
 });
+
+Deno.test("handler contracts emit into .pronto/check-inputs.json and never into .pronto/shell/", async () => {
+  const { cue, paymentProgram } = await import("./effects-fixtures.ts");
+  const program = paymentProgram().replace(
+    "handlers: {}",
+    `handlers: {
+      note: {
+        of: "board"
+        src: "shell/handlers/note.js"
+        note: "records a note"
+        reads: ["payment"]
+        writes: ["payment.failure"]
+        requires: "event.type == 'mark'"
+        ensures: {
+          "keeps total": "after.payment.size() == before.payment.size()"
+        }
+        examples: [{
+          state: {rows: {payment: [{id: "p1", status: "pending", total: "1.00", failure: ""}]}}
+          event: {type: "mark"}
+          expect: "result.updates.size() == 0"
+        }, {
+          state: {rows: {payment: []}}
+          event: {type: "throw"}
+          throws: "boom"
+        }]
+      }
+      plain: {
+        of: "board"
+        src: "shell/handlers/plain.js"
+        note: "no contract"
+      }
+    }`,
+  );
+  const result = await cue(["export", "-", "-e", "out", "--out", "json"], program);
+  assert.equal(result.success, true, result.stderr);
+  const files = JSON.parse(result.stdout) as Record<string, { data?: Record<string, unknown> }>;
+  const checkInputs = files[".pronto/check-inputs.json"].data!;
+  assert.deepEqual(Object.keys(checkInputs.handlers as Record<string, unknown>), ["shell/handlers/note.js"]);
+  const contract = (checkInputs.handlers as Record<string, Record<string, unknown>>)["shell/handlers/note.js"];
+  assert.deepEqual(contract.reads, ["payment"]);
+  assert.deepEqual(contract.writes, ["payment.failure"]);
+  assert.equal(contract.requires, "event.type == 'mark'");
+  for (const [path, file] of Object.entries(files)) {
+    if (!path.startsWith(".pronto/shell/")) continue;
+    const serialized = JSON.stringify(file);
+    assert.equal(serialized.includes("ensures"), false, `${path} leaked ensures`);
+    assert.equal(serialized.includes("keeps total"), false, `${path} leaked example/ensures`);
+  }
+});
+
+Deno.test("state invariants emit into .pronto/check-inputs.json, never into production bundles, and reject malformed declarations", async () => {
+  const { cue, paymentProgram } = await import("./effects-fixtures.ts");
+  const program = paymentProgram() + `
+app: state: invariants: "no-orphan-sentinel": {
+  sql: "SELECT id FROM public.payment WHERE status = 'bad'"
+  note: "never persists bad status"
+}
+`;
+  const result = await cue(["export", "-", "-e", "out", "--out", "json"], program);
+  assert.equal(result.success, true, result.stderr);
+  const files = JSON.parse(result.stdout) as Record<string, unknown>;
+  const checkInputs = (files[".pronto/check-inputs.json"] as { data: Record<string, unknown> }).data;
+  assert.deepEqual(checkInputs.invariants, {
+    "no-orphan-sentinel": {
+      sql: "SELECT id FROM public.payment WHERE status = 'bad'",
+      note: "never persists bad status",
+    },
+  });
+  for (const [path, file] of Object.entries(files)) {
+    if (!path.startsWith(".pronto/shell/") && !path.startsWith(".pronto/database/")) continue;
+    const serialized = JSON.stringify(file);
+    assert.equal(serialized.includes("no-orphan-sentinel"), false, `${path} leaked invariant`);
+  }
+  for (const invalid of [
+    `app: state: invariants: "BadName": { sql: "SELECT 1", note: "ok" }`,
+    `app: state: invariants: "empty-sql": { sql: "", note: "ok" }`,
+    `app: state: invariants: "empty-note": { sql: "SELECT 1", note: "" }`,
+  ]) {
+    const bad = await cue(["export", "-", "-e", "app"], paymentProgram() + invalid);
+    assert.equal(bad.success, false, invalid);
+  }
+
+  const app = await Deno.makeTempDir();
+  try {
+    await Deno.mkdir(`${app}/.pronto`);
+    for (const badInvariants of [
+      [],
+      "not-an-object",
+      { bad: null },
+      { bad: { sql: "", note: "ok" } },
+      { bad: { sql: "SELECT 1", note: "" } },
+    ]) {
+      await Deno.writeTextFile(
+        `${app}/.pronto/check-inputs.json`,
+        JSON.stringify({ ...inputs, invariants: badInvariants }),
+      );
+      await assert.rejects(() => readCheckInputs(app), { message: /regenerate the application/ });
+    }
+  } finally {
+    await Deno.remove(app, { recursive: true });
+  }
+});
+
+Deno.test("effect contracts and scenarios emit into .pronto/check-inputs.json and never leak into runtime manifests", async () => {
+  const { cue, paymentProgram } = await import("./effects-fixtures.ts");
+  const program = paymentProgram({
+    effect: `
+      ensures: { "valid envelope": "has(result.done) || has(result.failed) || has(result.retry)" }
+      examples: [{
+        input: { amount: 100, currency: "brl" }
+        answers: [{ status: 200, body: { id: "ok" } }]
+        expect: "result.done.id == 'ok'"
+      }]
+    `,
+  }).replace('origin: "https://api.acquirer.example", ', "") + `
+app: capabilities: hatches: "pay-sim": { kind: "container", note: "payment simulator" }
+app: state: bridges: acquirer: { container: "pay-sim", port: 8080, simulator: true, simulatorSrc: "sim.ts" }
+_cluster: surface: targets: "pay-sim": { activate: "", dockerfile: { from: name: "alpine:3.22" }, compose: {} }
+app: meta: tiers: {
+  dev: effects: charge: sink: bridge: "acquirer"
+  sandbox: effects: charge: sink: origin: "https://api.acquirer.example"
+  production: sandbox
+}
+app: state: effectScenarios: "pay-flow": {
+  steps: [
+    { effect: "charge", input: { amount: 100, currency: "brl" }, expect: "has(result.done)" },
+    { bridge: "acquirer", method: "GET", path: "/_simulator/health", expect: "status == 200" },
+  ]
+  expect: "size(steps) == 2"
+}
+`;
+  const result = await cue(["export", "-", "-e", "out", "--out", "json"], program);
+  assert.equal(result.success, true, result.stderr);
+  const files = JSON.parse(result.stdout) as Record<string, { data?: Record<string, unknown> }>;
+  const checkInputs = files[".pronto/check-inputs.json"].data!;
+  const charge = (checkInputs.effects as Record<string, Record<string, unknown>>).charge;
+  assert.deepEqual(charge.ensures, { "valid envelope": "has(result.done) || has(result.failed) || has(result.retry)" });
+  assert.equal(Array.isArray(charge.examples), true);
+  assert.deepEqual(checkInputs.bridges, { acquirer: { simulatorSrc: "sim.ts", port: 8080 } });
+  assert.deepEqual(checkInputs.effectBridges, { charge: "acquirer" });
+  assert.equal("pay-flow" in (checkInputs.effectScenarios as Record<string, unknown>), true);
+  for (const [path, file] of Object.entries(files)) {
+    if (!path.startsWith(".pronto/shell/") && !path.startsWith(".pronto/airlock/")) continue;
+    const serialized = JSON.stringify(file);
+    assert.equal(serialized.includes("valid envelope"), false, `${path} leaked ensures`);
+    assert.equal(serialized.includes("pay-flow"), false, `${path} leaked effectScenarios`);
+    assert.equal(serialized.includes("simulatorSrc"), false, `${path} leaked simulatorSrc`);
+  }
+});

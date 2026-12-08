@@ -53,6 +53,17 @@ import (
 	// names from the route, and leaving detaches. Local: played in the
 	// terminal on the machine's own reducer.
 	via: "session" | "sync" | "local"
+	reads?:    [...string]
+	writes?:   [...string]
+	requires?: string
+	ensures?:  [string]: string
+	examples?: [...{
+		state:   {...}
+		event:   {...}
+		params?: {...}
+		expect?: string
+		throws?: string & !=""
+	}]
 }
 
 // The kinetic plane's child (docs/decisions/2026-10-23-kinetic-machine.md):

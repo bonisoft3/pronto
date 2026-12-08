@@ -1,9 +1,18 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
+import { parse as parseCel } from "npm:@bufbuild/cel@0.5.0";
 import { parseHTML } from "npm:linkedom@0.18.4";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { readCheckInputs } from "./check-inputs.ts";
+import {
+  type BridgeSimDecl,
+  type EffectDecl,
+  type EffectScenario,
+  type HandlerContract,
+  readCheckInputs,
+  type SignalDecl,
+  type StateInvariant,
+} from "./check-inputs.ts";
 import { analyzeWorkflow, type WorkflowOptions } from "./check-workflows.ts";
 import { loadShell } from "./load-shell.ts";
 
@@ -19,9 +28,15 @@ export type OutcomeInputs = {
   types: { types: Record<string, unknown>; aliases: Record<string, string> };
   machines?: Record<string, Machine>;
   reducers?: Record<string, unknown>;
+  handlers?: Record<string, HandlerContract>;
+  invariants?: Record<string, StateInvariant>;
   cortex?: Record<string, Node>;
   cortexImplementations?: Record<string, { actors?: Record<string, Actor> }>;
-  effects?: Record<string, unknown>;
+  effects?: Record<string, EffectDecl>;
+  bridges?: Record<string, BridgeSimDecl>;
+  effectBridges?: Record<string, string>;
+  signals?: Record<string, SignalDecl>;
+  effectScenarios?: Record<string, EffectScenario>;
   actors?: Record<string, Actor>;
   mountGaps?: { path: string; index: number; reference: string; reason: string }[];
   mounts?: { path: string; table: string; chart: Node; index: number; family?: string; screen?: string; declaration?: Node | Node[] }[];
@@ -279,6 +294,139 @@ export function evaluateOutcomes(inputs: OutcomeInputs, runtime: Pick<WorkflowOp
     obligations.push(...analyzeWorkflow(mount.chart, `${mount.path}#machine:${mount.index}`, {
       ...runtime, entry: "persisted", actors: inputs.actors, effects: inputs.effects, host: "omnishell",
     }));
+  }
+  const fieldsByTable = new Map<string, Set<string>>(
+    Object.values(inputs.entities).map((item) => [item.table, new Set(item.fields.map((f) => f.name))]),
+  );
+  const allFields = new Set<string>([...fieldsByTable.values()].flatMap((set) => [...set]));
+  for (const [src, contract] of Object.entries(inputs.handlers ?? {})) {
+    const path = `.pronto/check-inputs.json#handlers.${src}`;
+    for (const table of contract.reads ?? []) {
+      const ok = fieldsByTable.has(table);
+      add(path, "handler-reads", table, ok ? "satisfied" : "violation",
+        ok ? "Declared read table exists in schema." : `Handler reads undeclared table ${table}.`, [src, table]);
+    }
+    for (const entry of contract.writes ?? []) {
+      let ok = false;
+      if (entry.includes(".")) {
+        const dot = entry.indexOf(".");
+        const table = entry.slice(0, dot), col = entry.slice(dot + 1);
+        const fields = fieldsByTable.get(table);
+        ok = fields !== undefined && (col === "*" || fields.has(col));
+      } else {
+        ok = entry === "*" || fieldsByTable.has(entry) || allFields.has(entry);
+      }
+      add(path, "handler-writes", entry, ok ? "satisfied" : "violation",
+        ok ? "Declared write target exists in schema." : `Handler writes undeclared target ${entry}.`, [src, entry]);
+    }
+    const exprs: [string, string][] = [
+      ...(contract.requires === undefined ? [] : [["requires", contract.requires] as [string, string]]),
+      ...Object.entries(contract.ensures ?? {}).map(([k, v]) => [`ensures:${k}`, v] as [string, string]),
+      ...(contract.examples ?? []).flatMap((ex, i) => ex.expect === undefined ? [] : [[`example:${i}`, ex.expect] as [string, string]]),
+    ];
+    for (const [label, expr] of exprs) {
+      try {
+        parseCel(expr);
+        add(path, "handler-cel", label, "satisfied", "Handler CEL contract parses cleanly.", [src, label]);
+      } catch (err) {
+        add(path, "handler-cel", label, "violation",
+          `Invalid CEL in ${label}: ${err instanceof Error ? err.message : String(err)}`, [src, label, expr]);
+      }
+    }
+  }
+  for (const [name, eff] of Object.entries(inputs.effects ?? {})) {
+    const path = `.pronto/check-inputs.json#effects.${name}`;
+    const exprs: [string, string][] = [
+      ...Object.entries(eff.ensures ?? {}).map(([k, v]) => [`ensures:${k}`, v] as [string, string]),
+      ...(eff.examples ?? []).flatMap((ex, i) => ex.expect === undefined ? [] : [[`example:${i}`, ex.expect] as [string, string]]),
+    ];
+    for (const [label, expr] of exprs) {
+      try {
+        parseCel(expr);
+        add(path, "effect-cel", label, "satisfied", "Effect CEL contract parses cleanly.", [name, label]);
+      } catch (err) {
+        add(
+          path,
+          "effect-cel",
+          label,
+          "violation",
+          `Invalid CEL in ${label}: ${err instanceof Error ? err.message : String(err)}`,
+          [name, label, expr],
+        );
+      }
+    }
+  }
+  for (const [name, scenario] of Object.entries(inputs.effectScenarios ?? {})) {
+    const path = `.pronto/check-inputs.json#effectScenarios.${name}`;
+    const exprs: [string, string][] = scenario.expect === undefined ? [] : [["expect", scenario.expect]];
+    for (const [index, step] of scenario.steps.entries()) {
+      if ("effect" in step) {
+        const eff = inputs.effects?.[step.effect];
+        const ok = eff !== undefined && eff.request === undefined;
+        add(
+          path,
+          "effect-scenario",
+          `step:${index}:effect:${step.effect}`,
+          ok ? "satisfied" : "violation",
+          ok
+            ? "Scenario step references a declared non-read effect."
+            : `Scenario step ${index} references undeclared or read-only effect ${step.effect}.`,
+          [name, `step:${index}`, step.effect],
+        );
+        for (const [k, expr] of Object.entries(step.inputCel ?? {})) {
+          exprs.push([`step:${index}:inputCel:${k}`, expr]);
+        }
+        if (step.expect !== undefined) exprs.push([`step:${index}:expect`, step.expect]);
+      } else {
+        const bridge = inputs.bridges?.[step.bridge];
+        const hasPath = (step.path !== undefined) !== (step.pathCel !== undefined);
+        const ok = bridge !== undefined && typeof bridge.simulatorSrc === "string" && bridge.simulatorSrc.length > 0 && hasPath;
+        add(
+          path,
+          "effect-scenario",
+          `step:${index}:bridge:${step.bridge}`,
+          ok ? "satisfied" : "violation",
+          ok
+            ? "Scenario step references a declared bridge simulator and path."
+            : `Scenario step ${index} references undeclared bridge ${step.bridge} or invalid path/pathCel pair.`,
+          [name, `step:${index}`, step.bridge],
+        );
+        if (step.pathCel !== undefined) exprs.push([`step:${index}:pathCel`, step.pathCel]);
+        if (step.expect !== undefined) exprs.push([`step:${index}:expect`, step.expect]);
+      }
+    }
+    for (const [label, expr] of exprs) {
+      try {
+        parseCel(expr);
+        add(path, "effect-scenario-cel", label, "satisfied", "Effect scenario CEL parses cleanly.", [name, label]);
+      } catch (err) {
+        add(
+          path,
+          "effect-scenario-cel",
+          label,
+          "violation",
+          `Invalid CEL in ${label}: ${err instanceof Error ? err.message : String(err)}`,
+          [name, label, expr],
+        );
+      }
+    }
+  }
+  for (const [name, inv] of Object.entries(inputs.invariants ?? {})) {
+    const path = `.pronto/check-inputs.json#invariants.${name}`;
+    const stripped = inv.sql
+      .replace(/--[^\n]*(?:\n|$)/g, " ")
+      .replace(/\/\*[\s\S]*?\*\//g, " ")
+      .replace(/'(?:''|[^'])*'/g, "''")
+      .trim();
+    const ok = /^select\b/i.test(stripped) && !stripped.includes(";") && inv.note.trim().length > 0;
+    add(
+      path,
+      "state-invariant",
+      name,
+      ok ? "satisfied" : "violation",
+      ok ? "State invariant declares a single SELECT query with a note." : "State invariant must declare a non-empty note and a single SELECT query without semicolons.",
+      [name],
+    );
   }
   obligations.sort((a, b) => a.id.localeCompare(b.id));
   const counts: OutcomeReport["counts"] = { satisfied: 0, violation: 0, unchecked: 0 };
