@@ -12,6 +12,7 @@
 
 
 import { render as peleRender } from "npm:pele@1.12.0";
+import { irMarkdown } from "./ir-md.ts";
 import { labelledKind } from "./diagrams.ts";
 import { chartVariantSuffixes, hasCardsScript } from "./objects.ts";
 
@@ -825,10 +826,9 @@ export async function renderIr(
   }
   const readMode = new Map((facts.read_mode ?? []).map((r) => [r.entity, r.mode]));
   const ctx: Context = { program, charts, readMode, d2: draw };
-  const rootHtml = await Deno.readTextFile(`${appDir}/${irPath}`);
-  const sources = [irPath, ...irFragments(rootHtml)];
-  const texts = await Promise.all(sources.map((p) => p === irPath ? Promise.resolve(rootHtml) : Deno.readTextFile(`${appDir}/${p}`)));
-  const html = texts.join("\n");
+  const composed = await composeIr(appDir, irPath);
+  if (!composed) throw new Error(`missing IR source ${irPath}`);
+  const { html } = composed;
   const byIr = new Map(Object.entries(entities).map(([name, e]) => [e.ir, { name, e }]));
   if (byIr.size !== Object.keys(entities).length) throw new Error("two declared entities have the same ir id");
   const cardIrs = new Set<string>();
@@ -901,6 +901,9 @@ export async function renderIr(
     await Deno.writeTextFile(jsonPath, payload);
     changed = true;
   }
+  const mdPath = `${appDir}/${irPath.replace(/\.html$/i, "")}.md`;
+  const md = irMarkdown(html, irPath, { cards, neighbourhoods, appNeighbourhood });
+  if ((await Deno.readTextFile(mdPath).catch(missingIsNull)) !== md) await Deno.writeTextFile(mdPath, md);
   if (await writeIrStylesheet(appDir)) changed = true;
   for await (const entry of Deno.readDir(irDir)) {
     if (/^neighbourhood-.*\.svg$/.test(entry.name) && !placed.has(entry.name)) {

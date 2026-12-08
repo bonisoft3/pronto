@@ -3,6 +3,8 @@
 import { assertEquals, assertRejects, assertStringIncludes, assertThrows } from "jsr:@std/assert@1.0.11";
 import { authoredNotes, cardHtml, chartD2, composeIr, type Effect, mergeNeighbourhoods, neighbourhoodD2, peleDiagram, type Program, renderIr, screenNeighbourhood } from "./ir-render.ts";
 
+import { irMarkdown } from "./ir-md.ts";
+
 const IR = `<!doctype html><html><head><title>x</title></head><body>
 <section id="Game" data-kind="entity" data-durability="device">
 <h3>Game — device</h3>
@@ -399,9 +401,21 @@ Deno.test("composeIr and renderIr support ir/*.html fragments and summarize seed
     assertStringIncludes(cardsJson.cards.Game, '<div class="jl"><span class="jk">seed</span>: <span class="jv">[2]</span></div>');
     assertStringIncludes(cardsJson.appNeighbourhood ?? "", "app-neighbourhood");
     assertStringIncludes(cardsJson.neighbourhoods.board ?? "", "neighbourhood-board.svg");
+    const md = await Deno.readTextFile(`${appDir}/ir.md`);
+    for (const expected of ['<a id="Game"></a>', "## Game", "entity prose", "seed", "## Board", "neighbourhood-board.svg", "board prose"]) {
+      assertStringIncludes(md, expected);
+    }
+    assertEquals(md.indexOf("entity prose") < md.indexOf("## Board"), true);
     const composed = await composeIr(appDir, "ir.html");
     assertEquals(composed?.fragments, ["ir/entities.html", "ir/screens.html"]);
     assertEquals(await renderIr(appDir, "ir.html", p, { read_mode: [{ entity: "Game", mode: "eager" }] }, d2), false);
+    const fixedTime = new Date(1700000000000);
+    await Deno.utime(`${appDir}/ir.md`, fixedTime, fixedTime);
+    await renderIr(appDir, "ir.html", p, { read_mode: [{ entity: "Game", mode: "eager" }] }, d2);
+    assertEquals((await Deno.stat(`${appDir}/ir.md`)).mtime, fixedTime);
+    await Deno.writeTextFile(`${appDir}/ir/screens.html`, screensIn.replace("board prose", "updated board prose"));
+    await renderIr(appDir, "ir.html", p, { read_mode: [{ entity: "Game", mode: "eager" }] }, d2);
+    assertStringIncludes(await Deno.readTextFile(`${appDir}/ir.md`), "updated board prose");
   } finally {
     await Deno.remove(appDir, { recursive: true });
   }
@@ -450,4 +464,18 @@ Deno.test("generation upgrades legacy IR in place once and preserves authored fr
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
+});
+
+Deno.test("Markdown preserves inline anchors, table data, diagram sources and JSON path metadata", () => {
+  const md = irMarkdown(`<h2>Read <span id="here">this</span></h2>
+    <table><tr><td><code>a|b</code></td></tr></table>
+    <div class="mermaid">flowchart LR
+A --> B</div>
+    <script type="application/json" data-kind="paths" data-of="home">{"path":"start"}</script>
+    <script>ignored()</script>`, "story.html", { cards: {}, neighbourhoods: {}, appNeighbourhood: null });
+  for (const expected of ['## Read <a id="here"></a>this', '|  |\n| --- |\n| `a\\|b` |',
+    '```mermaid\nflowchart LR\nA --> B', 'data-of="home"', '```json\n{"path":"start"}']) {
+    assertStringIncludes(md, expected);
+  }
+  assertEquals(md.includes("ignored()"), false);
 });

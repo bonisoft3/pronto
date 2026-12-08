@@ -1,5 +1,6 @@
+import { fileURLToPath } from "node:url";
 import { strict as assert } from "node:assert";
-import { collisions, identitiesOf, importStrings, irDisagreements, lost, stampCue } from "./identity.ts";
+import { collisions, identitiesOf, importStrings, irDisagreements, irFindings, lost, stampCue } from "./identity.ts";
 
 const row = {
   name: "Row",
@@ -126,6 +127,13 @@ Deno.test("irDisagreements ignores unstamped ir sections and rejects mismatched 
   assert.deepEqual(irDisagreements(stamped, [row]), []);
   assert.deepEqual(irDisagreements(stamped.replace("<td>label</td>", "<td>title</td>"), [row]).length, 1);
   assert.deepEqual(irDisagreements(stamped.replace('data-type-id="0xc75ee275aaa2d971"', 'data-type-id="0x8000000000000001"'), [row]).length, 1);
+});
+
+Deno.test("irFindings checks a section that lives in an ir/*.html fragment", async () => {
+  const appDir = fileURLToPath(new URL("./testdata/identity-fragments", import.meta.url));
+  assert.deepEqual(await irFindings(appDir, [row]), []);
+  const renamed = { ...row, fields: [row.fields[0], { ...row.fields[1], name: "title" }] };
+  assert.equal((await irFindings(appDir, [renamed])).length, 1);
 });
 
 // A rule's cases are minted with its field, once: a field that already has

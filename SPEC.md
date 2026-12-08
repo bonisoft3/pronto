@@ -203,8 +203,10 @@ Engineering-altitude design doc, plain HTML, pinned per compile. Renders with
 no JS except mermaid (pinned CDN + SRI) and an inline CEL highlighter. Large IRs
 may split sections across `ir/*.html` fragments and include them from `ir.html`
 via `<link rel="import" href="ir/...">` or `![[ir/...]]`; the compiler composes
-them, renders cards and neighbourhoods into each fragment in place, and hashes
-every fragment alongside `ir.html`.
+them in document order and hashes every fragment alongside `ir.html`. Generation
+also writes a Markdown companion beside the HTML (for example, `ir.md`). It
+includes the authored prose and the entity cards and neighbourhoods that the
+browser loads from sidecars. Edit the HTML and regenerate the companion.
 
 ### Head metadata
 
