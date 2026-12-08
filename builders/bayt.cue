@@ -67,6 +67,34 @@ import (
 	exclude: ["**/docs/**", "**/testdata/**", "**/*_test.*", "**/*.test.*", "**/.bayt/**", "**/.task/**", "**/node_modules/**"]
 }
 
+// One switch decides what is the monorepo's: MONOREPO_COMPOSE_MODE, which
+// mise.local.toml sets and a mirror never has. Its value is the context
+// scheme itself, so a context it switches reads the monorepo's service, or
+// else the pinned image. The app's images take the monorepo's layout under
+// it (project.imageDir), so whatever a view brings lands where the
+// checkout keeps it, and mise.local.toml's relative paths hold inside.
+#Switch: {
+	let S = self
+	service: string
+	pin:     string
+	out:     "${MONOREPO_COMPOSE_MODE:-docker-image://\(S.pin)}${MONOREPO_COMPOSE_MODE:+:\(S.service)}"
+}
+
+// The runtime's toolchain, which mise.local.toml names: brought in after the
+// pinned install, so an edit to the tree leaves that layer cached, and
+// resolved by a second install, which fetches nothing for a `path:` tool. In
+// a mirror nothing is copied and the second install has nothing to do.
+#ToolchainViews: ["workspaceroot-pronto-sources_srcs"]
+_toolchainTrees: {
+	// Not a source: a source lands ahead of the pinned install, which would
+	// then resolve the trees before they are copied.
+	dockerfile: epilogue: list.Concat([
+		[for v in #ToolchainViews {"COPY --from=\(v) /monorep[o] /monorepo/"}],
+		[{srcs: ["[m]ise.local.toml"]}, "RUN mise install"],
+	])
+	compose: build: additional_contexts: {for v in #ToolchainViews {(v): (#Switch & {service: v, pin: core.lock.images.busybox}).out}}
+}
+
 // The canonical pronto build graph for one app, authored as the program's
 // `build:` seat.
 #Build: {
@@ -547,18 +575,7 @@ import (
 		if (not $ok) { exit 1 }
 		"""
 
-	// One switch decides what is the monorepo's: MONOREPO_COMPOSE_MODE, which
-	// mise.local.toml sets and a mirror never has. Its value is the context
-	// scheme itself, so a context it switches reads the monorepo's service, or
-	// else the pinned image. The app's images take the monorepo's layout under
-	// it (project.imageDir), so whatever a view brings lands where the
-	// checkout keeps it, and mise.local.toml's relative paths hold inside.
-	_switch: {
-		let S = self
-		service: string
-		pin:     string
-		out:     "${MONOREPO_COMPOSE_MODE:-docker-image://\(S.pin)}${MONOREPO_COMPOSE_MODE:+:\(S.service)}"
-	}
+	_switch: #Switch
 	// mecha's images, named by #DefaultCluster.
 	_mechaContexts: {
 		for s, pin in mecha.published if mecha.#PackageImages[s] == _|_ {
@@ -590,20 +607,8 @@ import (
 		}}
 		compose: build: additional_contexts: {for v in V.#views {(v): (_switch & {service: v, pin: core.lock.images.busybox}).out}}
 	}
-	// The runtime's toolchain, which mise.local.toml names: brought in after
-	// the pinned install, so an edit to the tree leaves that layer cached, and
-	// resolved by a second install, which fetches nothing for a `path:` tool.
-	// In a mirror nothing is copied and the second install has nothing to do.
-	_toolchainViews: ["workspaceroot-pronto-sources_srcs"]
-	_toolchain: {
-		// Not a source: a source lands ahead of the pinned install, which would
-		// then resolve the trees before they are copied.
-		dockerfile: epilogue: list.Concat([
-			[for v in _toolchainViews {"COPY --from=\(v) /monorep[o] /monorepo/"}],
-			[{srcs: ["[m]ise.local.toml"]}, "RUN mise install"],
-		])
-		compose: build: additional_contexts: {for v in _toolchainViews {(v): (_switch & {service: v, pin: core.lock.images.busybox}).out}}
-	}
+	_toolchainViews: #ToolchainViews
+	_toolchain:      _toolchainTrees
 	// What a stack builds its images from beyond the app: mecha's and
 	// omnishell's targets, with the compose files that declare them.
 	_imageViews: list.Concat([
@@ -1950,6 +1955,97 @@ import (
 						])
 					}
 				}
+			}
+		}
+	}
+}
+
+// The build graph of a CLI program (#CliApp, cli-tier.cue): the pinned toolchain
+// with, in the monorepo, the runtime's trees, then generate, lint, build, test
+// and integrate, each running the program's checks (.bayt/checks.yaml) as a
+// host leaf and its own command as the image's RUN, as #Build's stages do.
+// Integrate is the release build for the image's platform, run as a user runs
+// it; a bake runs it, and the host rule is what pull-request CI runs.
+#CliBuild: {
+	let B = self
+	meta: {
+		app: string
+		dir: *"apps/\(app)" | string
+		// Image RUNs: what the stage proves inside its container.
+		generateCmd:  string
+		buildCmd:     string
+		testCmd:      string
+		integrateCmd: string
+	}
+	_sayt: "(^mise where github:bonisoft3/sayt | str trim)"
+	_leaf: {for verb in ["generate", "build", "lint", "test"] {
+		(verb): "^nu -I \(B._sayt) -c 'use task-leaf.nu; task-leaf \(verb)'"
+	}}
+	_program: {
+		deps: *[":setup"] | [...string]
+		dockerfile: from: ref: *":setup" | string
+		srcs: {
+			defaultGlobs: "pronto-tree": {glob: "**"}
+			defaultExclude: {
+				"pronto-bayt":       *{glob: ".bayt/**"} | null
+				"pronto-task":       {glob: ".task/**"}
+				"cli-target":        {glob: "target/**"}
+				"cli-guest-target":  {glob: "guest/target/**"}
+				"cli-dist":          {glob: "dist/**"}
+				"pronto-local-lock": {glob: "mise.local.lock"}
+			}
+		}
+	}
+
+	project: core.#project & sayt.gate & {
+		dir: B.meta.dir
+		// The switch's file (cli-tier.cue writes both): in the monorepo, the service
+		// pronto's trees are copied from.
+		compose: includes: ["monorepo/${MONOREPO_COMPOSE_MODE:-docker-image}.yaml"]
+		// Integrate runs its command, not the checks leaf, as #Build's stack
+		// does: baked as the stage's RUN by default, on the host at `@host`.
+		files: "say.yaml": say: integrate: {
+			args: "--bake --no-up"
+			rulemap: {
+				builtin: {stop: true, cmds: [{use: "./integrate.nu", do: "integrate"}]}
+				host: {
+					platform: "host"
+					stop:     true
+					cmds: [{use: "./bayt-task.nu", do: "bayt-task integrate --generate"}]
+				}
+			}
+		}
+		targets: {
+			"setup": sayt.setup & mise.install & _toolchainTrees & {
+				dockerfile: core.nubox
+			}
+			"generate": sayt.generate & mise.exec & B._program & {
+				cmd: builtin: {do: B._leaf.generate, shell: "nu", dockerfile: do: B.meta.generateCmd}
+			}
+			"lint": sayt.lint & mise.exec & B._program & {
+				deps: [":generate"]
+				cache: full: false
+				dockerfile: from: ref: ":generate"
+				srcs: {globs: [".bayt/checks.yaml"], defaultExclude: "pronto-bayt": null}
+				cmd: builtin: {do: B._leaf.lint, shell: "nu", dockerfile: do: "cue vet -c ./..."}
+			}
+			"build": sayt.build & mise.exec & B._program & {
+				deps: [":generate"]
+				dockerfile: from: ref: ":generate"
+				srcs: {globs: [".bayt/checks.yaml"], defaultExclude: "pronto-bayt": null}
+				cmd: builtin: {do: B._leaf.build, shell: "nu", dockerfile: do: B.meta.buildCmd}
+			}
+			"test": sayt.test & mise.exec & {
+				srcs: B._program.srcs & {globs: [".bayt/checks.yaml"], defaultExclude: "pronto-bayt": null}
+				cmd: builtin: {do: B._leaf.test, shell: "nu", dockerfile: do: B.meta.testCmd}
+				dockerfile: from: ref: ":build"
+			}
+			"integrate": sayt.integrate & mise.exec & {
+				deps: [":build"]
+				taskfile: incremental: false
+				srcs: B._program.srcs & {globs: [".bayt/checks.yaml"], defaultExclude: "pronto-bayt": null}
+				cmd: builtin: {do: B.meta.integrateCmd, shell: "nu"}
+				dockerfile: from: ref: ":build"
 			}
 		}
 	}

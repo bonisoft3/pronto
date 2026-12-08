@@ -1,0 +1,10 @@
+[package]
+name = "pronto-cli-abi"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+pronto-cli = { path = "../core" }
+
+# Its own workspace: a program depends on it by path from its own.
+[workspace]

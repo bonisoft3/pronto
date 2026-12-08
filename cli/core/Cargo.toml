@@ -1,0 +1,10 @@
+[package]
+name = "pronto-cli"
+version = "0.1.0"
+edition = "2021"
+
+# No dependencies: everything a utility does outside itself is a row it returns.
+[dependencies]
+
+# Its own workspace: a program depends on it by path from its own.
+[workspace]
