@@ -6,7 +6,7 @@
 // is not the tenant's.
 import { base64url, type Jwk, randomToken, sha256url, verifyIdToken } from "../oidc.ts";
 import { pairwiseKey, pairwiseSubject, tenantTrustKey, tenantTxtHost, tenantTxtValue } from "../broker/core.ts";
-import type { Provider } from "../broker/main.ts";
+import { github, type Provider } from "../broker/main.ts";
 import { front } from "./front.ts";
 
 function assertEquals(a: unknown, b: unknown, m = "") {
@@ -20,9 +20,11 @@ const pair = await crypto.subtle.generateKey(
 const googleJwk = { ...(await crypto.subtle.exportKey("jwk", pair.publicKey)), kid: "g1" };
 const pending = new Map<string, { nonce: string; sub: string; redirect: string; scope: string }>();
 let nextWho = "alice";
+let ghChallenge = "";
 const fakeGoogle = async (req: Request) => {
   const url = new URL(req.url);
   if (url.pathname === "/auth") {
+    ghChallenge = url.searchParams.get("code_challenge") ?? ghChallenge;
     const code = crypto.randomUUID();
     pending.set(code, {
       nonce: url.searchParams.get("nonce")!,
@@ -54,6 +56,12 @@ const fakeGoogle = async (req: Request) => {
     const sig = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", pair.privateKey, enc.encode(`${head}.${body}`)));
     return Response.json({ id_token: `${head}.${body}.${base64url(sig)}` });
   }
+  if (url.pathname === "/gh-token") {
+    const f = new URLSearchParams(await req.text());
+    const ok = f.get("client_secret") === "gh-secret" && (await sha256url(f.get("code_verifier") ?? "")) === ghChallenge;
+    return Response.json(ok ? { access_token: "gho_test" } : { error: "bad_verification_code" });
+  }
+  if (url.pathname === "/gh-api/user") return Response.json({ id: 583231, login: "octocat" });
   return new Response("not found", { status: 404 });
 };
 
@@ -171,6 +179,26 @@ cases.push(["a provider the broker does not offer goes back to the tenant as an 
   const s = await signIn(A, "bob", { provider: "nope" });
   assertEquals(`${new URL(s.shown!.at).origin}${new URL(s.shown!.at).pathname}`, `${A}/auth/oidc/google/callback`);
   assertEquals(new URL(s.shown!.at).searchParams.get("error"), "invalid_request");
+}]);
+
+cases.push(["a person signs in by GitHub, which gives no ID token, under the broker's subject", async () => {
+  const redirect = `${A}/auth/oidc/github/callback`, verifier = randomToken(32), nonce = randomToken(8);
+  const q = new URLSearchParams({
+    client_id: A, redirect_uri: redirect, response_type: "code", scope: "openid", state: randomToken(8), nonce,
+    provider: "github", code_challenge: await sha256url(verifier), code_challenge_method: "S256",
+  });
+  const shown = await browse(`${ISSUER}/oauth2/auth?${q}`);
+  const go = (await shown.res.text()).match(/href="([^"]+\/login\/continue[^"]+)"/)![1].replace(/&#38;/g, "&");
+  const hop = await fetch((await browse(go, shown.jar)).at, { redirect: "manual" });
+  await hop.body?.cancel();
+  const back = await browse(hop.headers.get("location")!, shown.jar);
+  await back.res.body?.cancel();
+  const res = await fetch(`${ISSUER}/oauth2/token`, {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "authorization_code", code: new URL(back.at).searchParams.get("code")!, client_id: A, redirect_uri: redirect, code_verifier: verifier }),
+  });
+  const claims = await verifyIdToken((await res.json()).id_token, { alg: "RS256", issuers: [ISSUER], audience: A, nonce, keys });
+  assertEquals([claims.idp, claims.sub], ["github", await pairwiseSubject(await pairwiseKey(SECRET), A, "github", "583231")]);
 }]);
 
 cases.push(["a tampered round trip is refused without redirecting", async () => {
@@ -347,7 +375,10 @@ Deno.test({ name: "the broker on Hydra end to end", sanitizeOps: false, sanitize
   const hydraUrls = { public: `http://127.0.0.1:${HYDRA_PUBLIC_PORT}`, admin: `http://127.0.0.1:${HYDRA_ADMIN_PORT}` };
   const server = Deno.serve(
     { port: frontPort, hostname: "127.0.0.1", onListen() {} },
-    await front({ issuer: ISSUER, secret: SECRET, providers: [provider], hydra: hydraUrls, resolveTxt: async (host) => txtRecords.get(host) ?? [], hookSecret: HOOK_SECRET }),
+    await front({ issuer: ISSUER, secret: SECRET, providers: [provider, github((k) => ({
+      GITHUB_CLIENT_ID: "gh-client", GITHUB_CLIENT_SECRET: "gh-secret",
+      GITHUB_AUTH_URL: `${G}/auth`, GITHUB_TOKEN_URL: `${G}/gh-token`, GITHUB_API_URL: `${G}/gh-api`,
+    })[k])!], hydra: hydraUrls, resolveTxt: async (host) => txtRecords.get(host) ?? [], hookSecret: HOOK_SECRET }),
   );
   try {
     for (let i = 0; ; i++) {

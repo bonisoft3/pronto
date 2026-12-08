@@ -3,8 +3,8 @@
 // is a stranger to a second tenant, and a sign-in never leaves for a redirect
 // that is not the tenant's.
 import { base64url, type Jwk, randomToken, sha256url, verifyIdToken } from "../oidc.ts";
-import { tenantTrustKey, tenantTxtHost, tenantTxtValue } from "./core.ts";
-import { broker, type Provider } from "./main.ts";
+import { pairwiseKey, pairwiseSubject, tenantTrustKey, tenantTxtHost, tenantTxtValue } from "./core.ts";
+import { broker, github, type Provider } from "./main.ts";
 
 function assertEquals(a: unknown, b: unknown, m = "") {
   if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${m} expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`);
@@ -67,8 +67,25 @@ const fakeGoogle = async (req: Request) => {
     const sig = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", pair.privateKey, enc.encode(`${head}.${body}`)));
     return Response.json({ id_token: `${head}.${body}.${base64url(sig)}` });
   }
+  // GitHub: no ID token, an error in a 200, and the person read from its API.
+  if (url.pathname === "/gh-token") {
+    const f = new URLSearchParams(await req.text());
+    const c = ghPending.get(f.get("code") ?? "");
+    ghPending.delete(f.get("code") ?? "");
+    if (!c || f.get("client_secret") !== "gh-secret" || (await sha256url(f.get("code_verifier") ?? "")) !== c.challenge) {
+      return Response.json({ error: "bad_verification_code" });
+    }
+    return Response.json({ access_token: "gho_test", token_type: "bearer" });
+  }
+  if (url.pathname.startsWith("/gh-api/")) {
+    if (req.headers.get("authorization") !== "Bearer gho_test") return new Response("no", { status: 401 });
+    if (url.pathname === "/gh-api/user") return Response.json({ id: 583231, login: "octocat", name: null, avatar_url: "https://avatars.githubusercontent.com/u/583231", email: "public@example.test" });
+    if (url.pathname === "/gh-api/user/emails") return Response.json(ghEmails);
+  }
   return new Response("not found", { status: 404 });
 };
+const ghPending = new Map<string, { challenge: string }>();
+let ghEmails: { email: string; primary: boolean; verified: boolean }[] = [];
 const ISSUER = "https://id.example";
 // Set by the test that owns the fake Google, before any case runs.
 let handler: (req: Request) => Promise<Response>;
@@ -259,6 +276,62 @@ cases.push(["Sign in with Apple form_post callback extracts first-consent user p
 }]);
 
 
+/** One sign-in by GitHub as a trusted tenant: what reached the tenant, and its claims. */
+async function gitHubSignIn(over: { code?: string } = {}) {
+  txtRecords.set(tenantTxtHost(TRUSTED), [await tenantTxtValue(await tenantTrustKey(SECRET), ISSUER, TRUSTED)]);
+  const verifier = randomToken(32), redirect = `${TRUSTED}/auth/oidc/github/callback`;
+  const q = new URLSearchParams({
+    client_id: TRUSTED, redirect_uri: redirect, response_type: "code", scope: "openid profile email",
+    state: "st-gh", nonce: "nn-gh", provider: "github", code_challenge: await sha256url(verifier), code_challenge_method: "S256",
+  });
+  const to = new URL((await call(`${ISSUER}/authorize?${q}`)).headers.get("location")!);
+  assertEquals([to.searchParams.get("scope"), to.searchParams.get("code_challenge_method")], ["user:email", "S256"]);
+  const code = crypto.randomUUID();
+  ghPending.set(code, { challenge: to.searchParams.get("code_challenge")! });
+  const back = await call(`${ISSUER}/callback/github?${new URLSearchParams({ code: over.code ?? code, state: to.searchParams.get("state")! })}`);
+  const landed = new URL(back.headers.get("location")!);
+  if (!landed.searchParams.get("code")) return { landed };
+  const t = await redeem(TRUSTED, landed.searchParams.get("code")!, verifier, { redirect_uri: redirect });
+  const claims = await verifyIdToken(t.body.id_token, { alg: "ES256", issuers: [ISSUER], audience: TRUSTED, nonce: "nn-gh", keys: brokerKeys });
+  return { landed, claims };
+}
+
+cases.push(["GitHub signs a person in by their numeric id and primary verified address", async () => {
+  ghEmails = [
+    { email: "other@example.test", primary: false, verified: true },
+    { email: "Octo@Example.test", primary: true, verified: true },
+  ];
+  const { claims } = await gitHubSignIn();
+  assertEquals(claims!.sub, await pairwiseSubject(await pairwiseKey(SECRET), TRUSTED, "github", "583231"));
+  assertEquals([claims!.idp, claims!.name, claims!.email, claims!.email_verified], ["github", undefined, "octo@example.test", true]);
+}]);
+
+cases.push(["GitHub's unverified primary address, and its public one, never reach a tenant", async () => {
+  ghEmails = [
+    { email: "other@example.test", primary: false, verified: true },
+    { email: "octo@example.test", primary: true, verified: false },
+  ];
+  const { claims } = await gitHubSignIn();
+  assertEquals([claims!.email, claims!.email_verified], [undefined, undefined]);
+}]);
+
+cases.push(["an unverified tenant asks GitHub for no scope and learns a subject alone", async () => {
+  const verifier = randomToken(32);
+  const q = new URLSearchParams({
+    client_id: A, redirect_uri: `${A}/auth/oidc/github/callback`, response_type: "code", scope: "openid email",
+    state: "st", nonce: "nn", provider: "github", code_challenge: await sha256url(verifier), code_challenge_method: "S256",
+  });
+  const html = await (await call(`${ISSUER}/authorize?${q}`)).text();
+  const go = html.match(/href="([^"]+\/authorize\/continue[^"]+)"/)![1].replace(/&#38;/g, "&");
+  const to = new URL((await call(go)).headers.get("location")!);
+  assertEquals([to.searchParams.get("scope"), to.searchParams.get("code_challenge_method")], [null, "S256"]);
+}]);
+
+cases.push(["a code GitHub refuses in a 200 signs no one in", async () => {
+  const { landed } = await gitHubSignIn({ code: "not-issued" });
+  assertEquals([landed.searchParams.get("error"), landed.searchParams.get("code")], ["access_denied", null]);
+}]);
+
 // One test owns the fake Google from start to shutdown, so no operation of
 // its server outlives the test; each case is a step within it.
 Deno.test("the broker end to end", async (t) => {
@@ -277,7 +350,10 @@ Deno.test("the broker end to end", async (t) => {
   handler = await broker({
     issuer: ISSUER,
     secret: SECRET,
-    providers: [provider, appleProvider],
+    providers: [provider, appleProvider, github((k) => ({
+      GITHUB_CLIENT_ID: "gh-client", GITHUB_CLIENT_SECRET: "gh-secret",
+      GITHUB_AUTH_URL: `${G}/auth`, GITHUB_TOKEN_URL: `${G}/gh-token`, GITHUB_API_URL: `${G}/gh-api`,
+    })[k])!],
     resolveTxt: async (host) => txtRecords.get(host) ?? [],
   });
   try {

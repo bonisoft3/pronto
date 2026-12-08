@@ -71,7 +71,7 @@ the passkey relying party. Production credentials are unnecessary.
 | --- | --- | --- |
 | **Guest** | mecha's auth service mints it | every mode with tables |
 | **Passkey** | mecha's auth service, the passkey bound to the app's own domain | every mode on a secure origin |
-| **Identity providers** (Google; Apple where an app names it) | the identity broker, or the app's own client, through mecha's auth service as an OpenID Connect provider | edge, container and cloud tiers; refused on `pages` |
+| **Identity providers** (Google; Apple and GitHub where an app names them) | the identity broker, or the app's own client, through mecha's auth service as an OpenID Connect provider | edge, container and cloud tiers; refused on `pages` |
 | **Bluesky** | mecha's auth service, by AT Protocol's OAuth, the app's origin its client | edge, container and cloud tiers, on a public origin; refused on `pages` |
 
 **The account is a row of `app_user`**, which the program declares whenever it
@@ -227,6 +227,17 @@ it when the panel opens:
   starts one, cannot sign in by it, and a program with a native host and a
   `credential` is refused. Snapcards' Android app is a TWA of the web one, so
   snapcards names no native host.
+
+**GitHub** is OAuth without OpenID, so only the hand-written broker and its
+Hydra front offer it (`GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`): the broker
+reads the person from GitHub's API and binds the code to the sign-in by PKCE.
+The subject comes from the account's numeric id, and the address is its
+primary one, only when GitHub verified it. No app is told the login name.
+GitHub verifies an address once, so a person who has since lost it still
+carries it: weigh that before offering GitHub where an Admin allowlist
+([[admin#Authorization and enrollment|Admin]]) admits through the same broker.
+GitHub also accepts redirects to subdomains of the registered callback's host,
+so give none of the broker's to anyone else.
 
 **Bluesky** signs a person in by AT Protocol's OAuth, through its client
 library, with no broker, registration or secret: the client is the app's
