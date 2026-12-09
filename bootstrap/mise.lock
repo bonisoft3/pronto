@@ -48,49 +48,49 @@ url = "https://github.com/FiloSottile/mkcert/releases/download/v1.4.4/mkcert-v1.
 url_api = "https://api.github.com/repos/FiloSottile/mkcert/releases/assets/63709958"
 
 [[tools."github:bonisoft3/bayt"]]
-version = "0.80.0"
+version = "0.81.0"
 backend = "github:bonisoft3/bayt"
-specifiers = ["0.80.0"]
+specifiers = ["0.81.0"]
 
 [tools."github:bonisoft3/bayt"."platforms.linux-arm64"]
-checksum = "sha256:ab0b51872577b0527f3f0f47faa96a14e1e3b6d939a4136bf78b128e61c09887"
-url = "https://github.com/bonisoft3/bayt/releases/download/v0.80.0/bayt-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/850961051"
+checksum = "sha256:f046d2b8caf5449d2a8ca1066131b3889f47aa801e559eae8c536ef39445e4ab"
+url = "https://github.com/bonisoft3/bayt/releases/download/v0.81.0/bayt-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/853343155"
 
 [tools."github:bonisoft3/bayt"."platforms.linux-arm64-musl"]
-checksum = "sha256:ab0b51872577b0527f3f0f47faa96a14e1e3b6d939a4136bf78b128e61c09887"
-url = "https://github.com/bonisoft3/bayt/releases/download/v0.80.0/bayt-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/850961051"
+checksum = "sha256:f046d2b8caf5449d2a8ca1066131b3889f47aa801e559eae8c536ef39445e4ab"
+url = "https://github.com/bonisoft3/bayt/releases/download/v0.81.0/bayt-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/853343155"
 
 [tools."github:bonisoft3/bayt"."platforms.linux-x64"]
-checksum = "sha256:ab0b51872577b0527f3f0f47faa96a14e1e3b6d939a4136bf78b128e61c09887"
-url = "https://github.com/bonisoft3/bayt/releases/download/v0.80.0/bayt-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/850961044"
+checksum = "sha256:f046d2b8caf5449d2a8ca1066131b3889f47aa801e559eae8c536ef39445e4ab"
+url = "https://github.com/bonisoft3/bayt/releases/download/v0.81.0/bayt-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/853343159"
 
 [tools."github:bonisoft3/bayt"."platforms.linux-x64-musl"]
-checksum = "sha256:ab0b51872577b0527f3f0f47faa96a14e1e3b6d939a4136bf78b128e61c09887"
-url = "https://github.com/bonisoft3/bayt/releases/download/v0.80.0/bayt-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/850961044"
+checksum = "sha256:f046d2b8caf5449d2a8ca1066131b3889f47aa801e559eae8c536ef39445e4ab"
+url = "https://github.com/bonisoft3/bayt/releases/download/v0.81.0/bayt-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/853343159"
 
 [tools."github:bonisoft3/bayt"."platforms.macos-arm64"]
-checksum = "sha256:ab0b51872577b0527f3f0f47faa96a14e1e3b6d939a4136bf78b128e61c09887"
-url = "https://github.com/bonisoft3/bayt/releases/download/v0.80.0/bayt-macos-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/850961052"
+checksum = "sha256:f046d2b8caf5449d2a8ca1066131b3889f47aa801e559eae8c536ef39445e4ab"
+url = "https://github.com/bonisoft3/bayt/releases/download/v0.81.0/bayt-macos-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/853343145"
 
 [tools."github:bonisoft3/bayt"."platforms.macos-x64"]
-checksum = "sha256:ab0b51872577b0527f3f0f47faa96a14e1e3b6d939a4136bf78b128e61c09887"
-url = "https://github.com/bonisoft3/bayt/releases/download/v0.80.0/bayt-macos-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/850961047"
+checksum = "sha256:f046d2b8caf5449d2a8ca1066131b3889f47aa801e559eae8c536ef39445e4ab"
+url = "https://github.com/bonisoft3/bayt/releases/download/v0.81.0/bayt-macos-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/853343154"
 
 [tools."github:bonisoft3/bayt"."platforms.windows-arm64"]
-checksum = "sha256:ab0b51872577b0527f3f0f47faa96a14e1e3b6d939a4136bf78b128e61c09887"
-url = "https://github.com/bonisoft3/bayt/releases/download/v0.80.0/bayt-windows-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/850961056"
+checksum = "sha256:f046d2b8caf5449d2a8ca1066131b3889f47aa801e559eae8c536ef39445e4ab"
+url = "https://github.com/bonisoft3/bayt/releases/download/v0.81.0/bayt-windows-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/853343156"
 
 [tools."github:bonisoft3/bayt"."platforms.windows-x64"]
-checksum = "sha256:ab0b51872577b0527f3f0f47faa96a14e1e3b6d939a4136bf78b128e61c09887"
-url = "https://github.com/bonisoft3/bayt/releases/download/v0.80.0/bayt-windows-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/850961048"
+checksum = "sha256:f046d2b8caf5449d2a8ca1066131b3889f47aa801e559eae8c536ef39445e4ab"
+url = "https://github.com/bonisoft3/bayt/releases/download/v0.81.0/bayt-windows-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/853343152"
 
 [[tools."github:bonisoft3/mecha"]]
 version = "0.52.0"

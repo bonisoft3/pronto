@@ -169,38 +169,38 @@ specifiers = ["v0.4.0"]
 
 [tools."github:conduitio-labs/conduit-connector-http"."platforms.linux-arm64"]
 checksum = "sha256:e19611df75836910795ec296a7c0be51b22d7bd8e7c18cc6ac97c214eb7601a7"
-url = "https://github.com/conduitio-labs/conduit-connector-http/releases/download/v0.4.0/conduit-connector-http_0.4.0_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/conduitio-labs/conduit-connector-http/releases/assets/260686563"
+url = "https://github.com/ConduitIO/conduit-connector-http/releases/download/v0.4.0/conduit-connector-http_0.4.0_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/ConduitIO/conduit-connector-http/releases/assets/260686563"
 
 [tools."github:conduitio-labs/conduit-connector-http"."platforms.linux-arm64-musl"]
 checksum = "sha256:e19611df75836910795ec296a7c0be51b22d7bd8e7c18cc6ac97c214eb7601a7"
-url = "https://github.com/conduitio-labs/conduit-connector-http/releases/download/v0.4.0/conduit-connector-http_0.4.0_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/conduitio-labs/conduit-connector-http/releases/assets/260686563"
+url = "https://github.com/ConduitIO/conduit-connector-http/releases/download/v0.4.0/conduit-connector-http_0.4.0_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/ConduitIO/conduit-connector-http/releases/assets/260686563"
 
 [tools."github:conduitio-labs/conduit-connector-http"."platforms.linux-x64"]
 checksum = "sha256:7bf93169e5dbdfd0bef23626fb8623c4a09b793a7bfbd4334398995aa760e17f"
-url = "https://github.com/conduitio-labs/conduit-connector-http/releases/download/v0.4.0/conduit-connector-http_0.4.0_Linux_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/conduitio-labs/conduit-connector-http/releases/assets/260686571"
+url = "https://github.com/ConduitIO/conduit-connector-http/releases/download/v0.4.0/conduit-connector-http_0.4.0_Linux_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/ConduitIO/conduit-connector-http/releases/assets/260686571"
 
 [tools."github:conduitio-labs/conduit-connector-http"."platforms.linux-x64-musl"]
 checksum = "sha256:7bf93169e5dbdfd0bef23626fb8623c4a09b793a7bfbd4334398995aa760e17f"
-url = "https://github.com/conduitio-labs/conduit-connector-http/releases/download/v0.4.0/conduit-connector-http_0.4.0_Linux_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/conduitio-labs/conduit-connector-http/releases/assets/260686571"
+url = "https://github.com/ConduitIO/conduit-connector-http/releases/download/v0.4.0/conduit-connector-http_0.4.0_Linux_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/ConduitIO/conduit-connector-http/releases/assets/260686571"
 
 [tools."github:conduitio-labs/conduit-connector-http"."platforms.macos-arm64"]
 checksum = "sha256:2b29bade1c755a953ff512caca171a38b2044735bb83db0bcd90960dee22f15d"
-url = "https://github.com/conduitio-labs/conduit-connector-http/releases/download/v0.4.0/conduit-connector-http_0.4.0_Darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/conduitio-labs/conduit-connector-http/releases/assets/260686564"
+url = "https://github.com/ConduitIO/conduit-connector-http/releases/download/v0.4.0/conduit-connector-http_0.4.0_Darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/ConduitIO/conduit-connector-http/releases/assets/260686564"
 
 [tools."github:conduitio-labs/conduit-connector-http"."platforms.macos-x64"]
 checksum = "sha256:45513acc0750a93eb9790ea714f4564cdde8b7b68347791c77e34df3355b5c84"
-url = "https://github.com/conduitio-labs/conduit-connector-http/releases/download/v0.4.0/conduit-connector-http_0.4.0_Darwin_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/conduitio-labs/conduit-connector-http/releases/assets/260686570"
+url = "https://github.com/ConduitIO/conduit-connector-http/releases/download/v0.4.0/conduit-connector-http_0.4.0_Darwin_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/ConduitIO/conduit-connector-http/releases/assets/260686570"
 
 [tools."github:conduitio-labs/conduit-connector-http"."platforms.windows-x64"]
 checksum = "sha256:038c028daf6b07f790e7a9fd991fffec4623e3c2affe29a50358bfc79741c50b"
-url = "https://github.com/conduitio-labs/conduit-connector-http/releases/download/v0.4.0/conduit-connector-http_0.4.0_Windows_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/conduitio-labs/conduit-connector-http/releases/assets/260686567"
+url = "https://github.com/ConduitIO/conduit-connector-http/releases/download/v0.4.0/conduit-connector-http_0.4.0_Windows_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/ConduitIO/conduit-connector-http/releases/assets/260686567"
 
 [[tools."github:dapr/dapr"]]
 version = "1.16.1"
