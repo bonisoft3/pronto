@@ -31,7 +31,7 @@ export function clusterEntry({ out, name, mecha, omnishell, app, blobs, eventsCo
   containerHatches?: EdgeContainerHatchSpec[]
   raster?: ClusterRaster
   clock: string
-  shell: { auth?: { guests?: boolean }; tables: string[]; schema?: Record<string, unknown>; presenter?: { scripted: string[] } }
+  shell: { auth?: { guests?: boolean; admission?: boolean }; tables: string[]; schema?: Record<string, unknown>; presenter?: { scripted: string[] } }
   drains: unknown
   realmDocuments: unknown
   subdomainArgs: string
@@ -67,6 +67,7 @@ export const Cluster = edgeObject({
   hatches: [${workerHatches.map((h, i) => `{ route: ${JSON.stringify(h.edge.route)}, ${h.edge.bridges?.length ? `bridgeBindings: ${JSON.stringify(h.edge.bridges.map(bridgeBinding))}, ` : ''}create: hatch${i} }`).join(',')}],
   assets: { pgliteWasm, initdbWasm, pgliteData, icu },
   ${shell.auth?.guests === false ? 'accountsOnly: true,' : ''}
+  ${shell.auth?.admission ? 'admission: true,' : ''}
   tables: ${JSON.stringify(shell.tables)},
   schema: ${JSON.stringify(shell.schema ?? {})},
   ${compute ? 'compute: { computations: ' + JSON.stringify(compute.definitions) + ', machine: computeMachines.compute_batch, physicalSnapshots: true, reader: ' + JSON.stringify(reader!.script_name) + ' },' : ''}

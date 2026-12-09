@@ -2594,6 +2594,8 @@ import (
 		// byline. Omitted by an app that has no page for a person — and then
 		// the one identity always on screen leads nowhere.
 		auth?: {
+			admission?: true
+			if admission != _|_ {guests: false}
 			guests?: bool
 			entry?: {
 				rpc:      string & =~"^[a-z][a-z0-9_]*$"

@@ -12,6 +12,16 @@ async function refusal(program: string): Promise<string> {
   return res.stderr;
 }
 
+Deno.test("accounts-only CRUD rewrites check admission before dispatching to PostgREST", async () => {
+  const program = rewritten(`{list: {source: "/items", destination: "/crud/payment"}}`)
+    + '\napp: capabilities: auth: {service: "/auth", guests: false}\n';
+  const door = (await emitFiles(program))[".pronto/docker/Caddyfile"].text;
+  assertStringIncludes(door, `handle @rewrite_list {
+    route {
+      forward_auth {$PRONTO_UPSTREAM_AUTH:auth:9999} {
+        uri /auth/account/verify`);
+});
+
 Deno.test("a rewrite is the door asking crud for the destination, as /crud itself asks", async () => {
   const files = await emitFiles(rewritten(`{
       "payment-list": {source: "/expense/payments", destination: "/crud/payment_list"}

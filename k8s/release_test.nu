@@ -230,13 +230,15 @@ def test_auth_provider_secrets [] {
 		true
 	})
 	let recovered = (auth-provider-environment ($environment | merge {
+		AUTH_ACCOUNTS_ONLY: "true"
+		AUTH_ADMISSION: "true"
 		AUTH_RECOVERY_DELAY_S: "86400"
 		AUTH_RECOVERY_CODES: "false"
 		SECURITY_NOTIFY_URL: "https://notify.example.com/events"
 		SECURITY_NOTIFY_SECRET: "notify-secret-val"
 		RECOVERY_CODE_SECRET: "code-secret-val"
 	}) $live)
-	assert equal $recovered.env {AUTH_RECOVERY_DELAY_S: "86400", AUTH_RECOVERY_CODES: "false", SECURITY_NOTIFY_URL: "https://notify.example.com/events"}
+	assert equal $recovered.env {AUTH_ACCOUNTS_ONLY: "true", AUTH_ADMISSION: "true", AUTH_RECOVERY_DELAY_S: "86400", AUTH_RECOVERY_CODES: "false", SECURITY_NOTIFY_URL: "https://notify.example.com/events"}
 	assert equal $recovered.secrets ["SECURITY_NOTIFY_SECRET" "RECOVERY_CODE_SECRET"]
 	assert equal $recovered.secretValues.SECURITY_NOTIFY_SECRET "notify-secret-val"
 	assert equal $recovered.secretValues.RECOVERY_CODE_SECRET "code-secret-val"

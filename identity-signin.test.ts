@@ -131,3 +131,19 @@ Deno.test("Bluesky needs no client and no broker: AT Protocol's client is the ap
   assertEquals(refused.success, false, "expected a native host beside Bluesky to fail");
   assertStringIncludes(refused.stderr, "bluesky offers no native sign-in yet");
 });
+
+Deno.test("session admission configures both the container door and the auth runtime", async () => {
+  const program = paymentProgram() + '\napp: capabilities: auth: {service: "/auth", admission: true}\n';
+  const result = await exported(program, `{
+    auth: out[".pronto/shell/index.json"].data.auth
+    env: _cluster.surface.targets.auth.compose.environment
+    door: out[".pronto/docker/Caddyfile"].text
+  }`);
+  assert(result.success, result.stderr);
+  assertEquals(result.value.auth.guests, false);
+  assertEquals(result.value.auth.required, true);
+  assertEquals(result.value.auth.admission, true);
+  assertEquals(result.value.env.AUTH_ACCOUNTS_ONLY, "true");
+  assertEquals(result.value.env.AUTH_ADMISSION, "true");
+  assertStringIncludes(result.value.door, "uri /auth/account/verify");
+});

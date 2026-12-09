@@ -4787,6 +4787,8 @@ _pgrollDir: ".pronto/database/pgroll"
 		// built, because the same instance reaches the build seat and the
 		// emitter; #emit restates them as constraints.
 		capabilities: {
+			if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.guests != _|_ if !D.code.capabilities.auth.guests {accountsOnly: true}
+			if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.admission != _|_ {admission: true}
 			if D.code.capabilities.admin != _|_ {admin: (#adminPolicy & {code: D.code}).out}
 			if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.recovery != _|_ {
 				recovery: {
@@ -6525,6 +6527,8 @@ _pgrollDir: ".pronto/database/pgroll"
 	// The cluster handed in must be the program's: #DefaultCluster derives
 	// these from the code, and a cluster that disagrees conflicts here.
 	cluster: state: (#MachineTimerState & {code: E.code}).out
+	if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.guests != _|_ if !E.code.capabilities.auth.guests {cluster: capabilities: accountsOnly: true}
+	if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.admission != _|_ {cluster: capabilities: admission: true}
 	if E.code.capabilities.admin != _|_ {cluster: capabilities: admin: (#adminPolicy & {code: E.code}).out}
 	if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.recovery != _|_ {
 		cluster: capabilities: recovery: {
@@ -7999,13 +8003,16 @@ _pgrollDir: ".pronto/database/pgroll"
 				_caddyfileAsset,
 			][0]
 			_accountsOnly: [if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.guests != _|_ if !E.code.capabilities.auth.guests {true}, false][0]
+			_accountCheck: "\n    forward_auth {$PRONTO_UPSTREAM_AUTH:auth:9999} {\n      uri /auth/account/verify\n      header_up dapr-app-id auth\n      import bounded-auth\n    }"
 			_door: string
 			if !_accountsOnly {_door: _assetsDoor}
 			if _accountsOnly {
 				_blobPrefix: strings.SplitN(_assetsDoor, "  handle /blobs/* {", 2)[0]
 				_blobSuffix: strings.SplitN(_assetsDoor, "  handle /health {", 2)[1]
 				_personDoor: strings.Replace(_blobPrefix, "  handle /auth/* {", "  handle /auth/* {\n    @guestRegistration path /auth/guest\n    respond @guestRegistration 403", 1)
-				_door: strings.Replace(_personDoor, "@withoutAuthCookies not path /auth/*", "@withoutAuthCookies not path /auth/* /blobs/mecha-objects/effects/*.pdf", 1) + _privateBlobDoor + "  handle /health {" + _blobSuffix
+				_crudDoor: strings.Replace(_personDoor, "  handle /crud/* {", "  handle /crud/* {" + _accountCheck, 1)
+				_claimDoor: strings.Replace(_crudDoor, "  handle /blob-claim/* {\n    route {", "  handle /blob-claim/* {\n    route {" + _accountCheck, 1)
+				_door: strings.Replace(_claimDoor, "@withoutAuthCookies not path /auth/*", "@withoutAuthCookies not path /auth/* /blobs/mecha-objects/effects/*.pdf", 1) + _privateBlobDoor + "  handle /health {" + _blobSuffix
 			}
 			_split: strings.SplitN(_door, _anchor, 2)
 			// A realm's document is its own protection domain behind an opaque
@@ -8188,6 +8195,7 @@ _pgrollDir: ".pronto/database/pgroll"
 				// A rewrite to a path alone keeps the request's query, so a
 				// function's ends in the `?` that leaves it none.
 				let query = [if rpc if strings.Contains(placed, "?") {""}, if rpc {"?"}, if strings.Contains(placed, "?") {"&{query}"}, "?{query}"][0]
+				let gate = [if _accountsOnly {strings.Replace(_accountCheck, "\n", "\n  ", -1)}, ""][0]
 				let called = [if rpc {"      @\(matcher)_call method PUT PATCH DELETE\n      method @\(matcher)_call POST\n"}, ""][0]
 				let methods = [if r.methods != _|_ {"    method \(strings.Join(r.methods, " "))\n"}, ""][0]
 				"""
@@ -8195,7 +8203,7 @@ _pgrollDir: ".pronto/database/pgroll"
 					\(methods)    path_regexp \(matcher) ^\(regexp.ReplaceAll(":[^/]+", r.source, "([A-Za-z0-9._~-]+)"))$
 					\(conditions)  }
 					  handle @\(matcher) {
-					    route {
+					    route {\(gate)
 					      request_header -X-Signal-Path
 					      request_header -X-Blob-Path
 					\(called)      @\(matcher)_post method POST

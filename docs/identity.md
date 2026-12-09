@@ -59,6 +59,39 @@ terminal calls the RPC with the account bearer before mounting a screen,
 including when the reader follows a deep link. The app still owns its
 server-side row, file and action permissions.
 
+### Server-side session admission
+
+Set `capabilities.auth.admission: true` to let the app decide which sign-ins it
+accepts. This implies `guests: false` and `required: true`. Install
+`mecha_auth.admit_session(jsonb) RETURNS boolean` in an app migration. Only
+SQL `true` admits the sign-in. A missing function or database error fails the
+request. The terminal still offers its configured providers and passkeys.
+
+For example, this migration admits a Google Workspace account when both its
+hosted domain and its verified email domain match.
+
+```sql
+CREATE SCHEMA IF NOT EXISTS mecha_auth;
+CREATE FUNCTION mecha_auth.admit_session(e jsonb) RETURNS boolean
+LANGUAGE sql IMMUTABLE RETURN
+  e->>'method' = 'provider' AND e->>'provider' = 'google'
+  AND e->>'issuer' = 'https://accounts.google.com'
+  AND e->>'hd' = 'example.com'
+  AND split_part(e->>'email', '@', 2) = 'example.com';
+```
+
+The input describes the method used for this session. A provider supplies its
+configured name, verified issuer and subject. OIDC supplies `email` only for
+a verified address and `hd` when present in the signed ID token. A passkey or
+recovery code supplies its own method even when the account also has a Google
+link. Browser and native renewal reuse the original sign-in evidence. A
+session issued before this evidence was recorded needs a fresh sign-in.
+
+The accounts-only check applies to CRUD and to direct and token-based Electric
+requests. Apps with session admission enabled also recheck the decision on
+these paths. PostgREST then applies its grants and row policies. Container Electric
+continues to use its table and shape predicates.
+
 For a person-only app, the local visual check calls
 `visualSession(base, post)` from `tests/visual-session.ts`. The fixture registers
 a test account in its local cluster and returns the auth service session after

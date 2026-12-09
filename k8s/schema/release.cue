@@ -98,7 +98,7 @@ package schema
 		// release, which fails there when a provider's client is unset.
 		oidc: *{} | {[=~"^OIDC_[A-Z0-9_]+$" & !~"_CLIENT_SECRET$"]: string}
 		oidcSecrets: *[] | [...=~"^OIDC_[A-Z0-9_]+_CLIENT_SECRET$"]
-		env: *{} | {[=~"^(AUTH_RECOVERY_[A-Z0-9_]+|SECURITY_NOTIFY_URL)$"]: string}
+		env: *{} | {[=~"^(AUTH_ACCOUNTS_ONLY|AUTH_ADMISSION|AUTH_RECOVERY_[A-Z0-9_]+|SECURITY_NOTIFY_URL)$"]: string}
 		secrets: *[] | [...=~"^(SECURITY_NOTIFY_SECRET|RECOVERY_CODE_SECRET)$"]
 		oidcSecretDigest: *"" | =~"^[0-9a-f]{64}$"
 		// The deployment whose section turns its providers on, and where its

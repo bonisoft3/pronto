@@ -125,7 +125,7 @@ async function run(cmd: string, args: string[], cwd?: string, env?: Record<strin
 }
 
 const shell = await loadShell(app, { inlineSeed: false }) as {
-  auth?: { guests?: boolean }
+  auth?: { guests?: boolean; admission?: boolean }
   app?: string
   native?: string[]
   ai?: Record<string, unknown>
