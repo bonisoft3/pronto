@@ -1,7 +1,7 @@
 import { assertEquals } from "jsr:@std/assert@1.0.11";
 import { replayDatabase, type UpgradeFixture } from "./check-replay.ts";
 
-const DATABASE = "bonitao/mecha-database:0.52.0@sha256:276ecf6735776b82fe4580c0f8912affbde7d75185bf2739a498a931eee37202";
+const DATABASE = "bonitao/mecha-database:0.53.0@sha256:bab35516ecdaa35bc310e21976c6e0702f3cfc0131482a6bbd7748230bc54972";
 
 async function docker(args: string[]) {
   const result = await new Deno.Command("docker", { args, stdout: "piped", stderr: "piped" }).output();
