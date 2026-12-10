@@ -1,0 +1,5 @@
+{
+  "edit": "(document.id = grant_row.document_id AND grant_row.group_id = member.group_id AND member.user_id = pronto_actor.id AND grant_row.role IN (E'writer'))",
+  "owner": "document.owner_id = pronto_actor.id",
+  "read": "(document.id = grant_row.document_id AND grant_row.group_id = member.group_id AND member.user_id = pronto_actor.id AND grant_row.role IN (E'reader', E'writer'))"
+}

@@ -67,6 +67,8 @@ How pronto works inside, what it decided and what it superseded.
 
 ## Decisions
 
+* [[decisions/2026-12-09-opa-authorization|App authorization with OPA and whole-shape sync leases]] — proposed policy inputs, checked relational mappings, database enforcement and mux renewal.
+
 * [[decisions/2026-11-21-time-machine|The time machine]] — proposed, not scheduled: state keyed by its history and forked, tests as a prefix trie and a maintained view, deterministic interleavings across tiers, bayt executing, and pronto running its own loop.
 * [[decisions/2026-11-21-model-factory|The model factory]] — proposed, not scheduled: pronto as the control plane for post-training domain specialists on GPU islands up to about $1M plus CPUs; every app a gym, experts as build artifacts, frontier teachers as budgeted effects.
 * [[decisions/2026-11-21-proven-cortex|A proven Cortex]] — proposed, not scheduled: one framework theorem in Lean over a model that assumes maintained views, local obligations per app for z3, what pronto must build for the assumptions to hold, and the durable Mecha step as the first model.

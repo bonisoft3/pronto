@@ -105,6 +105,15 @@ app: state: mecha: rows: GrantRules: {
     await answers(outsider, "POST", `INSERT INTO company (id, owner_id, name) VALUES ('${other}', '${outsider}', 'Other') RETURNING name;`, "Other");
     await answers(owner, "POST", `INSERT INTO expense_type (id, company_id, label) VALUES ('${taxi}', '${acme}', 'Taxi') RETURNING label;`, "Taxi");
 
+    // Owner already holds reader, and admin already holds writer. Add the overlapping grants.
+    await service(`INSERT INTO group_member (id, group_id, user_id) VALUES ${member(`${acme}:admins`, owner)}, ${member(`${acme}:everyone`, admin)}`);
+    const role = `SELECT company_role('${acme}');`;
+    await answers(owner, "GET", role, "owner");
+    await answers(admin, "GET", role, "writer");
+    await answers(employee, "GET", role, "reader");
+    await answers(outsider, "GET", `SELECT company_role('${acme}') IS NULL;`, "t");
+    await service(`DELETE FROM group_member WHERE (group_id, user_id) IN (('${acme}:admins', '${owner}'), ('${acme}:everyone', '${admin}'))`);
+
     // A reader, through everyone@acme: reads the company and what is under
     // it, and every write is a refusal, never zero rows.
     await answers(employee, "GET", "SELECT name FROM company; SELECT label FROM expense_type;", "Acme\nTaxi");

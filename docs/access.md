@@ -6,13 +6,14 @@ description: How an entity's declared access becomes the scope column, the tenan
 
 # Access
 
-Who may see and change a row is declared once per cluster entity, as
+By default, an app declares who may see and change a row using each cluster entity’s
 `#Access` in [`schema.cue`](../schema.cue), and enforced as row-level
 security, never as a filter a screen remembers to write. A `tab` or `device`
 entity takes none ([the lattice](lattice.md#the-durability-ladder)).
 Pronto compiles the declaration into what mecha's tenancy floor needs, a
 `scope_id` per row and one call, and into the permissive policies that decide
-who inside the floor may do what. The floor, its audit and its tests are
+who inside the floor may do what. An app can replace those permissive policies
+with [[#App-authored Rego policies|a versioned Rego policy]]. The floor, its audit and its tests are
 [mecha's](https://github.com/bonisoft3/mecha/blob/v0.53.0/services/database/rls/README.md); the
 author's examples are [the guide's](../GUIDE.md#access).
 
@@ -472,3 +473,21 @@ frames on screen.
   optimistic overlay hides the server versions a lagging sink reads.
 - **Holding the displayed value during a gap** — a symptom of tracking
   `total − mine` instead of `others`.
+
+## Built-in Drive policy
+
+Apps declare ownership, groups, grants, public reads and folder inheritance in `#Access`. Pronto ships the [[../drive/authorization/drive.rego|Drive policy]] and its PostgreSQL predicates. Pronto’s own generate step runs the pinned OPA compiler. Generating an app that uses the default only binds the shipped predicates to the app’s tables and columns.
+
+Rego decides which role wins and which facts admit each operation. PostgreSQL resolves those facts from the authenticated subject, grant rows, group memberships and reach tables. The owner guard checks the old row during an ownership change. The handover trigger transfers the row and adjusts both users’ grants in the same transaction. Bulk reads and Electric continue to use the indexed reach tables.
+
+The switch to Rego preserves the generated policy SQL, including its migration checksum. Existing apps can upgrade Pronto without changing declarations, rewriting grants, or applying a new policy migration. An intentional change to a policy already installed in a database still needs a versioned migration.
+
+## App-authored Rego policies
+
+An app can take ownership of a resource’s permissive database grants. Declare the versioned Rego module and its named filters in `authorization/policy.cue` under `revisions`. Each filter selects a Rego rule, supplies its known inputs and maps unknowns to PostgreSQL relations and columns using OPA’s mapping format. An optional `schemaBindings: pronto.#RegoBindings` dictionary maps table names to column names and Pronto types. Generation checks those bindings against the current entities and rejects missing, retired or mistyped columns. RealWorld derives the dictionary and OPA mappings from the same owner declaration. Generate runs the pinned OPA 1.23.1 compiler locally and writes one predicate dictionary per revision. An undefined entrypoint or a change to an existing compiled revision stops generation. Introduce a new revision for a policy change. SQL `true` means an unconditional grant and SQL `false` represents a denial.
+
+Embed the dictionary in CUE and supply the four `app_user` predicates and the anonymous read predicate to `#RegoResourcePolicy`. Install its SQL through a versioned `state.migrations` entry. The helper replaces the standard app and anonymous grants, resolves `pronto_actor.id` using the transaction’s `auth_uid()`, and checks for competing permissive grants. An update checks both the visible row and its proposed replacement. SQL privileges govern editable columns. The migration preserves service grants and tenancy policies. It installs its own permissive grant and a restrictive predicate per operation so subsequent Drive policy replay cannot widen or narrow the app’s grants. Anonymous writes are denied. Keep released revisions intact and introduce a later migration to change the rules.
+
+The migration author binds additional relational inputs in the surrounding SQL. A shared document can admit its owner directly or admit a group member through a correlated `EXISTS` over the grant and membership tables. Those relations must be readable in the caller’s security context. The [[../testdata/rego-drive/policy.cue|Drive fixture]] builds that predicate in CUE. Before shipping a migration, freeze the emitted pgroll JSON and embed it by revision, as the monorepo’s `apps/realworld/access.cue` does. Later template changes then apply only to new migrations.
+
+This integration controls database access. The existing sync declaration still determines which whole shapes the app serves. Preserve the read contract on a port or implement the corresponding whole-shape gate before exposing the resource through sync. [[decisions/2026-12-09-opa-authorization|Design and verification]]

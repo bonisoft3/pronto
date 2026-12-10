@@ -10,6 +10,9 @@ say:
       types:
         cmds:
           - do: "deno run --no-config --allow-read --allow-write=portable-types.ts refresh-portable-types.ts"
+      drive-policy:
+        cmds:
+          - do: "deno run -A --config deno.json drive/compile.ts"
       # Vector's decoder and the door's bound, rendered from events/shape.ts.
       events:
         cmds:
@@ -71,6 +74,7 @@ say:
       drive-reach:
         priority: -1
         cmds:
+          - do: "deno task test:rego"
           - do: "deno test --no-config --allow-read --allow-run=cue,docker drive-access.integration.test.ts"
           - do: "deno test --no-config --allow-read --allow-env --allow-net=127.0.0.1 --allow-run=cue,docker drive-sync.integration.test.ts"
       # Server timers in PostgreSQL, delivered as the ticker delivers them, and

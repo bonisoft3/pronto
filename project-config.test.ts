@@ -47,7 +47,7 @@ Deno.test("consumer configuration follows the emitted seats and preserves real r
   assertEquals(run(seats.generateDockerfile), [
     "nu",
     "-c",
-    "mise x -- ^deno run --config ((^mise where github:bonisoft3/pronto | str trim) | path join deno.json) --allow-read --allow-write=. --allow-run --allow-env ((^mise where github:bonisoft3/pronto | str trim) | path join write.ts) .",
+    "mise x -- ^deno run --config ((^mise where github:bonisoft3/pronto | str trim) | path join deno.json) --allow-read --allow-write=. --allow-run --allow-env --allow-net=127.0.0.1 ((^mise where github:bonisoft3/pronto | str trim) | path join write.ts) .",
   ]);
   assertEquals(run(seats.buildDockerfile), [
     "nu",

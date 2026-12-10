@@ -30,6 +30,7 @@
   "srcs": {
     "globs": [
       "*.ts",
+      "opa.toml",
       "mecha*.js",
       "effects/*.js",
       "scales/*.ts",
@@ -124,6 +125,7 @@
       "outs": {
         "globs": [
           "*.ts",
+          "opa.toml",
           "mecha*.js",
           "effects/*.js",
           "scales/*.ts",
@@ -172,6 +174,7 @@
       "srcs": {
         "globs": [
           "*.ts",
+          "opa.toml",
           "mecha*.js",
           "effects/*.js",
           "scales/*.ts",

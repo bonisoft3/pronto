@@ -8,6 +8,7 @@ import (
 )
 
 _updateAccess: _code & {
+	state: rawMigrations: [{name: "010_custom.sql", src: "services/database/sql/010_custom.sql"}]
 	state: entities: Profile: access: {scope: "public"}
 	state: entities: Cursor: {
 		table: "cursor"

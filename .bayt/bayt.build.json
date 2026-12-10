@@ -26,11 +26,13 @@
   "srcs": {
     "globs": [
       "*.ts",
+      "opa.toml",
       "mecha*.js",
       "scales/*.ts",
       "simulators/*.ts",
       "testdata/*.ts",
       "bundle/held-clock.ts",
+      "drive/compile.ts",
       "deno.json",
       "deno.lock"
     ],
@@ -130,11 +132,13 @@
       "outs": {
         "globs": [
           "*.ts",
+          "opa.toml",
           "mecha*.js",
           "scales/*.ts",
           "simulators/*.ts",
           "testdata/*.ts",
           "bundle/held-clock.ts",
+          "drive/compile.ts",
           "deno.json",
           "deno.lock",
           "effects/*.js",
@@ -210,6 +214,7 @@
           "outs": {
             "globs": [
               "*.ts",
+              "opa.toml",
               "mecha*.js",
               "effects/*.js",
               "scales/*.ts",
@@ -371,11 +376,13 @@
       "srcs": {
         "globs": [
           "*.ts",
+          "opa.toml",
           "mecha*.js",
           "scales/*.ts",
           "simulators/*.ts",
           "testdata/*.ts",
           "bundle/held-clock.ts",
+          "drive/compile.ts",
           "deno.json",
           "deno.lock"
         ],

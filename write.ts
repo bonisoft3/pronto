@@ -12,6 +12,7 @@
 // stale emissions; a file authored in place is never recorded, so the sweep
 // cannot reach it.
 
+import { compileAuthorization, verifyAuthorization } from "./rego.ts";
 import { migrationSql } from "./migration-sql.ts";
 import type { LiveStatic } from "./live-tree.ts";
 import { writeAgentInstructions } from "./agent-instructions.ts";
@@ -534,6 +535,11 @@ async function generate(): Promise<void> {
   timings.length = 0;
   await writeMiseLocal(appDir, RUNTIME_TOOLS);
   await writeIrStylesheet(appDir);
+  await compileAuthorization(appDir, {verify: async (bindings) => {
+    const result = await new Deno.Command("cue", {args: ["export", ".", "-e", "code.state.entities"], cwd: appDir, stderr: "inherit"}).output();
+    if (!result.success) fail("could not read app entities for authorization");
+    verifyAuthorization(bindings, JSON.parse(new TextDecoder().decode(result.stdout)));
+  }});
   const before = await derivedText();
   let read = await timed("derive", () => derive(appDir));
   // An entity's writers come from the screens, so ids are minted once a derivation exists.

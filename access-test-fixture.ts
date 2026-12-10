@@ -26,7 +26,7 @@ export function policy(write: boolean | string, restriction = false): Promise<st
 
 export async function schema(): Promise<string> {
   const floor = await Deno.readTextFile(new URL("../../libraries/mecha/services/database/rls/rls.sql", here));
-  return `CREATE ROLE app_user NOLOGIN; CREATE ROLE service NOLOGIN BYPASSRLS;
+  return `CREATE ROLE anon NOLOGIN; CREATE ROLE app_user NOLOGIN; CREATE ROLE service NOLOGIN BYPASSRLS;
     ${floor}
     CREATE TABLE filter (id text PRIMARY KEY, range text NOT NULL,
       scope_id text GENERATED ALWAYS AS ('public:') STORED NOT NULL);

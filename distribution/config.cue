@@ -112,7 +112,7 @@ import (
 
 #Writer: {
 	root: string
-	out:  "deno run --config (\(root) | path join deno.json) --allow-read --allow-write=. --allow-run --allow-env (\(root) | path join write.ts) ."
+	out:  "deno run --config (\(root) | path join deno.json) --allow-read --allow-write=. --allow-run --allow-env --allow-net=127.0.0.1 (\(root) | path join write.ts) ."
 }
 
 // A deployment's flag, named at the verb (`sayt release --domain=<host>`,

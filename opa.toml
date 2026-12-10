@@ -1,0 +1,25 @@
+#!/usr/bin/env -S mise tool-stub
+
+bin = "opa"
+version = "1.23.1"
+
+[platforms.linux-arm64]
+url = "https://github.com/open-policy-agent/opa/releases/download/v1.23.1/opa_linux_arm64_static"
+checksum = "sha256:6fa7e7d9b462956b8de01b2e9a309290651c8b2c3c92558b8e3ef2df6d9c16a3"
+
+[platforms.linux-amd64]
+url = "https://github.com/open-policy-agent/opa/releases/download/v1.23.1/opa_linux_amd64_static"
+checksum = "sha256:28e00fd0db09f55ebed607fbb8b94071ade8a01b98827a8133657b576220e237"
+
+[platforms.darwin-arm64]
+url = "https://github.com/open-policy-agent/opa/releases/download/v1.23.1/opa_darwin_arm64_static"
+checksum = "sha256:f81b5ecd1c91bceed8fd102d7125be21d21aa7e6ed619974183a734c87208e02"
+
+[platforms.darwin-amd64]
+url = "https://github.com/open-policy-agent/opa/releases/download/v1.23.1/opa_darwin_amd64"
+checksum = "sha256:1cf4c494e065152b9c3dd84d4730a6b786dad67e33dfd2a81929d7465809367d"
+
+[platforms.windows-amd64]
+url = "https://github.com/open-policy-agent/opa/releases/download/v1.23.1/opa_windows_amd64.exe"
+checksum = "sha256:7a16f0423a111532cf809673debc6eceb819466d148e90219d8dc2cfb64e0acc"
+bin = "opa.exe"

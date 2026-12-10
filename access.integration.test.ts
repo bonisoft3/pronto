@@ -58,7 +58,9 @@ Deno.test("PostgREST guest JWT can PATCH seeded values but cannot delete, create
     assert(ready, "Postgres did not become ready");
     await docker(["exec", db, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-c", await schema()]);
     await docker(["exec", db, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-c", "COMMENT ON DATABASE postgres IS 'pronto initdb'; UPDATE filter SET range = 'day' WHERE id = 'source';"]);
-    await docker(["cp", new URL("../../libraries/mecha/services/migrate/migrate.sh", import.meta.url).pathname, `${db}:/migrate.sh`]);
+    for (const file of ["migrate.sh", "pgroll-history.sql"]) {
+      await docker(["cp", new URL(`../../libraries/mecha/services/migrate/${file}`, import.meta.url).pathname, `${db}:/${file}`]);
+    }
     await docker(["exec", db, "chmod", "+x", "/migrate.sh"]);
     await docker(["exec", db, "mkdir", "/pgroll"]);
     const images = await Deno.readTextFile(new URL("../../libraries/mecha/bayt.cue", import.meta.url));
@@ -156,6 +158,31 @@ Deno.test("PostgREST guest JWT can PATCH seeded values but cannot delete, create
     }
     assert(serving, "PostgREST did not become ready");
     await assertGuestWrites((path, init) => fetch(base + path, { ...init, headers: { ...init?.headers, Authorization: `Bearer ${token}` } }));
+    const render = async (args: string[], cwd: URL) => {
+      const result = await new Deno.Command("cue", {args, cwd}).output();
+      assert(result.success, new TextDecoder().decode(result.stderr));
+      return new TextDecoder().decode(result.stdout);
+    };
+    const here = new URL(".", import.meta.url);
+    const adopt = await render(["export", ".", "-e", `(#RegoResourcePolicy & {table:"filter", predicates:{anon:select:"false",app_user:{select:"true",insert:"false",update:"filter.id = 'source'",delete:"false"}}}).sql`, "--out", "text"], here);
+    const replay = await render(["export", ".", "-e", "#Functions", "--out", "text"], new URL("./initdb/", here));
+    await Deno.writeTextFile(`${scratch}/006_policies.sql`, await policy(true));
+    await docker(["cp", `${scratch}/006_policies.sql`, `${db}:/docker-entrypoint-initdb.d/006_policies.sql`]);
+    const initdb = (mode: string) => docker(["exec", db, "sh", "-ec", 'pronto_initdb_psql() { psql -U postgres "$@"; }\n' + replay + "\npronto_generated_set " + mode + " /docker-entrypoint-initdb.d/006_policies.sql"]);
+    await initdb("record");
+    await execute(adopt);
+    await docker(["exec", db, "touch", "/docker-entrypoint-initdb.d/099_release.sql"]);
+    await initdb("apply");
+    const allowed = async () => {
+      for (const [key, expected] of [["none", []], ["source", [{id:"source"}]]] as const) {
+        const result = await fetch(base + `filter?id=eq.${key}&select=id`, {method:"PATCH", headers:{Authorization:`Bearer ${token}`, "Content-Type":"application/json", Prefer:"return=representation"}, body:JSON.stringify({range:"7d"})});
+        assert(result.ok, await result.clone().text());
+        assert.deepEqual(await result.json(), expected);
+      }
+    };
+    await allowed();
+    await apply();
+    await allowed();
   } finally {
     if (restStarted) await docker(["rm", "-f", rest]);
     if (databaseStarted) await docker(["rm", "-f", db]);
