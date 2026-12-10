@@ -174,3 +174,10 @@ _authOnly: (#readCase & {reads: []}).app & _appUser & {
 }
 readAuthOnlyCollection: _authOnly.#collections.goal & "Goal"
 readAuthOnlyMode: _authOnly.#read.Goal & {mode: "eager", reason: "the strip reads the signed-in person's name from it"}
+
+offlineNoCollections: (#readCase & {reads: []}).app.#offlineReads.jogo & "local"
+offlineDevice: (#readCase & {reads: [#view & {table: "draft"}]}).app.#offlineReads.jogo & "local"
+offlineReplicated: (#readCase & {reads: [_view]}).app.#offlineReads.jogo & "replicated"
+offlineComputed: (#readCase & {reads: [#view & {route: "server"}]}).app.#offlineReads.jogo & "online"
+offlineServerWrite: (#readCase & {reads: [], writes: [{table: "goal", op: "create"}], goal: {table: "goal", durability: "server"}}).app.#offlineReads.jogo & "online"
+offlineServerApp: (#readCase & {reads: [], goal: {table: "goal", durability: "server"}, app: surface: screens: scores: {title: "Scores", route: "/scores", reads: [_view], writes: [], charts: [], forms: [], states: []}}).app.#offlineReads.jogo & "online"

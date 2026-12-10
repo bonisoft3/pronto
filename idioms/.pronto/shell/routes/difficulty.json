@@ -1,6 +1,7 @@
 {
   "path": "/difficulty",
   "screen": "difficulty",
+  "offlineReads": "local",
   "nav": {
     "key": "nav_difficulty",
     "label": "Difficulty"

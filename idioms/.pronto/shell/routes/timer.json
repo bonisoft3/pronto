@@ -1,6 +1,7 @@
 {
   "path": "/timer",
   "screen": "timer",
+  "offlineReads": "local",
   "nav": {
     "key": "nav_timer",
     "label": "Timer"

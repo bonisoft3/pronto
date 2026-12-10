@@ -1,6 +1,7 @@
 {
   "path": "/todo",
   "screen": "todo",
+  "offlineReads": "local",
   "nav": {
     "key": "nav_todo",
     "label": "Todo"

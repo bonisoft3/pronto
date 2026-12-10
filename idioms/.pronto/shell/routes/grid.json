@@ -1,6 +1,7 @@
 {
   "path": "/grid",
   "screen": "grid",
+  "offlineReads": "local",
   "nav": {
     "key": "nav_grid",
     "label": "Lights out"

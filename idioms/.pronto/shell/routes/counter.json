@@ -1,6 +1,7 @@
 {
   "path": "/",
   "screen": "counter",
+  "offlineReads": "local",
   "nav": {
     "key": "nav_counter",
     "label": "Counter"

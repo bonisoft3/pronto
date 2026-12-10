@@ -1,6 +1,7 @@
 {
   "path": "/cascade",
   "screen": "cascade",
+  "offlineReads": "local",
   "nav": {
     "key": "nav_cascade",
     "label": "Cascade"

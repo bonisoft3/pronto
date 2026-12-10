@@ -9,7 +9,7 @@
 const ADDRESSED_CACHE = "pronto-addressed-v1";
 const ENTRY_CACHE = "pronto-entries-v2";
 
-const ADDRESSED = /\/_immutable-[0-9a-f]{64}-[^/]*$/;
+const ADDRESSED = /\/_immutable-([0-9a-f]{64})-[^/]*$/;
 const BYPASS_PREFIXES = ["/electric/", "/crud/", "/auth/", "/events/", "/blobs/", "/img/"];
 
 // A document's request-only reads are current only as it arrives
@@ -27,10 +27,54 @@ function isHtmlEntry(response) {
   return ct === "" || ct === "text/html" || ct === "text/plain";
 }
 
+async function sha256(bytes) {
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+    byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function checkpointRelease(html) {
+  const map = /<script\b[^>]*\bid="pronto-assets"[^>]*>([\s\S]*?)<\/script>/.exec(html);
+  if (!map) return null;
+  const imports = JSON.parse(map[1]).imports;
+  return imports?.["/shell/shell.json"] ? sha256(new TextEncoder().encode(JSON.stringify(imports))) : null;
+}
+
+async function cachedRelease(response) {
+  if (!response) return null;
+  return response.headers.get("Pronto-Checkpoint-Release") ?? checkpointRelease(await response.clone().text());
+}
+
+async function hasCheckpoint(url, release) {
+  if (!release || typeof indexedDB === "undefined") return false;
+  const db = await new Promise((resolve, reject) => {
+    const open = indexedDB.open("pronto-public-checkpoints");
+    open.onupgradeneeded = () => open.transaction.abort();
+    open.onerror = () => {
+      if (["AbortError", "SecurityError", "InvalidStateError"].includes(open.error.name)) resolve(null);
+      else reject(open.error);
+    };
+    open.onsuccess = () => resolve(open.result);
+  });
+  if (!db) return false;
+  try {
+    const path = new URL(url);
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction("routes");
+      const read = tx.objectStore("routes").getKey([release, path.pathname + path.search]);
+      tx.oncomplete = () => resolve(read.result !== undefined);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
 async function keptCopy(response) {
   const html = await response.text();
   const headers = new Headers(response.headers);
   headers.delete("content-length");
+  headers.delete("Pronto-Restart");
+  headers.set("Pronto-Checkpoint-Release", await checkpointRelease(html) ?? "");
   return new Response(html.replace(SERVED_READS, "").replace(HEAD, (head) => `${head}<meta name="pronto-kept">`), {
     status: response.status,
     statusText: response.statusText,
@@ -43,12 +87,30 @@ let entryGeneration = 0;
 let entryPurge = Promise.resolve();
 let purgeDirty = false;
 
-function purgeEntries() {
+function restartEntry(entry) {
+  const headers = new Headers(entry.headers);
+  headers.set("Pronto-Restart", "1");
+  return new Response(entry.body, { status: entry.status, statusText: entry.statusText, headers });
+}
+
+function purgeEntries(keepCheckpoints = false, missingAsset) {
   entryGeneration++;
   revalidating.clear();
   const current = entryPurge.then(async () => {
     try {
-      await caches.delete(ENTRY_CACHE);
+      if (keepCheckpoints && typeof indexedDB !== "undefined" && !purgeDirty) {
+        const cache = await caches.open(ENTRY_CACHE);
+        let retained = false;
+        for (const req of await cache.keys()) {
+          const entry = await cache.match(req);
+          if (await hasCheckpoint(req.url, await cachedRelease(entry)) &&
+              !(missingAsset && (await entry.clone().text()).includes(missingAsset))) {
+            retained = true;
+            await cache.put(req, restartEntry(entry));
+          } else await cache.delete(req);
+        }
+        if (!retained) await caches.delete(ENTRY_CACHE);
+      } else await caches.delete(ENTRY_CACHE);
       purgeDirty = false;
     } catch (error) {
       purgeDirty = true;
@@ -74,7 +136,7 @@ function entryScope() {
   };
 }
 
-function revalidate(req, scope) {
+function revalidate(req, scope, readyRelease) {
   if (scope.generation !== entryGeneration) return Promise.resolve();
   const pending = revalidating.get(req.url);
   if (pending) return pending;
@@ -103,7 +165,14 @@ function revalidate(req, scope) {
     if ([401, 403, 404, 410].includes(fresh.status) || fresh.redirected || privateResponse || !isHtmlEntry(fresh)) {
       await cache.delete(req);
     } else if (fresh.status === 200 && keepable && isHtmlEntry(fresh)) {
-      await cache.put(req, await keptCopy(fresh));
+      const copy = await keptCopy(fresh);
+      const next = copy.headers.get("Pronto-Checkpoint-Release");
+      const prior = await cachedRelease(cached);
+      if (prior !== next && next !== readyRelease && await hasCheckpoint(req.url, prior) && !await hasCheckpoint(req.url, next)) {
+        if (scope.generation === entryGeneration && !cached.headers.has("Pronto-Restart")) await cache.put(req, restartEntry(cached));
+        return;
+      }
+      if (scope.generation === entryGeneration) await cache.put(req, copy);
     }
   })();
   const tracked = work.finally(() => {
@@ -147,6 +216,14 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+async function fetchAddressed(req, path, digest) {
+  const fresh = await fetch(req, { cache: "no-cache" });
+  if (fresh.ok && (fresh.redirected || await sha256(await fresh.clone().arrayBuffer()) !== digest)) {
+    throw new TypeError("Incorrect immutable asset at " + path);
+  }
+  return fresh;
+}
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
@@ -159,11 +236,13 @@ self.addEventListener("fetch", (event) => {
     event.respondWith((async () => {
       const cache = await caches.open(ADDRESSED_CACHE);
       const cached = await cache.match(req, { ignoreSearch: true });
-      if (cached) return cached;
-      const fresh = await fetch(req);
+      const expected = ADDRESSED.exec(url.pathname)[1];
+      if (cached && await sha256(await cached.clone().arrayBuffer()) === expected) return cached;
+      if (cached) await cache.delete(url.pathname);
+      const fresh = await fetchAddressed(req, url.pathname, expected);
       if (fresh.ok) event.waitUntil(cache.put(url.pathname, fresh.clone()));
       else if (fresh.status === 404 || fresh.status === 410) {
-        event.waitUntil(purgeEntries());
+        event.waitUntil(purgeEntries(true, url.pathname));
       }
       return fresh;
     })());
@@ -176,6 +255,15 @@ self.addEventListener("fetch", (event) => {
     const cache = await scope.cache;
     const cached = await cache.match(req);
     if (cached && scope.generation === entryGeneration) {
+      // A reload can boot the candidate while the last completed offline release stays pinned.
+      if (cached.headers.has("Pronto-Restart")) {
+        if (self.navigator?.onLine === false) return cached;
+        let fresh;
+        try { fresh = await fetch(req, { cache: "no-store" }); }
+        catch (error) { if (error instanceof TypeError) return cached; throw error; }
+        event.waitUntil(revalidate(req, scope));
+        return fresh;
+      }
       event.waitUntil(revalidate(req, scope));
       return cached;
     }
@@ -195,14 +283,51 @@ self.addEventListener("fetch", (event) => {
   })());
 });
 
+async function keepFirstAssets(paths, hints = []) {
+  const cache = await caches.open(ADDRESSED_CACHE);
+  const copies = await Promise.allSettled(paths.map(async path => {
+    const url = new URL(path, self.location.origin);
+    const addressed = ADDRESSED.exec(url.pathname);
+    if (url.origin !== self.location.origin || !addressed || BYPASS_PREFIXES.some(p => url.pathname.startsWith(p))) return;
+    if (await cache.match(url.pathname)) return;
+    const fresh = await fetchAddressed(new Request(url, { redirect: "error" }), url.pathname, addressed[1]);
+    if (hints.includes(path) && (fresh.status === 404 || fresh.status === 410)) return;
+    if (!fresh.ok) throw new Error("Could not retain " + path + ": " + fresh.status);
+    await cache.put(url.pathname, fresh);
+  }));
+  const failed = copies.find(copy => copy.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
 self.addEventListener("message", (event) => {
   if (event.data?.type === "pronto:revalidate") {
-    const url = new URL(event.source.url);
+    if (new URL(event.source.url).origin !== self.location.origin) return;
+    const url = new URL(event.data.url ?? event.source.url);
     if (url.origin !== self.location.origin || BYPASS_PREFIXES.some((p) => url.pathname.startsWith(p))) return;
     url.hash = "";
-    event.waitUntil(revalidate(new Request(url, { credentials: "same-origin" }), entryScope()));
+    const scope = entryScope();
+    const { assets, checkpoint, presentedRelease } = event.data;
+    const readyRelease = presentedRelease ?? checkpoint;
+    const refresh = async () => {
+      const req = new Request(url, { credentials: "same-origin" });
+      if (presentedRelease) {
+        const cached = await (await scope.cache).match(req);
+        if (!cached || presentedRelease === await cachedRelease(cached)) return;
+      }
+      if (assets?.length) await keepFirstAssets(assets, event.data.hints);
+      // A prior refresh may have observed the candidate before presentation or checkpoint commit.
+      const prior = readyRelease && revalidating.get(url.href);
+      if (prior) await prior;
+      return revalidate(req, scope, readyRelease);
+    };
+    event.waitUntil(refresh());
   }
   if (event.data === "pronto:purge-entries" || event.data?.type === "pronto:purge-entries") {
-    event.waitUntil(purgeEntries().then(() => event.ports?.[0]?.postMessage({ type: "pronto:entries-purged" })));
+    const restart = typeof event.data.restart === "string" ? new URL(event.data.restart) : null;
+    if (restart) {
+      if (restart.origin !== self.location.origin) return;
+      restart.hash = "";
+    }
+    event.waitUntil(purgeEntries(!!restart).then(() => event.ports?.[0]?.postMessage({ type: "pronto:entries-purged" })));
   }
 });

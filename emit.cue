@@ -3887,6 +3887,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			routes: [for n, s in S.code.surface.screens {
 				path:   s.route
 				screen: s.name
+				offlineReads: S.code.#offlineReads[n]
 				// `path` IS the default locale's pattern, not a second spelling
 				// beside it: unifying the two makes a slugged route whose authored
 				// first segment disagrees with the default catalogue's value a cue

@@ -15,23 +15,40 @@ import "list"
 #App: {
 	let A = self
 
+	_screenCollections: {for name, s in A.surface.screens {
+		(name): {
+			for r in list.Concat([s.reads, s.writes]) if r.table != "flags" || (A.flagDefinitions == _|_ && A._entityByTable["flags"] != _|_) {(r.table): A._entityByTable[r.table]}
+			for r in s.reads if r.embeds != _|_ for t in r.embeds {
+				if A._entityByTable[t] != _|_ {(t): A._entityByTable[t]}
+				for _, e in A.state.entities for f in e.fields if f.name == t if f.ref != _|_ {(f.ref): A._entityByTable[f.ref]}
+			}
+			for f in s.forms {(A.state.entities[f.entity].table): f.entity}
+		}
+	}}
+
+	// Eligibility covers declared collection access. A concrete URL's assets,
+	// authorized rows and external actions still decide device readiness.
+	_allCollectionsServer: len(A.#collections) > 0 && len([for _, entity in A.#collections if A.state.entities[entity].durability != "server" {entity}]) == 0
+	#offlineReads: {for name, screen in A.surface.screens {
+		let remote = [for _, entity in A._screenCollections[name] if A.state.entities[entity].server {A.state.entities[entity].durability}]
+		(name): [
+			if A._allCollectionsServer || list.Contains(remote, "server") || len([for read in screen.reads if read.route == "server" {read.table}]) > 0 {"online"},
+			if len(remote) > 0 {"replicated"},
+			"local",
+		][0]
+	}}
+
 	// The tables the terminal registers a collection for, each with its
 	// entity: what a screen's markup reads and writes, what a form writes, and
 	// each fold's private pair, which no region names and the terminal reads
 	// on every projection. A table outside it has no collection, so a read
 	// embedding one is computed by the server.
 	#collections: {
-		for _, s in A.surface.screens for r in list.Concat([s.reads, s.writes]) if r.table != "flags" || (A.flagDefinitions == _|_ && A._entityByTable["flags"] != _|_) {(r.table): A._entityByTable[r.table]}
+		for _, tables in A._screenCollections for t, entity in tables {(t): entity}
 		if A.capabilities.auth != _|_ if A.capabilities.auth.self != _|_ if A.capabilities.auth.self.name != _|_ {
 			(A.capabilities.auth.self.name.table): A._entityByTable[A.capabilities.auth.self.name.table]
 		}
 
-		// A server join's dependencies may never be read as regions themselves.
-		for _, s in A.surface.screens for r in s.reads if r.embeds != _|_ for t in r.embeds {
-			if A._entityByTable[t] != _|_ {(t): A._entityByTable[t]}
-			for _, e in A.state.entities for f in e.fields if f.name == t if f.ref != _|_ {(f.ref): A._entityByTable[f.ref]}
-		}
-		for _, s in A.surface.screens for f in s.forms {(A.state.entities[f.entity].table): f.entity}
 		for _, u in A.capabilities.vendored if u.memo != _|_ if A.state.entities[u.memo.entity] != _|_ {
 			(A.state.entities[u.memo.entity].table): u.memo.entity
 		}
