@@ -1,5 +1,15 @@
 // The program the external-effect tests compile, and the cue calls they share.
 
+import { parse } from "jsr:@std/yaml@1.0.5";
+
+type WorkflowEnv = Record<string, string>;
+type WorkflowStep = { name?: string; run?: string; uses?: string; env?: WorkflowEnv };
+
+export function cloudflareJob(workflow: string) {
+  const cd = parse(workflow) as { jobs: { cloudflare: { env?: WorkflowEnv; steps: WorkflowStep[] } } };
+  return cd.jobs.cloudflare;
+}
+
 // The identity table a program with an auth plane (capabilities.auth or a
 // server entity) declares, since the auth service writes its rows
 // (#App._authUserRefusal).

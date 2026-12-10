@@ -8784,33 +8784,34 @@ _pgrollDir: ".pronto/database/pgroll"
 				      - run: sayt verify@pages --target="${{ steps.deploy.outputs.page_url }}"\(pagesDir)
 				"""
 
-			let edgeEnvironment = {
-				for _, h in E.code.capabilities.hatches if h.edge != _|_ for binding in h.edge.environment {(binding): binding}
-				for k in (#ProviderKeys & {code: E.code}).out {(k): k}
+			let accountKeys = {CLOUDFLARE_API_TOKEN: true, CLOUDFLARE_ACCOUNT_ID: true}
+			let releaseKeys = {
+				accountKeys
+				JWT_SECRET: true
+				for _, h in E.code.capabilities.hatches if h.edge != _|_ for binding in h.edge.environment {(binding): true}
+				for k in (#ProviderKeys & {code: E.code}).out {(k): true}
+				if E.code._deployments.deployments.cloudflare.secrets != _|_ {SOPS_AGE_KEY: true}
 			}
-			let edgeSecrets = strings.Join([for binding, _ in edgeEnvironment {"\n      \(binding): ${{ secrets.\(binding) }}"}], "")
-			// release@cloudflare decrypts its deployment's SOPS file with the age
-			// key the app's .sops.yaml names a recipient of, the mirror's secret.
-			let sopsKey = [if E.code._deployments.deployments.cloudflare.secrets != _|_ {"\n        env:\n          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}"}, ""][0]
+			let stepEnv = {keys: {[string]: true}, out: "\n        env:" + strings.Join([for k, _ in keys {"\n          \(k): ${{ secrets.\(k) }}"}], "")}
+			let accountEnv = (stepEnv & {keys: accountKeys}).out
+			let releaseEnv = (stepEnv & {keys: releaseKeys}).out
+			// Verification lists the dispatcher's secret names through Wrangler.
+			let verifyEnv = [if E.files[".pronto/airlock/effects.json"] != _|_ {accountEnv}, ""][0]
 			let cloudflareJob = """
 				  cloudflare:
 				    runs-on: ubuntu-24.04
-				    env:
-				      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-				      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-				      JWT_SECRET: ${{ secrets.JWT_SECRET }}\(edgeSecrets)
 				    steps:
 				      - uses: actions/checkout@v7
 				      # The released sayt at the version the toolchain pins, its mise cached.
 				      - uses: bonisoft3/sayt/.github/actions/sayt/install@v\(distribution.#SaytVersion)
 				        with:
 				          version: v\(distribution.#SaytVersion)\(pagesSetup)
-				      - name: Check deployment credentials
+				      - name: Check deployment credentials\(accountEnv)
 				        run: |
 				          : "${CLOUDFLARE_API_TOKEN:?Set CLOUDFLARE_API_TOKEN}"
 				          : "${CLOUDFLARE_ACCOUNT_ID:?Set CLOUDFLARE_ACCOUNT_ID}"
-				      - run: sayt release@cloudflare\(pagesDir)\(sopsKey)
-				      - run: sayt verify@cloudflare --target="$(cat dist/cloudflare/origin.txt)"\(pagesDir)
+				      - run: sayt release@cloudflare\(pagesDir)\(releaseEnv)
+				      - run: sayt verify@cloudflare --target="$(cat dist/cloudflare/origin.txt)"\(pagesDir)\(verifyEnv)
 				"""
 
 			let nativeBuildIf = "(startsWith(github.ref, 'refs/tags/v') && endsWith(github.ref, '.0.0') && github.ref != 'refs/tags/v0.0.0') || (github.event_name == 'workflow_dispatch' && inputs.native == true)"

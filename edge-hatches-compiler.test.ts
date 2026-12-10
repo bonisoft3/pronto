@@ -1,5 +1,5 @@
 import { assertEquals, assertStringIncludes } from '@std/assert';
-import { cue, emitFiles, paymentProgram } from './effects-fixtures.ts';
+import { cloudflareJob, cue, emitFiles, paymentProgram } from './effects-fixtures.ts';
 
 const hatch = `
 app: capabilities: hatches: commerce: {
@@ -12,6 +12,16 @@ app: capabilities: hatches: commerce: {
  }
 }
 `;
+Deno.test('verification without an airlock needs no Cloudflare credentials', async () => {
+ const app = paymentProgram({ machine: 'pending: type: "final"' })
+  .replace(/effects: charge: \{[\s\S]*?\n    \}\n/, '')
+  .replace('targets: []', 'targets: ["cloudflare"]');
+ const files = await emitFiles(app);
+ assertEquals(files['.pronto/airlock/effects.json'], undefined);
+ const job = cloudflareJob(files['.github/workflows/cd.yml'].text);
+ assertEquals(job.steps.filter(step => step.run?.startsWith('sayt verify@cloudflare')).map(step => step.env), [undefined]);
+});
+
 Deno.test('edge hatch declarations preserve names, routes and target-only configuration', async () => {
  const files = await emitFiles(paymentProgram() + hatch);
  const manifest = files['.pronto/edge-hatches.json'] as unknown as {data: {name: string; edge: {environment: string[]; route: string}}[]};
@@ -19,7 +29,17 @@ Deno.test('edge hatch declarations preserve names, routes and target-only config
  assertEquals(manifest.data[0].edge.route, '/commerce');
  assertEquals(manifest.data[0].edge.environment, ['PAYMENT_KEY']);
  const cloudflare = await emitFiles(paymentProgram().replace('targets: []', 'targets: ["cloudflare"]') + hatch);
- assertStringIncludes(cloudflare['.github/workflows/cd.yml'].text, 'PAYMENT_KEY: ${{ secrets.PAYMENT_KEY }}');
+ const job = cloudflareJob(cloudflare['.github/workflows/cd.yml'].text);
+ const accounts = {
+  CLOUDFLARE_API_TOKEN: '${{ secrets.CLOUDFLARE_API_TOKEN }}',
+  CLOUDFLARE_ACCOUNT_ID: '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}',
+ };
+ assertEquals(job.env, undefined);
+ assertEquals(job.steps.filter(step => step.env).map(step => [step.name ?? step.run, step.env]), [
+  ['Check deployment credentials', accounts],
+  ['sayt release@cloudflare', { ...accounts, JWT_SECRET: '${{ secrets.JWT_SECRET }}', PAYMENT_KEY: '${{ secrets.PAYMENT_KEY }}' }],
+  ['sayt verify@cloudflare --target="$(cat dist/cloudflare/origin.txt)"', accounts],
+ ]);
  for (const route of ['/crud', '/rtc-ice', '/commerce/nested']) {
   const result = await cue(["export", "-", "-e", "out"], paymentProgram() + hatch.replace('"/commerce"', JSON.stringify(route)));
   assertEquals(result.success, false);

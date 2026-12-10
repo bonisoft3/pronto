@@ -56,7 +56,10 @@ Deno.test('a declared secret is neither required nor uploaded, even when the env
 });
 Deno.test('a binding cannot be both a setting and a secret, or use a reserved name', () => {
  assert.throws(() => validateHatches([{...hatch, edge: {...hatch.edge, environment: ['KEY'], secrets: ['KEY']}}]), /both a setting and a secret/);
- assert.throws(() => validateHatches([{...hatch, edge: {...hatch.edge, secrets: ['JWT_SECRET']}}]), /Invalid hatch environment binding/);
+ for (const name of ['CLOUDFLARE_API_TOKEN', 'SOPS_AGE_KEY', 'JWT_SECRET']) {
+  assert.throws(() => validateHatches([{...hatch, edge: {...hatch.edge, environment: [name]}}]), /Invalid hatch environment binding/);
+  assert.throws(() => validateHatches([{...hatch, edge: {...hatch.edge, secrets: [name]}}]), /Invalid hatch environment binding/);
+ }
 });
 Deno.test('an existing Worker missing a declared secret refuses the publish; a first deploy and a temporary one have nothing to list', async () => {
  const root = await Deno.makeTempDir();
