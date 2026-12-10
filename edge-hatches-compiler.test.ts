@@ -19,7 +19,13 @@ Deno.test('edge hatch declarations preserve names, routes and target-only config
  assertEquals(manifest.data[0].edge.route, '/commerce');
  assertEquals(manifest.data[0].edge.environment, ['PAYMENT_KEY']);
  const cloudflare = await emitFiles(paymentProgram().replace('targets: []', 'targets: ["cloudflare"]') + hatch);
- assertStringIncludes(cloudflare['.github/workflows/cd.yml'].text, 'PAYMENT_KEY: ${{ secrets.PAYMENT_KEY }}');
+ const cd = cloudflare['.github/workflows/cd.yml'].text;
+ assertStringIncludes(cd, 'PAYMENT_KEY: ${{ secrets.PAYMENT_KEY }}');
+ // Secrets reach the credentials check and the release alone, never checkout, install or setup.
+ assertEquals(cd.split('\n').filter((l) => /^    env:/.test(l)).length, 0);
+ assertEquals(cd.match(/secrets\.CLOUDFLARE_API_TOKEN/g)?.length, 2);
+ assertEquals(cd.match(/secrets\.JWT_SECRET/g)?.length, 1);
+ assertEquals(cd.match(/secrets\.PAYMENT_KEY/g)?.length, 1);
  for (const route of ['/crud', '/rtc-ice', '/commerce/nested']) {
   const result = await cue(["export", "-", "-e", "out"], paymentProgram() + hatch.replace('"/commerce"', JSON.stringify(route)));
   assertEquals(result.success, false);

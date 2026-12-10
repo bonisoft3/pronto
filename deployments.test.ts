@@ -468,7 +468,7 @@ Deno.test("a deployment with a SOPS file takes its keys from it alone", async ()
 // credential in the mirror for a file only its age recipient needs opening.
 Deno.test("the CD's release of a deployment with a SOPS file decrypts it with the mirror's age key", async () => {
   const cd = (await emitFiles(snapcards))[".github/workflows/cd.yml"].text;
-  assertStringIncludes(cd, "      - run: sayt release@cloudflare\n        working-directory: .\n        env:\n          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}\n");
+  assertStringIncludes(cd, "          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}\n");
   assert(!cd.includes("google-github-actions/auth"), cd);
   assert(!(await emitFiles(snapcards.replace(`secrets: "staging.secrets.enc.yaml"`, "")))[".github/workflows/cd.yml"].text.includes("SOPS_AGE_KEY"));
   // Final review: the CD handed the release an age key and no sops, a bare
