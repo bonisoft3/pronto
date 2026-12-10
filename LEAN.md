@@ -171,11 +171,13 @@ right, it gets its own ledger and the same theorems.
 The file checks, with no `sorry` and no axiom beyond Lean's three standard
 ones. Run `lean Pronto.lean` beside it, under the toolchain pinned there.
 
-The proof describes Pronto as it is designed. The Pronto you can download
-today does not yet pass a differential test against the proof's reference
-engine: part of what the proof takes as given is still being built, and
-[the record](docs/decisions/2026-11-21-proven-cortex.md) lists it. We believe
-it will, and that test is how we will know.
+The proof describes Pronto as it is designed, and a differential test holds
+the Pronto you can download to it. Recorded ledgers, chart traces and effects
+from several apps, deployed to Pages and to Cloudflare, replay through the
+proof's reference engine and through production, and the two agree. The test
+has already caught bugs that were then fixed. Part of what the proof takes as
+given is still being built, and
+[the record](docs/decisions/2026-11-21-proven-cortex.md) lists it.
 
 The proof has already paid for itself in the design. Violations indexed by
 position, the chart as rows under one query, effects read from the ledger and
