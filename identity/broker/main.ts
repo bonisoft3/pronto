@@ -8,7 +8,7 @@
 // signs the round trip through a provider; the ID-token key is minted at
 // start and never stored, since its tokens live five minutes and tenants
 // fetch a key they do not know.
-import { base64url, fromBase64url, jwksSource, type KeySource, randomToken, Refused, signEs256, verifyIdToken } from "../oidc.ts";
+import { base64url, fromBase64url, jwksSource, type KeySource, randomToken, Refused, sha256url, signEs256, verifyIdToken } from "../oidc.ts";
 import {
   type AuthRequest,
   Codes,
@@ -31,8 +31,12 @@ export interface Provider {
   label: string;
   authUrl: string;
   tokenUrl: string;
-  issuers: readonly string[];
-  keys: KeySource;
+  /** An OpenID provider's: whose ID token says who signed in. */
+  issuers?: readonly string[];
+  keys?: KeySource;
+  /** A provider with no ID token: who the access token is, in OpenID's claim
+   * names. Its code is bound to the sign-in by PKCE, there being no nonce. */
+  identify?: (accessToken: string, scopes: readonly OptionalScope[], fetcher: typeof fetch) => Promise<Claims>;
   clientId: string;
   clientSecret: string;
   responseMode?: "query" | "form_post";
@@ -71,6 +75,84 @@ export function apple(env: (k: string) => string | undefined): Provider | null {
     formatScope: (scopes) => scopes.map((s) => (s === "profile" ? "name" : s)).join(" "),
     prompt: null,
   };
+}
+
+export function github(env: (k: string) => string | undefined): Provider | null {
+  const clientId = env("GITHUB_CLIENT_ID"), clientSecret = env("GITHUB_CLIENT_SECRET");
+  if (!clientId || !clientSecret) return null;
+  const api = env("GITHUB_API_URL") || "https://api.github.com";
+  return {
+    name: "github",
+    label: "GitHub",
+    authUrl: env("GITHUB_AUTH_URL") || "https://github.com/login/oauth/authorize",
+    tokenUrl: env("GITHUB_TOKEN_URL") || "https://github.com/login/oauth/access_token",
+    clientId,
+    clientSecret,
+    // The public profile needs no scope; the addresses do.
+    formatScope: (scopes) => (scopes.includes("email") ? "user:email" : ""),
+    identify: async (accessToken, scopes, fetcher) => {
+      const get = async (path: string) => {
+        const res = await fetcher(`${api}${path}`, {
+          headers: { accept: "application/vnd.github+json", authorization: `Bearer ${accessToken}`, "user-agent": "pronto-identity" },
+        });
+        if (!res.ok) {
+          await res.body?.cancel();
+          throw new Refused(`GET ${path} answered ${res.status}`);
+        }
+        return await res.json().catch(() => { throw new Refused(`GET ${path} answered no JSON`); });
+      };
+      const user = await get("/user") as { id?: unknown; name?: unknown; avatar_url?: unknown };
+      // The numeric id, never the login: a login can be renamed and then taken by another person.
+      if (!Number.isSafeInteger(user.id)) throw new Refused("GET /user named no id");
+      const claims: Claims = { sub: String(user.id), name: user.name, picture: user.avatar_url };
+      if (scopes.includes("email")) {
+        const emails = await get("/user/emails?per_page=100") as { email?: unknown; primary?: unknown; verified?: unknown }[];
+        // The primary address alone, and only verified: /user's own is whatever the person made public.
+        const primary = Array.isArray(emails) ? emails.find((e) => e.primary === true && e.verified === true) : undefined;
+        if (primary) Object.assign(claims, { email: primary.email, email_verified: true });
+      }
+      return claims;
+    },
+  };
+}
+
+export type Claims = Record<string, unknown> & { sub: string };
+
+/** The PKCE verifier of one sign-in: keyed, since its nonce is in the URL. */
+export async function legVerifier(key: CryptoKey, nonce: string): Promise<string> {
+  return base64url(new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(`pkce\u0000${nonce}`))));
+}
+
+/** Who the provider's code signed in, or Refused with why. */
+export async function exchange(provider: Provider, p: {
+  code: string;
+  redirectUri: string;
+  nonce: string;
+  scopes: readonly OptionalScope[];
+  key: CryptoKey;
+  fetcher?: typeof fetch;
+}): Promise<Claims> {
+  const fetcher = p.fetcher ?? fetch;
+  const form = new URLSearchParams({
+    grant_type: "authorization_code", code: p.code, client_id: provider.clientId,
+    client_secret: provider.clientSecret, redirect_uri: p.redirectUri,
+  });
+  if (provider.identify) form.set("code_verifier", await legVerifier(p.key, p.nonce));
+  const res = await fetcher(provider.tokenUrl, {
+    method: "POST",
+    headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" },
+    body: form,
+  });
+  if (!res.ok) throw new Refused(`token exchange answered ${res.status}: ${await res.text()}`);
+  const tokens = await res.json().catch(() => { throw new Refused("token exchange answered no JSON"); });
+  if (provider.identify) {
+    // GitHub says no in a 200's `error`, which carries no token.
+    if (typeof tokens.access_token !== "string") throw new Refused(`token exchange gave no access token: ${tokens.error}`);
+    return await provider.identify(tokens.access_token, p.scopes, fetcher);
+  }
+  return await verifyIdToken(String(tokens.id_token ?? ""), {
+    alg: "RS256", issuers: provider.issuers!, audience: provider.clientId, nonce: p.nonce, keys: provider.keys!,
+  });
 }
 
 export function parseAppleUserJson(raw: string | null): Record<string, unknown> {
@@ -204,7 +286,7 @@ export async function broker(p: { issuer: string; secret: string; providers: Pro
   const publicJwk = { ...(await crypto.subtle.exportKey("jwk", signing.publicKey)), kid, alg: "ES256", use: "sig" };
   const callback = (provider: string) => `${issuer}/callback/${provider}`;
 
-  function toProvider(provider: Provider, legToken: string, pn: string, scopes: readonly OptionalScope[] = []): Response {
+  async function toProvider(provider: Provider, legToken: string, pn: string, scopes: readonly OptionalScope[] = []): Promise<Response> {
     const to = new URL(provider.authUrl);
     const scopeStr = provider.formatScope ? provider.formatScope(scopes) : ["openid", ...scopes].join(" ");
     const params: Record<string, string> = {
@@ -215,6 +297,10 @@ export async function broker(p: { issuer: string; secret: string; providers: Pro
       nonce: pn,
     };
     if (scopeStr) params.scope = scopeStr;
+    if (provider.identify) {
+      params.code_challenge = await sha256url(await legVerifier(stateKey, pn));
+      params.code_challenge_method = "S256";
+    }
     if (provider.responseMode === "form_post" && scopeStr) {
       params.response_mode = "form_post";
     }
@@ -271,27 +357,14 @@ export async function broker(p: { issuer: string; secret: string; providers: Pro
       console.error(`broker: ${name} refused: ${params.get("error")}`);
       return back(r.redirectUri, { error: "access_denied", state: r.state });
     }
-    const exchanged = await fetch(provider.tokenUrl, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "authorization_code", code: params.get("code") ?? "", client_id: provider.clientId,
-        client_secret: provider.clientSecret, redirect_uri: callback(provider.name),
-      }),
-    });
-    if (!exchanged.ok) {
-      console.error(`broker: ${name}'s token exchange answered ${exchanged.status}: ${await exchanged.text()}`);
-      return back(r.redirectUri, { error: "access_denied", state: r.state });
-    }
-    let claims: Record<string, unknown> & { sub: string };
+    let claims: Claims;
     try {
-      const { id_token } = await exchanged.json();
-      claims = await verifyIdToken(String(id_token ?? ""), {
-        alg: "RS256", issuers: provider.issuers, audience: provider.clientId, nonce: leg.pn as string, keys: provider.keys,
+      claims = await exchange(provider, {
+        code: params.get("code") ?? "", redirectUri: callback(provider.name), nonce: leg.pn as string, scopes: r.scopes ?? [], key: stateKey,
       });
     } catch (e) {
       if (!(e instanceof Refused)) throw e;
-      console.error(`broker: ${name}'s id token refused: ${e.message}`);
+      console.error(`broker: ${name}'s sign-in refused: ${e.message}`);
       return back(r.redirectUri, { error: "access_denied", state: r.state });
     }
     const mergedClaims = provider.name === "apple"
@@ -353,7 +426,7 @@ if (import.meta.main) {
   const issuer = env("BROKER_ISSUER");
   const secret = env("BROKER_SECRET");
   if (!issuer || !secret) throw new Error("BROKER_ISSUER and BROKER_SECRET are required");
-  const providers = [google(env), apple(env)].filter((x): x is Provider => x !== null);
-  if (providers.length === 0) throw new Error("no provider is configured: GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET or APPLE_CLIENT_ID/APPLE_CLIENT_SECRET");
+  const providers = [google(env), apple(env), github(env)].filter((x): x is Provider => x !== null);
+  if (providers.length === 0) throw new Error("no provider is configured: GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET or APPLE_CLIENT_ID/APPLE_CLIENT_SECRET or GITHUB_CLIENT_ID/GITHUB_CLIENT_SECRET");
   Deno.serve({ port: Number(env("PORT") ?? 28443) }, await broker({ issuer, secret, providers }));
 }

@@ -8,7 +8,9 @@
 #                                         mints _pronto-identity.<host> TXT records
 # The env file (default ~/.config/pronto-identity/broker.env, never committed)
 # holds BROKER_ISSUER, BROKER_SECRET and each provider's client, e.g.
-# GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET. HYDRA_SECRET there encrypts
+# GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or GitHub's OAuth app's
+# GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET (callback
+# <BROKER_ISSUER>/callback/github). HYDRA_SECRET there encrypts
 # Hydra's keys, or is derived from BROKER_SECRET; Hydra keeps its state in
 # ${XDG_STATE_HOME:-~/.local/state}/pronto-identity.
 set -eu

@@ -15,9 +15,9 @@
 // provider (core.ts). Hydra then holds the tenant to them. The subject is the
 // broker's pairwise one, under the same secret, so a person keeps the subject
 // each application already linked.
-import { Refused, randomToken, verifyIdToken } from "../oidc.ts";
+import { Refused, randomToken, sha256url } from "../oidc.ts";
 import { callbackOf, type OptionalScope, pairwiseKey, pairwiseSubject, profileClaims, tenantOf } from "../broker/core.ts";
-import { apple, esc, google, hmacKey, json, page, parseAppleUserJson, type Provider, seal, tenantVerifier, type TxtResolver, unseal } from "../broker/main.ts";
+import { apple, type Claims, esc, exchange, github, google, hmacKey, json, legVerifier, page, parseAppleUserJson, type Provider, seal, tenantVerifier, type TxtResolver, unseal } from "../broker/main.ts";
 
 export interface Hydra {
   /** Hydra's public API, as the front reaches it. */
@@ -116,7 +116,7 @@ export async function front(p: {
     return await pass(req, url);
   }
 
-  function toProvider(provider: Provider, legToken: string, pn: string, scopes: readonly OptionalScope[] = []): Response {
+  async function toProvider(provider: Provider, legToken: string, pn: string, scopes: readonly OptionalScope[] = []): Promise<Response> {
     const to = new URL(provider.authUrl);
     const scopeStr = provider.formatScope ? provider.formatScope(scopes) : ["openid", ...scopes].join(" ");
     const params: Record<string, string> = {
@@ -127,6 +127,10 @@ export async function front(p: {
       nonce: pn,
     };
     if (scopeStr) params.scope = scopeStr;
+    if (provider.identify) {
+      params.code_challenge = await sha256url(await legVerifier(stateKey, pn));
+      params.code_challenge_method = "S256";
+    }
     if (provider.responseMode === "form_post" && scopeStr) {
       params.response_mode = "form_post";
     }
@@ -189,29 +193,19 @@ export async function front(p: {
       return go(redirect_to as string);
     };
     if (params.get("error")) return await refuse(`${name} refused: ${params.get("error")}`);
-    const exchanged = await fetcher(provider.tokenUrl, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "authorization_code", code: params.get("code") ?? "", client_id: provider.clientId,
-        client_secret: provider.clientSecret, redirect_uri: callback(provider.name),
-      }),
-    });
-    if (!exchanged.ok) return await refuse(`${name}'s token exchange answered ${exchanged.status}: ${await exchanged.text()}`);
-    let claims: Record<string, unknown> & { sub: string };
+    const scopes = (leg.scopes as OptionalScope[] | undefined) ?? [];
+    let claims: Claims;
     try {
-      const { id_token } = await exchanged.json();
-      claims = await verifyIdToken(String(id_token ?? ""), {
-        alg: "RS256", issuers: provider.issuers, audience: provider.clientId, nonce: leg.pn as string, keys: provider.keys,
+      claims = await exchange(provider, {
+        code: params.get("code") ?? "", redirectUri: callback(provider.name), nonce: leg.pn as string, scopes, key: stateKey, fetcher,
       });
     } catch (e) {
       if (!(e instanceof Refused)) throw e;
-      return await refuse(`${name}'s id token refused: ${e.message}`);
+      return await refuse(`${name}'s sign-in refused: ${e.message}`);
     }
     // Hydra holds the challenge to the tenant it was issued for, so the subject
     // is derived for that tenant and no other.
     const sub = await pairwiseSubject(pairwise, leg.t as string, provider.name, claims.sub);
-    const scopes = (leg.scopes as OptionalScope[] | undefined) ?? [];
     const mergedClaims = provider.name === "apple"
       ? { ...parseAppleUserJson(params.get("user")), ...claims }
       : claims;
@@ -305,8 +299,8 @@ if (import.meta.main) {
   if (!issuer || !secret) throw new Error("BROKER_ISSUER and BROKER_SECRET are required");
   const realGoogle = google(env);
   const realApple = apple(env);
-  const providers = [realGoogle, realApple].filter((x): x is Provider => x !== null);
-  if (providers.length === 0) throw new Error("no provider is configured: GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET or APPLE_CLIENT_ID/APPLE_CLIENT_SECRET");
+  const providers = [realGoogle, realApple, github(env)].filter((x): x is Provider => x !== null);
+  if (providers.length === 0) throw new Error("no provider is configured: GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET or APPLE_CLIENT_ID/APPLE_CLIENT_SECRET or GITHUB_CLIENT_ID/GITHUB_CLIENT_SECRET");
   const hydra = { public: env("HYDRA_PUBLIC") ?? "http://127.0.0.1:28453", admin: env("HYDRA_ADMIN") ?? "http://127.0.0.1:28455" };
   Deno.serve({ port: Number(env("PORT") ?? 28443) }, await front({ issuer, secret, providers, hydra, hookSecret: env("HYDRA_HOOK_SECRET") || undefined }));
 }
