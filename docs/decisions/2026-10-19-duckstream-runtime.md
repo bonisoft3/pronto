@@ -68,8 +68,6 @@ Repository inventory anchors (paths are code evidence, not additional contracts)
   pipelines and SQL drains; detailed first migration below.
 - `apps/realworld`: favorite index/count/recount and tag recount. Preserve deletes,
   zero-count removal, type carriers and transaction-confirmed UI behavior.
-- `guis/snapcards`: CDC plus text/image generation, object uploads and row updates;
-  move effects to machines/Airlock, including retry/reconciliation and cleanup.
 - `guis/iris`: CDC request dispatch to tracking and translation workflows; preserve
   every request and its durable outcome, not just the latest request-table state.
 - `libraries/mecha/cluster.cue`, Pronto emission, local compose, Kubernetes and

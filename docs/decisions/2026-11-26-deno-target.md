@@ -91,9 +91,7 @@ The built contract is [[../release-targets#deno|the reference's]]. Open:
 - **Persistence.** A fake is ephemeral; a data directory on a mounted volume
   is the opt-in it lacks.
 - **Rewrites.** A fake of someone else's API needs their paths mapped onto
-  `/crud`. mecha's `caddy-js` parses `caddy adapt` output into route
-  descriptors, but nothing outside its tests imports it; deno refuses a
-  program declaring rewrites, as pages does.
+  `/crud`; deno refuses a program declaring rewrites, as pages does.
 - **Effects and computations.** The server runs neither the airlock nor the
   computations' coordinator, so a program declaring either is refused.
 - **Verification.** `verify@deno` would run the battery against the
