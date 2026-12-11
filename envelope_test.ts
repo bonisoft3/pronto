@@ -1386,6 +1386,48 @@ Deno.test("meta.sitemap: false disables sitemap.xml, statics, and robots.txt Sit
   assertEquals(indexHtml.includes('<link rel="sitemap"'), false);
 });
 
+// An app open to people can still be nothing but forms: crawlers walking a
+// sign-in broker's pages kept its instance from ever scaling to zero.
+Deno.test("meta.crawlers: false disallows every crawler and emits no sitemap", async () => {
+  const res = await exportCue(`
+    meta: {
+      name: "uncrawled-app"
+      description: "Public app that invites no crawler"
+      crawlers: false
+      ir: sha256: ""
+      targets: []
+      clocks: []
+      decisions: {}
+      tests: {}
+    }
+  `);
+
+  assertEquals(res.files["sitemap.xml"], undefined);
+  assertEquals(res.statics.filter((s) => s.target.startsWith("/srv/sitemap.xml")), []);
+
+  const robotsTxt = res.files["robots.txt"]?.text ?? "";
+  assertStringIncludes(robotsTxt, "Disallow: /");
+  assertEquals(robotsTxt.includes("Allow: /\n"), false);
+  assertEquals(robotsTxt.includes("Sitemap:"), false);
+});
+
+Deno.test("an enabled sitemap beside meta.crawlers: false is refused at compile time", async () => {
+  const stderr = await assertCueFails(`
+    meta: {
+      name: "uncrawled-sitemap-app"
+      description: "testing crawlers conflict"
+      crawlers: false
+      sitemap: true
+      ir: sha256: ""
+      targets: []
+      clocks: []
+      decisions: {}
+      tests: {}
+    }
+  `);
+  assertStringIncludes(stderr, "sitemap cannot be enabled when meta.crawlers is false");
+});
+
 Deno.test("sitemap exclude path not beginning with / is refused at compile time", async () => {
   const stderr = await assertCueFails(`
     meta: {

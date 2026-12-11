@@ -290,7 +290,9 @@ for another language is answered with that language's document rather than
 redirected to it, `Vary: Accept-Language`, and the shell restates the address
 with `replaceState`. `robots.txt` allows everything and names the sitemap when
 the app requires no sign-in, and disallows everything otherwise: an app behind
-a login wall is not a site. `sitemap.xml` lists every `access: "public"` route
+a login wall is not a site. `meta.crawlers: false` says the same of an app
+whose public pages are only forms, such as a sign-in broker: it disallows
+everything and offers no sitemap, and the pages stay open to people. `sitemap.xml` lists every `access: "public"` route
 with no `:param` in any locale's spelling, with its locale alternates where the
 app declares locales, since an address invented for a row id is a 404 or
 somebody's row and a `private` route is not for crawlers.

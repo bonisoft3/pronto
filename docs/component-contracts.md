@@ -197,6 +197,7 @@ Declared via `meta.sitemap: bool | #SitemapConfig`:
 
 - **Intelligent priority and change frequency**: Root routes (`/`) infer priority `1.0`. Screens with entity reads infer priority `0.8` and `"daily"` change frequency. Static screens infer priority `0.6` and `"weekly"` or `"monthly"` frequency. Screen-level author declarations (`screen.priority`, `screen.changefreq`) override inferred defaults.
 - **Auth conflict refusal**: When `capabilities.auth.required == true`, declaring `sitemap: true` or an enabled sitemap is refused at compile time because all routes are behind authentication and robots.txt declares `Disallow: /`.
+- **Crawlers conflict refusal**: `meta.crawlers: false` makes robots.txt declare `Disallow: /` for an app that requires no sign-in and turns the sitemap off by default; declaring an enabled sitemap beside it is refused at compile time.
 - **Exclusion & Extra routes**: `exclude` (`[...string]`, prefix-matched, must start with `/`) filters screens out of `sitemap.xml`. `extra` (`[...string]`, must start with `/`, `http://`, or `https://`) appends external or unmapped URLs with XML entities properly escaped.
 - **Head injection & robots.txt**: When declared, emits `<link rel="sitemap" type="application/xml" href="/sitemap.xml">` in the document head and advertises `Sitemap: {{$o}}/sitemap.xml` in `robots.txt`, `$o` being the deployment's origin as the door holds it. When `sitemap: false`, sitemap generation, statics, and robots.txt declarations are disabled.
 

@@ -2972,6 +2972,10 @@ import (
 		funnels?: [=~"^[a-z][a-z0-9_]*$"]: #Funnel
 		themeColor?:  string
 		sitemap?:     #Sitemap
+		// False for an app whose public pages are not content: robots.txt
+		// refuses every crawler and no sitemap is offered, as for an app behind
+		// a sign-in.
+		crawlers: *true | bool
 		ir:           {source: *"ir.html" | string, sha256: *"" | string} // the pinned IR this program was compiled from
 		ladder:       *[] | [...string]                                   // composed journal/ and ir/ files served under /srv/docs/
 		domain?:      string
@@ -5094,10 +5098,12 @@ import (
 		false,
 	][0]
 
+	_crawlers: [if S.meta != _|_ if S.meta.crawlers != _|_ {S.meta.crawlers}, true][0]
+
 	enabled: [
 		if _isExplicitBool {S.raw},
 		if _isExplicitObj if S.raw.enabled != _|_ {S.raw.enabled},
-		true,
+		_crawlers,
 	][0]
 
 	declared: _isDeclared
@@ -5123,7 +5129,13 @@ import (
 		}
 	]
 
-	_errors: list.Concat([_excludeErrors, _extraErrors, _authConflictErrors])
+	_crawlersConflictErrors: [
+		if !_crawlers && _isDeclared && enabled {
+			"sitemap cannot be enabled when meta.crawlers is false"
+		}
+	]
+
+	_errors: list.Concat([_excludeErrors, _extraErrors, _authConflictErrors, _crawlersConflictErrors])
 
 	exclude: _exclude
 	extra:   _extra
