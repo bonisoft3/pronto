@@ -2028,7 +2028,9 @@ _toolchainTrees: {
 			integrate: {
 				args: "--bake --no-up"
 				rulemap: {
-					builtin: {stop: true, cmds: [{use: "./integrate.nu", do: "integrate"}]}
+					// The composes read the checkout's mise [env] (MONOREPO_COMPOSE_MODE),
+					// which a shell without mise's activation does not carry.
+					builtin: {stop: true, cmds: [{do: "use tools.nu [run-mise]; use integrate.nu; load-env (run-mise env --json | from json | reject -o PATH Path); integrate"}]}
 					host: {
 						platform: "host"
 						stop:     true
