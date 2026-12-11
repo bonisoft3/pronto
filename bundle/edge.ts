@@ -9,7 +9,7 @@ import { writePublicManifest } from './edge-release.ts'
 //     --deployment <name>
 //
 // <out>/public   the terminal and app assets; data requests reach the Worker
-// <out>/pglite   pglite-workerd's package, exported from its pinned image
+// <out>/pglite   mecha-pglite's package, exported from its pinned image
 // <out>/src/machines.js   the app's machines, each the step its migration
 //                declares (mecha-reducer.ts), for the object's host import
 // <out>/src/functions.js  the app's database functions (database-functions.ts),
@@ -389,12 +389,9 @@ if (!clustered) {
   Deno.exit(0)
 }
 
-// PGlite for workerd. Bake reads the project's compose from its .bayt/, and a
-// local export adds to its destination, which is fresh here.
 const pglite = path.join(out, 'pglite')
-const workerd = path.join(mecha, 'packages/pglite-workerd')
-await run('docker', ['buildx', 'bake', `--allow=fs.read=${workerd}`, `--allow=fs.write=${out}`, '-f', 'compose.yaml', '--set', `pull.output=type=local,dest=${pglite}`, 'pull'], path.join(workerd, '.bayt'))
-await Deno.remove(path.join(pglite, '.bayt'), { recursive: true }).catch((e) => { if (!(e instanceof Deno.errors.NotFound)) throw e })
+const { fetchMechaPglite } = await import(String(pathToFileURL(path.join(mecha, 'packages/mecha-pglite/fetch.ts')))) as { fetchMechaPglite: (dest: string) => Promise<void> }
+await fetchMechaPglite(pglite)
 const reader = compute ? await writeEdgeReader(out, mecha, compute.definitions, name) : undefined
 if (compute) {
   compute.deployments.push('compute/reader/wrangler.jsonc')

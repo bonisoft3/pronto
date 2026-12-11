@@ -58,7 +58,7 @@ Deno.test({ name: 'edge upgrades recover pending audits, reject conflicting over
       const result = await new Deno.Command(Deno.execPath(), {
         args: ['run', '-A', '--no-config', '--import-map', new URL('packages/mecha-browser/cluster.deno.json', mecha).pathname,
           '--lock', new URL('packages/mecha-browser/deno.lock', mecha).pathname, '--frozen', new URL('pgdata.ts', import.meta.url).pathname,
-          tmp, '--mecha', mecha.pathname, '--pglite', new URL('packages/pglite-workerd/dist', mecha).pathname, '--out', dest, '--pgroll', tmp + '/pgroll.json', '--deployment', 'test', ...args],
+          tmp, '--mecha', mecha.pathname, '--pglite', new URL('packages/mecha-pglite/dist', mecha).pathname, '--out', dest, '--pgroll', tmp + '/pgroll.json', '--deployment', 'test', ...args],
         env: { DENO_NO_PACKAGE_JSON: '1' }, stdout: 'piped', stderr: 'piped',
       }).output()
       assert(result.success, new TextDecoder().decode(result.stderr))
@@ -90,10 +90,10 @@ Deno.test({ name: 'edge upgrades recover pending audits, reject conflicting over
     await Deno.writeTextFile(tmp + '/worker.ts', `
 import { edgeObject } from '${packages}mecha-edge/src/object.ts'
 import { edgeWorker } from '${packages}mecha-edge/src/worker.ts'
-import pgliteWasm from '${packages}pglite-workerd/dist/pglite.wasm'
-import initdbWasm from '${packages}pglite-workerd/dist/initdb.wasm'
-import pgliteData from '${packages}pglite-workerd/dist/pglite.data'
-import icu from '${packages}pglite-workerd/dist/icu-root.tgz'
+import pgliteWasm from '${packages}mecha-pglite/dist/pglite.wasm'
+import initdbWasm from '${packages}mecha-pglite/dist/initdb.wasm'
+import pgliteData from '${packages}mecha-pglite/dist/pglite.data'
+import icu from '${packages}mecha-pglite/dist/icu-root.tgz'
 const delivered = []
 let refuseAudit = true
 const Base = edgeObject({ tables: ['board', 'pronto_client_flags', 'tick', 'schedule'],

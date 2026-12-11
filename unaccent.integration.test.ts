@@ -3,7 +3,7 @@
 // each database a release runs: the cluster's PostgreSQL image, the PGlite a
 // page or pgdata.ts boots (mecha-browser's createDatabase), and the edge
 // object's PGlite built for workerd, which links unaccent in rather than
-// loading it. Needs Docker and libraries/mecha/packages/pglite-workerd/dist.
+// loading it. Needs Docker and libraries/mecha/packages/mecha-pglite/dist.
 import { assertEquals } from "jsr:@std/assert@1.0.11";
 import { DATABASE, ROOT, run } from "./mecha-fixtures.ts";
 import { startWorker } from "../../libraries/mecha/packages/pglite-workerd/wrangler-dev.ts";
@@ -68,7 +68,7 @@ Deno.test({ name: "the PGlite a page or pgdata.ts boots finds accented text from
 } });
 
 Deno.test({ name: "the edge object's PGlite, unaccent linked in, finds accented text from unaccented words", sanitizeOps: false, sanitizeResources: false, fn: async () => {
-  const dist = `${mecha}/packages/pglite-workerd/dist`;
+  const dist = `${mecha}/packages/mecha-pglite/dist`;
   Deno.statSync(`${dist}/pglite.wasm`);
   const sql = await schema();
   const tmp = await Deno.makeTempDir({ prefix: "pronto-unaccent-edge-" });

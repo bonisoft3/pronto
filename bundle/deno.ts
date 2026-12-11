@@ -83,13 +83,9 @@ if (import.meta.main) {
   const work = await Deno.makeTempDir({ prefix: 'deno-release-' })
   try {
     if (shell.flags) {
-      const workerd = path.join(mecha, 'packages/pglite-workerd')
       const dist = path.join(work, 'pglite')
-      const pull = await new Deno.Command('docker', {
-        args: ['buildx', 'bake', `--allow=fs.read=${workerd}`, `--allow=fs.write=${work}`, '-f', 'compose.yaml', '--set', `pull.output=type=local,dest=${dist}`, 'pull'],
-        cwd: path.join(workerd, '.bayt'), stdout: 'inherit', stderr: 'inherit',
-      }).output()
-      if (!pull.success) fail('could not export the pinned PGlite host for SQL flags')
+      const { fetchMechaPglite } = await import(String(pathToFileURL(path.join(mecha, 'packages/mecha-pglite/fetch.ts')))) as { fetchMechaPglite: (dest: string) => Promise<void> }
+      await fetchMechaPglite(dist)
       Object.assign(map.imports, { '@electric-sql/pglite': String(pathToFileURL(path.join(dist, 'index.js'))) })
       for (const k of ['wasm', 'data', 'initdb'] as const) assets[k] = path.join(dist, ASSET_FILES[k].file)
     }

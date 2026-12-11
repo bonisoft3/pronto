@@ -103,7 +103,7 @@ Deno.test("Postman cases execute and replay through generated SQL commands and t
 	};
 	const factory = await workerdFactory(
 		new URL(
-			"../../libraries/mecha/packages/pglite-workerd/dist/",
+			"../../libraries/mecha/packages/mecha-pglite/dist/",
 			import.meta.url,
 		),
 		{

@@ -2,7 +2,7 @@
 // same machine, its migration applied to a data directory as an edge release
 // applies it (the plv8 engine fenced away), stepping through pgl_step into
 // the machines edge-machines.ts renders, in a Durable Object under wrangler
-// dev. Needs libraries/mecha/packages/pglite-workerd/dist.
+// dev. Needs libraries/mecha/packages/mecha-pglite/dist.
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
 import { compileMechaReducer, type MechaReducerMachine } from "./mecha-reducer.ts";
 import { compileMechaPorts } from "./mecha-ports.ts";
@@ -18,7 +18,7 @@ const root = new URL(ROOT).pathname;
 const mecha = `${root}libraries/mecha`;
 
 Deno.test({ name: "mecha commands step in the edge object, and its alarm wakes a deadline", sanitizeOps: false, sanitizeResources: false, fn: async t => {
-  Deno.statSync(`${mecha}/packages/pglite-workerd/dist/pglite.wasm`);
+  Deno.statSync(`${mecha}/packages/mecha-pglite/dist/pglite.wasm`);
   const { spec: untimed, rules } = await fixture();
   // The turn times out as XState's after: due its delay after playing is entered.
   const spec: MechaReducerMachine = { ...untimed, states: { ...untimed.states, playing: { ...untimed.states.playing, after: { "1500": [{ guard: ["hasCards"], reduce: "timeout" }] } } } };
@@ -68,7 +68,7 @@ Deno.test({ name: "mecha commands step in the edge object, and its alarm wakes a
     proof_spin: { reducer: { ...spec, name: "proof_spin" } as unknown as Record<string, unknown> & { name: string; version: number; fuel: number }, rules: "machines/spin.js" },
   }));
   const edge = `${mecha}/packages/mecha-edge/src`;
-  const dist = `${mecha}/packages/pglite-workerd/dist`;
+  const dist = `${mecha}/packages/mecha-pglite/dist`;
   await Deno.writeTextFile(`${tmp}/worker/worker.ts`, `
     import { edgeObject } from '${edge}/object.ts'
     import { edgeWorker } from '${edge}/worker.ts'

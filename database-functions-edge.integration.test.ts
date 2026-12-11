@@ -1,7 +1,7 @@
 // Database functions in the edge object: the migration applied to a data
 // directory as an edge release applies it (the plv8 engine fenced away), each
 // call reaching the module edge-functions.ts renders through pgl_step, in a
-// Durable Object under wrangler dev. Needs libraries/mecha/packages/pglite-workerd/dist.
+// Durable Object under wrangler dev. Needs libraries/mecha/packages/mecha-pglite/dist.
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
 import { compileFunction } from "./database-functions.ts";
 import { renderFunctions } from "./bundle/edge-functions.ts";
@@ -16,7 +16,7 @@ const root = new URL(ROOT).pathname;
 const mecha = `${root}libraries/mecha`;
 
 Deno.test({ name: "a function runs through pgl_step inside the caller's transaction, and its failure rolls that back", sanitizeOps: false, sanitizeResources: false, fn: async t => {
-  Deno.statSync(`${mecha}/packages/pglite-workerd/dist/pglite.wasm`);
+  Deno.statSync(`${mecha}/packages/mecha-pglite/dist/pglite.wasm`);
   const tmp = await Deno.makeTempDir({ prefix: "pronto-functions-edge-" });
   const app = await functionApp();
 
@@ -42,7 +42,7 @@ Deno.test({ name: "a function runs through pgl_step inside the caller's transact
   await Deno.mkdir(`${tmp}/worker`);
   await Deno.writeTextFile(`${tmp}/worker/functions.js`, await renderFunctions("proof", app, `${root}plugins/omnishell`, declared));
   const edge = `${mecha}/packages/mecha-edge/src`;
-  const dist = `${mecha}/packages/pglite-workerd/dist`;
+  const dist = `${mecha}/packages/mecha-pglite/dist`;
   await Deno.writeTextFile(`${tmp}/worker/worker.ts`, `
     import { edgeObject } from '${edge}/object.ts'
     import { edgeWorker } from '${edge}/worker.ts'

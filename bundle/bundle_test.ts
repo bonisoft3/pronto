@@ -448,6 +448,8 @@ Deno.test('a page bundled with derived rows boots holding them in place of the s
       ])),
       '@std/encoding/base64': 'jsr:@std/encoding@1.0.7/base64',
       'mecha-browser/': String(pathToFileURL(browser + '/')),
+      // The payload's wasm and data are mecha's build, which only its own loader accepts.
+      '@electric-sql/pglite': new URL('index.js', await (await import(String(pathToFileURL(path.join(repo, 'libraries/mecha/packages/mecha-pglite/fetch.ts'))))).mechaPglite(path.join(app, '.pronto/development'))).href,
     } }))
     await write('boot.ts', `
       import { createPageDatabase } from ${JSON.stringify(String(pathToFileURL(path.join(here, 'database.ts'))))}

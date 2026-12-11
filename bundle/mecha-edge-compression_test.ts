@@ -28,10 +28,10 @@ import { edgeObject, DataDirectoryLoading } from '${mecha}packages/mecha-edge/sr
 import { edgeWorker } from '${mecha}packages/mecha-edge/src/worker.ts'
 import { DataDirectory } from '${mecha}packages/pglite-workerd/src/data-directory.ts'
 import machines from './machine.js'
-import pgliteWasm from '${mecha}packages/pglite-workerd/dist/pglite.wasm'
-import initdbWasm from '${mecha}packages/pglite-workerd/dist/initdb.wasm'
-import pgliteData from '${mecha}packages/pglite-workerd/dist/pglite.data'
-import icu from '${mecha}packages/pglite-workerd/dist/icu-root.tgz'
+import pgliteWasm from '${mecha}packages/mecha-pglite/dist/pglite.wasm'
+import initdbWasm from '${mecha}packages/mecha-pglite/dist/initdb.wasm'
+import pgliteData from '${mecha}packages/mecha-pglite/dist/pglite.data'
+import icu from '${mecha}packages/mecha-pglite/dist/icu-root.tgz'
 import { config } from '${mecha}packages/mecha-edge/test/deployment.ts'
 export class ComputeCoordinator extends DurableObject {
  async wake(){await this.ctx.storage.put('wakes',(await this.ctx.storage.get('wakes')??0)+1)}

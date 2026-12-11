@@ -270,7 +270,7 @@ published: impl.#Published & {
 	"duckdb-workerd": "bonitao/mecha-duckdb-workerd:0.54.0@sha256:ed15ce1a22d31c54ce2e865a67a53647b10c5b2672eb23eff5a3fc0a69e639af"
 	extensions:       "bonitao/mecha-extensions:0.54.0@sha256:2b691abb92b3c6d3b42614e545c651e1f9e94294a0201b5f3bc25112f875b067"
 	mesh:             "bonitao/mecha-mesh:0.54.0@sha256:741e59654afdbf1e90005fca733db281e341815230c74b319a6dd72e4ebeecd4"
-	"pglite-workerd": "bonitao/mecha-pglite-workerd:0.54.0@sha256:427c0de60f6d76ff2b06d387c689467b7697b35dcbc84e978b4dbf9af9e2a249"
+	pglite:           "bonitao/mecha-pglite:0.55.0-rc.1@sha256:f5ec8fcc883549b9eda952e790491a7e49381dffc93247d55a59a77e057de6d7"
 	ticker:           "bonitao/mecha-ticker:0.54.0@sha256:e5ac700c4dd84892db1726ae8e935373542d626e7b53d7fca5c1503644d2c777"
 }
 

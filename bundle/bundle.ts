@@ -242,6 +242,10 @@ const map: { imports: Record<string, string> } = {
     'path': String(pathToFileURL(path.join(here, 'node-shims.ts'))),
   },
 }
+// The page's PGlite is mecha's build, the engine the edge and the machine
+// tests run, so pgl_step and the modules linked into it are the page's too.
+const pglite = cluster ? await (await import(String(pathToFileURL(path.join(mecha, 'packages/mecha-pglite/fetch.ts')))) as { mechaPglite: (root: string) => Promise<URL> }).mechaPglite(path.join(app, '.pronto/development')) : undefined
+if (pglite) map.imports['@electric-sql/pglite'] = new URL('index.js', pglite).href
 const work = await Deno.makeTempDir({ prefix: 'bundle-' })
 const jsFile = path.join(work, 'page.js')
 const sesFile = path.join(work, 'ses.js')
@@ -294,7 +298,8 @@ if (cluster) {
     const bytes = (await Deno.readFile(f)) as Uint8Array<ArrayBuffer>
     return encodeBase64(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).bytes())
   }
-  const files = assetPaths(map.imports)
+  const files = assetPaths(pins(pinsFile))
+  for (const k of ['wasm', 'data', 'initdb'] as const) files[k] = fileURLToPath(new URL(ASSET_FILES[k].file, pglite))
   assets = Object.fromEntries(await Promise.all(Object.entries(ASSET_FILES).map(async ([k, { gzip }]) =>
     [k, gzip ? await gz64(files[k as keyof typeof files]) : encodeBase64(await Deno.readFile(files[k as keyof typeof files]))])))
 }

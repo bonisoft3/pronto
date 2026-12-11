@@ -1,7 +1,7 @@
 // mecha's edge object computing through the machines edge-machines.ts renders
 // from the compute batch machine, in Durable Objects under wrangler dev, on
 // mecha-edge's own test fixture (its seed, drains worker config and assets).
-// Needs libraries/mecha/packages/pglite-workerd/dist.
+// Needs libraries/mecha/packages/mecha-pglite/dist.
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { PGlite } from '@electric-sql/pglite'
@@ -43,10 +43,10 @@ import { computeCoordinator } from '${mecha}packages/mecha-edge/src/compute-coor
 import { computeReader, readerName } from '${mecha}packages/mecha-edge/src/compute-reader.ts'
 import machines from './machine.js'
 import readerOwner from './reader-owner.js'
-import pgliteWasm from '${mecha}packages/pglite-workerd/dist/pglite.wasm'
-import initdbWasm from '${mecha}packages/pglite-workerd/dist/initdb.wasm'
-import pgliteData from '${mecha}packages/pglite-workerd/dist/pglite.data'
-import icu from '${mecha}packages/pglite-workerd/dist/icu-root.tgz'
+import pgliteWasm from '${mecha}packages/mecha-pglite/dist/pglite.wasm'
+import initdbWasm from '${mecha}packages/mecha-pglite/dist/initdb.wasm'
+import pgliteData from '${mecha}packages/mecha-pglite/dist/pglite.data'
+import icu from '${mecha}packages/mecha-pglite/dist/icu-root.tgz'
 import { config } from '${mecha}packages/mecha-edge/test/deployment.ts'
 export class ComputeCoordinator extends computeCoordinator((snapshot,env)=>env.CLUSTER.get(env.CLUSTER.idFromName('cluster')).testExecute(snapshot)) {${manual ? 'async wake() {}' : ''}}
 export const ComputeReader = computeReader({pgliteWasm,initdbWasm,pgliteData,icu},[{name:'copy',version:'v1',reads:['note'],to:['computed'],coalesceMs:25,maxAttempts:${maxAttempts}}],machines.compute_batch)
@@ -143,10 +143,10 @@ export default {fetch(req,env,ctx){return new URL(req.url).pathname.startsWith('
     await Deno.writeTextFile(`${temporary}/reader.ts`, `
 import { computeReader } from '${mecha}packages/mecha-edge/src/compute-reader.ts'
 import machines from './machine.js'
-import pgliteWasm from '${mecha}packages/pglite-workerd/dist/pglite.wasm'
-import initdbWasm from '${mecha}packages/pglite-workerd/dist/initdb.wasm'
-import pgliteData from '${mecha}packages/pglite-workerd/dist/pglite.data'
-import icu from '${mecha}packages/pglite-workerd/dist/icu-root.tgz'
+import pgliteWasm from '${mecha}packages/mecha-pglite/dist/pglite.wasm'
+import initdbWasm from '${mecha}packages/mecha-pglite/dist/initdb.wasm'
+import pgliteData from '${mecha}packages/mecha-pglite/dist/pglite.data'
+import icu from '${mecha}packages/mecha-pglite/dist/icu-root.tgz'
 const Reader=computeReader({pgliteWasm,initdbWasm,pgliteData,icu},[{name:'copy',version:'v1',reads:['note'],to:['computed'],coalesceMs:25,maxAttempts:${maxAttempts}}],machines.compute_batch)
 export class ComputeReader extends Reader {
  held=false; waiting=[]; failNextRelease=false;

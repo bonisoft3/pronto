@@ -241,7 +241,7 @@ say:
           # A declared token role from Hydra's client credentials through the
           # door and PostgREST; Hydra is identity/hydra's tool, as signin's.
           - do: "mise -C identity/hydra x -- sh -c 'export HYDRA_BIN=$(command -v hydra); cd ../.. && deno test --no-config --allow-read --allow-write --allow-env --allow-net --allow-run=docker,cue,hydra token-roles.integration.test.ts'"
-      # Needs libraries/mecha/packages/pglite-workerd/dist for the reader/SSR
+      # Needs libraries/mecha/packages/mecha-pglite/dist for the reader/SSR
       # tests; edge-compute_test.ts and the two integration tests run in
       # CI's duckdb-workerd job.
       edge-compute:
@@ -250,7 +250,7 @@ say:
         cmds:
           - do: "mise exec -- deno test -A --config bundle/deno.json bundle/edge-compute_test.ts bundle/edge-reader_test.ts bundle/edge-compute.integration.test.ts bundle/edge-admin-queries.integration.test.ts bundle/edge-ssr-rpc_test.ts bundle/publish-edge-state_test.ts bundle/publish-edge-secrets_test.ts bundle/publish-edge-storage.test.ts"
       # The rendered machines computing in mecha's edge object, over the same
-      # dist; CI's pglite-workerd job builds it and runs this platform.
+      # dist; CI's mecha-pglite job builds it and runs this platform.
       edge-object:
         platform: edge
         priority: -1
