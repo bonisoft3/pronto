@@ -1357,7 +1357,7 @@ _sqlType: {
 		SECURITY DEFINER
 		SET search_path = public, pg_catalog AS $$
 		BEGIN
-		  IF NEW."\(_f)" IS NOT NULL AND NEW."\(_f)" !~ '^seal1\\.[A-Za-z0-9_-]{16}\\.(?:[A-Za-z0-9_-]{128}){4}$' THEN
+		  IF NEW."\(_f)" IS NOT NULL AND (NEW."\(_f)" !~ '^(?:seal1\\.[A-Za-z0-9_-]{16}\\.(?:[A-Za-z0-9_-]{128}){4}|seal2\\.[A-Za-z0-9_-]{16}\\.(?:[A-Za-z0-9_-]{128}){4}\\.[A-Za-z0-9_-]{16}\\.[A-Za-z0-9_-]{22,})$' OR length(NEW."\(_f)") > \(#SecretMaxLength)) THEN
 		    RAISE EXCEPTION '\(X.table).\(_f) takes a value sealed to the airlock''s key, and this one is not' USING ERRCODE = 'invalid_parameter_value';
 		  END IF;
 		  -- Every row an insert offers is marked, sealed value or not: one write
@@ -1383,7 +1383,7 @@ _sqlType: {
 		  sealed text := current_setting(\(_held), true);
 		BEGIN
 		  PERFORM set_config(\(_held), '', true);
-		  IF sealed LIKE 'seal1.%' THEN
+		  IF sealed ~ '^seal[12]\\.' THEN
 		    DELETE FROM "airlock"."secret" WHERE "expires_at" <= clock_timestamp();
 		    INSERT INTO "airlock"."secret" ("tbl", "row", "field", "value", "expires_at")
 		    VALUES ('\(X.table)', \((#ledgerRowSql & {pk: X.pk}).out), '\(_f)', sealed, clock_timestamp() + interval '\(#SecretTtlSeconds) seconds')
@@ -1406,6 +1406,10 @@ _sqlType: {
 		  EXECUTE FUNCTION "\(_kept)"();
 		"""
 }
+
+// The longest sealed value (mecha's seal.ts SEALED), a seal2 envelope of
+// SEAL_MAX_BYTES: past the 255 a regular expression's bound may say.
+#SecretMaxLength: 22420
 
 // How long a sealed value waits for its effect (mecha's seal.ts SEAL_TTL_SECONDS).
 #SecretTtlSeconds: 300

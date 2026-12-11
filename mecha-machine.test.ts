@@ -897,7 +897,7 @@ Deno.test("a secret field reaches its effect's handler through the airlock's tab
   // The write moves the sealed value and empties the column before any other
   // trigger, the interpreter included, sees the row; a value in the clear is
   // refused without being repeated.
-  assertStringIncludes(machines, `IF NEW."pin" IS NOT NULL AND NEW."pin" !~ '^seal1\\.[A-Za-z0-9_-]{16}\\.(?:[A-Za-z0-9_-]{128}){4}$' THEN
+  assertStringIncludes(machines, `IF NEW."pin" IS NOT NULL AND (NEW."pin" !~ '^(?:seal1\\.[A-Za-z0-9_-]{16}\\.(?:[A-Za-z0-9_-]{128}){4}|seal2\\.[A-Za-z0-9_-]{16}\\.(?:[A-Za-z0-9_-]{128}){4}\\.[A-Za-z0-9_-]{16}\\.[A-Za-z0-9_-]{22,})$' OR length(NEW."pin") > 22420) THEN
     RAISE EXCEPTION 'payment.pin takes a value sealed to the airlock''s key, and this one is not' USING ERRCODE = 'invalid_parameter_value';`);
   assertStringIncludes(machines, `PERFORM set_config('pronto_secret.k' || md5('payment' || chr(10) || 'pin' || chr(10) || NEW."id"::text), coalesce(NEW."pin", '-'), true);`);
   assertStringIncludes(machines, `RAISE EXCEPTION 'payment is offered one row twice in one transaction, which a secret field cannot tell apart'`);

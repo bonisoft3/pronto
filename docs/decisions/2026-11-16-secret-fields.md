@@ -58,18 +58,35 @@ brings that table and its own secret table at its start, so a database that
 outlived a release needs no migration (`seal-tables.ts`). Every write the page
 makes of a secret field, whichever writer states it (a form, a handler, a
 machine), reads that key, encrypts the value with WebCrypto and sends
-`seal1.<kid>.<ciphertext>` in its place (omnishell's `data-sync.js`, mecha's
+`seal2.<kid>.<wrapped key>.<iv>.<ciphertext>` in its place, each part base64url
+without padding (omnishell's `data-sync.js`, mecha's
 `services/airlock/seal.ts`).
 
-**RSA-OAEP with SHA-256 over a 3072-bit key.** It is the one WebCrypto encryption
-every browser, Deno and workerd hold with no key schedule of ours, and a PIN fits
-its one block (318 bytes), so a hybrid scheme buys nothing. HPKE (RFC 9180) over
-X25519 would need its labelled HKDF written by hand on every side, and X25519 is
-missing from WebCrypto in browsers still in use. The OAEP label is the table,
-field and row the value was typed for, the row by its key as the database
-spells it back (a uuid in lowercase), so a sealed value opens for that row
-alone: one copied onto another row, or replayed from a log into another
-payment, does not open.
+**RSA-OAEP with SHA-256 over a 3072-bit key, wrapping an AES-256-GCM key.**
+RSA-OAEP is the one WebCrypto public-key encryption every browser, Deno and
+workerd hold with no key schedule of ours. HPKE (RFC 9180) over X25519 would
+need its labelled HKDF written by hand on every side, and X25519 is missing from
+WebCrypto in browsers still in use. One RSA block holds 318 bytes (384 − 2·32 −
+2): a PIN fits, and a bearer token, which a secret field also carries to an
+effect, does not. So the page draws a fresh AES-256-GCM key and a 96-bit iv for
+each value, encrypts the value with them, and seals the key alone in the RSA
+block; the ciphertext ends in its 16-byte tag, as WebCrypto returns it. A value
+holds at most 16 KiB, past the 8 KiB a request header commonly carries, and the page, the
+door and the stash each refuse more. Chunking the value over several RSA blocks
+would be a construction of our own, where the hybrid is the textbook one and
+costs two WebCrypto calls.
+
+The label is the table, field and row the value was typed for, the row by its
+key as the database spells it back (a uuid in lowercase). It is the OAEP label
+of the wrapped key and the additional data of the GCM tag, so a sealed value
+opens for that row alone: one copied onto another row, or replayed from a log
+into another payment, does not open, nor does one assembled from the parts of
+two. A `seal2` label opens with the line `seal2`, which a `seal1` label lacks,
+so neither format's RSA block opens as the other's.
+
+The airlock also opens `seal1.<kid>.<ciphertext>`, the value alone in the RSA
+block, which a page loaded before `seal2` still sends; nothing seals it
+otherwise.
 
 Only the airlock opens it, in memory, just before its handler's call. A rotation
 sets the new key and keeps the old one as `AIRLOCK_SEAL_KEY_PREVIOUS` for the
