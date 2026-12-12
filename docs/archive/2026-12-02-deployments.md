@@ -76,7 +76,7 @@ data bound at a verb:
 | `rollout` | the same asset, as production | the same |
 
 `rollout` builds nothing ([rollout /
-observe](https://github.com/bonisoft3/sayt/blob/v0.51.1/docs/2026-11-12-rollout-observe.md): "a rollout that has to build is a release that was skipped"), so
+observe](https://github.com/bonisoft3/sayt/blob/v0.52.0/docs/2026-11-12-rollout-observe.md): "a rollout that has to build is a release that was skipped"), so
 moving an asset from a sandbox deployment to production changes only its
 configuration and environment. A deployment whose layers change code (dev's stand-in
 containers, a different target's bundle) is a different asset, never a

@@ -193,7 +193,26 @@ Each `cel:` is held to the `admits` and `refuses` beside it: `generate` fails wh
 #### Rules that refuse a write, and what tests them
 A rule that refuses a write stops at the first rung of the validation ladder that can state it (`plugins/pronto/docs/lattice.md`, "The validation ladder"): the field's type; a field `cel:` (a `CHECK`); the entity's `invariant` (a row `CHECK`); a unique or a reference over a set a fold wrote ahead of time; and last a **validation**, a Jessie guard declared in `state.mecha.rows` over the row and the rows its `via` edges reach (`plugins/pronto/GUIDE.md`, "Validations"). Every rung holds at the cluster, and a validation's same file also runs in the browser's store over the reader's copy before the optimistic write, so an offline write meets the server's rule at once (the browser-only targets `pages`, `deno` and `cloudflare` refuse a validation; `plugins/pronto/docs/decisions/2026-11-05-database-jessie.md`). A `BEFORE INSERT/UPDATE` trigger in `state.rawMigrations` that raises on a domain rule is none of these: the store never runs it, so an offline write the server will refuse shows as saved until it arrives, and no gate below sees the rule.
 
-What the gates test without authored tests: each `cel:` against its `admits` and `refuses`, and every declared Mecha chart. Declaring a reducer in `state.mecha.reducers` makes `generate` add `mechaCoverage` to `test` (the chart's cases, offline) and `mechaSqlCoverage` to `integrate` (the same cases through the generated SQL on PostgreSQL/PLV8); a `state.mecha.rows` machine adds `mechaSqlCoverage`, which tours its chart when it has `states`. Mecha's `machine-test` plans those cases with Z3 — the fewest that walk every arrow, plus distinct rejection witnesses — and reports covered arrows and gaps in `.pronto/development/mecha-coverage.json` and `mecha-sql-coverage.json`. So a lifecycle whose events, guards or deadlines matter (a status that moves, a turn, a hold that expires) is cheaper to verify as a chart than as triggers plus hand-written cases. A rows machine of lifecycle handlers alone (`on: insert/update/delete` guards, no `states`) has no chart to tour and is reported as a gap: give each validation's refusal an acceptance example in `tests/acceptance.ts`.
+#### Testing machine behavior
+
+Start with the machine and the business rule in `program.cue`. Run `generate`, `test` and `integrate`, then read the covered transitions, rejection witnesses and gaps in `.pronto/development/mecha-coverage.json` and `.pronto/development/mecha-sql-coverage.json`. Choose the smallest addition that captures the requirement.
+
+- **A transition or deadline.** A reducer in `state.mecha.reducers` gets a generated chart tour in `mechaCoverage` and SQL coverage in `mechaSqlCoverage`. A row machine with states gets SQL coverage. If a guard needs a particular valid input, put that payload under the reducer's `cases` for the event. For example, `cases: open: [{word: "sesame"}]` gives the tour the value that opens a guarded vault. The tour tries authored payloads first.
+- **A rule about the data after any sequence of events.** Declare a named `state.invariants` entry with a `note` and one SQL `SELECT` that returns violating rows. The SQL machine tests check the initial state and each transaction boundary. Select the IDs someone will need to diagnose a failure. For a deck that must finish with every card stopped, use:
+
+  ```cue
+  state: invariants: "complete-deck-no-running-card": {
+      note: "A completed deck has no running cards."
+      sql: """
+          SELECT d.id AS deck_id, c.id AS card_id
+          FROM public.deck d JOIN public.card c ON c.deck_id = d.id
+          WHERE d.status = 'complete' AND c.status = 'running'
+          """
+  }
+  ```
+
+  An empty result passes. A failure names the invariant and shows a witness row. This is a test oracle. If the live app must refuse a write, also declare the production constraint or validation described above.
+- **A behavior the report leaves open.** Add a focused acceptance test for the missing observation, such as a required external effect or a refusal in a lifecycle handler with no statechart to tour. A covered arrow shows the event reached its target. Assert the business outcome with the invariant or acceptance test that can observe it.
 
 ### C. Access Scopes & RLS Boundaries (`#Access`)
 

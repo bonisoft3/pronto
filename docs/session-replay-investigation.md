@@ -33,7 +33,7 @@ options found for the manager that browses and replays sessions.
 ## What a recording is
 
 Omnishell's design already defines it ([omnishell's
-Sessions](https://github.com/bonisoft3/omnishell/blob/v0.57.0/PENDING.md#sessions)): the initial rows, every input that crosses into the terminal
+Sessions](https://github.com/bonisoft3/omnishell/blob/v0.58.0/PENDING.md#sessions)): the initial rows, every input that crosses into the terminal
 (gestures, form values, each dealt draw, each server answer), the seed and the
 clock, and the program's sha. Everything else re-derives, so a recording is
 kilobytes where a DOM capture is megabytes, and replay is exact rather than a
@@ -164,7 +164,7 @@ then a video of the DOM, while stepping the live terminal at `?replay=<id>&to=N`
 keeps the app inspectable at each step; the two can coexist behind one link.
 
 This reopens two items omnishell lists as not wanted: a production sink and DOM
-capture ([omnishell's Sessions](https://github.com/bonisoft3/omnishell/blob/v0.57.0/PENDING.md#sessions)).
+capture ([omnishell's Sessions](https://github.com/bonisoft3/omnishell/blob/v0.58.0/PENDING.md#sessions)).
 
 ## Open questions
 

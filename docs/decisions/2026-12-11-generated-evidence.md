@@ -18,7 +18,7 @@ demand the rest.
 
 It builds on [[2026-11-21-proven-cortex|the proven Cortex]], whose hypotheses
 differential testing answers for, and on
-[machine testing](https://github.com/bonisoft3/mecha/blob/v0.57.0/docs/machine-testing.md), which
+[machine testing](https://github.com/bonisoft3/mecha/blob/v0.58.0/docs/machine-testing.md), which
 holds the tours, the invariants and the planner as they stand.
 
 ## What is there
