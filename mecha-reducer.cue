@@ -3,7 +3,7 @@ package pronto
 import (
 	"list"
 	"strings"
-	mecha "github.com/bonisoft3/pronto/clusters:mecha"
+	mecha "bonisoft.org/plugins/pronto/clusters:mecha"
 )
 
 #MechaShape: mecha.#Shape

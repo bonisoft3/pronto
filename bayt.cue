@@ -9,10 +9,10 @@
 package pronto
 
 import (
-	bayt "github.com/bonisoft3/bayt/core:bayt"
-	deno "github.com/bonisoft3/bayt/stacks/deno"
-	mise "github.com/bonisoft3/bayt/stacks/mise"
-	sayt "github.com/bonisoft3/bayt/stacks/sayt"
+	bayt "bonisoft.org/plugins/bayt/core:bayt"
+	deno "bonisoft.org/plugins/bayt/stacks/deno"
+	mise "bonisoft.org/plugins/bayt/stacks/mise"
+	sayt "bonisoft.org/plugins/bayt/stacks/sayt"
 )
 
 _pronto: bayt.#project & {

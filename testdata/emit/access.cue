@@ -1,10 +1,10 @@
 package emit
 
 import (
-	pronto "github.com/bonisoft3/pronto"
-	k8s "github.com/bonisoft3/pronto/k8s/schema"
-	"github.com/bonisoft3/pronto/k8s/envs"
-	gcp "github.com/bonisoft3/pronto/gcp/schema"
+	pronto "bonisoft.org/plugins/pronto"
+	k8s "bonisoft.org/plugins/pronto/k8s/schema"
+	"bonisoft.org/plugins/pronto/k8s/envs"
+	gcp "bonisoft.org/plugins/pronto/gcp/schema"
 )
 
 _updateAccess: _code & {

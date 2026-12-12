@@ -7,7 +7,7 @@ package emit
 
 import (
 	"list"
-	pronto "github.com/bonisoft3/pronto"
+	pronto "bonisoft.org/plugins/pronto"
 )
 
 _besideBuild: (pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _cluster, terminal: _terminal}).out & {

@@ -8,7 +8,7 @@ import (
 	"list"
 	"strings"
 
-	pronto "github.com/bonisoft3/pronto"
+	pronto "bonisoft.org/plugins/pronto"
 )
 
 rillFiles: list.SortStrings([for p, _ in _eventfulFiles if p =~ "^[.]pronto/rill/" {p}]) & [

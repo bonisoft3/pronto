@@ -1,6 +1,6 @@
 package authorization
 
-import "github.com/bonisoft3/pronto"
+import "bonisoft.org/plugins/pronto"
 
 revisions: [string]: pronto.#RegoRevision
 

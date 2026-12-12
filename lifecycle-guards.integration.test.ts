@@ -1,7 +1,7 @@
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
 import { cue, paymentProgram } from "./effects-fixtures.ts";
 
-const DATABASE = "bonitao/mecha-database:0.57.0@sha256:479869d295af4d789adbf703db158d1515796cf6f448a99cab3059c65b419e63";
+const DATABASE = "bonitao/mecha-database:0.56.0@sha256:5cbe0ccf5a249d9eebc022736528c26330754cb3fe276cee5c422d2bce5966c0";
 async function run(args: string[], input?: string) {
   const child = new Deno.Command("docker", { args, stdin: input === undefined ? "null" : "piped", stdout: "piped", stderr: "piped" }).spawn();
   if (input !== undefined) {

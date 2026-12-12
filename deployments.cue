@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	mechaCluster "github.com/bonisoft3/pronto/clusters:mecha"
+	mechaCluster "bonisoft.org/plugins/pronto/clusters:mecha"
 )
 
 // What a deployment may touch (docs/release-targets.md#deployments): stand-ins

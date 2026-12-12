@@ -6,10 +6,10 @@ package emit
 
 import (
 	"list"
-	pronto "github.com/bonisoft3/pronto"
-	mecha "github.com/bonisoft3/pronto/clusters:mecha"
-	omnishellTerminal "github.com/bonisoft3/pronto/terminals:omnishell"
-	core "github.com/bonisoft3/bayt/core:bayt"
+	pronto "bonisoft.org/plugins/pronto"
+	mecha "bonisoft.org/plugins/pronto/clusters:mecha"
+	omnishellTerminal "bonisoft.org/plugins/pronto/terminals:omnishell"
+	core "bonisoft.org/plugins/bayt/core:bayt"
 )
 
 _installedTerm: (pronto.#DefaultTerminal & {code: _code}).out & {surface: _installedSurface}

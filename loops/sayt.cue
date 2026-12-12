@@ -1,7 +1,7 @@
 // Pronto's loop roster, by indirection: each file here re-exports one loop
 // implementation from its product home. Pronto owns the list; the
 // implementations own themselves (sayt's lives in bonisoft3/sayt).
-// Consumers import github.com/bonisoft3/pronto/loops:<name>.
+// Consumers import bonisoft.org/plugins/pronto/loops:<name>.
 //
 // The seam pronto relies on: #Loop authors the loop's file surface
 // (.say.yaml, tasks.json) from the program; the doctrine — builtins, argv,
@@ -10,8 +10,8 @@
 package sayt
 
 import (
-	impl "github.com/bonisoft3/sayt:loop"
-	saycfg "github.com/bonisoft3/sayt:say"
+	impl "bonisoft.org/plugins/sayt:loop"
+	saycfg "bonisoft.org/plugins/sayt:say"
 )
 
 #Loop: impl.#Loop

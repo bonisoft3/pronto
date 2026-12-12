@@ -1,6 +1,6 @@
 package emit
 
-import bayt "github.com/bonisoft3/bayt/core:bayt"
+import bayt "bonisoft.org/plugins/bayt/core:bayt"
 
 configSeats: {
 	generate:           _loop.surface.sayYaml.say.generate.rulemap.pronto.cmds[0].do

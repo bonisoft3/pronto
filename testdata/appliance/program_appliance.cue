@@ -1,6 +1,6 @@
 package APP
 
-import bayt "github.com/bonisoft3/bayt/core:bayt"
+import bayt "bonisoft.org/plugins/bayt/core:bayt"
 
 // The docker appliance's integration fixture: a row that moves through an
 // effect answered by an embedded bridge, and a drain that counts the answers.

@@ -3,9 +3,9 @@ package emit
 import (
 	"strings"
 	"list"
-	pronto "github.com/bonisoft3/pronto"
-	dist "github.com/bonisoft3/pronto/distribution"
-	terminalProject "github.com/bonisoft3/pronto/terminals:omnishell"
+	pronto "bonisoft.org/plugins/pronto"
+	dist "bonisoft.org/plugins/pronto/distribution"
+	terminalProject "bonisoft.org/plugins/pronto/terminals:omnishell"
 )
 
 _terminal: (pronto.#DefaultTerminal & {code: _code}).out

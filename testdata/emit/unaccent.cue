@@ -7,8 +7,8 @@ package emit
 import (
 	"strings"
 
-	pronto "github.com/bonisoft3/pronto"
-	"github.com/bonisoft3/pronto/clusters:mecha"
+	pronto "bonisoft.org/plugins/pronto"
+	"bonisoft.org/plugins/pronto/clusters:mecha"
 )
 
 _searchField: {ordinal: 3, name: "search", type: "tsvector", generated: "to_tsvector('simple', immutable_unaccent(coalesce(title, '')))"}

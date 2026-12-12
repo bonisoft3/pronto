@@ -5,7 +5,7 @@ package emit
 import (
 	"list"
 
-	pronto "github.com/bonisoft3/pronto"
+	pronto "bonisoft.org/plugins/pronto"
 )
 
 _drained: _code & {

@@ -6,7 +6,7 @@ package emit
 import (
 	"encoding/json"
 
-	pronto "github.com/bonisoft3/pronto"
+	pronto "bonisoft.org/plugins/pronto"
 )
 
 _code: pronto.#App & _appUser & {

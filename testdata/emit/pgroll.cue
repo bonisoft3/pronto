@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	pronto "github.com/bonisoft3/pronto"
+	pronto "bonisoft.org/plugins/pronto"
 )
 
 _migration: operations: [{add_column: {table: "profile", column: {name: "nick", type: "text", nullable: true}}}]

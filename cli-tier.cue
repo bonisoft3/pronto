@@ -5,9 +5,9 @@ import (
 	"list"
 	"strings"
 
-	prontobuild "github.com/bonisoft3/pronto/builders:bayt"
-	"github.com/bonisoft3/pronto/distribution"
-	prontoloop "github.com/bonisoft3/pronto/loops:sayt"
+	prontobuild "bonisoft.org/plugins/pronto/builders:bayt"
+	"bonisoft.org/plugins/pronto/distribution"
+	prontoloop "bonisoft.org/plugins/pronto/loops:sayt"
 )
 
 // A command-line program: utilities whose control flow is a machine, as the

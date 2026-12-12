@@ -31,7 +31,7 @@ change whose only remaining question is mechanically decidable.
 
 ## The reference
 
-[`llms.txt`](../../llms.txt) is Pronto's reference: `program.cue` and its
+[`llms.txt`](../../../../llms.txt) is Pronto's reference: `program.cue` and its
 types, screens and bindings, each gate and how to run it directly, and what the
 visual gate refuses. Where Pronto is an installed release it is at
 `$(mise where github:bonisoft3/pronto)/llms.txt`, and the `AGENTS.md`

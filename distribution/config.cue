@@ -3,10 +3,10 @@ package distribution
 import (
 	"encoding/json"
 	"strings"
-	saycfg "github.com/bonisoft3/sayt:say"
+	saycfg "bonisoft.org/plugins/sayt:say"
 )
 
-#Version:     "1.41.0"
+#Version:     "1.39.0"
 #SaytVersion: "0.51.1"
 
 // Checkout-only modules: the compiler's test fixtures read omnishell beside

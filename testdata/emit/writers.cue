@@ -5,7 +5,7 @@
 // on one entity unify into one list; nothing refuses them.
 package emit
 
-import pronto "github.com/bonisoft3/pronto"
+import pronto "bonisoft.org/plugins/pronto"
 
 _writersIdOnly: [{name: "id", type: "uuid", pk: true}]
 

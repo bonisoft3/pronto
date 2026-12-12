@@ -7,7 +7,7 @@ import (
 	"encoding/toml"
 	"tool/file"
 
-	"github.com/bonisoft3/pronto/distribution"
+	"bonisoft.org/plugins/pronto/distribution"
 )
 
 #Generate: {

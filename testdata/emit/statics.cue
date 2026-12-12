@@ -8,7 +8,7 @@ package emit
 
 import (
 	"list"
-	pronto "github.com/bonisoft3/pronto"
+	pronto "bonisoft.org/plugins/pronto"
 )
 
 _staticsCopy: (pronto.#DefaultCluster & {code: _code, statics: [

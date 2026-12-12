@@ -5,8 +5,8 @@ import (
 	"list"
 	"strings"
 
-	"github.com/bonisoft3/pronto/initdb"
-	"github.com/bonisoft3/pronto/resilience"
+	"bonisoft.org/plugins/pronto/initdb"
+	"bonisoft.org/plugins/pronto/resilience"
 )
 
 // The app's own host on its gateway, and the address a browser reaches it

@@ -27,14 +27,14 @@ import (
 	"strconv"
 	"strings"
 
-	bayt "github.com/bonisoft3/bayt/core:bayt"
-	prontobuild "github.com/bonisoft3/pronto/builders:bayt"
-	"github.com/bonisoft3/pronto/clusters:mecha"
-	prontoloop "github.com/bonisoft3/pronto/loops:sayt"
-	"github.com/bonisoft3/pronto/scales"
-	"github.com/bonisoft3/pronto/resilience"
-	"github.com/bonisoft3/pronto/distribution"
-	"github.com/bonisoft3/pronto/terminals:omnishell"
+	bayt "bonisoft.org/plugins/bayt/core:bayt"
+	prontobuild "bonisoft.org/plugins/pronto/builders:bayt"
+	"bonisoft.org/plugins/pronto/clusters:mecha"
+	prontoloop "bonisoft.org/plugins/pronto/loops:sayt"
+	"bonisoft.org/plugins/pronto/scales"
+	"bonisoft.org/plugins/pronto/resilience"
+	"bonisoft.org/plugins/pronto/distribution"
+	"bonisoft.org/plugins/pronto/terminals:omnishell"
 )
 
 #File: {
@@ -8558,9 +8558,9 @@ _pgrollDir: ".pronto/database/pgroll"
 				package \(E._pkg)
 
 				import (
-					mecha "github.com/bonisoft3/pronto/clusters:mecha"
-					omnishell "github.com/bonisoft3/pronto/terminals:omnishell"
-					prontoloop "github.com/bonisoft3/pronto/loops:sayt"
+					mecha "bonisoft.org/plugins/pronto/clusters:mecha"
+					omnishell "bonisoft.org/plugins/pronto/terminals:omnishell"
+					prontoloop "bonisoft.org/plugins/pronto/loops:sayt"
 				)
 
 				_baytProject: ".pronto/bayt"

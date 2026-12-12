@@ -4,6 +4,6 @@
 // conjunct here as it is in an app.
 package emit
 
-import mecha "github.com/bonisoft3/pronto/clusters:mecha"
+import mecha "bonisoft.org/plugins/pronto/clusters:mecha"
 
 _reducingCluster: mecha.#Cluster

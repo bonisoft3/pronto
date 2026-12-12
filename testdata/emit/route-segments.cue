@@ -1,6 +1,6 @@
 package emit
 
-import pronto "github.com/bonisoft3/pronto"
+import pronto "bonisoft.org/plugins/pronto"
 
 #routeSegmentsCase: {
 	_app: (#readCase & {reads: [], route: "/campeonato/:championship/equipe/:team/jogador/:slug"}).app & {

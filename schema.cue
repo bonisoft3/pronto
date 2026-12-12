@@ -16,11 +16,11 @@ import (
 	"strconv"
 	"strings"
 
-	mechaCluster "github.com/bonisoft3/pronto/clusters:mecha"
-	"github.com/bonisoft3/pronto/resilience"
-	"github.com/bonisoft3/pronto/scales"
-	"github.com/bonisoft3/pronto/terminals:omnishell"
-	grammar "github.com/bonisoft3/mecha/pgroll"
+	mechaCluster "bonisoft.org/plugins/pronto/clusters:mecha"
+	"bonisoft.org/plugins/pronto/resilience"
+	"bonisoft.org/plugins/pronto/scales"
+	"bonisoft.org/plugins/pronto/terminals:omnishell"
+	grammar "bonisoft.org/libraries/mecha/pgroll"
 )
 
 // A target is where a program is released; a tier, a rung of mecha's ladder

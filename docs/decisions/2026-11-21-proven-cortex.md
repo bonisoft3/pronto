@@ -60,7 +60,7 @@ rest are work the proof depends on, and each removes a bug class on its own:
    in the sync tier, not a case the theorem covers.
 3. **One chart semantics.** A chart means what XState's `transition()` says
    over the data subset. The terminal's interpreter for row charts is pronto's
-   own, and [the walk](https://github.com/bonisoft3/omnishell/blob/v0.57.0/docs/machines.md#machine-harnesses)
+   own, and [[../../../omnishell/docs/machines#Machine harnesses|the walk]]
    already replays its traces through XState; where its targeting and
    shadowing differ from XState, the interpreter is wrong.
 4. **Authority only in rows.** An authoritative configuration is a column
@@ -187,8 +187,8 @@ Stated once, about the model, for every ledger the sequencer admits:
 - **Effects, on the ledger.** An outcome settles only an effect an earlier
   commit requested, and no effect has two outcomes. Requested and settled are
   read off the ledger, never off app state
-  ([Durex](https://github.com/bonisoft3/mecha/blob/v0.57.0/services/durex/docs/index.md),
-  [Airlock](https://github.com/bonisoft3/mecha/blob/v0.57.0/services/airlock/README.md)).
+  ([[../../../../libraries/mecha/services/durex/docs/index|Durex]],
+  [[../../../../libraries/mecha/services/airlock/README|Airlock]]).
 - **Effects, in the world.** Given an Airlock that dispatches only what the
   prefix it has seen requested, nothing happens in the world before the
   ledger asks for it;
@@ -280,7 +280,7 @@ for.
 
 Event-B's discipline: each transition yields proof obligations, discharged
 automatically, extending the SMT reading
-[a chart already admits](https://github.com/bonisoft3/omnishell/blob/v0.57.0/docs/machines.md#what-stays-provable).
+[[../../../omnishell/docs/machines#What stays provable|a chart already admits]].
 
 | Obligation                                                     | Class it removes                  | Discharged by        |
 | -------------------------------------------------------------- | --------------------------------- | -------------------- |

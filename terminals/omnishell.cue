@@ -1,7 +1,7 @@
 // Pronto's terminal roster, by indirection: each file here re-exports one
 // virtual-terminal implementation from its product home. Pronto owns the
 // list; the implementations own themselves (omnishell's lives in
-// bonisoft3/omnishell). Consumers import github.com/bonisoft3/pronto/terminals:<name>.
+// bonisoft3/omnishell). Consumers import bonisoft.org/plugins/pronto/terminals:<name>.
 //
 // The seam pronto relies on: #Terminal is the entry page and static wiring
 // against omnishell's default entrypoints. Screens reach the terminal as
@@ -10,11 +10,11 @@
 package omnishell
 
 import (
-	impl "github.com/bonisoft3/omnishell:terminal"
-	toolchain "github.com/bonisoft3/omnishell/toolchain"
+	impl "bonisoft.org/plugins/omnishell:terminal"
+	toolchain "bonisoft.org/plugins/omnishell/toolchain"
 )
 
-#Version: "0.57.0"
+#Version: "0.56.0"
 
 #Tools: {
 	...
@@ -40,7 +40,7 @@ import (
 // as pronto pins it: the consumer pins what it builds on, as with mecha's
 // images (clusters/mecha.cue). From the pin line an omnishell release prints.
 published: runtime: =~"^bonitao/omnishell:[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?@sha256:[0-9a-f]{64}$"
-published: runtime: "bonitao/omnishell:0.57.0@sha256:718dd5737f493cabb142a3c2b1206d9e0f47c4b782a83d6b8708946c3aa334af"
+published: runtime: "bonitao/omnishell:0.56.0@sha256:718dd5737f493cabb142a3c2b1206d9e0f47c4b782a83d6b8708946c3aa334af"
 
 // The build context an app's images copy omnishell's runtime tree from: that
 // image, or in the monorepo the target building it.

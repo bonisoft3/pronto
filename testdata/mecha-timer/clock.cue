@@ -1,6 +1,6 @@
 package clock
 
-import "github.com/bonisoft3/pronto"
+import "bonisoft.org/plugins/pronto"
 
 #Count:   {type: "integer", min: 0, max: 1000}
 #Instant: {type: "integer", min: 0, max: 9007199254740991}

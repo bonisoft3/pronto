@@ -1,7 +1,7 @@
 // Pronto's builder roster, by indirection: each file here re-exports one
 // build-graph implementation from its product home. Pronto owns the list;
 // the implementations own themselves (bayt's lives in bonisoft3/bayt).
-// Consumers import github.com/bonisoft3/pronto/builders:<name>.
+// Consumers import bonisoft.org/plugins/pronto/builders:<name>.
 //
 // The build graph reaches bayt the way .say.yaml reaches sayt: the
 // program's `build:` seat is authored here as #Build, `write.ts` emits
@@ -22,16 +22,16 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/bonisoft3/pronto/initdb"
-	core "github.com/bonisoft3/bayt/core:bayt"
-	deno "github.com/bonisoft3/bayt/stacks/deno"
-	sayt "github.com/bonisoft3/bayt/stacks/sayt"
-	mise "github.com/bonisoft3/bayt/stacks/mise"
-	mecha "github.com/bonisoft3/pronto/clusters:mecha"
-	distribution "github.com/bonisoft3/pronto/distribution"
-	omnishell "github.com/bonisoft3/pronto/terminals:omnishell"
-	"github.com/bonisoft3/pronto/resilience"
-	apt "github.com/bonisoft3/bayt/distros/apt"
+	"bonisoft.org/plugins/pronto/initdb"
+	core "bonisoft.org/plugins/bayt/core:bayt"
+	deno "bonisoft.org/plugins/bayt/stacks/deno"
+	sayt "bonisoft.org/plugins/bayt/stacks/sayt"
+	mise "bonisoft.org/plugins/bayt/stacks/mise"
+	mecha "bonisoft.org/plugins/pronto/clusters:mecha"
+	distribution "bonisoft.org/plugins/pronto/distribution"
+	omnishell "bonisoft.org/plugins/pronto/terminals:omnishell"
+	"bonisoft.org/plugins/pronto/resilience"
+	apt "bonisoft.org/plugins/bayt/distros/apt"
 )
 
 // bayt's own project schema, re-exported so a compiler (or anyone) can

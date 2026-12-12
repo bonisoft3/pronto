@@ -3,7 +3,7 @@
 // cue.mod/module.cue. The monorepo itself has no cue.mod here —
 // in-monorepo CUE imports resolve against the root cue.mod
 // (bonisoft.org). Copybara rewrites import paths from
-// github.com/bonisoft3/pronto → github.com/bonisoft3/pronto during
+// bonisoft.org/plugins/pronto → github.com/bonisoft3/pronto during
 // sync, and the sibling modules pronto's adapters import along with
 // them, so the mirror is a self-contained CUE module.
 module: "github.com/bonisoft3/pronto@v1"
@@ -30,11 +30,11 @@ deps: {
 		default: true
 	}
 	"github.com/bonisoft3/mecha@v0": {
-		v:       "v0.57.0"
+		v:       "v0.56.0"
 		default: true
 	}
 	"github.com/bonisoft3/omnishell@v0": {
-		v:       "v0.57.0"
+		v:       "v0.56.0"
 		default: true
 	}
 	"github.com/bonisoft3/sayt@v0": {

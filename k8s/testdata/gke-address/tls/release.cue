@@ -1,6 +1,6 @@
 package fixture
 
-import "github.com/bonisoft3/pronto/k8s/schema"
+import "bonisoft.org/plugins/pronto/k8s/schema"
 
 // A GKE release with no compose project or generated facts: verify finds its
 // address from release.cue alone.

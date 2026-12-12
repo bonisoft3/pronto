@@ -1,7 +1,7 @@
 @extern(embed)
 package fixture
 
-import "github.com/bonisoft3/pronto"
+import "bonisoft.org/plugins/pronto"
 
 _filter: _ @embed(file="authorization/drive.json")
 _shared: [string]: string

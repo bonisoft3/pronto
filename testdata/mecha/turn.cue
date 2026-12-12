@@ -1,6 +1,6 @@
 package proof
 
-import "github.com/bonisoft3/pronto"
+import "bonisoft.org/plugins/pronto"
 
 #Card:  {type: "integer", min: 0, max: 39}
 #Seat:  {type: "string", maxLength: 1, values: ["a", "b"]}

@@ -6,7 +6,7 @@ package emit
 import (
 	"list"
 	"strings"
-	pronto "github.com/bonisoft3/pronto"
+	pronto "bonisoft.org/plugins/pronto"
 )
 
 _scheduled: _code & _appUser & {

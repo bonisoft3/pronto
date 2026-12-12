@@ -1,6 +1,6 @@
 package emit
 
-import pronto "github.com/bonisoft3/pronto"
+import pronto "bonisoft.org/plugins/pronto"
 
 _navigationCode: _code & {
 	state: cortex: navigation: {

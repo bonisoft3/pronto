@@ -9,7 +9,7 @@ package idioms
 import (
 	"list"
 
-	pronto "github.com/bonisoft3/pronto"
+	pronto "bonisoft.org/plugins/pronto"
 )
 
 _designMd:   _ @embed(file="DESIGN.md", type=text)

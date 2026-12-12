@@ -1,6 +1,6 @@
 package envs
 
-import "github.com/bonisoft3/pronto/k8s/schema"
+import "bonisoft.org/plugins/pronto/k8s/schema"
 
 // Kind environment definition for local development and CI testing.
 Kind: schema.#Environment & {
