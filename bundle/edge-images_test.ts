@@ -15,12 +15,12 @@ Deno.test('edge image reads only its configured bucket and transforms its R2 obj
   const env = {
     IMAGE_SOURCE_BUCKET: 'original-bucket',
     BLOB_OBJECTS: {
-      get: (key: string) => { calls.push(['get', key]); return Promise.resolve(key === 'snapcards/a.png' ? object() : null) },
-      head: (key: string) => { calls.push(['head', key]); return Promise.resolve(key === 'snapcards/a.png' ? object() : null) },
+      get: (key: string) => { calls.push(['get', key]); return Promise.resolve(['snapcards/a.png', 'snapcards/a.jpg'].includes(key) ? object() : null) },
+      head: (key: string) => { calls.push(['head', key]); return Promise.resolve(['snapcards/a.png', 'snapcards/a.jpg'].includes(key) ? object() : null) },
     },
     IMAGES: { input: (body: ReadableStream<Uint8Array>) => { calls.push(['input', body]); return {
       transform: (options: unknown) => { calls.push(['transform', options]); return {
-        output: (options: { format: string }) => { calls.push(['output', options]); return Promise.resolve({ response: ({ headers }: { headers: HeadersInit }) => new Response('webp', { headers: { ...Object.fromEntries(new Headers(headers)), 'content-type': 'image/webp' } }) }) },
+        output: (options: { format: string }) => { calls.push(['output', options]); return Promise.resolve({ response: ({ headers }: { headers: HeadersInit }) => new Response('webp', { headers: { ...Object.fromEntries(new Headers(headers)), 'content-type': options.format } }) }) },
       } },
     } } },
   }
@@ -47,6 +47,13 @@ Deno.test('edge image reads only its configured bucket and transforms its R2 obj
   assertEquals(await head.text(), '')
   const notModified = (await run(new Request(url, { headers: { 'If-None-Match': '"abc-webp-v1"' } })))!
   assertEquals(notModified.status, 304)
+  const photo = url.replace('a.png', 'a.jpg')
+  const photoResponse = await run(new Request(photo))
+  assertEquals(photoResponse!.headers.get('Content-Type'), 'image/jpeg')
+  assertEquals(calls.filter(c => (c as unknown[])[0] === 'output').at(-1), ['output', { format: 'image/jpeg', quality: 60 }])
+  const photoHead = await run(new Request(photo, { method: 'HEAD' }))
+  assertEquals(photoHead!.headers.get('Content-Type'), 'image/jpeg')
+  assertEquals(photoHead!.headers.get('ETag'), '"abc-jpeg-q60-v1"')
   for (const path of [
     '/img/insecure/plain/s3://other/snapcards/a.png',
     '/img/insecure/rs:fill:10:10/plain/s3://original-bucket/snapcards/a.png',

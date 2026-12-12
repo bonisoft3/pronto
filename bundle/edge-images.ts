@@ -3,7 +3,7 @@ type ImageHead = { etag: string; httpMetadata?: { contentType?: string } }
 type ImageFit = { width: number; height: number; fit: 'scale-down' }
 type ImagesEnvironment = {
   BLOB_OBJECTS: { get(key: string): Promise<ImageObject | null>; head(key: string): Promise<ImageHead | null> }
-  IMAGES?: { input(body: ReadableStream<Uint8Array>): { transform(options: ImageFit | Record<string, never>): { output(options: { format: string }): Promise<{ response(options: { headers: HeadersInit }): Response }> } } }
+  IMAGES?: { input(body: ReadableStream<Uint8Array>): { transform(options: ImageFit | Record<string, never>): { output(options: { format: string; quality?: number }): Promise<{ response(options: { headers: HeadersInit }): Response }> } } }
   IMAGE_SOURCE_BUCKET?: string
 }
 
@@ -35,11 +35,14 @@ export async function edgeImage(req: Request, env: ImagesEnvironment, cache: Pic
   if (!key || key.split('/').some(part => !part || part === '.' || part === '..') || key.includes('\\')) return new Response(null, { status: 400 })
   const object = req.method === 'HEAD' ? await env.BLOB_OBJECTS.head(key) : await env.BLOB_OBJECTS.get(key)
   if (!object) return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } })
-  const etag = `"${object.etag.replaceAll('"', '')}${width === undefined ? '' : `-w${width}`}-webp-v1"`
+  const photographic = /\.jpe?g$/i.test(key)
+  const output = photographic ? { format: 'image/jpeg', quality: 60 } : { format: 'image/webp' }
+  const encoding = photographic ? 'jpeg-q60-v1' : 'webp-v1'
+  const etag = `"${object.etag.replaceAll('"', '')}${width === undefined ? '' : `-w${width}`}-${encoding}"`
   // A stored object can claim any type, and on this origin an SVG's or an HTML file's script would run.
   const headers: Record<string, string> = raw
     ? { 'Content-Type': object.httpMetadata?.contentType ?? 'application/octet-stream', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': 'sandbox', ETag: `"${object.etag.replaceAll('"', '')}"` }
-    : { 'Content-Type': 'image/webp', 'Cache-Control': 'public, max-age=3600', ETag: etag }
+    : { 'Content-Type': output.format, 'Cache-Control': 'public, max-age=3600', ETag: etag }
   if ((req.headers.get('If-None-Match') ?? '').split(',').map(s => s.trim()).some(s => s === headers.ETag || s === '*')) {
     if (req.method === 'GET') await (object as ImageObject).body.cancel()
     return new Response(null, { status: 304, headers })
@@ -55,7 +58,7 @@ export async function edgeImage(req: Request, env: ImagesEnvironment, cache: Pic
     await (object as ImageObject).body.cancel()
     return cached
   }
-  const result = await env.IMAGES!.input((object as ImageObject).body).transform(width === undefined ? {} : { width, height: width, fit: 'scale-down' }).output({ format: 'image/webp' })
+  const result = await env.IMAGES!.input((object as ImageObject).body).transform(width === undefined ? {} : { width, height: width, fit: 'scale-down' }).output(output)
   const response = result.response({ headers: { 'Cache-Control': headers['Cache-Control'], ETag: etag } })
   if (response.ok) ctx.waitUntil(cache.put(cacheKey, response.clone()))
   return response
