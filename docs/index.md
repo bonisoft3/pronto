@@ -71,6 +71,7 @@ How pronto works inside, what it decided and what it superseded.
 
 * [[decisions/2026-11-21-time-machine|The time machine]] — proposed, not scheduled: state keyed by its history and forked, tests as a prefix trie and a maintained view, deterministic interleavings across tiers, bayt executing, and pronto running its own loop.
 * [[decisions/2026-11-21-model-factory|The model factory]] — proposed, not scheduled: pronto as the control plane for post-training domain specialists on GPU islands up to about $1M plus CPUs; every app a gym, experts as build artifacts, frontier teachers as budgeted effects.
+* [[decisions/2026-12-11-generated-evidence|Generated evidence]] — proposed: the planner for every app, tours over lifecycle handlers, history-independence laws in differential testing, generated invariants, XState event cases with JSON Schema and CEL as the authoring surface, and CEL guards z3 reads.
 * [[decisions/2026-11-21-proven-cortex|A proven Cortex]] — proposed, not scheduled: one framework theorem in Lean over a model that assumes maintained views, local obligations per app for z3, what pronto must build for the assumptions to hold, and the durable Mecha step as the first model.
 * [[decisions/2026-11-27-pronto-cli|The pronto CLI]] — proposed, not scheduled: utilities of a few megabytes, with views, functions and charts compiled at generation time; purity from import-free WebAssembly through `wasm2c` (measured within 2× of C, faster than GNU uniq; QuickJS 129× slower), SQLite with generated IVM triggers, Turso once its IVM is stable.
 

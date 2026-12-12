@@ -55,3 +55,10 @@ _reducingLoop:  (pronto.#DefaultLoop & {code: _reducing, terminal: _reducingTerm
 _reducingBuild: (pronto.#DefaultBuild & {code: _reducing, loop: _reducingLoop, cluster: _reducingCluster, terminal: _reducingTerminal}).out
 
 reducerBesideRows: list.Contains(_reducingBuild.project.targets["ci-visual"].deps, ":simulator:srcs") & true
+
+// A reducer's authored event cases are the checker's input alone, and name
+// only events the machine declares.
+_cased: _reducing & {state: mecha: reducers: tally: cases: close: [{}]}
+_casedFiles: (pronto.#emit & {code: _cased, cluster: _reducingCluster, terminal: _reducingTerminal, loop: _reducingLoop, build: _reducingBuild}).files
+reducerCasesReachChecker: _casedFiles[".pronto/check-inputs.json"].data.reducerCases & {tally: close: [{}]}
+reducerCasesNameDeclaredEvents: ((_reducing & {state: mecha: reducers: tally: cases: open: [{}]}).state.mecha.reducers.tally.cases == _|_) & true

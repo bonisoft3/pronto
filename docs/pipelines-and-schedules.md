@@ -146,13 +146,14 @@ on the container tier alone.
 
 The browser cluster a page boots serves CRUD and shapes, calls the drains and
 sweeps the schedules ([drains](#drains)), and runs no stream: a stream's
-mapping is bloblang. A transform's `shim` and a fold's module are emitted into
-the app, and nothing in the page executes either: `evaluateFold` in omnishell's `jessie.js` has no
-caller. What the terminal does run, at every tier, is the projection of a fold
-sink: `others + intent` over the synced sink and pair, where `intent` counts a
-row unless it is retracted. It never calls `step`, `combine` or `result`, so it
-projects counts and nothing else, and a fold that is not a count projects
-wrong. A sink in a page holds its seed rows and no more
+mapping is bloblang. A transform's `shim` is emitted into the app and nothing
+in the page executes it. What the terminal does run, at every tier, is the
+projection of a fold sink: `others + intent` over the synced sink and pair,
+where `intent` is what the fold's module makes of the reader's own row,
+`result(step(empty(key), row))`, and `others` takes the same worth out of a
+total that counted it. That subtraction holds for a fold whose projected
+column adds under `combine`, a count or a sum, and `omnishell check battery`
+refuses one that does not. A sink in a page holds its seed rows and no more
 ([pending](../PENDING.md#pipelines-and-schedules)).
 
 ## Schedules

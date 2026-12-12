@@ -32,6 +32,12 @@ Deno.test("the lifecycle interpreter checks guards before relational actions", a
   const machines = files[".pronto/database/migrations/010_machines.sql"].text;
   assertEquals(extensions, "-- no extensions required\n");
   assertStringIncludes(predicates, "CREATE EXTENSION IF NOT EXISTS plv8;");
+  // PGlite has no plv8: a tier without it, Mecha's SQL proof among them,
+  // replays the step with the engine and its predicates fenced away, where an
+  // unfenced step stopped it at `extension "plv8" is not available`.
+  const unfenced = predicates.split("-- tier: container\n").map((part, i) => i === 0 ? part : part.slice(part.indexOf("-- tier: any\n"))).join("");
+  assertEquals(/plv8|payment_validation_/.test(unfenced), false);
+  assertStringIncludes(unfenced, "DROP TRIGGER IF EXISTS payment_validate");
   assertStringIncludes(predicates, "DROP TRIGGER IF EXISTS payment_validate");
   assertEquals(predicates.includes("CREATE TRIGGER payment_validate"), false);
   const update = machines.slice(machines.indexOf('CREATE OR REPLACE FUNCTION "trg_payment_PaymentRules_reducer"'));

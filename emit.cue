@@ -517,7 +517,9 @@ _sqlType: {
 // that owns these functions decides whether the server seat judges against the
 // truth or against one caller's slice.
 #validationPrecondition: """
+	-- tier: container
 	CREATE EXTENSION IF NOT EXISTS plv8;
+	-- tier: any
 
 	DO $$ BEGIN
 	  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
@@ -541,9 +543,11 @@ _sqlType: {
 	// text, not boolean: a predicate that answers neither is the app's program
 	// error, and only a value the wrapper can tell apart from a verdict lets it
 	// raise a different ERRCODE for it. REVOKE, because PostgREST publishes
-	// every function the anon role may execute as an /rpc/ endpoint.
+	// every function the anon role may execute as an /rpc/ endpoint. Fenced:
+	// PGlite has no plv8, and a tier without it replays the step without them.
 	_functions: [for n, v in V.e.validations {
 		"""
+			-- tier: container
 			CREATE OR REPLACE FUNCTION \(V._fn[n])(state jsonb, event jsonb) RETURNS text
 			LANGUAGE plv8 IMMUTABLE AS $validation$
 			\(V._statements[n])const verdict = (\(v.module.completion))({context: state, event});
@@ -551,6 +555,7 @@ _sqlType: {
 			$validation$;
 
 			REVOKE EXECUTE ON FUNCTION \(V._fn[n])(jsonb, jsonb) FROM PUBLIC;
+			-- tier: any
 			"""
 	}]
 	out: strings.Join(list.Concat([V._functions, [
@@ -4164,8 +4169,8 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				if p.fold == _|_ {shim: p.shim}
 
 				// A fold names its module rather than a shim. The terminal's
-				// projection of the synced sink counts contributions and does not
-				// run the module (docs/pipelines-and-schedules.md#below-the-cluster).
+				// projection of the synced sink runs it over the reader's own row
+				// (docs/pipelines-and-schedules.md#below-the-cluster).
 				if p.fold != _|_ {
 					fold:      p.fold.src
 					projects:  p.fold.projects
@@ -7166,6 +7171,8 @@ _pgrollDir: ".pronto/database/pgroll"
 				types:         {types: #types, aliases: #typeAlias}
 				entities:      E.code.state.entities
 				reducers:      {if len(E.code.state.mecha.reducers) > 0 for n, h in E.code.state.mecha.reducers {(n): h.reducer}}
+				let _reducerCases = {for n, h in E.code.state.mecha.reducers if h.cases != _|_ {(n): h.cases}}
+				if len(_reducerCases) > 0 {reducerCases: _reducerCases}
 				machines:      {if E.code.state.mecha.rows != _|_ for n, m in E.code.state.mecha.rows {(n): m}}
 				hatches:       E.code.capabilities.hatches
 				rawMigrations: [if E.code.state.rawMigrations != _|_ {E.code.state.rawMigrations}, []][0]
