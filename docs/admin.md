@@ -116,7 +116,7 @@ private and `no-store`.
 
 One DuckDB per app: the private Worker under `compute/queries/`
 ([[../bundle/edge-compute.ts]]), running mecha's
-[duckdb-workerd](https://github.com/bonisoft3/mecha/blob/v0.55.0/packages/duckdb-workerd/docs/index.md),
+[duckdb-workerd](https://github.com/bonisoft3/mecha/blob/v0.56.0/packages/duckdb-workerd/docs/index.md),
 answers computations and Admin alike. An app with Admin and no computations
 deploys it alone; `src/queries.json` names it for the publisher, which deploys
 it before the Workers that bind it, and the app does not look like one with
