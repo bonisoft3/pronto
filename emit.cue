@@ -6562,7 +6562,6 @@ _pgrollDir: ".pronto/database/pgroll"
 	// the issuers a release trusts.
 	_declaredRoles: E._model._declaredRoles
 	_model:         #accessModel & {code: E.code}
-	cluster: capabilities: issuers: len(E._declaredRoles) > 0
 	// The database access model (#access). A role no token names (electric) is
 	// granted with its attributes, in 001; the request roles' grants are 002's.
 	// `access` exposes it, only where there is a database, to tools outside
@@ -6574,24 +6573,32 @@ _pgrollDir: ".pronto/database/pgroll"
 	_declaredRolesServed: [if len(E._declaredRoles) > 0 if !E._serverOn {"tokenRoles: a token role is a role of the app's database, and the app has no server tier"}, true][0] & true
 
 	// The cluster handed in must be the program's: #DefaultCluster derives
-	// these from the code, and a cluster that disagrees conflicts here.
-	cluster: state: (#MachineTimerState & {code: E.code}).out
-	if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.guests != _|_ if !E.code.capabilities.auth.guests {cluster: capabilities: accountsOnly: true}
-	if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.admission != _|_ {cluster: capabilities: admission: true}
-	if E.code.capabilities.admin != _|_ {cluster: capabilities: admin: (#adminPolicy & {code: E.code}).out}
-	if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.recovery != _|_ {
-		cluster: capabilities: recovery: {
-			delaySeconds: (#recoveryDelaySeconds & {delay: E.code.capabilities.auth.recovery.delay}).out
-			codes:        E.code.capabilities.auth.recovery.codes
+	// these from the code, and a cluster that disagrees conflicts here. They
+	// are held beside the cluster: unified into it, mecha derives all of the
+	// cluster a second time.
+	_programCluster: {
+		capabilities: E.cluster.capabilities & {
+			issuers: len(E._declaredRoles) > 0
+			auth:    E._authOn
+			blobs:   E.code.capabilities.blobs
+			server:  E._serverOn
+			if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.guests != _|_ if !E.code.capabilities.auth.guests {accountsOnly: true}
+			if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.admission != _|_ {admission: true}
+			if E.code.capabilities.admin != _|_ {admin: (#adminPolicy & {code: E.code}).out}
+			if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.recovery != _|_ {
+				recovery: {
+					delaySeconds: (#recoveryDelaySeconds & {delay: E.code.capabilities.auth.recovery.delay}).out
+					codes:        E.code.capabilities.auth.recovery.codes
+				}
+			}
+			if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.providers != _|_ {
+				signIn: (#signIn & {auth: E.code.capabilities.auth}).out
+			}
+			if E.code.capabilities.ai != _|_ {
+				ai: {for m in ["text", "image"] if E.code.capabilities.ai[m] != _|_ {(m): E.code.capabilities.ai[m]}}
+			}
 		}
-	}
-	cluster: capabilities: auth: E._authOn
-	if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.providers != _|_ {
-		cluster: capabilities: signIn: (#signIn & {auth: E.code.capabilities.auth}).out
-	}
-	cluster: capabilities: blobs: E.code.capabilities.blobs
-	if E.code.capabilities.ai != _|_ {
-		cluster: capabilities: ai: {for m in ["text", "image"] if E.code.capabilities.ai[m] != _|_ {(m): E.code.capabilities.ai[m]}}
+		timers: E.cluster.state.timers & (#MachineTimers & {code: E.code}).out
 	}
 	_serverOn: E._model._serverOn
 	// The derived effects whose handler is pronto's own (_frameworkHandlers).
@@ -6885,7 +6892,6 @@ _pgrollDir: ".pronto/database/pgroll"
 			], 1)
 		}
 	}
-	cluster: capabilities: server: E._serverOn
 
 	// The handlers Pronto composes rather than copies: a Cortex state's child,
 	// the app's module over the Mecha machine it reaches — run by the terminal

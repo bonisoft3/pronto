@@ -22,19 +22,29 @@ import (
 	out:  [if T.code.state.mecha.reducers != _|_ for _, h in T.code.state.mecha.reducers if len([for _, st in h.reducer.states if st.after != _|_ {st}]) > 0 {h.reducer}]
 }
 
-#MachineTimerState: {
+// The machines that start timers, row machines then reducers.
+#MachineTimers: {
 	let C = self
 	code:        _
 	_timedNames: [if C.code.state.mecha.rows != _|_ for mn, m in C.code.state.mecha.rows if m._timed {mn}]
 	_reducers:   (#TimedReducers & {code: C.code}).out
+	out:         list.Concat([[for mn in C._timedNames {C.code.state.mecha.rows[mn].name}], [for m in C._reducers {m.name}]])
+}
+
+#MachineTimerState: {
+	let C = self
+	code:        _
+	_machines:   #MachineTimers & {code: C.code}
+	_timedNames: _machines._timedNames
+	_reducers:   _machines._reducers
 	out: {
-		timers: list.Concat([[for mn in C._timedNames {C.code.state.mecha.rows[mn].name}], [for m in C._reducers {m.name}]])
+		timers: _machines.out
 		if len(timers) > 0 {
 			let _step = (#steps & {code: C.code}).machines
 			let _effects = [if C.code.state.effects != _|_ {C.code.state.effects}, {}][0]
 			let _signals = [if C.code.state.signals != _|_ {C.code.state.signals}, {}][0]
 			timerCheck: strings.Join(list.Concat([[for mn in C._timedNames {
-				(#mechaMachineSql & {machine: C.code.state.mecha.rows[mn], entities: C.code.state.entities, effects: _effects, signals: _signals, step: _step})._timerCheck
+				(#mechaMachineSql & {machine: C.code.state.mecha.rows[mn], entities: C.code.state.entities, effects: _effects, signals: _signals, runtime: false, step: _step})._timerCheck
 			}], [for m in C._reducers for sn, st in m.states if st.after != _|_ for delay, _ in st.after {
 				"""
 					DO $$ BEGIN
