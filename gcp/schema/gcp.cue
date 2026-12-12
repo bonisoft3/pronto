@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"bonisoft.org/plugins/pronto/initdb"
-	"bonisoft.org/plugins/pronto/resilience"
+	"github.com/bonisoft3/pronto/initdb"
+	"github.com/bonisoft3/pronto/resilience"
 )
 
 // #Release is an app on GCP: Cloud SQL for its database, and caddy, crud, auth

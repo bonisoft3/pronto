@@ -5,7 +5,7 @@ A release with a `GKE` field uses the [[../../k8s/docs/index|native Kubernetes r
 Declare the target in the application's `release.cue` alongside `App`:
 
 ```cue
-import k8s "bonisoft.org/plugins/pronto/k8s/schema"
+import k8s "github.com/bonisoft3/pronto/k8s/schema"
 
 GKE: k8s.#GKE & {
     context: "gke_PROJECT_REGION_CLUSTER"

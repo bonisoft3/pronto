@@ -3,7 +3,7 @@
 // somebody's. #readCase's program, whose Note is private.
 package emit
 
-import pronto "bonisoft.org/plugins/pronto"
+import pronto "github.com/bonisoft3/pronto"
 
 #ssrCase: {
 	let S = self

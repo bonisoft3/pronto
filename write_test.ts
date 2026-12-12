@@ -465,7 +465,7 @@ pronto: say: say: {
     assertStringIncludes(checks, "check-proto.ts");
     assertStringIncludes(checks, "check-facts.ts");
     assert(!checks.includes("bayt:test"), checks);
-    const publicConfig = await Deno.readTextFile(join(app, ".say.yaml"));
+    const publicConfig = await Deno.readTextFile(join(app, ".say.json"));
     assertStringIncludes(publicConfig, "bayt-task lint --generate");
     assertStringIncludes(publicConfig, "bayt-task test --generate");
     assert(!publicConfig.includes("lint-extension"), publicConfig);
@@ -474,7 +474,7 @@ pronto: say: say: {
       await run([join(repo, "plugins/sayt/sayt.nu"), "build"]),
       "build-extension",
     );
-    assertStringIncludes(publicConfig, "keep_going: true");
+    assertStringIncludes(publicConfig, '"keep_going": true');
     await Deno.writeTextFile(
       join(app, "pronto/config.cue"),
       '\npronto: say: say: test: rulemap: added: {priority: -1, cmds: [{do: "print fresh-check"}]}\n',

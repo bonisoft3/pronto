@@ -1,8 +1,8 @@
 package pronto
 
 import (
-	mecha "bonisoft.org/plugins/pronto/clusters:mecha"
-	terminal "bonisoft.org/plugins/omnishell:terminal"
+	mecha "github.com/bonisoft3/pronto/clusters:mecha"
+	terminal "github.com/bonisoft3/omnishell:terminal"
 )
 
 // XState control flow with host-specific source and effect implementations.

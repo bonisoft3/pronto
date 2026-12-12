@@ -35,7 +35,7 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
       ["plugins/pronto", "pronto"],
     ].map(([local, name]) => [local, name, name === "sayt" ? Deno.env.get("PRONTO_SAYT_SOURCE") ?? join(repo, local) : join(repo, local)]);
     // Fixture module identity stays independent of the published tool self-pin.
-    const prontoModule = JSON.parse(await cue(repo, ["export", join(repo, "plugins/pronto/.mirror/cue.mod/module.cue"), "--out", "json"])).module as string;
+    const prontoModule = JSON.parse(await cue(repo, ["export", join(repo, "plugins/pronto/cue.mod/module.cue"), "--out", "json"])).module as string;
     const prontoMajor = prontoModule.match(/^github\.com\/bonisoft3\/pronto@(v\d+)$/)?.[1];
     assert(prontoMajor, `invalid Pronto module identity: ${prontoModule}`);
     const prontoVersion = `${prontoMajor}.0.0`;
@@ -43,7 +43,7 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
     // Transitive pins may intentionally lag the direct ones. Publish this
     // fixture's sources at every declared version into the isolated registry.
     for (const [, , source] of modules) {
-      const module = JSON.parse(await cue(repo, ["export", join(source, ".mirror/cue.mod/module.cue"), "--out", "json"]));
+      const module = JSON.parse(await cue(repo, ["export", join(source, "cue.mod/module.cue"), "--out", "json"]));
       for (const [name, dependency] of Object.entries(module.deps ?? {}) as [string, {v: string}][]) {
         if (!versions.has(name)) versions.set(name, new Set());
         versions.get(name)!.add(dependency.v);
@@ -52,16 +52,11 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
     async function copy(source: string, target: string): Promise<void> {
       await Deno.mkdir(target, { recursive: true });
       for await (const entry of Deno.readDir(source)) {
-        if ([".git", ".github", ".mirror", "node_modules", "dist", "zig-out", ".zig-cache", ".build", ".wrangler"].includes(entry.name)) continue;
+        if ([".git", ".github", "node_modules", "dist", "zig-out", ".zig-cache", ".build", ".wrangler"].includes(entry.name)) continue;
         const from = join(source, entry.name), to = join(target, entry.name);
         if (entry.isDirectory) await copy(from, to);
-        else if (entry.isFile) {
-          if (entry.name.endsWith(".cue")) {
-            let content = await Deno.readTextFile(from);
-            for (const [local, name] of modules) content = content.replaceAll(`bonisoft.org/${local}`, `github.com/bonisoft3/${name}`);
-            await Deno.writeTextFile(to, content);
-          } else await Deno.copyFile(from, to);
-        }
+        // A mirror resolves its requirements from the registry.
+        else if (entry.isFile && entry.name !== "local-module.cue") await Deno.copyFile(from, to);
       }
     }
     for (const [, name, source] of modules) {
@@ -78,8 +73,6 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
         );
         await Deno.writeTextFile(tc, lagged);
       }
-      await Deno.mkdir(join(mirror, "cue.mod"), { recursive: true });
-      await Deno.copyFile(join(source, ".mirror/cue.mod/module.cue"), join(mirror, "cue.mod/module.cue"));
       await cue(mirror, ["mod", "edit", "--source=self"]);
       await cue(mirror, ["mod", "tidy"]);
       if (name === "pronto") {
@@ -96,7 +89,7 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
     await cue(app, ["cmd", "bootstrap", `github.com/bonisoft3/pronto/bootstrap@${prontoMajor}`]);
     const mise = await Deno.readTextFile(join(app, ".mise.toml"));
     const miseHost = await Deno.readTextFile(join(app, ".mise.host.toml"));
-    const say = await Deno.readTextFile(join(app, ".say.yaml"));
+    const say = await Deno.readTextFile(join(app, ".say.json"));
     const miseData = JSON.parse(await cue(app, ["export", ".mise.toml", "--out", "json"]));
     const miseHostData = JSON.parse(await cue(app, ["export", ".mise.host.toml", "--out", "json"]));
     for (const [pkg, ver] of Object.entries((miseData.bootstrap?.packages ?? {}) as Record<string, string>)) {
@@ -123,36 +116,36 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
     // published tool self-pin; Pronto's adapters own the runtime roster and
     // hold image digests, CUE module deps, and sibling toolchains in lockstep.
     const declaredPins = await Promise.all([
-      ["mecha", "libraries/mecha/toolchain", '#Tools["github:bonisoft3/mecha"]'],
-      ["mecha", "plugins/pronto/clusters:mecha", "#Version"],
-      ["omnishell", "plugins/omnishell/toolchain", '#Tools["github:bonisoft3/omnishell"]'],
-      ["omnishell", "plugins/pronto/terminals:omnishell", "#Version"],
-      ["pronto", "plugins/pronto/distribution", "#Version"],
-      ["sayt", "plugins/pronto/distribution", "#SaytVersion"],
-      ["bayt", "plugins/pronto/builders:bayt", '#Toolchain.tools["github:bonisoft3/bayt"]'],
+      ["mecha", "github.com/bonisoft3/mecha/toolchain", '#Tools["github:bonisoft3/mecha"]'],
+      ["mecha", "github.com/bonisoft3/pronto/clusters:mecha", "#Version"],
+      ["omnishell", "github.com/bonisoft3/omnishell/toolchain", '#Tools["github:bonisoft3/omnishell"]'],
+      ["omnishell", "github.com/bonisoft3/pronto/terminals:omnishell", "#Version"],
+      ["pronto", "github.com/bonisoft3/pronto/distribution", "#Version"],
+      ["sayt", "github.com/bonisoft3/pronto/distribution", "#SaytVersion"],
+      ["bayt", "github.com/bonisoft3/pronto/builders:bayt", '#Toolchain.tools["github:bonisoft3/bayt"]'],
     ].map(async ([name, source, expression]) => {
-      const version = (await cue(repo, ["export", `./${source}`, "-e", expression, "--out", "text"])).trim();
+      const version = (await cue(repo, ["export", source, "-e", expression, "--out", "text"])).trim();
       return { name, source, expression, version };
     }));
     for (const { name, source, expression, version } of declaredPins) {
       assert(/^\d+\.\d+\.\d+$/.test(version), `${source} ${expression}: tool self-pin must be an exact release version`);
       assert(tools[`github:bonisoft3/${name}`] === version, `${name}: bootstrap tool version (${tools[`github:bonisoft3/${name}`]}) differs from ${source} ${expression} (${version})`);
     }
-    const prontoDeps = JSON.parse(await cue(repo, ["export", join(repo, "plugins/pronto/.mirror/cue.mod/module.cue"), "--out", "json"])).deps as Record<string, { v: string }>;
+    const prontoDeps = JSON.parse(await cue(repo, ["export", join(repo, "plugins/pronto/cue.mod/module.cue"), "--out", "json"])).deps as Record<string, { v: string }>;
     for (const sibling of ["bayt", "mecha", "omnishell", "sayt"]) {
       const want = `v${tools[`github:bonisoft3/${sibling}`]}`;
       const got = prontoDeps[`github.com/bonisoft3/${sibling}@v0`]?.v;
-      assert(got === want, `plugins/pronto/.mirror/cue.mod/module.cue pins ${sibling} at ${got}, expected ${want}`);
+      assert(got === want, `plugins/pronto/cue.mod/module.cue pins ${sibling} at ${got}, expected ${want}`);
     }
-    const mechaImages = JSON.parse(await cue(repo, ["export", "./plugins/pronto/clusters:mecha", "-e", "#Images", "--out", "json"])) as string[];
-    const mechaPublished = JSON.parse(await cue(repo, ["export", "./plugins/pronto/clusters:mecha", "-e", "published", "--out", "json"])) as Record<string, string>;
+    const mechaImages = JSON.parse(await cue(repo, ["export", "github.com/bonisoft3/pronto/clusters:mecha", "-e", "#Images", "--out", "json"])) as string[];
+    const mechaPublished = JSON.parse(await cue(repo, ["export", "github.com/bonisoft3/pronto/clusters:mecha", "-e", "published", "--out", "json"])) as Record<string, string>;
     assert(JSON.stringify(Object.keys(mechaPublished).sort()) === JSON.stringify([...mechaImages].sort()), `clusters/mecha.cue published keys (${Object.keys(mechaPublished).sort().join(",")}) do not cover #Images (${[...mechaImages].sort().join(",")})`);
     for (const [svc, ref] of Object.entries(mechaPublished)) {
       // An image mecha has not released yet carries a pre-release tag.
       const tag = new RegExp(`^bonitao/mecha-${svc}:(${tools["github:bonisoft3/mecha"].replaceAll(".", "\\.")}|\\d+\\.\\d+\\.\\d+-rc\\.\\d+)@sha256:`);
       assert(tag.test(ref), `clusters/mecha.cue published.${svc} (${ref}) does not match mecha ${tools["github:bonisoft3/mecha"]}`);
     }
-    const omnishellRuntime = (await cue(repo, ["export", "./plugins/pronto/terminals:omnishell", "-e", "published.runtime", "--out", "text"])).trim();
+    const omnishellRuntime = (await cue(repo, ["export", "github.com/bonisoft3/pronto/terminals:omnishell", "-e", "published.runtime", "--out", "text"])).trim();
     assert(omnishellRuntime.startsWith(`bonitao/omnishell:${tools["github:bonisoft3/omnishell"]}@sha256:`), `terminals/omnishell.cue published.runtime (${omnishellRuntime}) does not match omnishell ${tools["github:bonisoft3/omnishell"]}`);
     const duckdb = tools["http:duckdb"];
     const assets: Record<string, string> = {
@@ -179,7 +172,7 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
       assert(mise.includes(tool), `bootstrap did not seed the default seat for ${tool}`);
     }
     assert(say.includes("omnishell mode"), "bootstrap did not seed the terminal's commands");
-    assert(say.includes("do: auto-bayt"), "bootstrap did not seed the builder's commands");
+    assert(say.includes('"do": "auto-bayt"'), "bootstrap did not seed the builder's commands");
     await cue(app, ["cmd", "generate", "./pronto"]);
     assert(mise === await Deno.readTextFile(join(app, ".mise.toml")), "Mise generation drifted");
     assert(miseHost === await Deno.readTextFile(join(app, ".mise.host.toml")), "Mise host generation drifted");
@@ -214,15 +207,15 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
         : v !== null && typeof v === "object"
         ? Object.fromEntries(Object.keys(v as Record<string, unknown>).sort().map((k) => [k, norm((v as Record<string, unknown>)[k])]))
         : v;
-    const sayNorm = JSON.stringify(norm(await sayJson(join(app, ".say.yaml"))));
+    const sayNorm = JSON.stringify(norm(await sayJson(join(app, ".say.json"))));
     await cue(app, ["cmd", "generate", "./pronto"]);
-    assert(sayNorm === JSON.stringify(norm(await sayJson(join(app, ".say.yaml")))), "Sayt generation drifted");
-    const saySettled = await Deno.readTextFile(join(app, ".say.yaml"));
+    assert(sayNorm === JSON.stringify(norm(await sayJson(join(app, ".say.json")))), "Sayt generation drifted");
+    const saySettled = await Deno.readTextFile(join(app, ".say.json"));
     await cue(app, ["cmd", "bootstrap", `github.com/bonisoft3/pronto/bootstrap@${prontoMajor}`], false);
-    assert(saySettled === await Deno.readTextFile(join(app, ".say.yaml")), "bootstrap overwrote existing configuration");
+    assert(saySettled === await Deno.readTextFile(join(app, ".say.json")), "bootstrap overwrote existing configuration");
     await Deno.writeTextFile(join(app, "pronto/terminal.cue"), 'package prontoproject\nimport terminal "github.com/bonisoft3/pronto/terminals:omnishell"\npronto: terminal.#Project\n');
     await cue(app, ["cmd", "generate", "./pronto"]);
-    assert((await Deno.readTextFile(join(app, ".say.yaml"))).includes("omnishell mode"), "terminal did not contribute its commands");
+    assert((await Deno.readTextFile(join(app, ".say.json"))).includes("omnishell mode"), "terminal did not contribute its commands");
     assert((await Deno.readTextFile(join(app, ".mise.toml"))).includes("github:bonisoft3/omnishell"), "terminal did not contribute its tool");
     // The cluster pins its own tree as the terminal does: the bundler an app
     // outside the monorepo runs finds mecha where mise put it, or not at all.
@@ -234,7 +227,7 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
       await cue(app, ["cmd", "generate", "./pronto"]);
       const merged = await projectSay(app, { say: { generate: { rulemap: { pronto: { priority: 1 } } } } }, env) as {say: {generate: {rulemap: Record<string, {priority: number}>}}};
       assert(merged.say.generate.rulemap["auto-bayt"].priority === 2, "writer dropped builder ordering");
-      assert((await Deno.readTextFile(join(app, ".say.yaml"))).includes("do: auto-bayt"), "builder ordering dropped bayt's generator");
+      assert((await Deno.readTextFile(join(app, ".say.json"))).includes('"do": "auto-bayt"'), "builder ordering dropped bayt's generator");
       assert(merged.say.generate.rulemap.custom.priority === 3, "writer dropped the consumer rule");
     }
     const fixture = join(repo, "apps/jsfb");
@@ -284,10 +277,10 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
     let written = "";
     for (let pass = 0; pass < 2; pass++) {
       await cue(app, ["cmd", "generate", "./pronto"]);
-      // Beside a program the writer alone owns .say.yaml. A bootstrap copy
+      // Beside a program the writer alone owns .say.json. A bootstrap copy
       // standing until the writer ran is what a failed write left behind, and
       // in the monorepo its rules declared the installed pronto for good.
-      if (pass === 1) assert(await Deno.readTextFile(join(app, ".say.yaml")) === written, "generate rewrote the writer's .say.yaml");
+      if (pass === 1) assert(await Deno.readTextFile(join(app, ".say.json")) === written, "generate rewrote the writer's .say.json");
       if (pass === 1) {
         // A tightened grammar must judge the authored screen, not yesterday's output.
         await Deno.writeTextFile(join(app, "program_document.cue"), '\ncode: surface: screens: about: markup: "<section class=\\"screen\\" data-screen=\\"about\\"><h1>About</h1></section>"\n', { append: true });
@@ -314,7 +307,7 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
         await Deno.remove(probe);
       }
       assert(dockerfile.startsWith("FROM jsfb-generate AS build\n"), "standalone Dockerfile has an invalid setup context");
-      const generated = await Deno.readTextFile(join(app, ".say.yaml"));
+      const generated = await Deno.readTextFile(join(app, ".say.json"));
       assert(build.files["checks.yaml"].say.generate.rulemap.custom, "real writer lost the consumer rule");
       assert(!generated.includes("../../plugins"), "external writer emitted a monorepo command");
       assert((await Deno.readTextFile(join(app, ".pronto/documents/about/index.html"))).includes("<h1>About</h1>"), "the installed omnishell rendered no document");
@@ -358,7 +351,7 @@ Deno.test("pronto's own hydra pin is the host roster's", async () => {
   };
   const canonical = (value: unknown): string => JSON.stringify(value, (_, v) =>
     v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
-  const host = JSON.parse(await cue(["export", "./plugins/pronto/distribution", "-e", '#HostTools["http:hydra"]', "--out", "json"]));
+  const host = JSON.parse(await cue(["export", "github.com/bonisoft3/pronto/distribution", "-e", '#HostTools["http:hydra"]', "--out", "json"]));
   const own = JSON.parse(await cue(["export", "toml:", "plugins/pronto/identity/hydra/mise.toml", "--out", "json"])).tools["http:hydra"];
   assert(canonical(own) === canonical(host), `plugins/pronto/identity/hydra/mise.toml pins hydra as ${canonical(own)}; distribution/config.cue #HostTools as ${canonical(host)}`);
 });

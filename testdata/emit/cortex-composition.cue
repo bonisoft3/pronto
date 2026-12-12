@@ -1,6 +1,6 @@
 package emit
 
-import pronto "bonisoft.org/plugins/pronto"
+import pronto "github.com/bonisoft3/pronto"
 
 #CompositionCase: pronto.#CortexComposition & {
 	entities: Progress: {table: "progress"}

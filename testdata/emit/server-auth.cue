@@ -4,7 +4,7 @@
 // chrome. A program of browser durabilities alone runs neither.
 package emit
 
-import pronto "bonisoft.org/plugins/pronto"
+import pronto "github.com/bonisoft3/pronto"
 
 #serverAuthCase: {
 	app:        _

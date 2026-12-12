@@ -21,7 +21,7 @@ The same as a change's: if the app is not bootstrapped, follow
 not on `PATH` (exit 127), run each verb as `mise x -- ./saytw <verb>` from the
 app directory.
 
-When a gate's message is the symptom, search [`llms.txt`](../../../../llms.txt)
+When a gate's message is the symptom, search [`llms.txt`](../../llms.txt)
 (where Pronto is an installed release,
 `$(mise where github:bonisoft3/pronto)/llms.txt`) for it before reading
 Pronto's source.

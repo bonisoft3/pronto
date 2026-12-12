@@ -167,14 +167,13 @@ async function exportEmission(): Promise<{ emission: Emission; drawing: Drawing 
   const emission = exportedJson.emission;
   cortexSql(emission);
   checkTypeSeeds(emission.files["schema/entities.proto"].data as Record<string, TypeEntity>);
-  const checks = await projectSay(appDir, emission.files[".say.yaml"].data) as { say: Record<string, unknown> };
+  const checks = await projectSay(appDir, emission.files[".say.json"].data) as { say: Record<string, unknown> };
   const graph = emission.files[".pronto/bayt/project.json"].data as { files: Record<string, { say: Record<string, unknown> }> };
   graph.files["checks.yaml"] = checks;
   const gates = graph.files["say.yaml"].say;
   const projected = projectGates(checks.say, gates);
   graph.files["say.yaml"].say = projected.gates;
-  // Older Sayt clients read .say.yaml alone; both projections come from the graph.
-  emission.files[".say.yaml"].data = { say: projected.say };
+  emission.files[".say.json"].data = { say: projected.say };
   const keys = Object.keys(emission.files).sort();
   const manifest = [...emission.manifest].sort();
   if (JSON.stringify(keys) !== JSON.stringify(manifest)) {

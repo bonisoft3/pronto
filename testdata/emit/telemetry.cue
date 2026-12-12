@@ -4,7 +4,7 @@ package emit
 
 import (
 	"list"
-	pronto "bonisoft.org/plugins/pronto"
+	pronto "github.com/bonisoft3/pronto"
 )
 
 _telemetric: _effecting & {

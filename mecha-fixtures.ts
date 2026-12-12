@@ -51,7 +51,7 @@ export async function runEngines(bodies: Record<string, string>, code: string) {
 /** A two-seat card machine (testdata/mecha): its chart as the compilers read
  * it, its rules, and both compiled. */
 export async function fixture() {
-  const result = await run("cue", ["export", "./plugins/pronto/testdata/mecha", "-e", "reducer"]);
+  const result = await run("cue", ["export", "github.com/bonisoft3/pronto/testdata/mecha:proof", "-e", "reducer"]);
   if (!result.ok) throw new Error(result.err);
   const spec: MechaReducerMachine = JSON.parse(result.out);
   const rules = await Deno.readTextFile(new URL("testdata/mecha/turn.js", import.meta.url));
@@ -61,7 +61,7 @@ export async function fixture() {
 /** A turn clock (testdata/mecha-timer): a state whose XState `after` waits on
  * a delay read off its context, its rules, and both compiled. */
 export async function timerFixture() {
-  const result = await run("cue", ["export", "./plugins/pronto/testdata/mecha-timer", "-e", "reducer"]);
+  const result = await run("cue", ["export", "github.com/bonisoft3/pronto/testdata/mecha-timer:clock", "-e", "reducer"]);
   if (!result.ok) throw new Error(result.err);
   const spec: MechaReducerMachine = JSON.parse(result.out);
   const rules = await Deno.readTextFile(new URL("testdata/mecha-timer/clock.js", import.meta.url));
@@ -71,7 +71,7 @@ export async function timerFixture() {
 /** A race (testdata/mecha-nested): a compound state whose own timer keeps
  * running while its children hold theirs, its rules, and both compiled. */
 export async function nestedFixture() {
-  const result = await run("cue", ["export", "./plugins/pronto/testdata/mecha-nested", "-e", "reducer"]);
+  const result = await run("cue", ["export", "github.com/bonisoft3/pronto/testdata/mecha-nested:race", "-e", "reducer"]);
   if (!result.ok) throw new Error(result.err);
   const spec: MechaReducerMachine = JSON.parse(result.out);
   const rules = await Deno.readTextFile(new URL("testdata/mecha-nested/race.js", import.meta.url));

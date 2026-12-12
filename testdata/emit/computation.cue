@@ -9,7 +9,7 @@ import (
 	"list"
 )
 
-import pronto "bonisoft.org/plugins/pronto"
+import pronto "github.com/bonisoft3/pronto"
 
 _computed: _code & {
 	state: {

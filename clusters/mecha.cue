@@ -1,7 +1,7 @@
 // Pronto's cluster roster, by indirection: each file here re-exports one
 // virtual-cluster implementation from its product home. Pronto owns the
 // list; the implementations own themselves (mecha's lives in
-// bonisoft3/mecha). Consumers import bonisoft.org/plugins/pronto/clusters:<name>.
+// bonisoft3/mecha). Consumers import github.com/bonisoft3/pronto/clusters:<name>.
 //
 // The seam pronto relies on: #Cluster is the compose topology with every
 // service an addressable field — escape hatches unify services in, and the
@@ -13,15 +13,15 @@
 package mecha
 
 import (
-	"bonisoft.org/libraries/mecha/packages/flagd"
+	"github.com/bonisoft3/mecha/packages/flagd"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"strings"
-	impl "bonisoft.org/libraries/mecha:cluster"
-	ivm "bonisoft.org/libraries/mecha/packages/incremental-views:incremental_views"
-	pljs "bonisoft.org/libraries/mecha/services/database/pljs"
-	toolchain "bonisoft.org/libraries/mecha/toolchain"
+	impl "github.com/bonisoft3/mecha:cluster"
+	ivm "github.com/bonisoft3/mecha/packages/incremental-views:incremental_views"
+	pljs "github.com/bonisoft3/mecha/services/database/pljs"
+	toolchain "github.com/bonisoft3/mecha/toolchain"
 )
 
 _nuPostinstall: {

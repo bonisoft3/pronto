@@ -7,7 +7,7 @@ package emit
 
 import (
 	"list"
-	pronto "bonisoft.org/plugins/pronto"
+	pronto "github.com/bonisoft3/pronto"
 )
 
 _besideBuild: (pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _cluster, terminal: _terminal}).out & {
@@ -22,7 +22,7 @@ _besideRules: (pronto.#emit & {
 	terminal: _terminal
 	loop:     _loop
 	build:    _besideBuild
-}).files[".say.yaml"].data.say.integrate.rulemap
+}).files[".say.json"].data.say.integrate.rulemap
 
 besideRule: _besideRules["pronto-integrate-2"].cmds[0].do & "use integrate.nu; integrate --bake --no-up --with-buildx --target ci-plain"
 besideRunner: _besideTargets["ci-plain"] & {#closure: "check-plain", #check: "plain"}

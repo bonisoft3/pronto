@@ -2,7 +2,7 @@
 // file-mode `cue export` callers do not evaluate every assertion in read.cue.
 package emit
 
-import pronto "bonisoft.org/plugins/pronto"
+import pronto "github.com/bonisoft3/pronto"
 
 _readFields: [
 	{name: "id", type: "uuid", pk: true},

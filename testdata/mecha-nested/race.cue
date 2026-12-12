@@ -1,6 +1,6 @@
 package race
 
-import "bonisoft.org/plugins/pronto"
+import "github.com/bonisoft3/pronto"
 
 #Count: {type: "integer", min: 0, max: 1000}
 

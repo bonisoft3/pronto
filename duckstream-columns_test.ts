@@ -8,7 +8,7 @@ import { bindBoundary } from "../../libraries/mecha/services/compute/portable-co
 
 function program(columns?: string[]) {
   return `package test
-import "bonisoft.org/plugins/pronto"
+import "github.com/bonisoft3/pronto"
 app: pronto.#App & {
   meta: {name: "projected", targets: []}
   state: {

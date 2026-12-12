@@ -3,7 +3,7 @@ package distribution
 import (
 	"encoding/json"
 	"strings"
-	saycfg "bonisoft.org/plugins/sayt:say"
+	saycfg "github.com/bonisoft3/sayt:say"
 )
 
 #Version:     "1.41.0"

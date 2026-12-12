@@ -1,7 +1,7 @@
 // Pronto's terminal roster, by indirection: each file here re-exports one
 // virtual-terminal implementation from its product home. Pronto owns the
 // list; the implementations own themselves (omnishell's lives in
-// bonisoft3/omnishell). Consumers import bonisoft.org/plugins/pronto/terminals:<name>.
+// bonisoft3/omnishell). Consumers import github.com/bonisoft3/pronto/terminals:<name>.
 //
 // The seam pronto relies on: #Terminal is the entry page and static wiring
 // against omnishell's default entrypoints. Screens reach the terminal as
@@ -10,8 +10,8 @@
 package omnishell
 
 import (
-	impl "bonisoft.org/plugins/omnishell:terminal"
-	toolchain "bonisoft.org/plugins/omnishell/toolchain"
+	impl "github.com/bonisoft3/omnishell:terminal"
+	toolchain "github.com/bonisoft3/omnishell/toolchain"
 )
 
 #Version: "0.57.0"

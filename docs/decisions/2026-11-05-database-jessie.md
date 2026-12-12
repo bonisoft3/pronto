@@ -14,7 +14,7 @@ itself. Three positions share it:
 
 On PostgreSQL the `plv8` language is QuickJS's pljs, built under that name in the
 database image and in `@host`'s Postgres from one pin
-([[../../../../libraries/mecha/services/database/pljs/pins.cue]]). It defines the
+([libraries/mecha/services/database/pljs/pins.cue](https://github.com/bonisoft3/mecha/blob/v0.57.0/services/database/pljs/pins.cue)). It defines the
 `plv8` global, and raises a JavaScript error's first line as the error, its text and
 stack as the detail. The edge's `pgl_step` still runs the host's V8; pljs inside
 PGlite, on the edge and in the page, is the next step and retires that callback.
@@ -112,7 +112,7 @@ Alternatives not taken:
 
 ### `pgl_step` in the page
 
-The page's cluster runs [[../../../../libraries/mecha/packages/mecha-pglite/README|mecha-pglite]]'s
+The page's cluster runs [mecha-pglite](https://github.com/bonisoft3/mecha/blob/v0.57.0/packages/mecha-pglite/README.md)'s
 build, which links `pgl_step`, but no host answers it there yet. Nothing in
 `pgl_step` is workerd's: it hands the call to whatever host sets
 `globalThis.__pgliteStep`, and a page's realm can. A host step in the page's

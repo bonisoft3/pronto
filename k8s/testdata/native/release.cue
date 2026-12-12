@@ -1,8 +1,8 @@
 package fixture
 
 import (
-	"bonisoft.org/plugins/pronto/k8s/schema"
-	"bonisoft.org/plugins/pronto/k8s/envs"
+	"github.com/bonisoft3/pronto/k8s/schema"
+	"github.com/bonisoft3/pronto/k8s/envs"
 )
 
 App: schema.#ReleaseSpec & {name: "native"}

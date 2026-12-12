@@ -235,7 +235,7 @@ Deno.test("the seat's size bound is the terminal's published offer", async () =>
   const res = await cue(["export", "-", "-e", "out", "--out", "json"], `
 package test
 
-import terminal "bonisoft.org/plugins/omnishell:terminal"
+import terminal "github.com/bonisoft3/omnishell:terminal"
 
 out: [terminal.#Terminal.capabilities.hatch.agent.detail, terminal.#Terminal.capabilities.hatch.realm.detail, terminal.#Terminal.capabilities.hatch.realm.grants]
 `);

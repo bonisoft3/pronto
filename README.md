@@ -18,7 +18,7 @@ constrains AI-generated code to gain architectural safety.
 The source code is Markdown and the compiler itself is an LLM. It targets a virtual machine specification and adapts itself to concrete environments, enabling applications that run from a single browser tab to a cloud cluster. Those constraints buy more than safety: they let the framework derive tests, replay executions and run the same application on different platforms. LLMs working with Pronto can work unattended for the equivalent of several agile sprints, with the framework checking their work along the way.
 
 For LLM agents generating or modifying Pronto applications, see
-[`llms.txt`](../../llms.txt) for the machine-readable specification, contract
+[`llms.txt`](llms.txt) for the machine-readable specification, contract
 grammar, and truth tables.
 
 ## Showcase

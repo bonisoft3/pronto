@@ -35,9 +35,9 @@ async function initdbCommands(applied: string[]): Promise<Record<"k8s" | "gcp", 
   const a = JSON.stringify(applied);
   const res = await cue(["export", "-", "-e", "out", "--out", "json"], `package probe
 import (
-  k8sschema "bonisoft.org/plugins/pronto/k8s/schema"
-  "bonisoft.org/plugins/pronto/k8s/envs"
-  gcpschema "bonisoft.org/plugins/pronto/gcp/schema"
+  k8sschema "github.com/bonisoft3/pronto/k8s/schema"
+  "github.com/bonisoft3/pronto/k8s/envs"
+  gcpschema "github.com/bonisoft3/pronto/gcp/schema"
 )
 out: k8s: [for o in (k8sschema.#BuildManifests & {release: {name: "rerun", database: applied: ${a}}, env: envs.Kind}).objects if o.kind == "Job" if o.metadata.name == "rerun-initdb" {o.spec.template.spec.containers[0].command}][0]
 out: gcp: (gcpschema.#Build & {release: {name: "rerun", project: "rerun-test", database: {tokenRoles: ["anon", "app_user", "service"], applied: ${a}}}}).job.spec.template.spec.template.spec.containers[0].command
@@ -129,7 +129,7 @@ Deno.test({ name: "unchanged generated initdb steps do not lock a live table", s
   if (!rendered.success) throw new Error(rendered.stderr);
   const external = (JSON.parse(rendered.stdout) as string[]).find(s => s.startsWith("COPY <<'EXTERNAL_INITDB'"))!;
   commands.docker = ["sh", "-c", external.split("\n").slice(1, -1).join("\n")];
-  const helper = await cue(["export", "-", "-e", "out"], 'package probe\nimport "bonisoft.org/plugins/pronto/initdb"\nout: initdb.#Functions');
+  const helper = await cue(["export", "-", "-e", "out"], 'package probe\nimport "github.com/bonisoft3/pronto/initdb"\nout: initdb.#Functions');
   if (!helper.success) throw new Error(helper.stderr);
   const concurrent = 'pronto_initdb_psql() { psql -U postgres "$@"; }\n' + JSON.parse(helper.stdout) + '\npronto_generated_set apply /docker-entrypoint-initdb.d/005_create_tables.sql /docker-entrypoint-initdb.d/006_policies.sql';
   for (const [platform, command] of Object.entries(commands)) {

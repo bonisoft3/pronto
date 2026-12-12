@@ -3,7 +3,7 @@
 // `cue export` need not evaluate installed.cue or distribution.cue.
 package emit
 
-import pronto "bonisoft.org/plugins/pronto"
+import pronto "github.com/bonisoft3/pronto"
 
 _builderTerm: (pronto.#DefaultTerminal & {code: _code}).out & {surface: _installedSurface}
 _builderCluster: (pronto.#DefaultCluster & {code: _code, statics: _builderTerm.surface.statics}).out

@@ -14,7 +14,7 @@ const root = new URL(ROOT).pathname;
 const mecha = `${root}libraries/mecha`;
 
 async function schema(): Promise<string> {
-  const out = await run("cue", ["export", "./plugins/pronto/testdata/emit", "-e", "unaccentSchema", "--out", "text"]);
+  const out = await run("cue", ["export", "github.com/bonisoft3/pronto/testdata/emit:emit", "-e", "unaccentSchema", "--out", "text"]);
   if (!out.ok) throw new Error(out.err);
   return out.out;
 }

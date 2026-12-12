@@ -15,8 +15,8 @@ mise tool and a CUE module. An app's `.mise.toml` pins the tools and
 `mise.lock` locks them; bootstrap's generate writes both. They are the same in
 both layouts.
 
-`write.ts` writes `mise.local.toml` where pronto sits inside the app's CUE
-module, which is the monorepo. It holds:
+`write.ts` writes `mise.local.toml` where a CUE module above the app holds
+the running pronto at `plugins/pronto`, which is the monorepo. It holds:
 
 - **`path:` overrides** for the five tools, pointing at `../../plugins/pronto`,
   `../../plugins/omnishell`, `../../libraries/mecha`, `../../plugins/bayt`
@@ -29,11 +29,14 @@ module, which is the monorepo. It holds:
 - **`BAYT_RUNTIME` and `COMPOSE_PROJECT_NAME`**: the checkout's bayt runtime
   and the per-checkout compose project.
 
+pronto writes `cue.mod/local-module.cue` beside it for an app that is a CUE
+module: each platform module the app's `module.cue` requires, replaced with
+the checkout's tree. CUE reads the file for the main module only, so the
+app's imports name `github.com/bonisoft3/<x>` in both layouts.
+
 Copybara's `installed_app` publishes `apps/<app>/**` at the mirror's root. It
-leaves out `mise.local.toml`, `mise.local.lock` and `monorepo/service.yaml`,
-stages `.mirror/cue.mod` as `cue.mod`, and rewrites CUE imports from
-`bonisoft.org/{plugins,libraries}/<x>` to `github.com/bonisoft3/<x>`. It edits
-no generated file.
+leaves out `mise.local.toml`, `mise.local.lock`, `cue.mod/local-module.cue`
+and `monorepo/service.yaml`. It edits no file.
 
 ## Commands find the platform with `mise where`
 
@@ -145,11 +148,11 @@ its runtime image, mounted at `/omnishell`.
 ## The app's own workspace
 
 An installed app is its own bayt workspace (`dir: "."`) in both layouts. bayt
-roots it at itself, and a monorepo project cannot depend on it. Its CUE stays
-in the monorepo's module and imports HEAD. The mirror's module,
-`.mirror/cue.mod/module.cue`, declares `github.com/bonisoft3/<app>` and
-requires the platform's modules at the releases that resolve them from the
-registry. A pronto release can carry a tool version that lags its CUE module
+roots it at itself, and a monorepo project cannot depend on it. It is its own
+CUE module in both too: `cue.mod/module.cue` declares
+`github.com/bonisoft3/<app>` and requires the platform's modules at the
+releases a mirror resolves from the registry, and in the monorepo
+`local-module.cue` puts HEAD in their place. A pronto release can carry a tool version that lags its CUE module
 ([[../skills/pronto-change/references/bootstrap|bootstrap]] says why). The two
 pins are related, not equal: `apps/platform_pins.nu check` holds each
 installed app's platform tools to what bootstrap writes, requires each in the
@@ -170,7 +173,7 @@ into one, works only in the monorepo too, and so does a relative path in
 a platform names a tag that no lock holds to the release mise installs. All
 are refused. `apps/platform_pins.nu check` refuses them on every
 pull request that touches an app, the platform or the script (ci.yml's `pins`
-job), import map targets and the commands in `bayt.json` and `.say.yaml`
+job), import map targets and the commands in `bayt.json` and `.say.json`
 included, and `check-mirror` again on the tree Copybara builds.
 
 ## Mirror lag

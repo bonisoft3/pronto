@@ -136,7 +136,7 @@ function challengeProgram(op: string): string {
   return `
 package test
 
-import "bonisoft.org/plugins/pronto"
+import "github.com/bonisoft3/pronto"
 
 app: pronto.#App & {
   meta: {
@@ -271,7 +271,7 @@ Deno.test("mecha machine compiles mutation lifecycle reducer with relational eff
   const cueCode = `
 package test
 
-import "bonisoft.org/plugins/pronto"
+import "github.com/bonisoft3/pronto"
 
 app: pronto.#App & {
   meta: {
@@ -372,7 +372,7 @@ Deno.test("mecha machine compiles update with where and upsert with updateValues
   const cueCode = `
 package test
 
-import "bonisoft.org/plugins/pronto"
+import "github.com/bonisoft3/pronto"
 
 app: pronto.#App & {
   meta: {
@@ -1109,7 +1109,7 @@ Deno.test("a machine referencing an undeclared duckstream is refused at compile 
 Deno.test("a machine referencing NEW in delete action is refused at compile time", async () => {
   const cueCode = `
 package test
-import "bonisoft.org/plugins/pronto"
+import "github.com/bonisoft3/pronto"
 
 app: pronto.#App & {
   meta: {
@@ -1180,7 +1180,7 @@ Deno.test("mecha machine compiles function calls, combined where/rawWhere, and p
   const cueCode = `
 package test
 
-import "bonisoft.org/plugins/pronto"
+import "github.com/bonisoft3/pronto"
 
 app: pronto.#App & {
   meta: {

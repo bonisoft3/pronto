@@ -6,7 +6,7 @@ package emit
 
 import (
 	"strings"
-	pronto "bonisoft.org/plugins/pronto"
+	pronto "github.com/bonisoft3/pronto"
 )
 
 _printPaid: {

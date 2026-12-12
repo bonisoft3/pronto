@@ -2,7 +2,7 @@ import { basename, join } from "node:path";
 import { entries } from "./missing.ts";
 import { parseCel } from "./cel.ts";
 import { celSites, type Entity, renderCel } from "./derive-cel.ts";
-import { renderDerived, type ScreenProjection, terminalPath } from "./derive.ts";
+import { packageImportPath, renderDerived, type ScreenProjection, terminalPath } from "./derive.ts";
 
 async function run(command: string, args: string[], cwd?: string): Promise<string> {
   const result = await new Deno.Command(command, { args, cwd, stdout: "piped", stderr: "piped" }).output();
@@ -15,7 +15,7 @@ async function run(command: string, args: string[], cwd?: string): Promise<strin
 async function reading(fixture: string, pkg: string, expr: string): Promise<unknown> {
   const observer = join(fixture, ".storybook");
   await Deno.mkdir(observer, { recursive: true });
-  await Deno.writeTextFile(join(observer, "corpus.cue"), `package corpus\nimport (\napp "bonisoft.org/apps/${basename(fixture)}:${pkg}"\n${expr.includes("pronto.") ? 'pronto "bonisoft.org/plugins/pronto"\n' : ""})\nreading: ${expr}\n`);
+  await Deno.writeTextFile(join(observer, "corpus.cue"), `package corpus\nimport (\napp "${await packageImportPath(fixture, pkg)}"\n${expr.includes("pronto.") ? 'pronto "github.com/bonisoft3/pronto"\n' : ""})\nreading: ${expr}\n`);
   return JSON.parse(await run("cue", ["export", ".", "-e", "reading", "--out", "json"], observer));
 }
 

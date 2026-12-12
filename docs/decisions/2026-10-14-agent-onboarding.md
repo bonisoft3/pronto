@@ -42,7 +42,7 @@ v0.12.0. The first `generate` error was a `note` field v0.12.0 requires on
 every handler and truco never shows. The `text` and `int` field types it
 copied are older spellings too.
 
-**Built:** [`idioms`](../../../../apps/idioms/README.md), an app that ships
+**Built:** [`idioms`](../../idioms/README.md), an app that ships
 with pronto at the release that compiled it. It is an app beside pronto rather
 than a directory inside it because `write.ts` derives an app's layout from the
 pronto beside it. Four screens, each named
@@ -87,7 +87,7 @@ already does for `charts`. Bootstrap also emits the smallest app that passes
 `DESIGN.md`, an `ir.html` and an `acceptance.md` that cite each other. The
 author then edits a green program rather than assembling one from a sample.
 That starter was not built: an author copies the idioms' authored files
-instead ([Start an app](../../../../apps/idioms/README.md#start-an-app)), and
+instead ([Start an app](../../idioms/README.md#start-an-app)), and
 `generate` mints the entity ids a copied program leaves out.
 
 *Alternative.* Documenting the first-run seed would make each author

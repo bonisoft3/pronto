@@ -1,4 +1,4 @@
-Writing an app? Read only this file and the [idioms](../../apps/idioms/README.md), copy from them, and open another doc when a gate's error names it. SPEC, GUIDE and the prelude are references for that moment, not reading before you write.
+Writing an app? Read only this file and the [idioms](idioms/README.md), copy from them, and open another doc when a gate's error names it. SPEC, GUIDE and the prelude are references for that moment, not reading before you write.
 
 # Working in this repository
 
@@ -36,4 +36,4 @@ Fast paths, never gates: `./saytw launch --watch` serves saved screen HTML and C
 
 Files: you write brief.md, journal.html (plus dated `journal/*`), prfaq.md (plus `prfaq/`, once an epic opens), ir.html (plus optional `ir/*.html` fragments), acceptance.md, DESIGN.md, program.cue, shell/screens and shell/handlers; a do-not-edit header means emitted. Import pronto as `github.com/bonisoft3/pronto`. Leave `id` and `ordinal` out of a new entity: `generate` mints both. Keep `program.cue` free of bulky inline `seed:` arrays: favor SQL migrations (`services/database/sql/*.sql`) when a database exists and the data is UGC/operational, `state: seed: src: "seed.json"` for held server archives, or split static seed rows into a sibling `seed.cue`. A `cue vet` error names the schema.cue line to read.
 
-Idioms: [idioms](../../apps/idioms/README.md) is a small app, compiled at this release, with one screen per concept. Copy from it before reading a full app or the compiler.
+Idioms: [idioms](idioms/README.md) is a small app, compiled at this release, with one screen per concept. Copy from it before reading a full app or the compiler.

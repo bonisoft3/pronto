@@ -1,6 +1,6 @@
 # A unit's events are typed by the program, not by the seat
 
-Status: built. The contract is in omnishell's [[../../../omnishell/docs/terminal|terminal reference]]; this record keeps the argument.
+Status: built. The contract is in omnishell's [terminal reference](https://github.com/bonisoft3/omnishell/blob/v0.57.0/docs/terminal.md); this record keeps the argument.
 
 ## Context
 

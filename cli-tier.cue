@@ -5,9 +5,9 @@ import (
 	"list"
 	"strings"
 
-	prontobuild "bonisoft.org/plugins/pronto/builders:bayt"
-	"bonisoft.org/plugins/pronto/distribution"
-	prontoloop "bonisoft.org/plugins/pronto/loops:sayt"
+	prontobuild "github.com/bonisoft3/pronto/builders:bayt"
+	"github.com/bonisoft3/pronto/distribution"
+	prontoloop "github.com/bonisoft3/pronto/loops:sayt"
 )
 
 // A command-line program: utilities whose control flow is a machine, as the
@@ -41,7 +41,7 @@ _cliRun: {
 }
 
 // What a CLI program emits: its charts, each machine as #Reducer flattens it,
-// which the binary embeds and interprets (cli/core); the loop's .say.yaml;
+// which the binary embeds and interprets (cli/core); the loop's .say.json;
 // and the build graph (#CliBuild) as bayt.json, which bayt.cue points bayt
 // at. cli/write.ts writes them, projecting the verbs as write.ts does a web
 // program's.
@@ -141,7 +141,7 @@ _cliRun: {
 				}}
 			})
 		}
-		".say.yaml": {format: "yaml", data: E.loop.surface.sayYaml}
+		".say.json": {format: "json", data: E.loop.surface.sayYaml}
 		// What sayt's build and test builtins run.
 		".vscode/tasks.json": {format: "json", data: E.loop.surface.tasksJson}
 		"bayt.json": {format: "json", data: E.build.project}

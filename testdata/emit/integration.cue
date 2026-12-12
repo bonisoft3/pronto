@@ -1,7 +1,7 @@
 package emit
 
 import (
-	pronto "bonisoft.org/plugins/pronto"
+	pronto "github.com/bonisoft3/pronto"
 )
 
 _batchedBuild: (pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _cluster, terminal: _terminal}).out & {
@@ -11,7 +11,7 @@ _batchedBuild: (pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _clus
 		last: {priority: 2, cmds: ["check-last"], note: "last"}
 	}
 }
-_batchedRules: (pronto.#emit & {code: _code, loop: _loop, cluster: _cluster, terminal: _terminal, build: _batchedBuild}).files[".say.yaml"].data.say.integrate.rulemap
+_batchedRules: (pronto.#emit & {code: _code, loop: _loop, cluster: _cluster, terminal: _terminal, build: _batchedBuild}).files[".say.json"].data.say.integrate.rulemap
 
 integrationPreservesPriority:  _batchedRules["pronto-integrate-1"].priority & 1
 integrationGroupsSamePriority: _batchedRules["pronto-integrate-1"].cmds[0].do & "use integrate.nu; integrate --bake --no-up --with-buildx --target ci-first,ci-second"

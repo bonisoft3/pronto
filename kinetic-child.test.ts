@@ -27,7 +27,7 @@ const preparation = (target: {dockerfile: {epilogue: string[]}}) => {
 const program = ({ child = actor(), markup = `<main data-live="run"><div data-kinetic="race" data-on-milestone="run"></div></main>`, targets = "[]", statics = "[]", durability = "tab" } = {}) => `
 package test
 
-import "bonisoft.org/plugins/pronto"
+import "github.com/bonisoft3/pronto"
 
 app: pronto.#App & {
   meta: {
@@ -181,10 +181,10 @@ Deno.test("each release target writes its own ICE servers, and a dev or CI stack
   assertEquals(named.sort(), [
     ".pronto/bayt/project.json.data.files.checks.yaml.say.release.rulemap.cloudflare.cmds.0.do",
     ".pronto/bayt/project.json.data.files.checks.yaml.say.release.rulemap.deployment-cloudflare.cmds.0.do",
-    ".say.yaml.data.say.release.rulemap.cloudflare.cmds.0.do",
-    ".say.yaml.data.say.release.rulemap.deployment-cloudflare.cmds.0.do",
+    ".say.json.data.say.release.rulemap.cloudflare.cmds.0.do",
+    ".say.json.data.say.release.rulemap.deployment-cloudflare.cmds.0.do",
   ], "only release@cloudflare's build and the container targets' tree name ICE servers");
-  assertStringIncludes(data(".say.yaml").say.release.rulemap.cloudflare.cmds[0].do, ` --ice-servers '[{"urls":"stun:stun.cloudflare.com:3478"}]'`);
+  assertStringIncludes(data(".say.json").say.release.rulemap.cloudflare.cmds[0].do, ` --ice-servers '[{"urls":"stun:stun.cloudflare.com:3478"}]'`);
   const served = data(".pronto/bayt/targets/served.json");
   const servedRelease = data(".pronto/bayt/targets/served-release.json");
   const servedSource = data(".pronto/bayt/targets/served-source.json");

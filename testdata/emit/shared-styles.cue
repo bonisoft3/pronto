@@ -2,7 +2,7 @@ package emit
 
 import (
 	"strings"
-	terminal "bonisoft.org/plugins/omnishell:terminal"
+	terminal "github.com/bonisoft3/omnishell:terminal"
 )
 
 #styleCase: {

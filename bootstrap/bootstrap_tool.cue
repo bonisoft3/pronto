@@ -8,12 +8,12 @@ import (
 command: bootstrap: {
 	let B = self
 	existing: {
-		for name in ["pronto", ".say.yaml", ".mise.toml", ".mise.host.toml", "mise.lock", "mise.host.lock"] {
+		for name in ["pronto", ".say.json", ".mise.toml", ".mise.host.toml", "mise.lock", "mise.host.lock"] {
 			(name): file.Glob & {glob: name}
 		}
 	}
 	_matches: list.Concat([for _, scan in B.existing {scan.files}])
-	_after:   [B.existing.pronto, B.existing[".say.yaml"], B.existing[".mise.toml"], B.existing[".mise.host.toml"], B.existing["mise.lock"], B.existing["mise.host.lock"]]
+	_after:   [B.existing.pronto, B.existing[".say.json"], B.existing[".mise.toml"], B.existing[".mise.host.toml"], B.existing["mise.lock"], B.existing["mise.host.lock"]]
 	if len(_matches) > 0 {
 		occupied: "bootstrap requires absent seed and configuration files" & false
 	}
@@ -36,10 +36,10 @@ command: bootstrap: {
 				package prontoproject
 
 				import (
-					"bonisoft.org/plugins/pronto/distribution"
-					terminal "bonisoft.org/plugins/pronto/terminals:omnishell"
-					"bonisoft.org/plugins/pronto/clusters:mecha"
-					"bonisoft.org/plugins/pronto/builders:bayt"
+					"github.com/bonisoft3/pronto/distribution"
+					terminal "github.com/bonisoft3/pronto/terminals:omnishell"
+					"github.com/bonisoft3/pronto/clusters:mecha"
+					"github.com/bonisoft3/pronto/builders:bayt"
 				)
 
 				pronto: distribution.#Project & terminal.#Project & mecha.#Project & bayt.#Toolchain
@@ -51,7 +51,7 @@ command: bootstrap: {
 			contents: """
 				package prontoproject
 
-				import "bonisoft.org/plugins/pronto/bootstrap"
+				import "github.com/bonisoft3/pronto/bootstrap"
 
 				command: generate: bootstrap.#Generate & {project: pronto}
 				"""

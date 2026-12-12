@@ -1,11 +1,6 @@
-// Mirror-only module declaration. Copybara stages this file from
-// plugins/pronto/.mirror/cue.mod/ to the bonisoft3/pronto root as
-// cue.mod/module.cue. The monorepo itself has no cue.mod here —
-// in-monorepo CUE imports resolve against the root cue.mod
-// (bonisoft.org). Copybara rewrites import paths from
-// bonisoft.org/plugins/pronto → github.com/bonisoft3/pronto during
-// sync, and the sibling modules pronto's adapters import along with
-// them, so the mirror is a self-contained CUE module.
+// This tree's module in the monorepo and in its mirror. The releases under
+// `deps` are what the mirror resolves from the Central Registry; in the
+// monorepo local-module.cue replaces each with the checkout's tree.
 module: "github.com/bonisoft3/pronto@v1"
 
 language: {

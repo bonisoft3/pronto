@@ -282,7 +282,7 @@ Deno.test({ name: "mecha commands serialize, replay and preserve private project
     await t.step("bounded Mecha actions reuse native invocation and its transactional Airlock claim", async () => {
       // The fixture's transition is replaced, not unified with: a value CUE
       // cannot unify is the machine as data, read into its reducer anew.
-      const base = await run("cue", ["export", "./plugins/pronto/testdata/mecha", "-e", "machine"]);
+      const base = await run("cue", ["export", "github.com/bonisoft3/pronto/testdata/mecha:proof", "-e", "machine"]);
       if (!base.ok) throw new Error(base.err);
       const machine = JSON.parse(base.out);
       machine.config.states.playing.on.play.actions = ["play", "charge"];
@@ -290,7 +290,7 @@ Deno.test({ name: "mecha commands serialize, replay and preserve private project
         op: "update", schema: "public", table: "payment", values: {status: "charging"}, rawWhere: "id = game.id",
       }}];
       const declaration = await run("cue", ["export", "-", "-e", "reducer"],
-        `package proof\nimport pronto "bonisoft.org/plugins/pronto"\nreducer: (pronto.#Reducer & {machine: ${JSON.stringify(machine)}}).out\n`);
+        `package proof\nimport pronto "github.com/bonisoft3/pronto"\nreducer: (pronto.#Reducer & {machine: ${JSON.stringify(machine)}}).out\n`);
       if (!declaration.ok) throw new Error(declaration.err);
       const composed = await compileMechaReducer({...JSON.parse(declaration.out), name: "effect_turn"}, rules, terminal);
       const files = await emitFiles(paymentProgram());

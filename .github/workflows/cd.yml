@@ -2,8 +2,9 @@
 #
 # GitHub reads workflows only from a repository's root .github/, so this file
 # is inert in the monorepo and active only in the mirror, where copybara moves
-# the component directory to the root (copy.bara.sky) and stages .mirror/cue.mod
-# there as cue.mod. The module the publish reads is that staged one.
+# the component directory to the root (copy.bara.sky) without its
+# cue.mod/local-module.cue. The module the publish reads resolves its
+# requirements from the registry.
 #
 # The trigger is a plain `v*` tag, which the monorepo's own cd.yml creates here
 # after locating the mirror commit by its GitOrigin-RevId trailer. Tagging the

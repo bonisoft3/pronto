@@ -1,6 +1,6 @@
 package envs
 
-import "bonisoft.org/plugins/pronto/k8s/schema"
+import "github.com/bonisoft3/pronto/k8s/schema"
 
 // EKS environment definition targeting AWS Elastic Kubernetes Service and ECR.
 EKS: schema.#Environment & {

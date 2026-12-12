@@ -9,7 +9,7 @@
 
 /**
  * The lifecycle verbs, plus the CLI's own `help`. A project may declare custom
- * verbs in `.say.yaml`, so this catches the invented ones a command doc is
+ * verbs in `.say.json`, so this catches the invented ones a command doc is
  * likely to reach for — `publish`, `vet`, `preview` — not every name sayt can
  * ever dispatch.
  */

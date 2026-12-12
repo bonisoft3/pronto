@@ -10,7 +10,7 @@
 // Not emitted here: .mise.toml (bootstrap CUE-owned) and the ir view (ir.html is
 // the pinned artifact itself). bayt.cue is emitted as a thin stub over
 // bayt.json (the build seat's export), and the sayt verbs run on their
-// builtins against emitted files (tasks.json, compose.yaml, .say.yaml lint
+// builtins against emitted files (tasks.json, compose.yaml, .say.json lint
 // rules).
 @extern(embed)
 
@@ -27,14 +27,14 @@ import (
 	"strconv"
 	"strings"
 
-	bayt "bonisoft.org/plugins/bayt/core:bayt"
-	prontobuild "bonisoft.org/plugins/pronto/builders:bayt"
-	"bonisoft.org/plugins/pronto/clusters:mecha"
-	prontoloop "bonisoft.org/plugins/pronto/loops:sayt"
-	"bonisoft.org/plugins/pronto/scales"
-	"bonisoft.org/plugins/pronto/resilience"
-	"bonisoft.org/plugins/pronto/distribution"
-	"bonisoft.org/plugins/pronto/terminals:omnishell"
+	bayt "github.com/bonisoft3/bayt/core:bayt"
+	prontobuild "github.com/bonisoft3/pronto/builders:bayt"
+	"github.com/bonisoft3/pronto/clusters:mecha"
+	prontoloop "github.com/bonisoft3/pronto/loops:sayt"
+	"github.com/bonisoft3/pronto/scales"
+	"github.com/bonisoft3/pronto/resilience"
+	"github.com/bonisoft3/pronto/distribution"
+	"github.com/bonisoft3/pronto/terminals:omnishell"
 )
 
 #File: {
@@ -8558,9 +8558,9 @@ _pgrollDir: ".pronto/database/pgroll"
 				package \(E._pkg)
 
 				import (
-					mecha "bonisoft.org/plugins/pronto/clusters:mecha"
-					omnishell "bonisoft.org/plugins/pronto/terminals:omnishell"
-					prontoloop "bonisoft.org/plugins/pronto/loops:sayt"
+					mecha "github.com/bonisoft3/pronto/clusters:mecha"
+					omnishell "github.com/bonisoft3/pronto/terminals:omnishell"
+					prontoloop "github.com/bonisoft3/pronto/loops:sayt"
 				)
 
 				_baytProject: ".pronto/bayt"
@@ -8575,8 +8575,8 @@ _pgrollDir: ".pronto/database/pgroll"
 		// Only lint carries rules: the other verbs use their builtins against
 		// the files they expect — build/test read .vscode/tasks.json, launch
 		// drives compose.yaml's `launch` service convention.
-		".say.yaml": {
-			format: "yaml"
+		".say.json": {
+			format: "json"
 			data:   E.loop.surface.sayYaml
 		}
 		".vscode/tasks.json": {

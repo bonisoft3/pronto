@@ -54,7 +54,7 @@ was built with.
     XState configuration beside it for conformance testing;
   - `.pronto/charts.min.json`: the compact runtime charts JSON embedded into
     the binary;
-  - `.say.yaml` and `.vscode/tasks.json`, from sayt's loop seat: `generate`
+  - `.say.json` and `.vscode/tasks.json`, from sayt's loop seat: `generate`
     runs [write.ts](../cli/write.ts), `build` runs [build.ts](../cli/build.ts),
     `release` runs `build.ts --all --package` to archive every platform (`.tar.gz`
     on Linux/macOS, `.zip` on Windows) and `checksums.txt` under `dist/release/`,

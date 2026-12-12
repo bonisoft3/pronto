@@ -9,9 +9,9 @@ import { cue, readProgram } from "./effects-fixtures.ts";
 Deno.test("retained-database replay installs extensions first and validations after the machines", async () => {
   const res = await cue(["export", "-", "-e", "out", "--out", "json"], `package probe
 import (
-  k8sschema "bonisoft.org/plugins/pronto/k8s/schema"
-  "bonisoft.org/plugins/pronto/k8s/envs"
-  gcpschema "bonisoft.org/plugins/pronto/gcp/schema"
+  k8sschema "github.com/bonisoft3/pronto/k8s/schema"
+  "github.com/bonisoft3/pronto/k8s/envs"
+  gcpschema "github.com/bonisoft3/pronto/gcp/schema"
 )
 out: k8s: [for o in (k8sschema.#BuildManifests & {release: {name: "replay"}, env: envs.Kind}).objects if o.kind == "Job" if o.metadata.name == "replay-initdb" {o.spec.template.spec.containers[0].command}][0]
 out: gcp: (gcpschema.#Build & {release: {name: "replay", project: "replay-test", database: tokenRoles: ["anon", "app_user", "service"]}}).job.spec.template.spec.template.spec.containers[0].command

@@ -235,7 +235,7 @@ export def main [
 export def gke-address [cue_path: string, name: string]: nothing -> string {
 	let work = (mktemp -d -t gke-address.XXXXXX | str trim)
 	let package = (open --raw $cue_path | lines | where ($it starts-with "package ") | first | str replace "package " "" | str trim)
-	$"package ($package)\nimport \"bonisoft.org/plugins/pronto/k8s/schema\"\n_verifyAddress: \(schema.#GatewayAddress & {release: App, env: GKE.environment}\).url\n" | save -f ($work | path join address.cue)
+	$"package ($package)\nimport \"github.com/bonisoft3/pronto/k8s/schema\"\n_verifyAddress: \(schema.#GatewayAddress & {release: App, env: GKE.environment}\).url\n" | save -f ($work | path join address.cue)
 	{App: {name: $name}} | to json | save -f ($work | path join named.json)
 	let res = (do { cd ($cue_path | path dirname); ^cue export --out text --expression "[if App.gateway.enabled {_verifyAddress}][0]" ($"./($cue_path | path basename)") ($work | path join address.cue) ($work | path join named.json) } | complete)
 	rm -rf $work

@@ -67,8 +67,8 @@ const PIX_KEY = `pix-${RUN}`;
 const BAYT_CUE = `package fixture
 
 import (
-	bayt "bonisoft.org/plugins/bayt/core:bayt"
-	cluster "bonisoft.org/libraries/mecha:cluster"
+	bayt "github.com/bonisoft3/bayt/core:bayt"
+	cluster "github.com/bonisoft3/mecha:cluster"
 )
 
 _cluster: cluster.#Cluster & {
@@ -161,7 +161,7 @@ async function generate(dir: string) {
   ];
   for (const [from, to] of copies) await Deno.copyFile(from, `${dir}/${to}`);
   const stash = await must(run("cue", ["export", "-", "-e", "stash", "--out", "text"], {
-    stdin: `package fixture\nimport "bonisoft.org/plugins/pronto"\nstash: (pronto.#secretStashSql & {table: "airlock_smoke_pin", pk: ["id"], field: {name: "pin", type: "string", secret: true}}).out\n`,
+    stdin: `package fixture\nimport "github.com/bonisoft3/pronto"\nstash: (pronto.#secretStashSql & {table: "airlock_smoke_pin", pk: ["id"], field: {name: "pin", type: "string", secret: true}}).out\n`,
   }), "emit the stash");
   await Deno.writeTextFile(`${dir}/migrations/${STASH}`, stash + "\n");
   // Caddy's startup hashes files under each declared root, including this fixture.

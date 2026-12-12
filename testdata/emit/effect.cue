@@ -8,7 +8,7 @@ package emit
 import (
 	"list"
 	"strings"
-	pronto "bonisoft.org/plugins/pronto"
+	pronto "github.com/bonisoft3/pronto"
 )
 
 _effecting: _code & {

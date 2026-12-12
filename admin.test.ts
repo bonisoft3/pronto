@@ -78,7 +78,7 @@ app: state: entities: Operators: {
 // and state.migrations was non-empty.
 Deno.test('Admin avoids CUE 0.18 structural cycle with statics concatenation and state.migrations', async () => {
   const withStaticsAndMigrations = adminProgram()
-    .replace('import "bonisoft.org/plugins/pronto"', 'import "list"\nimport "bonisoft.org/plugins/pronto"')
+    .replace('import "github.com/bonisoft3/pronto"', 'import "list"\nimport "github.com/bonisoft3/pronto"')
     .replace('state: {', 'state: { migrations: "20261129_noop": {operations: [{sql: {up: "SELECT 1", onComplete: true}}]},')
     .replace('_cluster: (pronto.#DefaultCluster & {code: app, statics: []}).out', '_cluster: (pronto.#DefaultCluster & {code: app, statics: list.Concat([_terminal.surface.statics, []])}).out')
   const result = await cue(['export', '-', '-e', '_cluster.capabilities.admin', '--out', 'json'], withStaticsAndMigrations)

@@ -1,10 +1,10 @@
 package bootstrap
 
 import (
-	"bonisoft.org/plugins/pronto/distribution"
-	terminal "bonisoft.org/plugins/pronto/terminals:omnishell"
-	"bonisoft.org/plugins/pronto/clusters:mecha"
-	"bonisoft.org/plugins/pronto/builders:bayt"
+	"github.com/bonisoft3/pronto/distribution"
+	terminal "github.com/bonisoft3/pronto/terminals:omnishell"
+	"github.com/bonisoft3/pronto/clusters:mecha"
+	"github.com/bonisoft3/pronto/builders:bayt"
 )
 
 // The project every bootstrapped app composes (its pronto/ package), and the

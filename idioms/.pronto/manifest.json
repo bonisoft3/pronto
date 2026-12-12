@@ -48,7 +48,7 @@
     ".pronto/shell/seed/difficulty.jsonl",
     ".pronto/shell/seed/light.jsonl",
     ".pronto/shell/seed/tile.jsonl",
-    ".say.yaml",
+    ".say.json",
     ".vscode/tasks.json",
     "bayt.cue",
     "brief.html",

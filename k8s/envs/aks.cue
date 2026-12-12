@@ -1,6 +1,6 @@
 package envs
 
-import "bonisoft.org/plugins/pronto/k8s/schema"
+import "github.com/bonisoft3/pronto/k8s/schema"
 
 // AKS environment definition targeting Azure Kubernetes Service and ACR.
 AKS: schema.#Environment & {

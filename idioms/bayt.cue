@@ -5,9 +5,9 @@
 package idioms
 
 import (
-	mecha "bonisoft.org/plugins/pronto/clusters:mecha"
-	omnishell "bonisoft.org/plugins/pronto/terminals:omnishell"
-	prontoloop "bonisoft.org/plugins/pronto/loops:sayt"
+	mecha "github.com/bonisoft3/pronto/clusters:mecha"
+	omnishell "github.com/bonisoft3/pronto/terminals:omnishell"
+	prontoloop "github.com/bonisoft3/pronto/loops:sayt"
 )
 
 _baytProject: ".pronto/bayt"
