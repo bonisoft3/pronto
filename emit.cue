@@ -4523,11 +4523,11 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				if len(D.code.state.mecha.reducers) > 0 {
 					mecha: {verb: "lint", cmds: [_distribution.checks.mecha], note: "Pronto Mecha machines"}
 					mechaCoverage: {verb: "test", cmds: *[_distribution.checks.mechaCoverage] | [...string], note: *"chart-derived Mecha transition cases" | string}
-					mechaSqlCoverage: {verb: "integrate", cmds: [*_distribution.checks.mechaSqlCoverage | string, _distribution.checks.mechaNativeCoverage], note: *"Mecha cases through isolated generated SQL" | string}
+					mechaSqlCoverage: {verb: "integrate", cmds: [*_distribution.checks.mechaSqlCoverage | string], note: *"Mecha cases through isolated generated SQL on PGlite" | string}
 				}
 
 				if len(D.code.state.mecha.reducers) == 0 if D.code.state.mecha.rows != _|_ if len(D.code.state.mecha.rows) > 0 {
-					mechaSqlCoverage: {verb: "integrate", cmds: [*_distribution.checks.mechaSqlCoverage | string, _distribution.checks.mechaNativeCoverage], note: *"Mecha cases through isolated generated SQL" | string}
+					mechaSqlCoverage: {verb: "integrate", cmds: [*_distribution.checks.mechaSqlCoverage | string], note: *"Mecha cases through isolated generated SQL on PGlite" | string}
 				}
 
 				// A computation's tests run it as mecha's compute service does.
@@ -4640,6 +4640,25 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		accountsOnly: [if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.guests != _|_ if !D.code.capabilities.auth.guests {true}, false][0]
 		screenSources:   [for _, s in D.code.surface.screens for path in [s.files.html, s.files.css] {path}]
 		project: files: "checks.yaml": D.loop.surface.sayYaml
+		// The Mecha cases on PostgreSQL, where the engines are the migrations'
+		// own: beside the cluster, in databases of its own on the cluster's
+		// server, so no route starts a database for it. It explores for itself
+		// and reads no report of the PGlite proof, which the loop runs on the
+		// compose route alone.
+		let _mechaNative = {
+			database: true
+			// What the proof reads: the manifests, and each migration the shell
+			// index names. Globs, so an app that emits no effects still builds.
+			srcs: list.Concat([[".pronto/*.json", ".pronto/shell/index.json", ".pronto/airlock/*.json", ".pronto/database/**"], D.cluster.state.migrations])
+			cmds: ["\(#Platforms.check); deno run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) --frozen --allow-read --allow-env --allow-net --allow-write=.pronto/development ($mecha | path join packages machine-test check-sql.ts) . $pronto $omnishell .pronto/development/mecha-native-coverage.json --native"]
+			note: "Mecha cases through generated SQL on the cluster's PostgreSQL, under the migrations' own engines"
+		}
+		if len(D.code.state.mecha.reducers) > 0 {
+			checks: "mecha-native": _mechaNative
+		}
+		if len(D.code.state.mecha.reducers) == 0 if D.code.state.mecha.rows != _|_ if len(D.code.state.mecha.rows) > 0 {
+			checks: "mecha-native": _mechaNative
+		}
 		meta: {
 			app: D.code.meta.name
 			if D.code.meta.domain != _|_ {
