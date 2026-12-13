@@ -93,31 +93,11 @@ import (
 	_c:      R.machine.config
 	_s:      R.machine.setup
 	// Each state by its path, beside the path of the state it is a child of.
-	_flat: {
-		for sn, st in _c.states {
-			(sn): {node: st, parent: ""}
-			if st.states != _|_ for cn, ct in st.states {"\(sn).\(cn)": {node: ct, parent: sn}}
-		}
-	}
+	_ra:   #ReducerArrows & {machine: R.machine}
+	_flat: _ra._flat
 	_names: [for n, _ in _flat {n}]
 	_leaves: [for n, f in _flat if f.node.states == _|_ {n}]
-	_arrows: {for sn, f in _flat {
-		let st = f.node
-		let at = {path: sn, parent: f.parent, id: _c.id}
-		(sn): {
-			on: {
-				if st.on != _|_ for ev, tv in st.on {(ev): (#reducerArrow & {value: tv, setup: R._s, from: at}).out}
-
-				// A final state takes no event, the machine's own included; a
-				// child takes the machine's through the state it is a child of.
-				if f.parent == "" if _c.on != _|_ if st.type == _|_ for ev, tv in _c.on if st.on == _|_ || st.on[ev] == _|_ {(ev): (#reducerArrow & {value: tv, setup: R._s, from: at}).out}
-			}
-			always: [if st.always != _|_ for t in [if (st.always & [...]) != _|_ {st.always}, [st.always]][0] {(#reducerArrow & {value: t, setup: R._s, from: at}).out}]
-			after: {if st.after != _|_ for delay, tv in st.after {
-				(delay): [for t in [if (tv & [...]) != _|_ {tv}, [tv]][0] {(#reducerArrow & {value: t, setup: R._s, from: at}).out}]
-			}}
-		}
-	}}
+	_arrows: _ra._arrows
 	out: #MechaReducerMachine & {
 		name:    _c.id
 		version: _s.version
@@ -159,6 +139,46 @@ import (
 			}
 		}}
 	}
+}
+
+// Each state's arrows as #reducerArrow reads them, by the state's path,
+// before #Reducer closes them into the machine Mecha runs.
+#ReducerArrows: {
+	machine: mecha.#Machine
+	_c:      machine.config
+	_s:      machine.setup
+	_flat: {
+		for sn, st in _c.states {
+			(sn): {node: st, parent: ""}
+			if st.states != _|_ for cn, ct in st.states {"\(sn).\(cn)": {node: ct, parent: sn}}
+		}
+	}
+	// Each arrow as #reducerArrow takes it, which keeps the names of the
+	// actions it runs beside what it flattens to.
+	_steps: {for sn, f in _flat {
+		let st = f.node
+		let at = {path: sn, parent: f.parent, id: _c.id}
+		(sn): {
+			on: {
+				if st.on != _|_ for ev, tv in st.on {(ev): #reducerArrow & {value: tv, setup: _s, from: at}}
+
+				// A final state takes no event, the machine's own included; a
+				// child takes the machine's through the state it is a child of.
+				if f.parent == "" if _c.on != _|_ if st.type == _|_ for ev, tv in _c.on if st.on == _|_ || st.on[ev] == _|_ {(ev): #reducerArrow & {value: tv, setup: _s, from: at}}
+			}
+			always: [if st.always != _|_ for t in [if (st.always & [...]) != _|_ {st.always}, [st.always]][0] {#reducerArrow & {value: t, setup: _s, from: at}}]
+			after: {if st.after != _|_ for delay, tv in st.after {
+				(delay): [for t in [if (tv & [...]) != _|_ {tv}, [tv]][0] {#reducerArrow & {value: t, setup: _s, from: at}}]
+			}}
+		}
+	}}
+	_arrows: {for sn, st in _steps {
+		(sn): {
+			on: {for ev, a in st.on {(ev): a.out}}
+			always: [for a in st.always {a.out}]
+			after: {for d, arr in st.after {(d): [for a in arr {a.out}]}}
+		}
+	}}
 }
 
 // One XState transition as the reducer takes it. An event names one

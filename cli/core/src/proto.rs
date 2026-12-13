@@ -9,6 +9,8 @@ pub const ERROR: u8 = 5;
 pub const CHANGED: u8 = 6;
 pub const DATA: u8 = 7;
 pub const TICK: u8 = 8;
+/// The rows of a stream's sink that moved since its last `STREAM` (`deltas`).
+pub const DELTA: u8 = 9;
 
 pub const STDOUT: u8 = 10;
 pub const STDERR: u8 = 11;
@@ -51,6 +53,20 @@ pub const GET_ENV: u8 = 46;
 pub const ENTROPY: u8 = 47;
 pub const GET_CWD: u8 = 48;
 pub const YIELD: u8 = 49;
+/// The program's entities and duckstreams as SQLite, which the core sends
+/// before its first rules run; the host accepts it nowhere else.
+pub const DEFINE: u8 = 50;
+/// A declared relational effect, non-blocking: the statement a machine's
+/// `effect` compiled to at generation, which the chart sends when its arrow
+/// is taken. The host runs only the statements `DEFINE` declared.
+pub const EFFECT: u8 = 51;
+/// A duckstream's refresh, by name: the host reruns its query over the
+/// entities, replaces its sink's rows, and answers `DELTA`.
+pub const STREAM: u8 = 52;
+/// One record of the step's `context`, non-blocking (`record`): what a
+/// reduction decided, which the step's declared effects read as a relation.
+/// Rules write records, never tables.
+pub const CONTEXT: u8 = 53;
 
 pub const FILE: u8 = 1;
 pub const DIR: u8 = 2;
@@ -181,7 +197,7 @@ pub fn decode_statfs(data: &[u8]) -> Option<StatFs> {
 
 /// True if `op` is a blocking host request or `EXIT` (vs output/trace/timer control rows).
 pub fn is_terminal_or_blocking(op: u8) -> bool {
-    !matches!(op, STDOUT | STDERR | TRACE | ARM_TIMER | CANCEL_TIMERS)
+    !matches!(op, STDOUT | STDERR | TRACE | ARM_TIMER | CANCEL_TIMERS | DEFINE | EFFECT | CONTEXT)
 }
 
 // Text is built by concatenation: `core::fmt` alone would be a sizable part
@@ -222,6 +238,7 @@ pub fn event_name(op: u8) -> Option<&'static str> {
         CHANGED => "changed",
         DATA => "data",
         TICK => "tick",
+        DELTA => "delta",
         _ => return None,
     })
 }
@@ -233,6 +250,7 @@ pub fn event_op(name: &str) -> Option<u8> {
         "stdin" => STDIN,
         "entries" => ENTRIES,
         "done" => DONE,
+        "delta" => DELTA,
         "error" => ERROR,
         "changed" => CHANGED,
         "data" => DATA,
@@ -258,6 +276,112 @@ pub fn quoted(text: &str) -> String {
     }
     s.push('"');
     s
+}
+
+/// A value of a record or a stream's row: SQLite's null, integer, real and
+/// text.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Null,
+    Int(i64),
+    Real(f64),
+    Text(String),
+}
+
+impl Value {
+    pub fn int(&self) -> Option<i64> { if let Value::Int(n) = self { Some(*n) } else { None } }
+    pub fn text(&self) -> Option<&str> { if let Value::Text(t) = self { Some(t) } else { None } }
+    pub fn real(&self) -> Option<f64> { if let Value::Real(n) = self { Some(*n) } else { None } }
+}
+
+fn put_value(out: &mut Vec<u8>, v: &Value) {
+    match v {
+        Value::Null => out.push(0),
+        Value::Int(n) => { out.push(1); out.extend_from_slice(&n.to_le_bytes()) }
+        Value::Real(n) => { out.push(3); out.extend_from_slice(&n.to_le_bytes()) }
+        Value::Text(t) => {
+            out.push(2);
+            out.extend_from_slice(&(t.len() as u32).to_le_bytes());
+            out.extend_from_slice(t.as_bytes());
+        }
+    }
+}
+
+fn take_value(data: &[u8], p: &mut usize) -> Option<Value> {
+    let tag = *data.get(*p)?;
+    *p += 1;
+    Some(match tag {
+        0 => Value::Null,
+        1 => {
+            let n = i64::from_le_bytes(data.get(*p..*p + 8)?.try_into().ok()?);
+            *p += 8;
+            Value::Int(n)
+        }
+        2 => {
+            let n = u32::from_le_bytes(data.get(*p..*p + 4)?.try_into().ok()?) as usize;
+            let t = String::from_utf8_lossy(data.get(*p + 4..*p + 4 + n)?).into_owned();
+            *p += 4 + n;
+            Value::Text(t)
+        }
+        3 => {
+            let n = f64::from_le_bytes(data.get(*p..*p + 8)?.try_into().ok()?);
+            *p += 8;
+            Value::Real(n)
+        }
+        _ => return None,
+    })
+}
+
+/// A `CONTEXT` row's payload: `[u16 n](column\0 value)*`.
+pub fn record(columns: &[(&str, Value)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&(columns.len() as u16).to_le_bytes());
+    for (name, v) in columns {
+        out.extend_from_slice(name.as_bytes());
+        out.push(0);
+        put_value(&mut out, v);
+    }
+    out
+}
+
+/// One row of a `DELTA`: `gone` when its key, the first column, left the
+/// view (the row as it last was), otherwise the row as it now is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Delta {
+    pub gone: bool,
+    pub row: Vec<Value>,
+}
+
+/// A `DELTA` payload: rows of `[u8 gone][u16 columns][values]`, the gone
+/// first, each part ordered by key.
+pub fn deltas(data: &[u8]) -> Vec<Delta> {
+    let mut out = Vec::new();
+    let mut p = 0;
+    while p + 3 <= data.len() {
+        let gone = data[p] != 0;
+        let n = u16::from_le_bytes([data[p + 1], data[p + 2]]) as usize;
+        p += 3;
+        let mut row = Vec::with_capacity(n);
+        for _ in 0..n {
+            match take_value(data, &mut p) {
+                Some(v) => row.push(v),
+                None => return out,
+            }
+        }
+        out.push(Delta { gone, row });
+    }
+    out
+}
+
+/// The `DELTA` payload `deltas` reads, for hosts and tests written in Rust.
+pub fn encode_deltas(rows: &[Delta]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for d in rows {
+        out.push(d.gone as u8);
+        out.extend_from_slice(&(d.row.len() as u16).to_le_bytes());
+        for v in &d.row { put_value(&mut out, v) }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -303,5 +427,14 @@ mod tests {
         assert_eq!(args(b"\0"), vec![""]);
         assert_eq!(args(b"printf\0\0"), vec!["printf", ""]);
         assert_eq!(args(b"a\0b\0"), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn deltas_round_trip_every_value_kind() {
+        let rows = alloc::vec![
+            Delta { gone: true, row: alloc::vec![Value::Text("t/a".into()), Value::Int(2), Value::Null] },
+            Delta { gone: false, row: alloc::vec![Value::Text("t".into()), Value::Int(-1), Value::Int(i64::MAX), Value::Real(1.25)] },
+        ];
+        assert_eq!(deltas(&encode_deltas(&rows)), rows);
     }
 }

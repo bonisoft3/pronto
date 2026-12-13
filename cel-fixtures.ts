@@ -33,8 +33,8 @@ const IR: Record<string, ParsedExpr> = {
 /** `col` names the column a field-level `this` stands for; null is the row
  * convention. `sql`/`cue` are the rendering, or null where the form must be
  * refused; `values` is the closed value set, or null where the field admits
- * an open one. */
-const FIXTURES: { cel: string; col: string | null; sql: string | null; cue: string | null; values: string[] | null; json?: true }[] = [
+ * an open one. `sqlite`, where stated, is the CLI tier's rendering. */
+const FIXTURES: { cel: string; col: string | null; sql: string | null; sqlite?: string | null; cue: string | null; values: string[] | null; json?: true }[] = [
   { cel: "this.size() <= 8", col: "column", sql: 'char_length("column") <= 8', cue: "strings.MaxRunes(8)", values: null },
   { cel: "this.size() <= 8", col: "authorization", sql: 'char_length("authorization") <= 8', cue: "strings.MaxRunes(8)", values: null },
   { cel: "this.size() <= 8", col: "CamelCase", sql: 'char_length("CamelCase") <= 8', cue: "strings.MaxRunes(8)", values: null },
@@ -46,10 +46,10 @@ const FIXTURES: { cel: string; col: string | null; sql: string | null; cue: stri
   // is indistinguishable from an unconstrained column, and the terminal's kind
   // lint then judges nothing.
   { cel: "this == 'live'", col: "c", sql: "c = 'live'", cue: `"live"`, values: ["live"] },
-  { cel: "this.size() > 0", col: "c", sql: "char_length(c) > 0", cue: "strings.MinRunes(1)", values: null },
+  { cel: "this.size() > 0", col: "c", sql: "char_length(c) > 0", sqlite: "length(c) > 0", cue: "strings.MinRunes(1)", values: null },
   { cel: "this.size() <= 8", col: "c", sql: "char_length(c) <= 8", cue: "strings.MaxRunes(8)", values: null },
-  { cel: "this.matches('^x$')", col: "c", sql: "c ~ '^x$'", cue: `=~ "^x$"`, values: null },
-  { cel: "this.trim().size() > 0", col: "c", sql: String.raw`char_length(regexp_replace(c, '^[\s\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\s\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$', '', 'g')) > 0`, cue: String.raw`=~ "[^\\s\\v\\x{85}\\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}]"`, values: null },
+  { cel: "this.matches('^x$')", col: "c", sql: "c ~ '^x$'", sqlite: "c REGEXP '^x$'", cue: `=~ "^x$"`, values: null },
+  { cel: "this.trim().size() > 0", col: "c", sqlite: "length(trim(c, char(9, 10, 11, 12, 13, 32, 133, 160, 5760, 8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, 8287, 12288))) > 0", sql: String.raw`char_length(regexp_replace(c, '^[\s\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\s\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$', '', 'g')) > 0`, cue: String.raw`=~ "[^\\s\\v\\x{85}\\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}]"`, values: null },
   { cel: "this >= 0 && this <= 1", col: "c", sql: "c >= 0 AND c <= 1", cue: ">=0 & <=1", values: null },
   { cel: "this.a <= this.b", col: null, sql: "a <= b", cue: null, values: null },
   // Unparenthesized, `a IS NOT NULL = b IS NOT NULL` compares a boolean with b.
@@ -73,7 +73,7 @@ const FIXTURES: { cel: string; col: string | null; sql: string | null; cue: stri
     values: null,
   },
   // A record stating fewer fields than its size is outside the renderer's grammar, and is refused rather than read narrower.
-  { cel: "type(this) == map && size(this) == 1", col: "c", json: true, sql: null, cue: null, values: null },
+  { cel: "type(this) == map && size(this) == 1", col: "c", json: true, sql: null, sqlite: null, cue: null, values: null },
 ];
 
 export function celFixtures(): Finding[] {
@@ -92,6 +92,15 @@ export function celFixtures(): Finding[] {
       if (!(e instanceof CelUnsupported)) throw e;
     }
     if (sql !== f.sql) say(`${f.cel}: SQL is ${JSON.stringify(sql)}, expected ${JSON.stringify(f.sql)}`);
+    if (f.sqlite !== undefined) {
+      let sqlite: string | null = null;
+      try {
+        sqlite = sqlCheck(ir, f.col, f.json === true, "sqlite");
+      } catch (e) {
+        if (!(e instanceof CelUnsupported)) throw e;
+      }
+      if (sqlite !== f.sqlite) say(`${f.cel}: SQLite is ${JSON.stringify(sqlite)}, expected ${JSON.stringify(f.sqlite)}`);
+    }
     const c = cueConstraint(ir, f.col !== null, f.json === true);
     const cue = "cue" in c ? c.cue : null;
     if (cue !== f.cue) say(`${f.cel}: CUE is ${JSON.stringify(cue)}, expected ${JSON.stringify(f.cue)}`);

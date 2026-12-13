@@ -130,6 +130,9 @@ const sqlString = (s: string) => `'${s.replaceAll("'", "''")}'`;
 // CEL's trim() strips Unicode White_Space; Postgres's btrim() and RE2's \s strip
 // ASCII alone, so a body of a non-breaking space would pass both and fail CEL.
 const SQL_SPACE = String.raw`[\s\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]`;
+// The same set as code points, for SQLite's trim(), which takes characters
+// rather than a pattern.
+const SQLITE_SPACE = [9, 10, 11, 12, 13, 32, 0x85, 0xa0, 0x1680, ...Array.from({ length: 11 }, (_, i) => 0x2000 + i), 0x2028, 0x2029, 0x202f, 0x205f, 0x3000];
 const CUE_SPACE = String.raw`\\s\\v\\x{85}\\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}`;
 
 function sqlConst(c: Const): string {
@@ -141,9 +144,13 @@ function sqlConst(c: Const): string {
   return unsupported(`constant ${JSON.stringify(c)}`);
 }
 
+/** The database a CHECK body is written for: the server tiers' Postgres, or
+ * the CLI tier's SQLite, whose REGEXP is SQLite's own regexp.c. */
+export type Dialect = "postgres" | "sqlite";
+
 /** SQL for one node, with the precedence level it renders at: 1 OR, 2 AND,
  * 3 comparison, 4 term. A caller parenthesizes by comparing the two. */
-function sql(e: Expr, col: string | null): { text: string; prec: number } {
+function sql(e: Expr, col: string | null, d: Dialect): { text: string; prec: number } {
   if (e.constExpr !== undefined) return { text: sqlConst(e.constExpr), prec: 4 };
   if (isThis(e)) {
     return col === null ? unsupported("bare `this` under the row convention") : { text: sqlIdentifier(col), prec: 4 };
@@ -167,14 +174,14 @@ function sql(e: Expr, col: string | null): { text: string; prec: number } {
     // it for the reader, Postgres binding AND tighter either way.
     const bare = c.function === "_&&_" ? 2 : 3;
     const parts = args.map((a) => {
-      const r = sql(a, col);
+      const r = sql(a, col, d);
       return r.prec < bare ? `(${r.text})` : r.text;
     });
     return { text: parts.join(` ${op} `), prec };
   }
   if (c.function in SQL_CMP) {
     if (args.length !== 2) return unsupported(`${c.function} with ${args.length} arguments`);
-    const [l, r] = args.map((a) => sql(a, col));
+    const [l, r] = args.map((a) => sql(a, col, d));
     // SQL comparisons do not chain.
     const wrap = (x: { text: string; prec: number }) => (x.prec <= 3 ? `(${x.text})` : x.text);
     return { text: `${wrap(l)} ${SQL_CMP[c.function]} ${wrap(r)}`, prec: 3 };
@@ -183,19 +190,21 @@ function sql(e: Expr, col: string | null): { text: string; prec: number } {
     if (args.length !== 2) return unsupported(`@in with ${args.length} arguments`);
     const members = args[1].listExpr?.elements ?? unsupported("`in` over a non-literal list");
     return {
-      text: `${sql(args[0], col).text} IN (${members.map((m) => sql(m, col).text).join(", ")})`,
+      text: `${sql(args[0], col, d).text} IN (${members.map((m) => sql(m, col, d).text).join(", ")})`,
       prec: 3,
     };
   }
   if (c.target !== undefined) {
-    const recv = sql(c.target, col).text;
-    if (c.function === "size" && args.length === 0) return { text: `char_length(${recv})`, prec: 4 };
+    const recv = sql(c.target, col, d).text;
+    if (c.function === "size" && args.length === 0) return { text: d === "sqlite" ? `length(${recv})` : `char_length(${recv})`, prec: 4 };
     if (c.function === "trim" && args.length === 0) {
-      return { text: `regexp_replace(${recv}, '^${SQL_SPACE}+|${SQL_SPACE}+$', '', 'g')`, prec: 4 };
+      return d === "sqlite"
+        ? { text: `trim(${recv}, char(${SQLITE_SPACE.join(", ")}))`, prec: 4 }
+        : { text: `regexp_replace(${recv}, '^${SQL_SPACE}+|${SQL_SPACE}+$', '', 'g')`, prec: 4 };
     }
     if (c.function === "matches" && args.length === 1) {
       const re = args[0].constExpr?.stringValue ?? unsupported("matches() over a non-literal pattern");
-      return { text: `${recv} ~ ${sqlString(re)}`, prec: 3 };
+      return { text: `${recv} ${d === "sqlite" ? "REGEXP" : "~"} ${sqlString(re)}`, prec: 3 };
     }
   }
   return unsupported(`function ${c.function}`);
@@ -204,14 +213,15 @@ function sql(e: Expr, col: string | null): { text: string; prec: number } {
 /** The SQL CHECK body for a constraint. `col` names the column `this` stands
  * for at field level, or is null for an entity invariant; `json` says the
  * column holds a json value, whose constraint is read as a shape. */
-export function sqlCheck(ir: ParsedExpr, col: string | null, json = false): string {
+export function sqlCheck(ir: ParsedExpr, col: string | null, json = false, d: Dialect = "postgres"): string {
   if (json) {
     if (col === null) return unsupported("a json constraint under the row convention");
+    if (d === "sqlite") return unsupported("a json constraint, whose shape SQLite has no function to walk");
     // A CHECK holds no subquery, so a nested value is walked by a function
     // written once (type-sql.ts), handed the shape the constraint states.
     return `public.portable_shape_valid(${sqlIdentifier(col)}, ${sqlString(JSON.stringify(shapeTree(ir)))}::jsonb)`;
   }
-  return sql(ir.expr, col).text;
+  return sql(ir.expr, col, d).text;
 }
 
 // ---------------------------------------------------------------- CUE

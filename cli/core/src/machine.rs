@@ -5,7 +5,7 @@ use crate::chart::{Chart, DelaySpec, Event, Rules};
 use crate::json::{self, Json};
 use crate::proto::{
     concat, decimal, decode_tick, event_name, is_terminal_or_blocking, Out, ARM_TIMER, AWAIT_TICK,
-    CANCEL_TIMERS, EXIT, STDERR, TICK, TRACE,
+    CANCEL_TIMERS, DEFINE, EXIT, STDERR, TICK, TRACE,
 };
 use alloc::{boxed::Box, string::String, vec::Vec};
 
@@ -24,6 +24,9 @@ pub struct Machine {
     at: usize,
     armed_states: Vec<usize>,
     rules: Box<dyn Rules>,
+    /// The `DEFINE` payload, sent ahead of the first step's rows; empty when
+    /// the program declares no state.
+    define: Vec<u8>,
 }
 
 /// The chart named `name` in the JSON `#cliEmit` writes.
@@ -33,14 +36,50 @@ pub fn chart(charts: &str, name: &str) -> Result<Chart, String> {
     Chart::load(machine)
 }
 
+/// The program's `state` as `#cliEmit` writes it — each entity's
+/// `CREATE TABLE` and each duckstream's sink, key and query — as `DEFINE`
+/// carries it: NUL-terminated parts, a statement run once tagged `T` (a
+/// table, then its seed rows), a stream `S` with its name, sink, comma-joined
+/// key and query, and a declared effect's statement `E`.
+pub fn define(charts: &str) -> Result<Vec<u8>, String> {
+    let all = json::parse(charts).ok_or("the embedded charts are not JSON")?;
+    let Some(state) = all.get("state") else { return Ok(Vec::new()) };
+    let bad = |what: &str| concat(&["the embedded state's ", what]);
+    let mut out = Vec::new();
+    let mut part = |p: &str| { out.extend_from_slice(p.as_bytes()); out.push(0) };
+    for t in state.get("tables").map(Json::array).unwrap_or(&[]) {
+        part("T");
+        part(t.str().ok_or_else(|| bad("tables"))?);
+    }
+    for (name, s) in state.get("streams").and_then(Json::object).into_iter().flatten() {
+        let field = |k: &str| s.get(k).and_then(Json::str).ok_or_else(|| bad(&concat(&["stream ", name, " ", k])));
+        let key: Vec<&str> = s.get("key").map(Json::array).unwrap_or(&[]).iter().filter_map(Json::str).collect();
+        if key.is_empty() { return Err(bad(&concat(&["stream ", name, " key"]))) }
+        part("S");
+        part(name);
+        part(field("sink")?);
+        part(&key.join(","));
+        part(field("sql")?);
+    }
+    for e in state.get("effects").map(Json::array).unwrap_or(&[]) {
+        part("E");
+        part(e.str().ok_or_else(|| bad("effects"))?);
+    }
+    Ok(out)
+}
+
 impl Machine {
     pub fn new(charts: &str, name: &str, rules: impl Rules + 'static) -> Self {
         let chart = chart(charts, name).and_then(|c| {
             let missing = c.missing(&rules);
             if missing.is_empty() { Ok(c) } else { Err(concat(&["chart ", name, " names what its rules do not implement: ", &missing.join(", ")])) }
         });
+        let (chart, define) = match (chart, define(charts)) {
+            (Ok(c), Ok(d)) => (Ok(c), d),
+            (Err(e), _) | (_, Err(e)) => (Err(e), Vec::new()),
+        };
         let at = chart.as_ref().map(Chart::initial).unwrap_or(0);
-        Machine { chart, at, armed_states: Vec::new(), rules: Box::new(rules) }
+        Machine { chart, at, armed_states: Vec::new(), rules: Box::new(rules), define }
     }
 }
 
@@ -68,6 +107,8 @@ impl Utility for Machine {
         let chart = match &self.chart { Ok(c) => c, Err(e) => return broken(out, e) };
         let Some(name) = event_name(op) else { return broken(out, &concat(&["the host sent operation ", &decimal(op.into())])) };
         let event = Event { name, data };
+        // Ahead of every rule's row: the host takes a definition only first.
+        if !self.define.is_empty() { out.emit(DEFINE, &core::mem::take(&mut self.define)) }
         let mut taken: Vec<String> = Vec::new();
         let prev_at = self.at;
         let from = String::from(chart.state(prev_at));
@@ -124,5 +165,19 @@ impl Utility for Machine {
             Ok((false, _)) => broken(out, &concat(&["chart ", &chart.name, " in ", &from, " takes no ", name])),
             Err(e) => broken(out, &e),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn define_carries_tables_then_streams_then_effects() {
+        let charts = r#"{"charts":{},"state":{"tables":["CREATE TABLE \"entry\"(\"path\" TEXT)"],"streams":{"totals":{"sink":"total","key":["path"],"sql":"SELECT 1"}},"effects":["DELETE FROM \"entry\""]}}"#;
+        let got = define(charts).unwrap();
+        let parts: Vec<&[u8]> = got.split(|b| *b == 0).collect();
+        assert_eq!(parts[..9], [&b"T"[..], b"CREATE TABLE \"entry\"(\"path\" TEXT)", b"S", b"totals", b"total", b"path", b"SELECT 1", b"E", b"DELETE FROM \"entry\""]);
+        assert!(define(r#"{"charts":{}}"#).unwrap().is_empty());
     }
 }

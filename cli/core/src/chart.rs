@@ -3,10 +3,13 @@
 //! an event naming one transition taken when all its guards hold, `always`
 //! alternatives tried in order, `after` delayed transitions (one-shot per state
 //! entry), and final states. Guards, reductions, and named delays are
-//! implemented by the utility's rules. Database guards and invoked actors are the
+//! implemented by the utility's rules. An arrow's declared actions — a
+//! relational effect, compiled at generation to the statement the host runs,
+//! and a stream's refresh — follow its reduction, as a Mecha machine's
+//! effects follow its reducer. Database guards and invoked actors are the
 //! server tiers'; a chart naming one does not load.
 use crate::json::Json;
-use crate::proto::concat;
+use crate::proto::{concat, Out, EFFECT, STREAM};
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
 
 pub struct Event<'a> {
@@ -24,6 +27,8 @@ pub trait Rules {
     fn rows(&mut self) -> &mut Vec<u8>;
     /// Resolves a named delay field (`delays: { name: "field" }`) to milliseconds.
     fn delay_ms(&mut self, _field: &str) -> u64 { 0 }
+    /// A declared action the arrow ran after its reduction, by name.
+    fn declared(&mut self, _name: &str) {}
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -32,11 +37,23 @@ pub enum DelaySpec {
     Named(String),
 }
 
+enum Run {
+    Effect(String),
+    Refresh(String),
+}
+
+/// One item of a declared action: what it runs, and the action it is of.
+struct Declared {
+    name: String,
+    run: Run,
+}
+
 struct Arrow {
     target: Option<usize>,
     reenter: bool,
     guards: Vec<String>,
     reduce: Option<String>,
+    declared: Vec<Declared>,
 }
 
 struct State {
@@ -104,15 +121,24 @@ impl Chart {
             }
         }
         let arrow = |a: &Json, from: usize| -> Result<Arrow, String> {
-            for key in ["requires", "actions"] {
-                if a.get(key).is_some() { return Err(fail(&concat(&["a transition with ", key, " runs in the database"]))) }
-            }
+            if a.get("requires").is_some() { return Err(fail("a transition with requires runs in the database")) }
             let _ = from;
+            let mut declared = Vec::new();
+            for d in a.get("actions").map(Json::array).unwrap_or(&[]) {
+                let run = match (d.get("effect").and_then(Json::str), d.get("stream").and_then(Json::str)) {
+                    (Some(sql), None) => Run::Effect(String::from(sql)),
+                    (None, Some(stream)) => Run::Refresh(String::from(stream)),
+                    _ => return Err(fail("an action the CLI tier does not run: it runs an effect or refreshes a stream")),
+                };
+                let name = String::from(d.get("name").and_then(Json::str).ok_or_else(|| fail("a declared action without its name"))?);
+                declared.push(Declared { name, run });
+            }
             Ok(Arrow {
                 target: match a.get("target").and_then(Json::str) { Some(t) => Some(find(t)?), None => None },
                 reenter: a.get("reenter").and_then(Json::bool).unwrap_or(false),
                 guards: names(a.get("guard")),
                 reduce: a.get("reduce").and_then(Json::str).map(String::from),
+                declared,
             })
         };
         let mut states = Vec::new();
@@ -218,6 +244,11 @@ impl Chart {
 
     fn take_from(&self, owner: usize, at: &mut usize, arrow: &Arrow, key: &str, index: usize, rules: &mut dyn Rules, event: &Event, trace: &mut dyn FnMut(Taken)) {
         if let Some(r) = &arrow.reduce { rules.reduce(r, event) }
+        for (i, d) in arrow.declared.iter().enumerate() {
+            if i == 0 || arrow.declared[i - 1].name != d.name { rules.declared(&d.name) }
+            let (op, text) = match &d.run { Run::Effect(sql) => (EFFECT, sql), Run::Refresh(stream) => (STREAM, stream) };
+            Out(rules.rows()).text(op, text);
+        }
         if let Some(t) = arrow.target { *at = self.enter(t) }
         trace(Taken { state: &self.states[owner].name, key, index, to: &self.states[*at].name });
     }
@@ -300,6 +331,36 @@ mod tests {
         fn reduce(&mut self, _: &str, _: &Event) {}
         fn rows(&mut self) -> &mut Vec<u8> { panic!("unused") }
         fn delay_ms(&mut self, field: &str) -> u64 { if field == "wait_ms" { self.0 } else { 0 } }
+    }
+
+    struct Recording { log: Vec<String>, rows: Vec<u8> }
+    impl Rules for Recording {
+        fn implements(&self, _: &str) -> bool { true }
+        fn guard(&mut self, _: &str, _: &Event) -> bool { true }
+        fn reduce(&mut self, name: &str, _: &Event) { self.log.push(concat(&["reduce ", name])) }
+        fn rows(&mut self) -> &mut Vec<u8> { &mut self.rows }
+        fn declared(&mut self, name: &str) { self.log.push(concat(&["declared ", name])) }
+    }
+
+    // A Mecha machine's effects read what its reducer wrote: a declared
+    // effect that ran before the reduction would read the last step's records.
+    #[test]
+    fn declared_actions_follow_the_reduction_in_order() {
+        let machine = parse(r#"{"name":"m","initial":"a","states":{"a":{"final":false,"on":{"go":{"target":"b","reduce":"note","actions":[{"name":"write","effect":"DELETE FROM t"},{"name":"write","effect":"INSERT INTO t SELECT 1"},{"name":"refresh","stream":"totals"}]}}},"b":{"final":true}}}"#).unwrap();
+        let chart = Chart::load(&machine).unwrap();
+        let mut rules = Recording { log: Vec::new(), rows: Vec::new() };
+        let mut at = chart.initial();
+        assert!(chart.step(&mut at, &Event { name: "go", data: &[] }, &mut rules, &mut |_| {}).unwrap());
+        assert_eq!(rules.log, ["reduce note", "declared write", "declared refresh"]);
+        let mut expected = Vec::new();
+        for (op, text) in [(EFFECT, "DELETE FROM t"), (EFFECT, "INSERT INTO t SELECT 1"), (STREAM, "totals")] { Out(&mut expected).text(op, text) }
+        assert_eq!(rules.rows, expected);
+    }
+
+    #[test]
+    fn an_action_neither_an_effect_nor_a_refresh_does_not_load() {
+        let machine = parse(r#"{"name":"m","initial":"a","states":{"a":{"final":false,"on":{"go":{"target":"a","actions":[{"name":"x","hatch":"h"}]}}}}}"#).unwrap();
+        assert!(Chart::load(&machine).err().unwrap().contains("does not run"));
     }
 
     // A self-loop like `deciding -> deciding` running `plan` re-checked its

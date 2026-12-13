@@ -1,8 +1,8 @@
 ---
 type: decision
 title: "The pronto CLI: utilities of a few megabytes"
-description: Proposed, not scheduled — pronto reduced to what its philosophy needs at runtime (relations maintained incrementally, pure transforms, statecharts), with CUE and every view, function and chart compiled at generation time, so a command-line utility ships as a native binary of a few megabytes; purity comes from a WebAssembly module with no imports compiled to C, measured within 2× of hand-written C and faster than GNU uniq, while QuickJS measured 129× slower.
-status: proposed, not scheduled
+description: Proposed, partially built — pronto reduced to what its philosophy needs at runtime (relations maintained incrementally, pure transforms, statecharts), with CUE and every view, function and chart compiled at generation time, so a command-line utility ships as a native binary of a few megabytes; purity comes from a WebAssembly module with no imports compiled to C, measured within 2× of hand-written C and faster than GNU uniq, while QuickJS measured 129× slower.
+status: proposed, partially built (state on SQLite, recomputed)
 ---
 
 # The pronto CLI
@@ -116,6 +116,29 @@ is an append-only table; replay is a fold over it.
   order costs nothing.
 - **GNU compatibility.** uutils spent years on GNU's test suite; a pronto set is
   a different set of utilities, not a drop-in replacement.
+
+## Built: state on SQLite, recomputed
+
+A program declares `state` as a server program does — `#Entity` and
+`#DuckStreamSQL`, the SQL in SQLite's dialect — and its writes as a Mecha
+machine does: rules record `context`, declared `effect:` lists and stream
+raises write, compiled to SQLite at generation; fields' `cel` become `CHECK`s
+([[../cli|the CLI tier]]). `du`'s totals, `rm`'s deepest-first plan and
+`ls`'s ordering and column widths are duckstreams. A refresh recomputes the stream and diffs it
+against its sink. On one node that is the delta stream IVM would yield, at
+the query's cost each time: `du --watch` on 100,000 files prints a change in
+0.20 s where hand-kept totals took 0.07 s (0.59 s before the query summed
+files per directory ahead of its recursive walk and the refresh applied only
+the rows that moved), and SQLite brings the binary from
+9.35 MB to 10.2 MB. The Lean oracle checks the printed totals at every
+barrier, as it did the hand-kept ones. Generated triggers come next, behind
+the same declarations.
+
+**Turso, measured 2026-12-13.** Its views agreed with the Lean oracle on all
+55 barriers of the recorded `du` runs, but 0.8.4 panics in its B-tree after
+about 190 rows into a view, and 0.9.0-pre.9 took 41 s to fill one with 10,000
+files (0.4 s without) and about 8 ms a change against 16 ms to recompute; the
+library is 6.7 MB at `opt-level = "z"`.
 
 ## Decision
 

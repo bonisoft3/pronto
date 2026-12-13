@@ -32,6 +32,7 @@ impl Rules for Scripted<'_> {
         self.answers.next().and_then(Json::bool).unwrap_or(false)
     }
     fn reduce(&mut self, name: &str, _: &Event) { self.reduced.push(String::from(name)) }
+    fn declared(&mut self, name: &str) { self.reduced.push(String::from(name)) }
     fn rows(&mut self) -> &mut Vec<u8> { &mut self.rows }
 }
 

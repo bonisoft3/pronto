@@ -12,7 +12,34 @@ was built with.
   `out: pronto.#cliEmit & {app: code}` ([cli-tier.cue](../cli-tier.cue)). A machine's
   events are the host's: `start` (the arguments), `stdin`, `entries` (a stat
   or a listing), `done` (a completion or status), `error`, `changed`, `data`
-  (a file read chunk), and `tick` (a due timer firing).
+  (a file read chunk), `tick` (a due timer firing), and `delta` (the rows of
+  a duckstream's sink that moved).
+- Optionally `state`, as a server program declares it: `entities`
+  (`#Entity`, each `tab`, as a run's memory holds them) and `duckstreams`
+  (`#DuckStreamSQL`: `sources`, a `sink` entity and `sql`), the SQL in
+  SQLite's dialect. `#cliEmit` compiles them to SQLite `CREATE TABLE`s at
+  generation time ([cli-state.cue](../cli-state.cue)), with a field's type
+  (`double` as `REAL`), nullability, primary key, `unique`, `ref`, `default`,
+  `generated`, seed rows and btree `indexes` (a `gin` one is refused). A field's `cel` and an entity's invariant become
+  `CHECK`s: [write.ts](../cli/write.ts) derives `program_cel.cue` in SQLite's
+  dialect (`length`, `trim` over `char()` code points, `REGEXP` from SQLite's
+  own `regexp.c`, one engine on every platform); a json shape has no SQLite
+  rendering and is refused. An entity without a live primary key, a field
+  type the rows do not carry and a `pronto_*` table name are refused, as are a
+  `cold` duckstream and `operators`: a CLI stream is recomputed wherever it is
+  refreshed, which is what `hot` asks. A refresh whose result answers a key
+  twice, or a row without its key, dies.
+- Writes as a server machine's: a rule never writes a table. A reduction
+  records what it decided as rows of the step's `context` (`proto::record`,
+  `CONTEXT`); a machine's setup action that is a list of `#MechaAction`s
+  declares the writes, `effect:` (a `#RelationalEffect`: `create`, `ensure`,
+  `upsert`, `accumulate`, `update`, `delete`, with `key`, `where`,
+  `rawWhere` and `updateValues`; values literal or `{raw: SQL}` over the
+  relations `context` and `event`, the host's answer the step took) and
+  `raise: {stream, signal: "refresh"}`. They run after the arrow's reduction,
+  in order. An action on an automatic arrow is allowed here, where the
+  database refuses it: a CLI step's request, a refresh among them, comes from
+  an `always` arrow.
 - One machine per utility (or shared CUE machine templates), in the subset the
   interpreter runs: `on` with one transition per event and guard lists,
   `always` alternatives, compound states (`initial` + child states), `reenter: true`,
@@ -31,7 +58,9 @@ was built with.
   `CHOWN`, `SYMLINK`, `LINK`, `READLINK`, `REALPATH`, `STATFS`, `SYNC`,
   `MKFIFO`, `TRUNCATE`), recorded Newtonian time & timers (`CLOCK`,
   `ARM_TIMER`, `CANCEL_TIMERS`, `AWAIT_TICK`), and confined host helpers
-  (`GET_ENV`, `ENTROPY`, `GET_CWD`, `YIELD`).
+  (`GET_ENV`, `ENTROPY`, `GET_CWD`, `YIELD`). A program with `state` records
+  its `context` with `CONTEXT`; the chart sends the declared effects
+  (`EFFECT`) and refreshes (`STREAM`, answered by `delta`).
 - `abi/`, a staticlib of one line: `pronto_cli_abi::export!(crate::applet)`
   (or `pronto_cli_abi::export_with_guest!(crate::applet_with_guest)` when the
   program bundles an optional `guest/`). It is the only unsafe code a program
@@ -94,6 +123,27 @@ was built with.
   utility); on Windows, it runs as `<app>.exe <utility> [args...]` without
   per-utility symlinks. Only a program with a utility that watches links
   libuv's event loop.
+- A program with `state` links SQLite, from its pinned amalgamation compiled
+  by `zig cc`, and [state.c](../cli/host/state.c). The core sends the
+  compiled state, its declared statements among it, before a utility's first
+  rules run, and the host accepts it nowhere else and runs no statement it did
+  not declare. Generation refuses an effect on a table that is no entity or is
+  a stream's sink, which its stream alone writes. A step's records fill
+  `temp.pronto_context`; its answer fills `temp.pronto_event` (an entry per
+  row for a stat or a listing); an effect over a relation with no rows does
+  nothing. A Wasm guest that launches utilities (`sh`, `env`, `xargs`, `time`,
+  `timeout`, `watch`) forwards their records and effects and hands their
+  deltas back. A refresh reruns the stream's
+  query into a temporary table, answers the sink rows whose key left (as
+  they were) and then those new or changed (as they are), each ordered by key
+  and found through the sink's primary key, and applies only those to the
+  sink. Effects reuse one prepared statement per shape. Replay applies the effects and recomputes each refresh,
+  dying where the ledger recorded other rows. Recomputing is exact and costs
+  the query each time: on 100,000 files `du -s` takes 0.66 s (0.4 s with
+  hand-kept totals) and `du --watch` prints a change in about 0.2 s, where
+  hand-kept totals took 0.07 s; a query that aggregates before it recurses
+  keeps that cost down, and an effect joined from its few context rows
+  (`CROSS JOIN`) searches the entity's keys instead of scanning it.
 - The host confines every path to the working directory — via
   `openat2(RESOLVE_BENEATH)` on Linux, a component-by-component walk on macOS,
   and a component-by-component walk + `GetFinalPathNameByHandleW` verification

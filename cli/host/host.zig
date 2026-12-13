@@ -74,6 +74,13 @@ extern fn pc_truncate_beneath(path: [*:0]const u8, size: u64, create: c_int) c_i
 extern fn pc_get_env(buf: ?[*]u8, cap: usize) usize;
 extern fn pc_random_bytes(buf: [*]u8, n: usize) c_int;
 extern fn pc_getcwd(buf: [*]u8, cap: usize) i64;
+// state.c: the program's entities and duckstreams on SQLite.
+extern fn ps_define(data: [*]const u8, len: usize) c_int;
+extern fn ps_effect(data: [*]const u8, len: usize) c_int;
+extern fn ps_context(data: [*]const u8, len: usize) c_int;
+extern fn ps_step(op: u8, data: [*]const u8, len: usize, request: u8, asked: [*]const u8, asked_len: usize) c_int;
+extern fn ps_stream(name: [*]const u8, name_len: usize, out: *?[*]u8, out_len: *usize) c_int;
+extern fn ps_failure() [*:0]const u8;
 extern fn malloc(n: usize) ?*anyopaque;
 extern fn realloc(p: ?*anyopaque, n: usize) ?*anyopaque;
 extern fn free(p: ?*anyopaque) void;
@@ -93,6 +100,7 @@ const EV_ERROR = 5;
 const EV_CHANGED = 6;
 const EV_DATA = 7;
 const EV_TICK = 8;
+const EV_DELTA = 9;
 
 const STDOUT_ROW = 10;
 const STDERR_ROW = 11;
@@ -132,6 +140,10 @@ const GET_ENV = 46;
 const ENTROPY = 47;
 const GET_CWD = 48;
 const YIELD = 49;
+const DEFINE = 50;
+const EFFECT = 51;
+const STREAM = 52;
+const CONTEXT = 53;
 
 const KIND_DIR = 2;
 const CHUNK = 1 << 20;
@@ -1075,11 +1087,31 @@ fn parseHostFlagVal(a: []const u8, flag: []const u8, args: [][*:0]u8, i: *usize)
     return null;
 }
 
+fn stateFailed() noreturn {
+    die(&.{ "state: ", std.mem.span(ps_failure()) });
+}
+
+/// A stream's refresh, which every mode computes, replay included: the
+/// entities it reads are the rules' effects, which replay applies as well.
+fn refresh(name: []const u8) []const u8 {
+    var out: ?[*]u8 = null;
+    var n: usize = 0;
+    if (ps_stream(name.ptr, name.len, &out, &n) != 0) stateFailed();
+    return if (out) |o| o[0..n] else "";
+}
+
+/// What the ledger recorded for a refresh has to be what it computes again.
+fn checkRecalled(computed: []const u8) void {
+    if (op != EV_DELTA or len != computed.len or !std.mem.eql(u8, payload[0..len], computed))
+        die(&.{"replay diverged: a stream answered other rows than the ledger recorded"});
+}
+
 /// The utility the binary is called as, or, called by its own name, the one
 /// its first argument names, as busybox's are. `watches`: whether any asks
 /// for WATCH and NEXT, which bring libuv's event loop and watchers into the
-/// binary.
-pub fn run(comptime watches: bool, app_name: []const u8, utilities: []const []const u8, argc: c_int, argv: [*][*:0]u8) c_int {
+/// binary. `state`: whether the program declares entities, which links
+/// SQLite.
+pub fn run(comptime watches: bool, comptime state: bool, app_name: []const u8, utilities: []const []const u8, argc: c_int, argv: [*][*:0]u8) c_int {
     pc_init();
     for (&handles) |*slot| slot.* = .{};
     for (&shadow_handles) |*slot| slot.* = .{};
@@ -1186,7 +1218,12 @@ pub fn run(comptime watches: bool, app_name: []const u8, utilities: []const []co
     logEffect(0, "", start_live);
     var copy_room: usize = 0;
     var copy: [*]u8 = alloc(0);
-    while (true) {
+    var steps: usize = 0;
+    var answered: u8 = 0;
+    var answered_len: usize = 0;
+    while (true) : (steps += 1) {
+        // The request this step's event answers is still in `copy`.
+        if (state and ps_step(op, payload, len, answered, copy, answered_len) != 0) stateFailed();
         var rows: [*]const u8 = undefined;
         const produced = pronto_step(session, op, payload, len, &rows);
         var request: u8 = 0;
@@ -1222,6 +1259,19 @@ pub fn run(comptime watches: bool, app_name: []const u8, utilities: []const []co
                 },
                 ARM_TIMER => armTimer(data),
                 CANCEL_TIMERS => cancelTimers(data),
+                DEFINE => {
+                    if (!state) die(&.{"a definition from a program that declares no state"});
+                    if (steps != 0 or p != 0) die(&.{"a definition after the first row"});
+                    if (ps_define(data.ptr, data.len) != 0) stateFailed();
+                },
+                EFFECT => {
+                    if (!state) die(&.{"an effect from a program that declares no state"});
+                    if (ps_effect(data.ptr, data.len) != 0) stateFailed();
+                },
+                CONTEXT => {
+                    if (!state) die(&.{"a record from a program that declares no state"});
+                    if (ps_context(data.ptr, data.len) != 0) stateFailed();
+                },
                 else => {
                     if (request != 0) die(&.{"two requests in one step"});
                     request = row;
@@ -1239,7 +1289,24 @@ pub fn run(comptime watches: bool, app_name: []const u8, utilities: []const []co
         }
         @memcpy(copy[0..asked.len], asked);
         var req_live: u8 = 0;
-        if (replay != null) {
+        if (state and request == STREAM) {
+            const computed = refresh(copy[0..asked.len]);
+            if (replay != null) {
+                recall(request);
+                checkRecalled(computed);
+            } else if (resume_fd != null and tryRecall(resume_fd.?, request, copy[0..asked.len])) {
+                checkRecalled(computed);
+            } else {
+                if (resume_fd) |fd| {
+                    _ = pc_close(fd);
+                    resume_fd = null;
+                    materializeShadowHandles();
+                }
+                req_live = 1;
+                event(EV_DELTA, computed);
+            }
+            if (computed.len > 0) free(@ptrCast(@constCast(computed.ptr)));
+        } else if (replay != null) {
             recall(request);
         } else if (resume_fd != null and tryRecall(resume_fd.?, request, copy[0..asked.len])) {} else {
             if (resume_fd) |fd| {
@@ -1252,5 +1319,7 @@ pub fn run(comptime watches: bool, app_name: []const u8, utilities: []const []co
         }
         if (ledger != null) record(request);
         logEffect(request, copy[0..asked.len], req_live);
+        answered = request;
+        answered_len = asked.len;
     }
 }

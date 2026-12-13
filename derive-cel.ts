@@ -11,7 +11,7 @@
 //                      states what each block is for.
 
 import type { ParsedExpr } from "./cel-emit.ts";
-import { cueConstraint, enumValues, sqlCheck } from "./cel-emit.ts";
+import { cueConstraint, type Dialect, enumValues, sqlCheck } from "./cel-emit.ts";
 import { BOUND_KEYS, extractBounds, type FieldBounds } from "./bounds.ts";
 
 export type Entity = {
@@ -59,15 +59,18 @@ function boundsCue(bounds: FieldBounds): string | null {
   return stated.length === 0 ? null : `{${stated.join(", ")}}`;
 }
 
-/** program_cel.cue, or the reason a constraint has no rendering. */
-export function renderCel(pkg: string, sites: CelSite[], irs: Map<string, ParsedExpr>): string {
+/** program_cel.cue, or the reason a constraint has no rendering. A CLI
+ * program's entities are `tab` and live in its SQLite, so under the `sqlite`
+ * dialect every entity has a table its checks render into. */
+export function renderCel(pkg: string, sites: CelSite[], irs: Map<string, ParsedExpr>, dialect: Dialect = "postgres"): string {
+  const tabled = (durability: string) => dialect === "sqlite" || !BROWSER.has(durability);
   const ir = (cel: string) => irs.get(cel) ?? (() => { throw new Error(`no IR for ${JSON.stringify(cel)}`); })();
   // The CHECK body is the one rendering with no "no rendering" answer: a
   // server-tier field whose constraint reaches no SQL is a constraint the
   // database does not hold, and it must stop the derivation naming itself.
   const sql = (s: CelSite) => {
     try {
-      return sqlCheck(ir(s.cel), s.col, s.json === true);
+      return sqlCheck(ir(s.cel), s.col, s.json === true, dialect);
     } catch (e) {
       throw new Error(`${s.entity}.${s.col ?? "<invariant>"}: cel ${JSON.stringify(s.cel)} has no SQL: ${(e as Error).message}`);
     }
@@ -81,12 +84,12 @@ export function renderCel(pkg: string, sites: CelSite[], irs: Map<string, Parsed
     // A browser tier emits no table, so a CHECK body would render nowhere.
     // The three maps under `cel` share this one writer (#Entity.cel).
     const cel: string[] = [];
-    const checks = BROWSER.has(mine[0].durability)
+    const checks = !tabled(mine[0].durability)
       ? []
       : mine.filter((s) => s.col !== null).map((s) => `\t\t\t${quoteKey(s.col!)}: ${JSON.stringify(sql(s))}`);
     if (checks.length > 0) cel.push(`\t\tchecks: {\n${checks.join("\n")}\n\t\t}`);
     const invariant = mine.find((s) => s.col === null);
-    if (invariant !== undefined && !BROWSER.has(invariant.durability)) {
+    if (invariant !== undefined && tabled(invariant.durability)) {
       lines.push(`\tinvariant: check: ${JSON.stringify(sql(invariant))}`);
     }
     const seed: string[] = [];

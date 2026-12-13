@@ -12,6 +12,22 @@
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+// The amalgamation's tarball; sqlite.org publishes its SHA3-256,
+// 21ba795069fe2197759d1622c281c299e1953c6640c327bc5604e2b0a8367a27, which
+// this file's SHA-256 was taken from.
+const SQLITE = {
+  version: "3.55.0",
+  url: "https://sqlite.org/2026/sqlite-autoconf-3550000.tar.gz",
+  sha256: "1d9c4569215c99f8e8e1c4a8aa405a89105de45bb1ce010a6bfba9dfa74049e8",
+};
+
+// SQLite's own REGEXP, from the same release: a CHECK a cel `matches()`
+// renders to runs one engine on every platform, Windows' included.
+const SQLITE_REGEXP = {
+  url: "https://sqlite.org/src/raw/ext/misc/regexp.c?ci=version-3.55.0",
+  sha256: "00384277d7f8b2c31c6bc77632430fa2831e81024bc03e58d93e57beb01c7f2b",
+};
+
 const LIBUV = {
   version: "1.53.0",
   url: "https://github.com/libuv/libuv/archive/refs/tags/v1.53.0.tar.gz",
@@ -205,6 +221,35 @@ async function libuv(platform: Platform): Promise<{ archive: string; include: st
   ));
   await run("zig", ["ar", "rcs", archive, ...sources.map((s) => path.join(objects, path.basename(s, ".c") + ".o"))]);
   return { archive, include };
+}
+
+/** SQLite for a platform, compiled once into the cache: one object, without
+ * the features a CLI's in-memory state has no use for. */
+async function sqlite(platform: Platform): Promise<{ objects: string[]; include: string }> {
+  const cache = cacheDir();
+  const source = path.join(cache, "sqlite-autoconf-3550000");
+  const object = path.join(cache, `sqlite-${SQLITE.version}-${platform.zig}.o`);
+  const regexp = path.join(cache, `sqlite-regexp-${SQLITE.version}-${platform.zig}.o`);
+  const objects = [object, regexp];
+  if (await exists(object) && await exists(regexp)) return { objects, include: source };
+  if (!(await exists(source))) {
+    await Deno.mkdir(cache, { recursive: true });
+    const tarball = `${source}.tar.gz`;
+    await Deno.writeFile(tarball, await fetchVerified(SQLITE.url, SQLITE.sha256, `SQLite ${SQLITE.version}'s tarball`));
+    await run("tar", ["xzf", tarball, "-C", cache]);
+  }
+  const regexpSource = path.join(source, "regexp.c");
+  if (!(await exists(regexpSource))) {
+    await Deno.writeFile(regexpSource, await fetchVerified(SQLITE_REGEXP.url, SQLITE_REGEXP.sha256, `SQLite ${SQLITE.version}'s regexp.c`));
+  }
+  const defines = [
+    "SQLITE_THREADSAFE=0", "SQLITE_OMIT_LOAD_EXTENSION", "SQLITE_DEFAULT_MEMSTATUS=0", "SQLITE_OMIT_DEPRECATED",
+    "SQLITE_OMIT_SHARED_CACHE", "SQLITE_OMIT_PROGRESS_CALLBACK", "SQLITE_DQS=0", "SQLITE_OMIT_JSON",
+  ].map((d) => `-D${d}`);
+  const pic = platform.os === "windows" ? [] : ["-fPIC"];
+  await run("zig", ["cc", "-target", platform.zig, "-Os", "-ffunction-sections", "-fdata-sections", ...pic, "-w", ...defines, "-c", path.join(source, "sqlite3.c"), "-o", object]);
+  await run("zig", ["cc", "-target", platform.zig, "-Os", "-ffunction-sections", "-fdata-sections", ...pic, "-w", "-DSQLITE_CORE", "-I", source, "-c", regexpSource, "-o", regexp]);
+  return { objects, include: source };
 }
 
 /** Pinned wabt toolchain for running wasm2c and compiling its C runtime. */
@@ -440,7 +485,7 @@ async function writeZip(dir: string, outFile: string): Promise<void> {
 
 export async function build(appDir: string, name: string): Promise<{ binary: string; utilities: string[] }> {
   const platform = PLATFORMS[name] ?? fail(`no platform ${name}; one of ${Object.keys(PLATFORMS).join(", ")}`);
-  const emitted = JSON.parse(await Deno.readTextFile(path.join(appDir, ".pronto/charts.json"))) as { name?: string; watches: boolean; charts: Record<string, unknown> };
+  const emitted = JSON.parse(await Deno.readTextFile(path.join(appDir, ".pronto/charts.json"))) as { name?: string; watches: boolean; state?: unknown; charts: Record<string, unknown> };
   const workspace = await resolveCargoWorkspace(appDir);
   const abiManifest = path.join(workspace.root, "abi/Cargo.toml");
   const crate = /^name\s*=\s*"([^"]+)"/m.exec(await Deno.readTextFile(abiManifest))?.[1] ?? fail("abi/Cargo.toml names no package");
@@ -460,7 +505,7 @@ export async function build(appDir: string, name: string): Promise<{ binary: str
   const utilities = Object.keys(emitted.charts).sort();
   await Deno.writeTextFile(
     path.join(work, "options.zig"),
-    `pub const watches = ${emitted.watches};\npub const app_name = ${JSON.stringify(app)};\npub const utilities: []const []const u8 = &.{ ${utilities.map((u) => JSON.stringify(u)).join(", ")} };\n`,
+    `pub const watches = ${emitted.watches};\npub const state = ${emitted.state !== undefined};\npub const app_name = ${JSON.stringify(app)};\npub const utilities: []const []const u8 = &.{ ${utilities.map((u) => JSON.stringify(u)).join(", ")} };\n`,
   );
   const host = path.join(work, "host.o");
   const pic = platform.os === "windows" ? [] : ["-fPIC"];
@@ -474,6 +519,15 @@ export async function build(appDir: string, name: string): Promise<{ binary: str
   const shim = path.join(work, "uv.o");
   await run("zig", ["cc", "-target", platform.zig, "-Os", "-ffunction-sections", "-fdata-sections", ...pic, "-I", uv.include, "-c", path.join(here, "host/uv.c"), "-o", shim]);
 
+  // A program that declares entities links SQLite and the host's state.c.
+  const stateObjs: string[] = [];
+  if (emitted.state !== undefined) {
+    const db = await sqlite(platform);
+    const glue = path.join(work, "state.o");
+    await run("zig", ["cc", "-target", platform.zig, "-Os", "-ffunction-sections", "-fdata-sections", ...pic, "-Wall", "-Wextra", "-Werror", "-I", db.include, "-c", path.join(here, "host/state.c"), "-o", glue]);
+    stateObjs.push(glue, ...db.objects);
+  }
+
   const hasGuest = await exists(path.join(workspace.root, "guest/Cargo.toml"));
   const guestObjs = hasGuest ? await compileGuest(appDir, workspace.root, workspace.guestEnv, app, platform, work) : [];
 
@@ -484,7 +538,7 @@ export async function build(appDir: string, name: string): Promise<{ binary: str
   const extraLibs = platform.os === "windows"
     ? ["-lpsapi", "-luser32", "-ladvapi32", "-liphlpapi", "-luserenv", "-lws2_32", "-ldbghelp", "-lole32", "-lshell32", "-lapi-ms-win-core-synch-l1-2-0"]
     : hasGuest ? ["-lm"] : [];
-  await run("zig", ["cc", "-target", platform.zig, "-Os", host, shim, ...guestObjs, library, uv.archive, ...extraLibs, gc, "-s", "-o", binary]);
+  await run("zig", ["cc", "-target", platform.zig, "-Os", host, shim, ...stateObjs, ...guestObjs, library, uv.archive, ...extraLibs, gc, "-s", "-o", binary]);
   if (platform.os !== "windows") {
     for (const u of utilities) {
       await Deno.remove(path.join(out, u)).catch((e) => { if (!(e instanceof Deno.errors.NotFound)) throw e });

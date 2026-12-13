@@ -2076,6 +2076,140 @@ int pc_stat_beneath(const char *path, int follow, pc_stat_t *out) {
   return 0;
 }
 
+#ifdef __APPLE__
+#include <sys/attr.h>
+
+// <sys/vnode.h>'s VDIR, which zig's macOS headers do not carry.
+enum { PC_VDIR = 2 };
+
+// macOS lists a directory with getattrlistbulk, which answers each entry's
+// attributes with its name and so spares a stat per entry. A directory's
+// link count it answers is not stat's, so a directory is stat'ed.
+typedef struct {
+  int fd;
+  char *buf;
+  int left;
+  char *at;
+} pc_dir_t;
+
+enum { PC_BULK_CAP = 64 * 1024 };
+
+static const struct attrlist pc_bulk_attrs = {
+    .bitmapcount = ATTR_BIT_MAP_COUNT,
+    .commonattr = ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_ERROR | ATTR_CMN_NAME | ATTR_CMN_DEVID | ATTR_CMN_OBJTYPE |
+                  ATTR_CMN_MODTIME | ATTR_CMN_CHGTIME | ATTR_CMN_ACCTIME | ATTR_CMN_OWNERID | ATTR_CMN_GRPID |
+                  ATTR_CMN_ACCESSMASK | ATTR_CMN_FILEID,
+    .fileattr = ATTR_FILE_LINKCOUNT | ATTR_FILE_DATALENGTH,
+};
+
+void *pc_scandir_beneath(const char *path, int *error) {
+  int fd = -1;
+  int r = resolve_mac(path, 1, 0, 1, &fd, NULL, 0, NULL, 0);
+  if (r < 0) {
+    *error = r;
+    return NULL;
+  }
+  pc_dir_t *pd = malloc(sizeof *pd);
+  char *buf = malloc(PC_BULK_CAP);
+  if (!pd || !buf) abort();
+  *pd = (pc_dir_t){fd, buf, 0, buf};
+  return pd;
+}
+
+// Attributes come packed in the order of their bits, each padded to 4 bytes.
+#define PC_TAKE(dst)                \
+  do {                              \
+    memcpy(&(dst), q, sizeof(dst)); \
+    q += (sizeof(dst) + 3) & ~3u;   \
+  } while (0)
+
+int pc_scandir_next_stat(void *dir_ptr, char *name_buf, size_t name_cap, pc_stat_t *st, int *error) {
+  pc_dir_t *pd = (pc_dir_t *)dir_ptr;
+  if (pd->left == 0) {
+    int n = getattrlistbulk(pd->fd, (struct attrlist *)&pc_bulk_attrs, pd->buf, PC_BULK_CAP, 0);
+    if (n < 0) {
+      *error = -errno;
+      return 0;
+    }
+    if (n == 0) {
+      *error = 0;
+      return 0;
+    }
+    pd->left = n;
+    pd->at = pd->buf;
+  }
+  char *p = pd->at;
+  uint32_t len;
+  memcpy(&len, p, 4);
+  pd->at = p + len;
+  pd->left--;
+  char *q = p + 4;
+  attribute_set_t ret;
+  PC_TAKE(ret);
+  uint32_t err = 0;
+  if (ret.commonattr & ATTR_CMN_ERROR) PC_TAKE(err);
+  char *name_ref = q;
+  attrreference_t name_at;
+  PC_TAKE(name_at);
+  const char *name = name_ref + name_at.attr_dataoffset;
+  size_t nlen = strlen(name);
+  if (nlen >= name_cap) {
+    *error = -ENAMETOOLONG;
+    return -1;
+  }
+  memcpy(name_buf, name, nlen + 1);
+  if (err) {
+    *error = -(int)err;
+    return -1;
+  }
+  // An attribute the volume does not answer is left out of the packing.
+  attrgroup_t want = pc_bulk_attrs.commonattr & ~ATTR_CMN_ERROR;
+  if ((ret.commonattr & want) != want) {
+    *error = -ENOTSUP;
+    return -1;
+  }
+  struct stat sb;
+  memset(&sb, 0, sizeof sb);
+  fsobj_type_t type = 0;
+  uint32_t mode = 0;
+  PC_TAKE(sb.st_dev);
+  PC_TAKE(type);
+  PC_TAKE(sb.st_mtimespec);
+  PC_TAKE(sb.st_ctimespec);
+  PC_TAKE(sb.st_atimespec);
+  PC_TAKE(sb.st_uid);
+  PC_TAKE(sb.st_gid);
+  PC_TAKE(mode);
+  PC_TAKE(sb.st_ino);
+  if (type == PC_VDIR) {
+    if (fstatat(pd->fd, name, &sb, AT_SYMLINK_NOFOLLOW) != 0) {
+      *error = -errno;
+      return -1;
+    }
+  } else {
+    if ((ret.fileattr & pc_bulk_attrs.fileattr) != pc_bulk_attrs.fileattr) {
+      *error = -ENOTSUP;
+      return -1;
+    }
+    uint32_t nlink = 0;
+    off_t size = 0;
+    PC_TAKE(nlink);
+    PC_TAKE(size);
+    sb.st_mode = (mode_t)mode;
+    sb.st_nlink = (nlink_t)nlink;
+    sb.st_size = size;
+  }
+  fill_stat(&sb, st);
+  return 1;
+}
+
+void pc_scandir_end(void *dir_ptr) {
+  pc_dir_t *pd = (pc_dir_t *)dir_ptr;
+  close(pd->fd);
+  free(pd->buf);
+  free(pd);
+}
+#else
 typedef struct {
   DIR *dir;
   int fd;
@@ -2136,6 +2270,7 @@ void pc_scandir_end(void *dir_ptr) {
   closedir(pd->dir);
   free(pd);
 }
+#endif
 
 int pc_open_read_beneath(const char *path) {
   int fd = -1;
