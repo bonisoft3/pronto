@@ -22,6 +22,12 @@ import "strings"
 // its tree, and its test lock, frozen.
 #Harness: (#Platform & {tree: "omnishell"}) & {
 	flags: "--config ($omnishell | path join test deno.json) --lock ($omnishell | path join test deno.lock) --frozen"
+	warm: {
+		tree:   "omnishell"
+		config: "test/deno.json"
+		lock:   "test/deno.lock"
+		...
+	}
 }
 
 // Cross-tree environment for checks that reach more than one platform tree at

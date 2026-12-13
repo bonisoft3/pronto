@@ -1,5 +1,6 @@
 // The docker appliance target (docs/release-targets.md#docker): single-container
 // image running PostgreSQL 18, PostgREST, Caddy, Auth, and process-compose.
+import { fileURLToPath } from "node:url";
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
 import { parse } from "jsr:@std/yaml@1.0.5";
 import { cue, emitFiles, paymentProgram, renderedEndpoints } from "./effects-fixtures.ts";
@@ -479,6 +480,14 @@ Deno.test("release-docker runs a program's computations on RisingWave", async ()
   assertEquals(overlay.compute, undefined);
   assertStringIncludes(overlay.risingwave.command, "/usr/local/bin/appliance-risingwave.sh");
   assert(rd.dockerfile.preamble.some((line) => line.includes("clean_all_foreground_jobs_on_recovery = false")), "appliance recovery must preserve recoverable foreground backfills");
+  assert(
+    rd.dockerfile.preamble.some((line) =>
+      line.includes("actor_cnt_per_worker_parallelism_soft_limit = 2000") &&
+      line.includes("time_travel_vacuum_interval_sec = 3600") &&
+      line.includes("streaming_read_attempt_timeout_ms = 15000")
+    ),
+    "appliance RisingWave meta limits must accommodate single-core overrides and avoid frequent SQLite vacuum lock storms",
+  );
   assert(!overlay.risingwave.command.includes("$"), "process-compose command must not rely on variable expansion");
   assert(
     rd.dockerfile.preamble.some((l) => l.includes("/usr/local/bin/appliance-risingwave.sh") && l.includes("/risingwave/bin/risingwave standalone")),
@@ -1195,4 +1204,302 @@ Deno.test("external initdb classifies declared rawMigrations as applied regardle
     '\napp: state: rawMigrations: [{name: "005_create_tables.sql", src: ".pronto/database/migrations/held/005_create_tables.sql"}]\n';
   const script = extractHeredoc((await releaseDocker(code)).dockerfile.epilogue, "/usr/local/bin/appliance-external-initdb.sh");
   assertStringIncludes(script, "case ' 005_create_tables.sql ' in");
+});
+
+function extractWarmScript(epilogue: unknown[]): string {
+  const warmLine = epilogue.find((l): l is string =>
+    typeof l === "string" && l.includes("/deno-store")
+  );
+  assert(
+    warmLine,
+    `missing /deno-store warm-up in epilogue: ${JSON.stringify(epilogue)}`,
+  );
+  assert(
+    !warmLine.includes("2>/dev/null || true"),
+    "cache warm-up must not mask copy or prune errors",
+  );
+  assert(
+    !warmLine.includes("| cut"),
+    "cache warm-up must not mask sha256sum failures behind a cut pipeline",
+  );
+  const match =
+    /^RUN --mount=type=cache,target=\/deno-store,[^\n]+ <<'DENO_WARM'\n([\s\S]*)\nDENO_WARM$/
+      .exec(warmLine);
+  assert(match, `expected BuildKit heredoc RUN <<'DENO_WARM' in: ${warmLine}`);
+  assert(
+    match[1].startsWith("#!/bin/sh\n"),
+    "BuildKit standalone RUN heredoc requires a #! shebang to mount /dev/pipes/DENO_WARM instead of passing body in argv",
+  );
+  return match[1];
+}
+
+Deno.test("browser and check targets execute exported warm-up shell atomically and freeze lockfiles", async () => {
+  const prog = paymentProgram() +
+    '\n_build: checks: {\n' +
+    '  plain: {browser: true, cmds: ["deno run --no-lock tests/plain.ts"], note: "plain"}\n' +
+    '  painted: {browser: true, warm: [{config: "tests/deno.json", lock: "tests/deno.lock", entrypoints: ["tests/painted.ts"]}], cmds: ["deno run tests/painted.ts"], note: "painted"}\n' +
+    '}\n';
+  const browserRes = await exportJson(
+    "_build.project.targets.browser.dockerfile.epilogue",
+    prog,
+  );
+  assertEquals(browserRes.success, true, browserRes.stderr);
+  const browserScript = extractWarmScript(browserRes.value as unknown[]);
+
+  const plainRes = await exportJson(
+    '_build.project.targets."check-plain".dockerfile',
+    prog,
+  );
+  assertEquals(plainRes.success, true, plainRes.stderr);
+  assertEquals(
+    (plainRes.value as { epilogue?: unknown }).epilogue,
+    [],
+    "checks without warm must not emit a /deno-store epilogue",
+  );
+
+  const checkRes = await exportJson(
+    '_build.project.targets."check-painted".dockerfile.epilogue',
+    prog,
+  );
+  assertEquals(checkRes.success, true, checkRes.stderr);
+  const checkScript = extractWarmScript(checkRes.value as unknown[]);
+
+  const omni = fileURLToPath(new URL("../omnishell", import.meta.url)).replace(
+    /[\\/]+$/,
+    "",
+  );
+  const expectedEntries = [
+    `${omni}/test/harness.ts`,
+    `${omni}/test/screen-harness.ts`,
+    `${omni}/test/localhost-door.ts`,
+    `${omni}/test/engine-confidence/readiness.ts`,
+    `${omni}/test/engine-confidence/journeys.ts`,
+    `${omni}/test/engine-confidence/serve.ts`,
+  ];
+  const confidenceEntries: string[] = [];
+  for await (const entry of Deno.readDir(`${omni}/test/engine-confidence`)) {
+    if (
+      entry.isFile &&
+      entry.name.startsWith("host-") &&
+      entry.name.endsWith(".ts")
+    ) {
+      confidenceEntries.push(`${omni}/test/engine-confidence/${entry.name}`);
+    }
+  }
+  confidenceEntries.sort();
+  expectedEntries.push(...confidenceEntries);
+
+  const tmp = await Deno.makeTempDir();
+  try {
+    const binDir = `${tmp}/bin`;
+    const storeDir = `${tmp}/store`;
+    const denoDir1 = `${tmp}/deno1`;
+    const denoDir2 = `${tmp}/deno2`;
+    const argsLog = `${tmp}/args.txt`;
+    await Deno.mkdir(binDir, { recursive: true });
+    // Shim sha256sum via allowed `nu` if absent on bare macOS PATH so `sh` exercises the exact script without --allow-env or --allow-run=deno.
+    await Deno.writeTextFile(
+      `${binDir}/sha256sum`,
+      `#!/bin/sh\nset -eu\nif [ "$#" -eq 0 ]; then\n  h="$(nu -c 'open --raw /dev/stdin | hash sha256')"\n  printf '%s  -\\n' "$h"\nelse\n  for f in "$@"; do\n    [ -f "$f" ] || exit 1\n    h="$(nu -c 'open --raw /dev/stdin | hash sha256' < "$f")"\n    printf '%s  %s\\n' "$h" "$f"\n  done\nfi\n`,
+      { mode: 0o755 },
+    );
+    await Deno.writeTextFile(
+      `${binDir}/mise`,
+      `#!/bin/sh\nset -eu\nif [ "$1" = "where" ]; then printf '%s\\n' "${omni}"; exit 0; fi\nif [ "$1" = "x" ] && [ "$2" = "--" ]; then\n  shift 2\n  : > "$ARGS_LOG"\n  for a in "$@"; do printf '%s\\n' "$a" >> "$ARGS_LOG"; done\n  if [ "\${FAIL_INSTALL:-0}" = "1" ]; then exit 7; fi\n  mkdir -p "$DENO_DIR/npm"\n  printf '%s' "\${MARKER:-v1}" > "$DENO_DIR/npm/marker.txt"\n  exit 0\nfi\nexit 2\n`,
+      { mode: 0o755 },
+    );
+    let runSeq = 0;
+    const runWarm = async (
+      script: string,
+      env: Record<string, string>,
+      cwd?: string,
+    ) => {
+      const scriptFile = `${tmp}/warm-${++runSeq}.sh`;
+      await Deno.writeTextFile(scriptFile, `${script}\n`, { mode: 0o755 });
+      try {
+        return await new Deno.Command("sh", {
+          args: ["-c", 'PATH="$1:$PATH"; shift; exec "$1"', "sh", binDir, scriptFile],
+          ...(cwd ? { cwd } : {}),
+          env: { DENO_STORE: storeDir, ARGS_LOG: argsLog, ...env },
+          stdout: "piped",
+          stderr: "piped",
+        }).output();
+      } finally {
+        await Deno.remove(scriptFile).catch((e) => {
+          if (!(e instanceof Deno.errors.NotFound)) throw e;
+        });
+      }
+    };
+    const readArgs = async () =>
+      (await Deno.readTextFile(argsLog)).replace(/\n$/, "").split("\n");
+
+    // First run populates store generation atomically and invokes exact frozen entrypoints.
+    const run1 = await runWarm(browserScript, {
+      DENO_DIR: denoDir1,
+      MARKER: "gen-one",
+    });
+    assert(run1.success, new TextDecoder().decode(run1.stderr));
+    assertEquals(await readArgs(), [
+      "deno",
+      "install",
+      "--allow-import",
+      "--config",
+      `${omni}/test/deno.json`,
+      "--lock",
+      `${omni}/test/deno.lock`,
+      "--frozen",
+      "--entrypoint",
+      ...expectedEntries,
+    ]);
+
+    const keys: string[] = [];
+    for await (const e of Deno.readDir(`${storeDir}/keys`)) keys.push(e.name);
+    assertEquals(keys.length, 1);
+    const key = keys[0];
+    const gen1 = (await Deno.readTextFile(`${storeDir}/keys/${key}`)).trim();
+
+    // Failed install preserves the prior committed generation untouched.
+    const failedRun = await runWarm(browserScript, {
+      DENO_DIR: denoDir2,
+      FAIL_INSTALL: "1",
+    });
+    assertEquals(failedRun.success, false);
+    assertEquals(
+      (await Deno.readTextFile(`${storeDir}/keys/${key}`)).trim(),
+      gen1,
+    );
+    assertEquals(
+      await Deno.readTextFile(`${storeDir}/entries/${gen1}/npm/marker.txt`),
+      "gen-one",
+    );
+
+    // Corrupt pointers (wrong key prefix, dot traversal, missing generation directory,
+    // directory pointer, live symlink, dangling symlink) fail loudly before deno install runs.
+    const assertCorruptFailsBeforeInstall = async (
+      label: string,
+      setup: () => Promise<void>,
+    ) => {
+      await Deno.remove(`${storeDir}/keys/${key}`, { recursive: true }).catch(
+        (e) => {
+          if (!(e instanceof Deno.errors.NotFound)) throw e;
+        },
+      );
+      await Deno.remove(argsLog).catch((e) => {
+        if (!(e instanceof Deno.errors.NotFound)) throw e;
+      });
+      await setup();
+      const corruptRun = await runWarm(browserScript, {
+        DENO_DIR: `${tmp}/deno-corrupt`,
+      });
+      assertEquals(
+        corruptRun.success,
+        false,
+        `expected failure for corrupt pointer (${label})`,
+      );
+      const ranInstall = await Deno.stat(argsLog).then(
+        () => true,
+        (e) => {
+          if (e instanceof Deno.errors.NotFound) return false;
+          throw e;
+        },
+      );
+      assertEquals(
+        ranInstall,
+        false,
+        `corrupt pointer (${label}) must fail before deno install executes`,
+      );
+    };
+    for (
+      const badPointer of [
+        `${"0".repeat(64)}.abcdef\n`,
+        `${key}...\n`,
+        `${key}.missing_gen\n`,
+      ]
+    ) {
+      await assertCorruptFailsBeforeInstall(
+        JSON.stringify(badPointer),
+        () => Deno.writeTextFile(`${storeDir}/keys/${key}`, badPointer),
+      );
+    }
+    await assertCorruptFailsBeforeInstall(
+      "directory",
+      () => Deno.mkdir(`${storeDir}/keys/${key}`),
+    );
+    const validPointerTarget = `${tmp}/valid-pointer.txt`;
+    await Deno.writeTextFile(validPointerTarget, `${gen1}\n`);
+    await assertCorruptFailsBeforeInstall(
+      "live-symlink",
+      () => Deno.symlink(validPointerTarget, `${storeDir}/keys/${key}`),
+    );
+    await assertCorruptFailsBeforeInstall(
+      "dangling-symlink",
+      () => Deno.symlink(`${storeDir}/entries/nonexistent`, `${storeDir}/keys/${key}`),
+    );
+    await Deno.remove(`${storeDir}/keys/${key}`, { recursive: true }).catch(
+      (e) => {
+        if (!(e instanceof Deno.errors.NotFound)) throw e;
+      },
+    );
+    await Deno.writeTextFile(`${storeDir}/keys/${key}`, `${gen1}\n`);
+
+    // Second successful run restores prior seed into fresh DENO_DIR and rotates generation.
+    const denoDir3 = `${tmp}/deno3`;
+    await Deno.writeTextFile(
+      `${binDir}/mise`,
+      `#!/bin/sh\nset -eu\nif [ "$1" = "where" ]; then printf '%s\\n' "${omni}"; exit 0; fi\nif [ "$1" = "x" ] && [ "$2" = "--" ]; then test -f "$DENO_DIR/npm/marker.txt"; exit 0; fi\nexit 2\n`,
+      { mode: 0o755 },
+    );
+    const run2 = await runWarm(browserScript, { DENO_DIR: denoDir3 });
+    assert(run2.success, new TextDecoder().decode(run2.stderr));
+    const gen2 = (await Deno.readTextFile(`${storeDir}/keys/${key}`)).trim();
+    assert(gen2 !== gen1, "expected fresh immutable generation directory");
+    const remainingEntries: string[] = [];
+    for await (const e of Deno.readDir(`${storeDir}/entries`)) {
+      remainingEntries.push(e.name);
+    }
+    assertEquals(remainingEntries, [gen2]);
+
+    // Check target warm-up fails loudly when declared lockfile or entrypoint is absent,
+    // and passes declared frozen entrypoints when present.
+    const appDir = `${tmp}/app`;
+    await Deno.mkdir(`${appDir}/tests`, { recursive: true });
+    const noLock = await runWarm(
+      checkScript,
+      { DENO_DIR: `${tmp}/check-empty`, DENO_STORE: `${tmp}/check-store` },
+      appDir,
+    );
+    assertEquals(noLock.success, false);
+
+    await Deno.writeTextFile(
+      `${appDir}/tests/deno.json`,
+      '{"nodeModulesDir":"none"}\n',
+    );
+    await Deno.writeTextFile(`${appDir}/tests/deno.lock`, '{"version":"5"}\n');
+    await Deno.writeTextFile(`${appDir}/tests/painted.ts`, "export {};\n");
+    await Deno.writeTextFile(
+      `${binDir}/mise`,
+      `#!/bin/sh\nset -eu\nif [ "$1" = "where" ]; then printf '%s\\n' "${omni}"; exit 0; fi\nif [ "$1" = "x" ] && [ "$2" = "--" ]; then\n  shift 2\n  : > "$ARGS_LOG"\n  for a in "$@"; do printf '%s\\n' "$a" >> "$ARGS_LOG"; done\n  exit 0\nfi\nexit 2\n`,
+      { mode: 0o755 },
+    );
+    const withLock = await runWarm(
+      checkScript,
+      { DENO_DIR: `${tmp}/check-deno`, DENO_STORE: `${tmp}/check-store` },
+      appDir,
+    );
+    assert(withLock.success, new TextDecoder().decode(withLock.stderr));
+    assertEquals(await readArgs(), [
+      "deno",
+      "install",
+      "--allow-import",
+      "--config",
+      "./tests/deno.json",
+      "--lock",
+      "./tests/deno.lock",
+      "--frozen",
+      "--entrypoint",
+      "./tests/painted.ts",
+    ]);
+  } finally {
+    await Deno.remove(tmp, { recursive: true });
+  }
 });

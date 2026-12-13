@@ -22,8 +22,8 @@ import (
 		kind:       "Subscription"
 		metadata: name: "\(r.group)-retry"
 		spec: {
-			pubsubname:      "redis-streams"
-			topic:           "\(r.group)-retry"
+			pubsubname: "redis-streams"
+			topic:      "\(r.group)-retry"
 			routes: default: "/\(r.name)/replay"
 			deadLetterTopic: "\(r.group)-dead"
 		}
@@ -34,7 +34,7 @@ import (
 		if mounts[svc] != _|_ {
 			apiVersion: "v1"
 			kind:       "PersistentVolumeClaim"
-			metadata: {name: "\(app.name)-\(svc)", namespace: app.namespace}
+			metadata:   {name: "\(app.name)-\(svc)", namespace: app.namespace}
 			spec: {
 				accessModes: ["ReadWriteOnce"]
 				resources: requests: storage: app.runtimeStorage
@@ -54,11 +54,11 @@ import (
 		{
 			apiVersion: "apps/v1"
 			kind:       "Deployment"
-			metadata: {name: "\(app.name)-\(svc)", namespace: app.namespace}
+			metadata:   {name: "\(app.name)-\(svc)", namespace: app.namespace}
 			spec: {
 				// A rolling replacement would give two writers the same CDC slots and state.
 				replicas: 1
-				strategy: type: "Recreate"
+				strategy: type:        "Recreate"
 				selector: matchLabels: appLabels & {"app.kubernetes.io/component": svc}
 				template: {
 					metadata: {
@@ -80,6 +80,9 @@ import (
 						if mounts[svc] != _|_ {
 							volumes: [{name: "state", persistentVolumeClaim: claimName: "\(app.name)-\(svc)"}]
 						}
+						if svc == "risingwave" {
+							volumes: [{name: "state", emptyDir: {}}]
+						}
 						if svc == "mesh-events" && len(replays) > 0 {
 							volumes: [{name: "subscriptions", configMap: name: "\(app.name)-mesh-events-subscriptions"}]
 						}
@@ -89,16 +92,28 @@ import (
 							imagePullPolicy: environment.imagePullPolicy
 							resources:       app.runtimeResources
 							if mounts[svc] != _|_ {volumeMounts: [{name: "state", mountPath: mounts[svc]}]}
+							if svc == "risingwave" {volumeMounts: [{name: "state", mountPath: "/root/.risingwave"}]}
 							if svc == "mesh-events" && len(replays) > 0 {
 								volumeMounts: [{name: "subscriptions", mountPath: "/mesh-events/subscriptions", readOnly: true}]
 							}
-							if svc == "risingwave" {args: ["single_node"]}
+							if svc == "risingwave" {
+								args: [
+									"standalone",
+									"--config-path", "/etc/risingwave/risingwave.toml",
+									"--meta-opts=--listen-addr 127.0.0.1:5690 --advertise-addr 127.0.0.1:5690 --backend sqlite --sql-endpoint /root/.risingwave/metadata.db --state-store hummock+fs:///root/.risingwave/state_store --data-directory hummock_001",
+									"--compute-opts=--listen-addr 127.0.0.1:5688 --meta-address http://127.0.0.1:5690 --total-memory-bytes 1879048192 --role both --parallelism 1",
+									"--frontend-opts=--listen-addr 0.0.0.0:4566 --meta-addr http://127.0.0.1:5690 --frontend-total-memory-bytes 268435456",
+									"--compactor-opts=--listen-addr 127.0.0.1:6660 --meta-address http://127.0.0.1:5690 --compactor-total-memory-bytes 1073741824 --compactor-meta-cache-memory-bytes 67108864 --compaction-worker-threads-number 1",
+								]
+							}
 							if svc == "redis" {args: ["redis-server", "--appendonly", "yes", "--appendfsync", "always", "--aof-load-corrupt-tail-max-size", "65536", "--maxmemory", "$(REDIS_MAXMEMORY)", "--maxmemory-policy", "noeviction"]}
 							env: [
 								if len(runtime.databaseEnvironment) > 0 {{name: "PGPASSWORD", valueFrom: secretKeyRef: {name: "\(app.name)-db-postgres", key: "password"}}},
 								for envName in runtime.databaseEnvironment {name: envName, value: "postgresql://postgres:$(PGPASSWORD)@database:5432/\(app.name)?sslmode=disable"},
 								if runtime.serviceToken {{name: "SERVICE_JWT", valueFrom: secretKeyRef: {name: "\(app.name)-service-token", key: "SERVICE_JWT"}}},
 								for k, v in runtime.env {name: k, value: v},
+								if svc == "risingwave" if runtime.env.JAVA_TOOL_OPTIONS == _|_ {{name: "JAVA_TOOL_OPTIONS", value: "-Xmx512m"}},
+								if svc == "risingwave" if runtime.env.ENABLE_TELEMETRY == _|_ {{name: "ENABLE_TELEMETRY", value: "false"}},
 								if svc == "redis" if runtime.env.REDIS_MAXMEMORY == _|_ {{name: "REDIS_MAXMEMORY", value: "256mb"}},
 								if svc == "mesh-events" && len(replays) > 0 {{name: "MESH_SUBSCRIPTIONS_DIR", value: "/mesh-events/subscriptions"}},
 								if svc == "mesh-events" && len(replays) > 0 {{name: "MESH_APP_ADDRESS", value: "transform"}},
@@ -110,8 +125,8 @@ import (
 								if runtime.jwtSecret {{name: "PGRST_JWT_SECRET", valueFrom: secretKeyRef: {name: "\(app.name)-auth-secrets", key: "PGRST_JWT_SECRET"}}},
 							]
 							if (svc != "transform" || len(replays) > 0) && svc != "clock" {
-								ports: [{containerPort: servicePorts[svc]}]
-								startupProbe: {tcpSocket: port: servicePorts[svc], periodSeconds: 5, failureThreshold: 180}
+								ports:          [{containerPort: servicePorts[svc]}]
+								startupProbe:   {tcpSocket: port: servicePorts[svc], periodSeconds: 5, failureThreshold: 180}
 								readinessProbe: {tcpSocket: port: servicePorts[svc], periodSeconds: 5}
 							}
 						}]
@@ -122,16 +137,16 @@ import (
 		if (svc != "transform" || len(replays) > 0) && svc != "clock" {
 			apiVersion: "v1"
 			kind:       "Service"
-			metadata: {"name": svc, namespace: app.namespace}
+			metadata:   {"name": svc, namespace: app.namespace}
 			spec: {
 				selector: appLabels & {"app.kubernetes.io/component": svc}
-				ports: [{port: servicePorts[svc], targetPort: servicePorts[svc]}]
+				ports:    [{port: servicePorts[svc], targetPort: servicePorts[svc]}]
 			}
 		},
 		if app.networkPolicy.enabled {
 			apiVersion: "networking.k8s.io/v1"
 			kind:       "NetworkPolicy"
-			metadata: {name: "\(app.name)-\(svc)", namespace: app.namespace}
+			metadata:   {name: "\(app.name)-\(svc)", namespace: app.namespace}
 			spec: {
 				podSelector: matchLabels: appLabels & {"app.kubernetes.io/component": svc}
 				policyTypes: ["Ingress", "Egress"]

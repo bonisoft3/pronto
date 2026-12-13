@@ -776,9 +776,13 @@ def test_native_runtime [] {
 	assert equal $transform.ports.0.containerPort 4195
 	let transform_svc = ($docs | where kind == "Service" and metadata.name == "transform" | first)
 	assert equal $transform_svc.spec.ports.0.port 4195
-	let rw_container = ($deployments | where metadata.name == native-risingwave | first | get spec.template.spec.containers.0)
-	assert ($rw_container.volumeMounts? == null)
-	assert equal $rw_container.args ["single_node"]
+	let rw_pod = ($deployments | where metadata.name == native-risingwave | first | get spec.template.spec)
+	assert equal $rw_pod.volumes [{name: state, emptyDir: {}}]
+	let rw_container = $rw_pod.containers.0
+	assert equal $rw_container.volumeMounts [{name: state, mountPath: /root/.risingwave}]
+	assert equal $rw_container.args ["standalone" "--config-path" "/etc/risingwave/risingwave.toml" "--meta-opts=--listen-addr 127.0.0.1:5690 --advertise-addr 127.0.0.1:5690 --backend sqlite --sql-endpoint /root/.risingwave/metadata.db --state-store hummock+fs:///root/.risingwave/state_store --data-directory hummock_001" "--compute-opts=--listen-addr 127.0.0.1:5688 --meta-address http://127.0.0.1:5690 --total-memory-bytes 1879048192 --role both --parallelism 1" "--frontend-opts=--listen-addr 0.0.0.0:4566 --meta-addr http://127.0.0.1:5690 --frontend-total-memory-bytes 268435456" "--compactor-opts=--listen-addr 127.0.0.1:6660 --meta-address http://127.0.0.1:5690 --compactor-total-memory-bytes 1073741824 --compactor-meta-cache-memory-bytes 67108864 --compaction-worker-threads-number 1"]
+	assert equal ($rw_container.env | where name == JAVA_TOOL_OPTIONS | first | get value) "-Xmx512m"
+	assert equal ($rw_container.env | where name == ENABLE_TELEMETRY | first | get value) "false"
 	let compute_container = ($deployments | where metadata.name == native-compute | first | get spec.template.spec.containers.0)
 	assert ($compute_container.volumeMounts? == null)
 	let rw_netpol = ($docs | where kind == "NetworkPolicy" and metadata.name == "native-risingwave" | first | get spec.ingress.0)

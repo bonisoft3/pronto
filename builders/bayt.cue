@@ -95,6 +95,20 @@ _toolchainTrees: {
 	compose: build: additional_contexts: {for v in #ToolchainViews {(v): (#Switch & {service: v, pin: core.lock.images.busybox}).out}}
 }
 
+#DenoWarmPath: string & =~#"^[A-Za-z0-9._@+-](?:[A-Za-z0-9._/@+ -]*[A-Za-z0-9._@+-])?$"# & !~#"(^|/)\.\.?(/|$)"#
+#DenoWarmFlag: string & =~#"^(--allow-import(=[A-Za-z0-9.,_:\[\]-]+)?|--unstable-[a-z0-9-]+|--node-modules-dir=(none|auto|manual)|--vendor=(true|false))$"#
+
+// Frozen Deno dependency set pre-warmed into DENO_DIR at image build.
+// Entrypoints sit in the check's workspace (`tests/**` or `srcs`); `tree`
+// resolves `config` and `lock` under `mise where github:bonisoft3/<tree>`.
+#DenoWarm: {
+	tree?:       "pronto" | "omnishell" | "mecha"
+	config?:     #DenoWarmPath
+	lock:        #DenoWarmPath
+	flags:       *[] | [...#DenoWarmFlag]
+	entrypoints: [#DenoWarmPath, ...#DenoWarmPath]
+}
+
 // The canonical pronto build graph for one app, authored as the program's
 // `build:` seat.
 #Build: {
@@ -215,6 +229,8 @@ _toolchainTrees: {
 		lake: *false | true
 		// What the commands read beyond tests/**, which every check carries.
 		srcs: *[] | [...string]
+		// Frozen Deno dependency sets pre-warmed into DENO_DIR at image build.
+		warm: *[] | [...#DenoWarm]
 		// The loop's rule: the check's bkid runner (omnishell.#BkidCheck).
 		rule: {
 			verb: "integrate"
@@ -609,8 +625,9 @@ _toolchainTrees: {
 		}}
 		compose: build: additional_contexts: {for v in V.#views {(v): (_switch & {service: v, pin: core.lock.images.busybox}).out}}
 	}
-	_toolchainViews: #ToolchainViews
-	_toolchain:      _toolchainTrees
+	_toolchainViews:    #ToolchainViews
+	_toolchainEpilogue: _toolchainTrees.dockerfile.epilogue
+	_toolchain:         _toolchainTrees
 	// What a stack builds its images from beyond the app: mecha's and
 	// omnishell's targets, with the compose files that declare them.
 	_imageViews: list.Concat([
@@ -811,6 +828,7 @@ _toolchainTrees: {
 				}
 			}}
 		}
+
 		// The app is its repository's root, in its mirror and in the monorepo
 		// alike: the files it commits are its mirror's. Its images take the
 		// monorepo's layout where the switch is on.
@@ -1064,10 +1082,14 @@ _toolchainTrees: {
 				}
 			}
 
+			let _denoStoreRestore = #"k="${kh%% *}"; case "$k" in *[!0-9a-f]*|"") exit 1;; esac; [ "${#k}" -eq 64 ]; d="${DENO_DIR:-/root/.cache/deno}"; s="${DENO_STORE:-/deno-store}"; mkdir -p "$d" "$s/entries" "$s/keys"; test ! -L "$s"; test ! -L "$s/entries"; test ! -L "$s/keys"; if [ -e "$s/keys/$k" ] || [ -L "$s/keys/$k" ]; then test -f "$s/keys/$k"; test ! -L "$s/keys/$k"; IFS= read -r prev < "$s/keys/$k"; suffix="${prev#"$k."}"; [ "$suffix" != "$prev" ]; case "$suffix" in *[!A-Za-z0-9_-]*|"") exit 1;; esac; test -d "$s/entries/$prev"; test ! -L "$s/entries/$prev"; for sub in remote npm jsr; do if [ -e "$s/entries/$prev/$sub" ] || [ -L "$s/entries/$prev/$sub" ]; then test -d "$s/entries/$prev/$sub"; test ! -L "$s/entries/$prev/$sub"; mkdir -p "$d/$sub"; cp -af "$s/entries/$prev/$sub"/. "$d/$sub"/; fi; done; fi"#
+			let _denoStoreCommit = #"e="$(mktemp -d "$s/entries/$k.XXXXXX")"; g="${e##*/}"; for sub in remote npm jsr; do if [ -d "$d/$sub" ]; then mkdir -p "$e/$sub"; cp -af "$d/$sub"/. "$e/$sub"/ || { chmod -R u+w "$e"; rm -rf "$e"; exit 1; }; fi; done; chmod -R u+w "$e" || { rm -rf "$e"; exit 1; }; p="$(mktemp "$s/keys/.$k.XXXXXX")"; printf '%s\n' "$g" > "$p" || { rm -rf "$e" "$p"; exit 1; }; mv -f "$p" "$s/keys/$k" || { rm -rf "$e" "$p"; exit 1; }; find "$s" -mindepth 1 -maxdepth 1 ! -name entries ! -name keys -exec rm -rf {} +; find "$s/keys" -mindepth 1 -maxdepth 1 ! -name "$k" -exec rm -rf {} +; find "$s/entries" -mindepth 1 -maxdepth 1 ! -name "$g" -exec rm -rf {} +"#
+
 			// Playwright's base with mise: its browsers need the libraries of the
 			// distribution they were built for, so the toolchain comes to them.
 			if B._browser {
-				"browser": sayt.setup & mise.install & B._toolchain & {
+				"browser": sayt.setup & mise.install & {
+					let _warmBody = "#!/bin/sh\n" + #"set -eu; omni="$(mise where github:bonisoft3/omnishell)"; test -n "$omni"; test -d "$omni"; test -f "$omni/test/deno.json"; test -f "$omni/test/deno.lock"; test -f "$omni/test/harness.ts"; h1="$(sha256sum "$omni/test/deno.lock")"; h2="$(sha256sum "$omni/test/deno.json")"; kh="$(printf '%s\n%s\n' "${h1%% *}" "${h2%% *}" | sha256sum)"; \#(_denoStoreRestore); set -- "$omni/test/harness.ts"; for f in "$omni/test/screen-harness.ts" "$omni/test/localhost-door.ts" "$omni/test/engine-confidence/readiness.ts" "$omni/test/engine-confidence/journeys.ts" "$omni/test/engine-confidence/serve.ts" "$omni/test/engine-confidence/host-"*.ts; do if [ -f "$f" ]; then set -- "$@" "$f"; fi; done; mise x -- deno install --allow-import --config "$omni/test/deno.json" --lock "$omni/test/deno.lock" --frozen --entrypoint "$@"; \#(_denoStoreCommit)"#
 					taskfile: incremental: false
 					cmd: "playwright": {
 						priority:   1
@@ -1084,7 +1106,12 @@ _toolchainTrees: {
 							"playwright-path": {priority: -7, line: "ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright"}
 							"playwright-skip": {priority: -6, line: "ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1"}
 						}
+						epilogue: list.Concat([
+							B._toolchainEpilogue,
+							["RUN --mount=type=cache,target=/deno-store,id=\(B.meta.app)-browser:/deno-store,sharing=locked <<'DENO_WARM'\n\(_warmBody)\nDENO_WARM"],
+						])
 					}
+					compose: build: additional_contexts: B._toolchain.compose.build.additional_contexts
 				}
 			}
 
@@ -1134,6 +1161,68 @@ _toolchainTrees: {
 					dockerfile: {
 						from: ref: base
 						copy: [{from: name: B._omnishell, srcs: ["/"], dst: "/omnishell"}]
+						if len(c.warm) > 0 {
+							let _needTrees = [
+								for t in ["omnishell", "pronto", "mecha"]
+								if (t == "omnishell" && c.browser) || len([for w in c.warm if w.tree != _|_ if w.tree == t {t}]) > 0 {t},
+							]
+							let _resolveTrees = [
+								for t in _needTrees {
+									#"tree_\#(t)="$(mise where github:bonisoft3/\#(t))"; test -n "$tree_\#(t)"; test -d "$tree_\#(t)""#
+								},
+							]
+							let _baseHash = [
+								if c.browser {
+									#"test -f "$tree_omnishell/test/deno.lock"; test -f "$tree_omnishell/test/deno.json"; hb1="$(sha256sum "$tree_omnishell/test/deno.lock")"; hb2="$(sha256sum "$tree_omnishell/test/deno.json")"; acc="$acc;B:${hb1%% *}:${hb2%% *}""#
+								},
+							]
+							let _entryChecksAndHashes = [
+								for i, w in c.warm {
+									let _rootPfx = [if w.tree != _|_ {"$tree_\(w.tree)"}, "."][0]
+									let _tagPfx = [if w.tree != _|_ {"\(w.tree):"}, "ws:"][0]
+									let _lkExpr = "\"\(_rootPfx)/\(w.lock)\""
+									let _flagsTag = strings.Join(w.flags, "|")
+									let _epChecks = strings.Join([for ep in w.entrypoints {"test -f \"./\(ep)\""}], "; ")
+									strings.Join(list.Concat([
+										[if w.config != _|_ {"test -f \"\(_rootPfx)/\(w.config)\""}],
+										["test -f \(_lkExpr)", _epChecks],
+										["hl=\"$(sha256sum \(_lkExpr))\""],
+										[[
+											if w.config != _|_ {
+												"hc=\"$(sha256sum \"\(_rootPfx)/\(w.config)\")\"; acc=\"$acc;W\(i):\(_tagPfx)\(w.config):${hc%% *}:\(_tagPfx)\(w.lock):${hl%% *}|\(_flagsTag)\""
+											},
+											"acc=\"$acc;W\(i):no-config:\(_tagPfx)\(w.lock):${hl%% *}|\(_flagsTag)\"",
+										][0]],
+									]), "; ")
+								},
+							]
+							let _entryInstalls = [
+								for w in c.warm {
+									let _rootPfx = [if w.tree != _|_ {"$tree_\(w.tree)"}, "."][0]
+									let _cfgArg = [if w.config != _|_ {"--config \"\(_rootPfx)/\(w.config)\""}, "--no-config"][0]
+									let _lkArg = "--lock \"\(_rootPfx)/\(w.lock)\""
+									let _flagArgs = strings.Join([for fl in w.flags {"\"\(fl)\""}], " ")
+									let _epArgs = strings.Join([for ep in w.entrypoints {"\"./\(ep)\""}], " ")
+									strings.Join([
+										for part in ["mise x -- deno install --allow-import", _cfgArg, _lkArg, "--frozen", _flagArgs, "--entrypoint", _epArgs]
+										if part != "" {part},
+									], " ")
+								},
+							]
+							let _warmBody = "#!/bin/sh\n" + strings.Join(list.Concat([
+								["set -eu"],
+								_resolveTrees,
+								[#"acc="v2""#],
+								_baseHash,
+								_entryChecksAndHashes,
+								[#"kh="$(printf '%s\n' "$acc" | sha256sum)""#, _denoStoreRestore],
+								_entryInstalls,
+								[_denoStoreCommit],
+							]), "; ")
+							epilogue: [
+								"RUN --mount=type=cache,target=/deno-store,id=\(B.meta.app)-check-\(name):/deno-store,sharing=locked <<'DENO_WARM'\n\(_warmBody)\nDENO_WARM",
+							]
+						}
 					}
 					cmd: "builtin": null
 					compose: {
@@ -1157,8 +1246,8 @@ _toolchainTrees: {
 								PGRST_JWT_SECRET: B.cluster.surface.jwtSecret
 							}
 							if c.lake {
-								LAKE_CATALOG:    "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@database:5432/lake"
-								LAKE_DATA:       "/lake/data"
+								LAKE_CATALOG: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@database:5432/lake"
+								LAKE_DATA:    "/lake/data"
 								// The writer's installed extensions, which the reader
 								// loads and never fetches.
 								LAKE_EXTENSIONS: mecha.#LakeExtensions
@@ -1202,6 +1291,7 @@ _toolchainTrees: {
 				// address (127.0.0.1) under each service's compose name.
 				let _renders = B.cluster.surface.targets.render != _|_
 				let _effects = len(B.cluster.state.effects) > 0
+
 				// Whether a process reads the running deployment's section: the
 				// airlock, and auth for its providers.
 				let _deployed = _effects || B.cluster.capabilities.auth
@@ -1255,6 +1345,7 @@ _toolchainTrees: {
 				// long as the appliance does, so nothing wakes it.
 				let _wakes = len(B.cluster.state.schedules) > 0 || len(B.cluster.state.timers) > 0
 				let _timers = len(B.cluster.state.timers) > 0
+
 				// Vector and the lake writer, each on its image's own binary.
 				let _events = B.cluster.state.events != _|_
 				let _blobs = B.cluster.capabilities.blobs
@@ -1272,6 +1363,7 @@ _toolchainTrees: {
 				// reads the schema already waits on, over the migrate image's files.
 				let _pgroll = B.cluster.surface.schema.pgroll
 				let _requiredTables = [if len(B.cluster.state.schedules) > 0 {"schedule"}, ""][0]
+
 				// process-compose expands ${VAR} in its files as it loads them, before
 				// the YAML: a secret there (a quote in a password) breaks the file, so the
 				// commands expand theirs in the shell ($$), and the admin URL is the one
@@ -1313,16 +1405,16 @@ _toolchainTrees: {
 						}
 						electric: {
 							readiness_probe: _ready & {exec: command: "httpcheck http://127.0.0.1:3002/v1/health"}
-							command: (_command & {args: ["sh", "-c", "set -eu; case \"$${PGHOST:-}\" in /*) echo \"electric: PGHOST is a Unix socket directory ($$PGHOST); Electric requires TCP (use the Cloud SQL Auth Proxy sidecar with PGHOST=127.0.0.1)\" >&2; exit 1;; esac; db=\"$${PRONTO_ADMIN_DB_URL:?appliance-entrypoint.sh sets it}\"; edb=\"$${PRONTO_ELECTRIC_DB_URL:-postgresql://electric:$${ELECTRIC_PASSWORD:-dev-electric-password}@127.0.0.1:5432/$${POSTGRES_DB:-\(B.meta.app)}?sslmode=disable}\"; edir=\"$${PRONTO_ELECTRIC_STORAGE_DIR:-$${PGDATA:-/var/lib/pgsql/data}/electric}\"; lost=$$(psql \"$$db\" -XAt -v ON_ERROR_STOP=1 -c \"SELECT 1 FROM pg_replication_slots WHERE slot_name = 'electric_slot_default' AND wal_status = 'lost';\"); if [ \"$$lost\" = \"1\" ]; then echo 'electric: slot electric_slot_default was lost; dropping it and clearing shape storage to rebuild' >&2; psql \"$$db\" -X -v ON_ERROR_STOP=1 -c \"SELECT pg_drop_replication_slot('electric_slot_default');\"; rm -rf \"$$edir\"; fi; exec env \"DATABASE_URL=$$edb\" \"ELECTRIC_SECRET=$${ELECTRIC_SECRET:-dev-electric-secret}\" ELECTRIC_MANUAL_TABLE_PUBLISHING=true ELECTRIC_PORT=3002 \"ELECTRIC_STORAGE_DIR=$$edir\" LD_LIBRARY_PATH=/electric-libs ELIXIR_ERL_OPTIONS=+fnu /electric-app/bin/entrypoint start"]}).out
+							command:         (_command & {args: ["sh", "-c", "set -eu; case \"$${PGHOST:-}\" in /*) echo \"electric: PGHOST is a Unix socket directory ($$PGHOST); Electric requires TCP (use the Cloud SQL Auth Proxy sidecar with PGHOST=127.0.0.1)\" >&2; exit 1;; esac; db=\"$${PRONTO_ADMIN_DB_URL:?appliance-entrypoint.sh sets it}\"; edb=\"$${PRONTO_ELECTRIC_DB_URL:-postgresql://electric:$${ELECTRIC_PASSWORD:-dev-electric-password}@127.0.0.1:5432/$${POSTGRES_DB:-\(B.meta.app)}?sslmode=disable}\"; edir=\"$${PRONTO_ELECTRIC_STORAGE_DIR:-$${PGDATA:-/var/lib/pgsql/data}/electric}\"; lost=$$(psql \"$$db\" -XAt -v ON_ERROR_STOP=1 -c \"SELECT 1 FROM pg_replication_slots WHERE slot_name = 'electric_slot_default' AND wal_status = 'lost';\"); if [ \"$$lost\" = \"1\" ]; then echo 'electric: slot electric_slot_default was lost; dropping it and clearing shape storage to rebuild' >&2; psql \"$$db\" -X -v ON_ERROR_STOP=1 -c \"SELECT pg_drop_replication_slot('electric_slot_default');\"; rm -rf \"$$edir\"; fi; exec env \"DATABASE_URL=$$edb\" \"ELECTRIC_SECRET=$${ELECTRIC_SECRET:-dev-electric-secret}\" ELECTRIC_MANUAL_TABLE_PUBLISHING=true ELECTRIC_PORT=3002 \"ELECTRIC_STORAGE_DIR=$$edir\" LD_LIBRARY_PATH=/electric-libs ELIXIR_ERL_OPTIONS=+fnu /electric-app/bin/entrypoint start"]}).out
 						}
 						// Large subset predicates exceed Bandit's HTTP/1 request line bound.
 						caddy: environment: ["PRONTO_UPSTREAM_ELECTRIC=h2c://127.0.0.1:3002", if _renders {"PRONTO_UPSTREAM_RENDER=127.0.0.1:8090"}]
 						if _renders {
 							render: {
-								command: (_command & {literal: true, args: ["sh", "-c", "exec /usr/local/bin/render-deno \(omnishell.#Render.serveArgs)"]}).out
-								working_dir: omnishell.#Render.workdir
-								shutdown: {signal: 15, timeout_seconds: 3}
-								environment: ["DENO_DIR=/render-deno-dir", "ENTRY=/render/entry.html", "PORT=8090", "DOOR=http://127.0.0.1:${PORT:-8080}"]
+								command:         (_command & {literal: true, args: ["sh", "-c", "exec /usr/local/bin/render-deno \(omnishell.#Render.serveArgs)"]}).out
+								working_dir:     omnishell.#Render.workdir
+								shutdown:        {signal: 15, timeout_seconds: 3}
+								environment:     ["DENO_DIR=/render-deno-dir", "ENTRY=/render/entry.html", "PORT=8090", "DOOR=http://127.0.0.1:${PORT:-8080}"]
 								readiness_probe: _ready & {exec: command: "httpcheck http://127.0.0.1:8090/health"}
 							}
 						}
@@ -1373,7 +1465,7 @@ _toolchainTrees: {
 								environment: ["LAKE_CATALOG=${PRONTO_LAKE_CATALOG}", "PGPASSWORD=${LAKE_PASSWORD:-\(mecha.#DevLakePassword)}", "LAKE_DATA=/var/lib/lake", "DENO_DIR=/lake-deno-dir"]
 								// Its health reads the catalog, queued behind maintenance.
 								readiness_probe: {period_seconds: 5, timeout_seconds: 30, failure_threshold: 120, exec: command: "httpcheck http://127.0.0.1:\(mecha.#LakePort)/health"}
-								availability: {restart: "on_failure", exit_on_end: true}
+								availability:    {restart: "on_failure", exit_on_end: true}
 							}
 							vector: {
 								command:         (_command & {args: ["vector", "--config", "/etc/vector/vector.yaml"]}).out
@@ -1671,7 +1763,7 @@ _toolchainTrees: {
 							if _risingwave {[
 								"ENV DUCKSTREAM_ENGINE=risingwave",
 								"ENV RISINGWAVE_URL=http://risingwave:4566",
-								#"RUN printf '%s\n' '#!/bin/sh' 'set -eu' 'dir="${COMPUTE_STATE_DIR:-/var/lib/duckstream}/risingwave"' 'mkdir -p "$dir/state_store"' 'printf "%s\n" "[meta]" "full_gc_interval_sec = 60" "vacuum_interval_sec = 15" "gc_history_retention_time_sec = 0" "clean_all_foreground_jobs_on_recovery = false" "" "[meta.developer]" "actor_cnt_per_worker_parallelism_soft_limit = 1000" "actor_cnt_per_worker_parallelism_hard_limit = 4000" "" "[streaming]" "in_flight_barrier_nums = 256" "" "[streaming.developer]" "enable_snapshot_backfill = false" "" "[storage]" "shared_buffer_min_batch_flush_size_mb = 32" > "$dir/risingwave.toml"' 'compute_mem="${RISINGWAVE_MEMORY_BYTES:-1342177280}"' 'parallelism="${RISINGWAVE_PARALLELISM:-2}"' 'exec /risingwave/bin/risingwave standalone --config-path "$dir/risingwave.toml" \' '  --meta-opts="--listen-addr 127.0.0.1:5690 --advertise-addr 127.0.0.1:5690 --backend sqlite --sql-endpoint $dir/metadata.db --state-store hummock+fs://$dir/state_store --data-directory hummock_001" \' '  --compute-opts="--listen-addr 127.0.0.1:5688 --meta-address http://127.0.0.1:5690 --total-memory-bytes $compute_mem --role both --parallelism $parallelism" \' '  --frontend-opts="--listen-addr 0.0.0.0:4566 --meta-addr http://127.0.0.1:5690 --frontend-total-memory-bytes 268435456" \' '  --compactor-opts="--listen-addr 127.0.0.1:6660 --meta-address http://127.0.0.1:5690 --compactor-total-memory-bytes 1073741824 --compactor-meta-cache-memory-bytes 67108864"' > /usr/local/bin/appliance-risingwave.sh && chmod 755 /usr/local/bin/appliance-risingwave.sh"#,
+								#"RUN printf '%s\n' '#!/bin/sh' 'set -eu' 'dir="${COMPUTE_STATE_DIR:-/var/lib/duckstream}/risingwave"' 'mkdir -p "$dir/state_store"' 'deno eval '\''import { DatabaseSync } from "node:sqlite"; const db = new DatabaseSync(Deno.args[0]); db.exec("PRAGMA journal_mode=WAL"); db.close();'\'' "$dir/metadata.db"' 'compute_mem="${RISINGWAVE_MEMORY_BYTES:-1342177280}"' 'parallelism="${RISINGWAVE_PARALLELISM:-2}"' 'printf "%s\n" "[system]" "time_travel_retention_ms = 0" "max_concurrent_creating_streaming_jobs = 4" "" "[meta]" "default_parallelism = $parallelism" "max_heartbeat_interval_secs = 300" "meta_leader_lease_secs = 300" "gc_history_retention_time_sec = 0" "clean_all_foreground_jobs_on_recovery = false" "enable_compaction_group_normalize = false" "" "[meta.compaction_config]" "disable_auto_group_scheduling = true" "" "[meta.developer]" "actor_cnt_per_worker_parallelism_soft_limit = 2000" "actor_cnt_per_worker_parallelism_hard_limit = 8000" "time_travel_vacuum_interval_sec = 3600" "" "[streaming]" "in_flight_barrier_nums = 64" "actor_runtime_worker_threads_num = 4" "async_stack_trace = \"Off\"" "" "[streaming.developer]" "enable_snapshot_backfill = false" "" "[storage]" "shared_buffer_min_batch_flush_size_mb = 32" "" "[storage.object_store.retry]" "read_attempt_timeout_ms = 15000" "streaming_read_attempt_timeout_ms = 15000" > "$dir/risingwave.toml"' 'exec /risingwave/bin/risingwave standalone --config-path "$dir/risingwave.toml" \' '  --meta-opts="--listen-addr 127.0.0.1:5690 --advertise-addr 127.0.0.1:5690 --backend sqlite --sql-endpoint $dir/metadata.db --state-store hummock+fs://$dir/state_store --data-directory hummock_001" \' '  --compute-opts="--listen-addr 127.0.0.1:5688 --meta-address http://127.0.0.1:5690 --total-memory-bytes $compute_mem --role both --parallelism $parallelism" \' '  --frontend-opts="--listen-addr 0.0.0.0:4566 --meta-addr http://127.0.0.1:5690 --frontend-total-memory-bytes 268435456" \' '  --compactor-opts="--listen-addr 127.0.0.1:6660 --meta-address http://127.0.0.1:5690 --compactor-total-memory-bytes 1073741824 --compactor-meta-cache-memory-bytes 67108864 --compaction-worker-threads-number 1"' > /usr/local/bin/appliance-risingwave.sh && chmod 755 /usr/local/bin/appliance-risingwave.sh"#,
 							]},
 							if _capture {[
 								"ENV MECHA_MESH_DIR=/mesh-events",
