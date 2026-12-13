@@ -137,16 +137,18 @@ gcpVerifyDrivers:    strings.Contains(_project.verifyGcp, "gcp verify.nu") & tru
 // of gcp checked meta.domain, the app's public host, not the deployment's.
 // k8s's is the domain its rule hands it, gcp's the address the drivers run at.
 _publicDomain:      dist.#Project & {domain: "public.example"}
+dockerVerifyNoDefault: strings.Contains(_publicDomain.verifyDocker, "public.example") & false
 k8sVerifyNoDefault: strings.Contains(_publicDomain.verifyK8s, "public.example") & false
 gcpVerifyNoDefault: strings.Contains(_publicDomain.verifyGcp, "public.example") & false
 gcpBrowserAddress:  strings.Contains(_project.verifyGcp, "['--target' (run-mise exec -- nu ($pronto | path join gcp verify.nu) address | str trim)]") & true
 verifyPassesMecha: [
 	strings.Contains(_project.verifyPages, "--mecha "),
 	strings.Contains(_project.verifyEdge, "--mecha "),
+	strings.Contains(_project.verifyDocker, "--mecha "),
 	strings.Contains(_project.verifyK8s, "--mecha "),
 	strings.Contains(_project.verifyGcp, "--mecha "),
 	strings.Contains(_project.checks.types, "'verify/*.ts'"),
-] & [true, true, true, true, true]
+] & [true, true, true, true, true, true]
 
 _nativeApp: pronto.#App & {
 	for k, v in _code if k != "capabilities" {(k): v}

@@ -559,7 +559,7 @@ import (
 	rulemap: [string]: [string]: _
 	_ruled: {
 		release: ["pages", "deno", "cloudflare", "docker", "k8s", "gcp"]
-		verify: ["pages", "cloudflare", "k8s", "gcp"]
+		verify: ["pages", "cloudflare", "docker", "k8s", "gcp"]
 	}
 	_listed: strings.Join([for n, d in R.deployments {"\(n) (\(d.target), \(d.tier))"}], ", ")
 	out: {for verb, targets in _ruled {

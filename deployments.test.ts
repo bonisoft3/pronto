@@ -409,6 +409,28 @@ const sayRules = async (code: string) => {
   return JSON.parse(res.stdout) as Record<"release" | "verify", { rulemap: Record<string, Rule> }>;
 };
 
+Deno.test("Docker verifies the default appliance and named deployments against their live URLs", async () => {
+  const code = paymentProgram().replace("targets: []", "");
+  const defaults = (await sayRules(code)).verify.rulemap;
+  const docker = defaults.docker;
+  assertEquals(docker.platform, "docker");
+  const command = docker.cmds[0].do;
+  assertStringIncludes(command, "verify verify.ts) . --platform docker");
+  for (const arg of ["DOMAIN", "TARGET", "TIER", "HEADLESS", "SESSION"]) {
+    assertStringIncludes(command, `SAY_VERIFY_ARGS_${arg}`);
+  }
+  assertEquals(defaults["deployment-docker"].stop, true);
+  assertStringIncludes(defaults["deployment-docker"].cmds[0].do, command);
+
+  const named = (await sayRules(code + `
+app: meta: deployments: live: {target: "docker", tier: "production", domain: "app.example.com"}
+`)).verify.rulemap;
+  assertEquals(named.live.platform, "live");
+  assertStringIncludes(named.live.cmds[0].do, '"SAY_VERIFY_ARGS_DOMAIN":"app.example.com"');
+  assertStringIncludes(named.live.cmds[0].do, command);
+  assertEquals(named["no-deployment-docker"].stop, true);
+});
+
 // snapcards, iris and pronto-site each hand-wrote the same rules in .say.cue:
 // a deployment's release and verify are its target's, run with its facts.
 Deno.test("each deployment releases and verifies as its target's rules run with its facts", async () => {

@@ -216,12 +216,13 @@ import (
 	gcp: (_run & {args: "run-mise exec -- nu ($pronto | path join gcp release.nu)"}).out
 	// Post-release verification across live deployments.
 	let _verifyDomain = (#DeploymentFlag & {verb: "VERIFY", name: "DOMAIN", flag: "--default-domain", default: P.domain, form: "joined"}).out
-	// A k8s deployment's verify rule hands it the domain it states, and gcp's
-	// address is its plan's: neither is the app's meta.domain.
+	// Docker and k8s verify at the deployment's stated domain. GCP's
+	// address comes from its plan. None inherits meta.domain.
 	let _givenDomain = (#DeploymentFlag & {verb: "VERIFY", name: "DOMAIN", flag: "--default-domain", default: "", form: "joined"}).out
 	let _verifyArgs = "...(if ($env.SAY_VERIFY_ARGS_TARGET? | is-empty) { [] } else { ['--target', $env.SAY_VERIFY_ARGS_TARGET] }) ...(if ($env.SAY_VERIFY_ARGS_TIER? | is-empty) { [] } else { ['--tier', $env.SAY_VERIFY_ARGS_TIER] }) ...(if ($env.SAY_VERIFY_ARGS_HEADLESS? | is-empty) { [] } else { ['--headless', $env.SAY_VERIFY_ARGS_HEADLESS] }) ...(if ($env.SAY_VERIFY_ARGS_SESSION? | is-empty) { [] } else { ['--session', $env.SAY_VERIFY_ARGS_SESSION] })"
 	verifyPages: (_run & {args: "run-mise exec -- deno run -A --config ($pronto | path join deno.json) ($pronto | path join verify verify.ts) . --platform pages --mecha \(P._mecha) \(_verifyDomain) \(_verifyArgs)"}).out
 	verifyEdge:  (_run & {args: "run-mise exec -- deno run -A --config ($pronto | path join deno.json) ($pronto | path join verify verify.ts) . --platform cloudflare --mecha \(P._mecha) \(_verifyDomain) \((#DeploymentFlag & {verb: "VERIFY", name: "NAME", flag: "--name", default: P.workerName, form: "joined"}).out) \((#DeploymentFlag & {verb: "VERIFY", name: "DEPLOYMENT", env: "PRONTO_DEPLOYMENT", flag: "--deployment", default: "", form: "joined"}).out) \(_verifyArgs)"}).out
+	verifyDocker: (_run & {args: "run-mise exec -- deno run -A --config ($pronto | path join deno.json) ($pronto | path join verify verify.ts) . --platform docker --mecha \(P._mecha) \(_givenDomain) \(_verifyArgs)"}).out
 	verifyK8s:   (_run & {args: "run-mise exec -- deno run -A --config ($pronto | path join deno.json) ($pronto | path join verify verify.ts) . --platform k8s --mecha \(P._mecha) \(_givenDomain) \(_verifyArgs)"}).out
 	// An address given selects the browser runner there; a browser flag alone
 	// selects it at the address the drivers would run against.

@@ -4578,6 +4578,9 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			if _targetSet["cloudflare"] != _|_ {
 				sayYaml: {..., say: {..., verify: {..., rulemap: {..., cloudflare: {..., platform: "cloudflare", cmds: [{..., do: _distribution.verifyEdge}]}}}}}
 			}
+			if _targetSet["docker"] != _|_ {
+				sayYaml: {..., say: {..., verify: {..., rulemap: {..., docker: {..., platform: "docker", cmds: [{..., do: _distribution.verifyDocker}]}}}}}
+			}
 			if _targetSet["k8s"] != _|_ {
 				sayYaml: {..., say: {..., verify: {..., rulemap: {..., k8s: {..., platform: "k8s", cmds: [{..., do: _distribution.verifyK8s}]}}}}}
 			}

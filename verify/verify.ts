@@ -317,7 +317,7 @@ export async function main(argv = Deno.args) {
       if (!(e instanceof Deno.errors.NotFound)) throw e;
       // Not present locally; verifyHttp will harvest the asset matrix from the live entry document
     }
-  } else if (platform === "k8s" || platform === "gcp") {
+  } else if (platform === "docker" || platform === "k8s" || platform === "gcp") {
     for (const candidate of ["dist/container", "served", ".bayt/served"]) {
       const dir = path.join(appDir, candidate);
       try {

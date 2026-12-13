@@ -56,6 +56,31 @@ Deno.test("verify CLI fails when shell metadata is missing for container platfor
   }
 });
 
+Deno.test("Docker verification probes local container assets absent from the live entry", async () => {
+  const app = await Deno.makeTempDir();
+  const originalFetch = globalThis.fetch;
+  const asset = `/_immutable-${"a".repeat(64)}-app.js`;
+  let probed = false;
+  try {
+    await Deno.mkdir(`${app}/shell`);
+    await Deno.writeTextFile(`${app}/shell/shell.json`, JSON.stringify({ routes: [{ path: "/", screen: "home" }] }));
+    await Deno.mkdir(`${app}/served`);
+    await Deno.writeTextFile(`${app}/served${asset}`, "");
+    globalThis.fetch = async (input) => {
+      const path = new URL(input instanceof Request ? input.url : input).pathname;
+      if (path === "/") return new Response("<html></html>", { headers: { "Content-Type": "text/html" } });
+      if (path !== asset) return new Response(null, { status: 404 });
+      probed = true;
+      return new Response(await Deno.readFile(`${app}/served${asset}`), { headers: { "Cache-Control": "max-age=31536000, immutable" } });
+    };
+    await main([app, "--platform=docker", "--target=http://localhost:8080", "--tier=1"]);
+    assertEquals(probed, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await Deno.remove(app, { recursive: true });
+  }
+});
+
 // Codex on stage 5: a deployment's domain referencing the environment
 // reached verify as written and was refused as no host name.
 Deno.test("verify expands the domain a deployment references from its environment", async () => {
