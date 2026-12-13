@@ -24,12 +24,17 @@ import (
 	toolchain "github.com/bonisoft3/mecha/toolchain"
 )
 
+// A host tool's postinstall runs the recipe the roster carries in [vars] as
+// postinstall_<name>, read from the config that declares the tool: inline,
+// PostgreSQL's passes the 8191 characters cmd.exe runs on Windows. Both are
+// base64: neither cmd.exe nor sh reads the loader's $env, and mise expands
+// no $name in a var.
 _nuPostinstall: {
-	name:   string
-	script: string
-	let _b64 = base64.Encode(null, script)
+	name: string
 	let _f = ".postinstall-\(name).nu"
-	out: "nu -c \"'\(_b64)' | decode base64 | decode utf-8 | save -f \(_f); ^nu \(_f); rm -f \(_f)\""
+	let _l = ".postinstall-\(name).load.nu"
+	let _loader = "open $env.MISE_CONFIG_FILE | get vars.postinstall_\(name) | decode base64 | decode utf-8 | save -f \(_f); ^nu \(_f); rm -f \(_f)"
+	out: "nu -c \"'\(base64.Encode(null, _loader))' | decode base64 | decode utf-8 | save -f \(_l); ^nu \(_l); rm -f \(_l)\""
 }
 
 // A string as a nushell expression: base64, since the parser counts quotes
@@ -131,6 +136,12 @@ _postgresTool:    "postgres-" + strings.SliceRunes(hex.Encode(sha256.Sum256(_pos
 
 #HostToolAliases: {(_postgresTool): "github:theseus-rs/postgresql-binaries"}
 
+#HostVars: {
+	postinstall_postgrest: base64.Encode(null, _postgrestScript)
+	postinstall_postgres:  base64.Encode(null, _postgresScript)
+	postinstall_redis:     base64.Encode(null, _redisScript)
+}
+
 #HostTools: {
 	...
 	"github:xataio/pgroll": {
@@ -144,36 +155,37 @@ _postgresTool:    "postgres-" + strings.SliceRunes(hex.Encode(sha256.Sum256(_pos
 	"github:axllent/mailpit":                       "v1.32.0"
 	"github:PostgREST/postgrest": {
 		version:     "v16.5"
-		postinstall: (_nuPostinstall & {name: "postgrest", script: _postgrestScript}).out
+		postinstall: (_nuPostinstall & {name: "postgrest"}).out
 	}
 	(_postgresTool): {
 		version:     _postgresVersion
-		postinstall: (_nuPostinstall & {name: "postgres", script: _postgresScript}).out
+		postinstall: (_nuPostinstall & {name: "postgres"}).out
 	}
 	// Vector, which takes a host launch's /e for an app that declares
-	// meta.events. Vector publishes no Intel macOS or Windows build: there mise
-	// installs none and a host launch with events refuses.
+	// meta.events. Vector publishes no Intel macOS build: there mise installs
+	// none and a host launch with events refuses.
 	"http:vector": {
 		version: "0.62.0"
-		os: ["linux", "macos/arm64"]
+		os: ["linux", "macos/arm64", "windows"]
 		platforms: {
-			for platform, triple in {
-				"linux-x64":   "x86_64-unknown-linux-gnu"
-				"linux-arm64": "aarch64-unknown-linux-gnu"
-				"macos-arm64": "arm64-apple-darwin"
+			for platform, asset in {
+				"linux-x64":   "x86_64-unknown-linux-gnu.tar.gz"
+				"linux-arm64": "aarch64-unknown-linux-gnu.tar.gz"
+				"macos-arm64": "arm64-apple-darwin.tar.gz"
+				"windows-x64": "x86_64-pc-windows-msvc.zip"
 			} {
-				"\(platform)": url: "https://github.com/vectordotdev/vector/releases/download/v{{ version }}/vector-{{ version }}-\(triple).tar.gz"
+				"\(platform)": url: "https://github.com/vectordotdev/vector/releases/download/v{{ version }}/vector-{{ version }}-\(asset)"
 			}
 		}
 	}
 	"http:redis": {
 		version:     "8.6.2"
-		postinstall: (_nuPostinstall & {name: "redis", script: _redisScript}).out
+		postinstall: (_nuPostinstall & {name: "redis"}).out
 		platforms: {
 			for p in ["linux-x64", "linux-arm64", "linux-x64-musl", "linux-arm64-musl", "macos-x64", "macos-arm64"] {
 				"\(p)": url: "https://github.com/redis/redis/archive/refs/tags/{{ version }}.tar.gz"
 			}
-			"windows-x64": url: "https://github.com/redis-windows/redis-windows/releases/download/8.6.7/Redis-8.6.7-Windows-x64-msys2.zip"
+			"windows-x64": url: "https://github.com/redis-windows/redis-windows/releases/download/{{ version }}/Redis-{{ version }}-Windows-x64-msys2.zip"
 		}
 	}
 }
@@ -186,7 +198,7 @@ _postgresTool:    "postgres-" + strings.SliceRunes(hex.Encode(sha256.Sum256(_pos
 	"github:bonisoft3/mecha": #Version
 }
 
-#Project: {tools: #Tools, hostTools: #HostTools, hostToolAliases: #HostToolAliases, ...}
+#Project: {tools: #Tools, hostTools: #HostTools, hostToolAliases: #HostToolAliases, hostVars: #HostVars, ...}
 
 #Cluster: impl.#Cluster
 #Runtime: impl.#Runtime

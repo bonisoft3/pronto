@@ -1,5 +1,6 @@
 import { readFactFiles } from "./facts.ts";
 import { ifMissing } from "./missing.ts";
+import { miseBin } from "./mise-bin.ts";
 
 export type SyntheticSeedOptions = {
   count?: number;
@@ -27,11 +28,6 @@ type FactsJson = {
   field?: FieldFact[];
   reads?: { screen: string; entity: string }[];
 };
-
-function miseBin(): string {
-  if (Deno.build.os !== "windows") return "mise";
-  return `${Deno.env.get("LOCALAPPDATA")}\\mise\\bin\\mise.exe`;
-}
 
 function parseCelEnum(cel: string | null | undefined): string[] | null {
   if (!cel) return null;

@@ -51,6 +51,7 @@ import {
   scaleSteps,
   tokenDeclarations,
 } from "./styles.ts";
+import { miseBin } from "./mise-bin.ts";
 
 type Finding = { severity: string; path: string; message: string };
 
@@ -239,17 +240,12 @@ function miseEnv(): Record<string, string> | undefined {
   return { ...env, PATH: path.join(";") };
 }
 
-function miseBin(env: Record<string, string> | undefined): string {
-  if (Deno.build.os !== "windows") return "mise";
-  return `${env?.LOCALAPPDATA}\\mise\\bin\\mise.exe`;
-}
-
 /** duckdb over one script. A non-zero exit is a precondition failure — the tool
  * missing, or the SQL itself refusing to parse — and raises with duckdb's own
  * words rather than grading as findings. */
 async function query(sql: string, cwd: string): Promise<Finding[]> {
   const env = miseEnv();
-  const child = new Deno.Command(miseBin(env), {
+  const child = new Deno.Command(miseBin(), {
     args: ["x", "--", "duckdb", "-json"],
     cwd,
     clearEnv: Deno.build.os === "windows",

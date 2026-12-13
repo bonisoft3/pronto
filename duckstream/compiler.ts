@@ -14,6 +14,7 @@ import {
 	type,
 	validateProgramViews,
 } from "./translator.ts";
+import { miseBin } from "../mise-bin.ts";
 
 export const compiler = {
 	engine: "duckdb",
@@ -66,13 +67,7 @@ interface IntrospectedColumn {
 }
 
 async function runDuckdbJson(sql: string): Promise<IntrospectedColumn[]> {
-	let bin = "mise";
-	if (Deno.build.os === "windows") {
-		const localAppData = Deno.env.get("LOCALAPPDATA");
-		require(Boolean(localAppData), "LOCALAPPDATA is required on Windows");
-		bin = `${localAppData}\\mise\\bin\\mise.exe`;
-	}
-	const child = new Deno.Command(bin, {
+	const child = new Deno.Command(miseBin(), {
 		args: ["x", "--", "duckdb", "-dark-mode", "-batch", "-json", ":memory:"],
 		cwd: prontoRoot,
 		stdin: "piped",

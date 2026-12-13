@@ -17,8 +17,10 @@ Deno.test("the host's PostgreSQL is named by the digest of the recipe its postin
   const aliases = await exported("#HostToolAliases") as Record<string, string>;
   const [name] = Object.entries(aliases).find(([, backend]) => backend === "github:theseus-rs/postgresql-binaries")!;
   const tools = await exported("#HostTools") as Record<string, { postinstall: string }>;
-  const encoded = tools[name].postinstall.match(/'([A-Za-z0-9+/=]+)' \| decode base64/)![1];
-  const script = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+  const loader = atob(tools[name].postinstall.match(/'([A-Za-z0-9+/=]+)' \| decode base64/)![1]);
+  const recipe = loader.match(/get vars\.(\w+)/)![1];
+  const vars = await exported("#HostVars") as Record<string, string>;
+  const script = Uint8Array.from(atob(vars[recipe]), (c) => c.charCodeAt(0));
   const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", script)), (b) => b.toString(16).padStart(2, "0")).join("");
   assertEquals(name, `postgres-${digest.slice(0, 12)}`);
 });

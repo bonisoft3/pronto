@@ -15,6 +15,7 @@ import { render as peleRender } from "npm:pele@1.12.0";
 import { irMarkdown } from "./ir-md.ts";
 import { labelledKind } from "./diagrams.ts";
 import { chartVariantSuffixes, hasCardsScript } from "./objects.ts";
+import { miseBin } from "./mise-bin.ts";
 
 type TerminalChart = {
   field: string;
@@ -271,14 +272,35 @@ export function chartD2(c: { initial: string; states: Record<string, any>; on?: 
   return s;
 }
 
+// Resolved once per app: a card draws its diagrams concurrently, and on Windows
+// concurrent mise processes can lock each other out of mise's trust record for
+// the app (os error 32, reported against the app's config).
+const d2Bins = new Map<string, Promise<string>>();
+function d2Bin(appDir: string): Promise<string> {
+  let bin = d2Bins.get(appDir);
+  if (bin === undefined) {
+    bin = (async () => {
+      const out = await new Deno.Command(miseBin(), {
+        args: ["x", "github:terrastruct/d2", "--", miseBin(), "which", "d2"],
+        cwd: appDir,
+        stdout: "piped",
+        stderr: "piped",
+      }).output();
+      if (!out.success) throw new Error(`d2: ${new TextDecoder().decode(out.stderr)}`);
+      return new TextDecoder().decode(out.stdout).trim();
+    })();
+    d2Bins.set(appDir, bin);
+  }
+  return bin;
+}
+
 /** Renders a D2 source to SVG through the binary the app's .mise.toml pins —
  * one GitHub release, never aqua (whose registry meets rate limits), locked
  * per platform — the way check-facts runs duckdb; no browser. Only d2: a
  * locked consumer need not have installed the app's other tools to draw. */
 export async function d2Svg(appDir: string, source: string): Promise<string> {
-  const mise = Deno.build.os === "windows" ? `${Deno.env.get("LOCALAPPDATA")}\\mise\\bin\\mise.exe` : "mise";
-  const child = new Deno.Command(mise, {
-    args: ["x", "github:terrastruct/d2", "--", "d2", "--layout", "elk", "--theme", "0", "--pad", "16", "-", "-"],
+  const child = new Deno.Command(await d2Bin(appDir), {
+    args: ["--layout", "elk", "--theme", "0", "--pad", "16", "-", "-"],
     cwd: appDir,
     stdin: "piped",
     stdout: "piped",

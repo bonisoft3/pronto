@@ -142,11 +142,14 @@ _caddySnippet: {
 // Whose X-Forwarded-For the door believes: its own host's alone, unless a
 // release puts it behind a proxy (k8s's Gateway sets PRONTO_TRUSTED_PROXIES).
 // Strict, so {client_ip} is the rightmost address no trusted proxy wrote,
-// which a client cannot choose by sending its own header.
+// which a client cannot choose by sending its own header. Caddy's own CA,
+// which a subdomain's site may still use, is never added to the host's trust
+// stores: on Windows that waits on a dialog no one answers.
 caddySnippets: """
 	{
 	  admin off
 	  auto_https disable_redirects
+	  skip_install_trust
 	  servers {
 	    trusted_proxies static {$PRONTO_TRUSTED_PROXIES:127.0.0.1/32 ::1/128}
 	    trusted_proxies_strict

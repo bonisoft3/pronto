@@ -147,6 +147,8 @@ import (
 	hostTools:  #HostTools
 	// Host tools installed under another name than their backend's.
 	hostToolAliases: *{} | {[string]: string}
+	// What host tools' postinstalls read from the roster: their recipes.
+	hostVars: *{} | {[string]: string}
 	mise: {
 		...
 		settings: {
@@ -168,6 +170,7 @@ import (
 		...
 		settings: P.mise.settings
 		if len(P.hostToolAliases) > 0 {tool_alias: P.hostToolAliases}
+		if len(P.hostVars) > 0 {vars: P.hostVars}
 		tools: P.hostTools
 	}
 	_run:     #Run
