@@ -116,11 +116,17 @@ requests. Apps with session admission enabled also recheck the decision on
 these paths. PostgREST then applies its grants and row policies. Container Electric
 continues to use its table and shape predicates.
 
-For a person-only app, the local visual check calls
+For a person-only app, the local visual check defaults to calling
 `visualSession(base, post)` from `tests/visual-session.ts`. The fixture registers
 a test account in its local cluster and returns the auth service session after
 any app-specific onboarding. Registration uses the supplied POST client so the browser also receives the device session cookies. The isolated compose runner uses its own door as
 the passkey relying party. Production credentials are unnecessary.
+
+Guest-enabled apps can seed viewer-owned rows with the same fixture. Include it
+in the integration image by declaring
+`build: project: targets: integrate: srcs: defaultGlobs: "visual-session": glob: "tests/visual-session.ts"`
+in `program.cue`. The route resolver and browser share the returned
+session, so both read the rows under the same access policies.
 
 ## The ways in today
 

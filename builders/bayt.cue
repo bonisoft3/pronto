@@ -967,7 +967,7 @@ _toolchainTrees: {
 				// Image-only runtime dependencies keep its toolchain out of the visual checker.
 				deps: [":launch:outs"]
 				taskfile: incremental: false
-				srcs: globs:           list.Concat([[".pronto/shell/**"], [if B.accountsOnly {"tests/visual-session.ts"}], B.screenSources])
+				srcs: globs:           list.Concat([[".pronto/shell/**"], [if B.accountsOnly if B.project.targets.integrate.srcs.defaultGlobs["visual-fixtures"] == _|_ {"tests/visual-session.ts"}], B.screenSources])
 				activate: ""
 				dockerfile: {
 					from: name: core.lock.images.playwright
