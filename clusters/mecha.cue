@@ -77,7 +77,9 @@ _postgresScript: #"""
 	  let errors_replacement = \#((_nuString & {v: pljs.#Errors.replacement}).out)
 	  let raised = (open --raw $pljs_c | str replace $errors_needle $errors | str replace -a -r $errors_pattern $errors_replacement)
 	  if ($raised | split row \#((_nuString & {v: pljs.#Errors.marker}).out) | length) != \#(pljs.#Errors.sites + 1) { error make { msg: "pljs error sites changed" } }
-	  $raised | save -f $pljs_c
+	  let interrupted = ($raised | str replace -a -r \#((_nuString & {v: pljs.#Interrupt.signals}).out) "" | str replace -r \#((_nuString & {v: pljs.#Interrupt.pattern}).out) \#((_nuString & {v: pljs.#Interrupt.replacement}).out))
+	  if ($interrupted | str contains "signal(SIG") or ($interrupted | split row \#((_nuString & {v: pljs.#Interrupt.marker}).out) | length) != 2 { error make { msg: "pljs interrupt sites changed" } }
+	  $interrupted | save -f $pljs_c
 	  let ivm_tgz = ($tmp | path join "pg_ivm.tar.gz")
 	  http get --raw "\#(ivm.#Source.url)" | save -f $ivm_tgz
 	  let ivm_got = (open --raw $ivm_tgz | hash sha256)
@@ -190,7 +192,7 @@ _postgresTool:    "postgres-" + strings.SliceRunes(hex.Encode(sha256.Sum256(_pos
 	}
 }
 
-#Version: "0.60.0"
+#Version: "0.61.0"
 
 #Tools: {
 	...
@@ -272,18 +274,18 @@ _postgresTool:    "postgres-" + strings.SliceRunes(hex.Encode(sha256.Sum256(_pos
 #EventsImages:  impl.#EventsImages
 
 published: impl.#Published & {
-	activepieces:     "bonitao/mecha-activepieces:0.60.0@sha256:61375a72f302c8dc691d4fdc2303742a02af8fec66e7442f920e2c850f7b9ed7"
-	airlock:          "bonitao/mecha-airlock:0.60.0@sha256:18313945e696ca7e264aee638c27a832297785cb922a20f123b6a063744bbd0e"
-	auth:             "bonitao/mecha-auth:0.60.0@sha256:38beba5d8f1154dec390ca04dd2ea618ad2f0fc7217e4d5bb068c684e0473a5e"
-	clock:            "bonitao/mecha-clock:0.60.0@sha256:5e1219620496c802dc8d699f38fd271f2d9fdeda1f10bd5731644205cecb24c3"
-	compute:          "bonitao/mecha-compute:0.60.0@sha256:5625f6c65ea688db8cad35f0df81587e5d1aa63cb1771590e433b046fbf76ea5"
-	conduit:          "bonitao/mecha-conduit:0.60.0@sha256:0cc744e7adb6058783a3fd3890acf4c4f811cd6c9c4393ff95722c9c3e873e65"
-	database:         "bonitao/mecha-database:0.60.0@sha256:123c141104c89d684dcf1592e6de37269283d110a5f1583e1f584d66be3b5d8c"
-	"duckdb-workerd": "bonitao/mecha-duckdb-workerd:0.60.0@sha256:ed15ce1a22d31c54ce2e865a67a53647b10c5b2672eb23eff5a3fc0a69e639af"
-	extensions:       "bonitao/mecha-extensions:0.60.0@sha256:2b691abb92b3c6d3b42614e545c651e1f9e94294a0201b5f3bc25112f875b067"
-	mesh:             "bonitao/mecha-mesh:0.60.0@sha256:741e59654afdbf1e90005fca733db281e341815230c74b319a6dd72e4ebeecd4"
-	pglite:           "bonitao/mecha-pglite:0.60.0@sha256:1208c752c59b4e339a9300bfe8679f1993eaa25e47a02b053faa0e52af5ccb0b"
-	ticker:           "bonitao/mecha-ticker:0.60.0@sha256:033653fdae856059b2ebf18a9c899917ee7f47cd83568a319ca2274957dd6245"
+	activepieces:     "bonitao/mecha-activepieces:0.61.0@sha256:55c1eadc604ffeb573d2bc5a200c81a9dbfdb29b78504e37b9b67203023cd904"
+	airlock:          "bonitao/mecha-airlock:0.61.0@sha256:a810a88dbaa7116f48aa9c2ec54093a8905964b06126fa8ead3f5c99b51b5290"
+	auth:             "bonitao/mecha-auth:0.61.0@sha256:9c94a2256501121f310b5dfabafc163961e4b4b31e40a962f7536aaea54313b3"
+	clock:            "bonitao/mecha-clock:0.61.0@sha256:5e1219620496c802dc8d699f38fd271f2d9fdeda1f10bd5731644205cecb24c3"
+	compute:          "bonitao/mecha-compute:0.61.0@sha256:e704178216c1db653729e59655f48a6773cbd453b65e8f2d3adb147bae27e63c"
+	conduit:          "bonitao/mecha-conduit:0.61.0@sha256:0bde319c4a549024ad2e9ae5e10350709b8f92a6db7835a4cab14e319f9042c3"
+	database:         "bonitao/mecha-database:0.61.0@sha256:ae3566122afca3d395c2c36023b2578ae24dd1f4ac762cfe4bc837189e7d3619"
+	"duckdb-workerd": "bonitao/mecha-duckdb-workerd:0.61.0@sha256:ed15ce1a22d31c54ce2e865a67a53647b10c5b2672eb23eff5a3fc0a69e639af"
+	extensions:       "bonitao/mecha-extensions:0.61.0@sha256:a81240cc87f9ef76fbee62098f59000a84a18727f55c7826d7b21c03be01237c"
+	mesh:             "bonitao/mecha-mesh:0.61.0@sha256:741e59654afdbf1e90005fca733db281e341815230c74b319a6dd72e4ebeecd4"
+	pglite:           "bonitao/mecha-pglite:0.61.0@sha256:402f08fe38887a82072871fe0ff8edc43756d8f3a022371436a3e4a573d8c96a"
+	ticker:           "bonitao/mecha-ticker:0.61.0@sha256:610b4fe41e8aa2af3f53f32228311f3b5a331cf0cdf8332cae17234687b4c694"
 }
 
 #ActivepiecesContainer: impl.#ActivepiecesContainer
