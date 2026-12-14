@@ -65,7 +65,10 @@ Set `capabilities.auth.admission: true` to let the app decide which sign-ins it
 accepts. This implies `guests: false` and `required: true`. Install
 `mecha_auth.admit_session(jsonb) RETURNS boolean` in an app migration. Only
 SQL `true` admits the sign-in. A missing function or database error fails the
-request. The terminal still offers its configured providers and passkeys.
+request. The terminal still offers its configured providers and passkeys; with
+`capabilities.auth.passkeys: "enrolled"` a passkey makes no account, and is a
+way into one only once its owner adds it from the account's ways in (the
+auth service refuses `register`, and the shell asks no name).
 
 For example, this migration admits a Google Workspace account when both its
 hosted domain and its verified email domain match.
@@ -82,10 +85,31 @@ LANGUAGE sql IMMUTABLE RETURN
 
 The input describes the method used for this session. A provider supplies its
 configured name, verified issuer and subject. OIDC supplies `email` only for
-a verified address and `hd` when present in the signed ID token. A passkey or
-recovery code supplies its own method even when the account also has a Google
-link. Browser and native renewal reuse the original sign-in evidence. A
-session issued before this evidence was recorded needs a fresh sign-in.
+a verified address and `hd` when present in the signed ID token. Through the
+broker that address comes only to an origin its `_pronto-identity` record
+trusts; elsewhere the input has the pairwise `sub` alone, and admission by
+email refuses. A passkey or recovery code supplies its own method, the
+`account` it signed into and that account's `links`, each
+`{provider, issuer, sub, email?}` with the address its provider last verified.
+An app admitting a provider's identity admits the passkeys its owner enrolled
+by the link:
+
+```sql
+CREATE OR REPLACE FUNCTION mecha_auth.admit_session(e jsonb) RETURNS boolean
+LANGUAGE sql STABLE RETURN
+  (e->>'method' = 'provider' AND e->>'issuer' = 'https://accounts.google.com'
+    AND e->>'sub' = '1234567890')
+  OR (e->>'method' = 'passkey'
+    AND e->'links' @> '[{"issuer": "https://accounts.google.com", "sub": "1234567890"}]');
+```
+
+The Google subject is the stable name; an address can change hands.
+
+Browser and native renewal reuse the original sign-in evidence but read
+`links` afresh, so a link removed ends the passkey sessions it admitted; the
+auth service refuses to remove the link that admits the account's passkeys
+(409). A session issued before this evidence was recorded needs a fresh
+sign-in.
 
 The accounts-only check applies to CRUD and to direct and token-based Electric
 requests. Apps with session admission enabled also recheck the decision on

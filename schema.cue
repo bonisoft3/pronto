@@ -2602,6 +2602,14 @@ import (
 		// the one identity always on screen leads nowhere.
 		auth?: {
 			admission?: true
+			// What a passkey may do: make an account and sign into it, or only
+			// sign into one it was enrolled in from the account's ways in, an
+			// app whose accounts come from its providers (omnishell's
+			// GUIDE.md#signing-in).
+			// Unset, a passkey signs up. Enrolled, the providers are the only
+			// way an account is made, so there is one.
+			passkeys?: "signup" | "enrolled"
+			if passkeys != _|_ if passkeys == "enrolled" {providers: [_, ...]}
 			if admission != _|_ {guests: false}
 			guests?: bool
 			entry?: {
