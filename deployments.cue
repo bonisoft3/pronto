@@ -61,6 +61,9 @@ import (
 	identity?: {
 		providers?: [...=~"^[a-z][a-z0-9]*$"] & list.UniqueItems()
 		broker?:    =~"^https://[A-Za-z0-9.-]+(:[0-9]+)?$" | #OriginReference
+		// What a passkey may do here (capabilities.auth.passkeys), which
+		// enrolls only where the program does.
+		passkeys?: "signup" | "enrolled"
 	}
 	// Whether the conversions meta.ads.buy declares are sent (#TierDefaults).
 	conversions?: bool
@@ -87,16 +90,19 @@ import (
 
 // The tier policies pronto ships, as defaults of meta.tiers an app reads and
 // may override there: the dev tier offers no sign-in, its stand-ins standing
-// in for every provider, and conversions are sent from dev, to the ads
-// simulator, and production, never sandbox.
+// in for every provider, so its passkeys sign up, and conversions are sent
+// from dev, to the ads simulator, and production, never sandbox.
 #TierDefaults: {
 	// Whether capabilities.auth declares providers.
 	signIn: bool
+	// Whether capabilities.auth.passkeys enrolls.
+	enrolled: bool
 	// Whether meta.ads.buy declares conversions.
 	conversions: bool
 	out: {
 		dev: {
 			if signIn {identity: providers: *[] | [...string]}
+			if enrolled {identity: passkeys: *"signup" | "enrolled"}
 			if conversions {conversions: *true | bool}
 		}
 		sandbox: {if conversions {conversions: *false | bool}}
@@ -176,6 +182,8 @@ import (
 	flags?: [string]: _
 	// capabilities.auth.providers.
 	providers: [...string]
+	// capabilities.auth.passkeys.
+	passkeys: "signup" | "enrolled"
 	// Whether capabilities.ai is declared.
 	ai: bool
 	// capabilities.ai's tiers per modality it declares.
@@ -257,6 +265,8 @@ import (
 				if offered != _|_ {providers: offered}
 				if offered == _|_ {providers: C.providers}
 				if leaves["identity.broker"] != _|_ {broker: leaves["identity.broker"]}
+				let mode = [if leaves["identity.passkeys"] != _|_ {leaves["identity.passkeys"]}, C.passkeys][0]
+				if mode == "enrolled" {passkeys: "enrolled"}
 			}
 			if C.conversions {conversions: leaves.conversions}
 			ai: {for m in ["text", "image"] {
@@ -428,6 +438,12 @@ import (
 		}],
 		[for w, l in C._layers if l.identity != _|_ if len(C.providers) == 0 {
 			"\(w) names identity, but capabilities.auth declares no providers"
+		}],
+		[for w, l in C._layers if l.identity.passkeys != _|_ if l.identity.passkeys == "enrolled" if C.passkeys != "enrolled" {
+			"\(w) enrolls passkeys, which capabilities.auth.passkeys does not: a deployment enrolls only where the program does"
+		}],
+		[for cn, s in C.config.deployments if s.identity.passkeys != _|_ if len(s.identity.providers) == 0 {
+			"deployment \(cn) enrolls passkeys and offers no provider to make an account through: give it a provider, or let its passkeys sign up (with: identity: passkeys: \"signup\")"
 		}],
 		[for w, l in C._layers if l.identity.providers != _|_ for p in l.identity.providers if !list.Contains(C.providers, p) {
 			"\(w) offers sign-in through \(p), which capabilities.auth.providers does not declare"

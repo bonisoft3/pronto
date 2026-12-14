@@ -4865,7 +4865,6 @@ _pgrollDir: ".pronto/database/pgroll"
 		capabilities: {
 			if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.guests != _|_ if !D.code.capabilities.auth.guests {accountsOnly: true}
 			if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.admission != _|_ {admission: true}
-			if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.passkeys != _|_ if D.code.capabilities.auth.passkeys == "enrolled" {passkeys: "enrolled"}
 			if D.code.capabilities.admin != _|_ {admin: (#adminPolicy & {code: D.code}).out}
 			if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.recovery != _|_ {
 				recovery: {
@@ -6612,7 +6611,6 @@ _pgrollDir: ".pronto/database/pgroll"
 			server:  E._serverOn
 			if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.guests != _|_ if !E.code.capabilities.auth.guests {accountsOnly: true}
 			if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.admission != _|_ {admission: true}
-			if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.passkeys != _|_ if E.code.capabilities.auth.passkeys == "enrolled" {passkeys: "enrolled"}
 			if E.code.capabilities.admin != _|_ {admin: (#adminPolicy & {code: E.code}).out}
 			if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.recovery != _|_ {
 				recovery: {

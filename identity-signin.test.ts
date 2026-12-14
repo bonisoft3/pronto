@@ -148,18 +148,23 @@ Deno.test("session admission configures both the container door and the auth run
   assertStringIncludes(result.value.door, "uri /auth/account/verify");
 });
 
-// A passkey only enrolled from an account reaches the shell, which offers no
-// sign-up, and the auth runtime, which refuses one; the default sets neither.
-Deno.test("passkeys enrolled from an account configure the shell and the auth runtime", async () => {
+// A passkey only enrolled from an account reaches the shell's catalogue check
+// and each deployment's identity, which the auth runtime reads; the dev
+// stack's passkeys sign up. The default sets neither.
+Deno.test("passkeys enrolled from an account configure the shell and the deployments' identity", async () => {
   const program = (passkeys: string) => paymentProgram() + `\napp: capabilities: auth: {service: "/auth", admission: true${passkeys}}\n`;
   const query = `{
     auth: out[".pronto/shell/index.json"].data.auth
     env: _cluster.surface.targets.auth.compose.environment
   }`;
-  const enrolled = await exported(program(`, passkeys: "enrolled", providers: ["google"]`), query);
+  const enrolledProgram = program(`, passkeys: "enrolled", providers: ["google"]`);
+  const enrolled = await exported(enrolledProgram, query);
   assert(enrolled.success, enrolled.stderr);
   assertEquals(enrolled.value.auth.passkeys, "enrolled");
-  assertEquals(enrolled.value.env.AUTH_PASSKEYS, "enrolled");
+  assertEquals(enrolled.value.env.AUTH_PASSKEYS, undefined);
+  const dev = await exported(enrolledProgram, `out["config.json"].data.deployments.dev.identity`);
+  assert(dev.success, dev.stderr);
+  assertEquals(dev.value, { providers: [] });
   const signup = await exported(program(""), query);
   assert(signup.success, signup.stderr);
   // Unset, so no app that leaves it regenerates.

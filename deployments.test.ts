@@ -56,7 +56,7 @@ app: meta: deployments: {
 // #Deployments alone, over a program of no effects, with pronto's tier
 // policies as #App gives them.
 const evaluated = async (fields: string) => {
-  const code = `package test\nimport "github.com/bonisoft3/pronto"\n_d: pronto.#Deployments & {effects: {}, bridges: {}, ai: false, aiTiers: {}, aiModels: {}, ${fields}}\n_d: meta: name: "app"\n_d: meta: tiers: (pronto.#TierDefaults & {signIn: len(_d.providers) > 0, conversions: _d.conversions}).out\nout: _d\n`;
+  const code = `package test\nimport "github.com/bonisoft3/pronto"\n_d: pronto.#Deployments & {effects: {}, bridges: {}, ai: false, aiTiers: {}, aiModels: {}, passkeys: *"signup" | "enrolled", ${fields}}\n_d: meta: name: "app"\n_d: meta: tiers: (pronto.#TierDefaults & {signIn: len(_d.providers) > 0, enrolled: _d.passkeys == "enrolled", conversions: _d.conversions}).out\nout: _d\n`;
   const res = await cue(["export", "-", "-e", "out", "--out", "json"], code);
   assert(res.success, res.stderr);
   return JSON.parse(res.stdout) as { config: Config; violations: string[]; deployments: Record<string, { name?: string }> };
@@ -316,6 +316,28 @@ Deno.test("a deployment's identity layer reaches its section on every target run
   // The dev tier's sign-in is a default an app may turn on.
   const signedIn = await evaluated(`providers: ["google"], conversions: false, meta: {targets: ["docker"], tiers: dev: identity: providers: ["google"]}`);
   assertEquals(signedIn.config.deployments.dev.identity, { providers: ["google"] });
+});
+
+// The program's passkeys mode was a value built into the auth image and the
+// shell, so the dev stack, which offers no provider, enrolled as releases do
+// and could make no account: its local checks had no way in.
+Deno.test("passkeys enroll on every deployment the program enrolls on but the dev tier's, which signs up", async () => {
+  const enrolled = `providers: ["google"], passkeys: "enrolled", conversions: false, meta: {targets: ["k8s"], deployments: {k8s: {target: "k8s", tier: "production", domain: "app.example"}, staging: {target: "k8s", tier: "sandbox", domain: "staging.example"`;
+  const { violations, config: emitted } = await evaluated(enrolled + `}}}`);
+  assertEquals(violations, []);
+  assertEquals(Object.fromEntries(Object.entries(emitted.deployments).map(([n, c]) => [n, c.identity])), {
+    dev: { providers: [] }, k8s: { providers: ["google"], passkeys: "enrolled" }, staging: { providers: ["google"], passkeys: "enrolled" },
+  });
+  // A deployment may let its passkeys sign up, and enrolls only where the program does.
+  const own = await evaluated(enrolled + `, with: identity: passkeys: "signup"}}}`);
+  assertEquals(own.config.deployments.staging.identity, { providers: ["google"] });
+  const unasked = await evaluated(`providers: ["google"], conversions: false, meta: {targets: ["k8s"], deployments: k8s: {target: "k8s", tier: "production", domain: "app.example", with: identity: passkeys: "enrolled"}}`);
+  assertEquals(unasked.violations, ["deployments.k8s.with enrolls passkeys, which capabilities.auth.passkeys does not: a deployment enrolls only where the program does"]);
+  // Enrolled with no provider, a deployment could never make an account.
+  const alone = await evaluated(enrolled + `, with: identity: providers: []}}}`);
+  assertEquals(alone.violations, ['deployment staging enrolls passkeys and offers no provider to make an account through: give it a provider, or let its passkeys sign up (with: identity: passkeys: "signup")']);
+  const devEnrolled = await evaluated(enrolled + `}}, tiers: dev: identity: passkeys: "enrolled"}`);
+  assertEquals(devEnrolled.violations.length, 1);
 });
 
 // The k8s release ran no gateway outside the stand-ins and refused such a

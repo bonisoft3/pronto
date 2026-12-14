@@ -688,13 +688,16 @@ export def auth-provider-environment [environment: record, deployment: record]: 
 	if ($environment.OIDC_PROVIDERS? | default "" | is-not-empty) {
 		error make {msg: "the compose project's auth service sets OIDC_PROVIDERS, and its providers are the deployment's identity: generate the app before releasing it"}
 	}
+	if ($environment.AUTH_PASSKEYS? != null) {
+		error make {msg: "the compose project's auth service sets AUTH_PASSKEYS, and its passkeys mode is the deployment's identity: generate the app before releasing it"}
+	}
 	let entries = ($environment | transpose key value | where {|e| $e.key starts-with "OIDC_" and $e.key != "OIDC_PROVIDERS" })
 	let secrets = ($entries | where {|e| $e.key ends-with "_CLIENT_SECRET" and $e.value != "" }
 		| reduce -f {} {|it, acc| $acc | insert $it.key $it.value })
 	let settings = ($entries | where {|e| not ($e.key ends-with "_CLIENT_SECRET") }
 		| reduce -f {} {|it, acc| $acc | insert $it.key $it.value })
 	let env_extra = ($environment | transpose key value
-		| where {|e| ($e.key in ["AUTH_ACCOUNTS_ONLY" "AUTH_ADMISSION" "AUTH_PASSKEYS"]) or ($e.key starts-with "AUTH_RECOVERY_") or ($e.key == "SECURITY_NOTIFY_URL" and ($e.value | into string | str trim | is-not-empty)) }
+		| where {|e| ($e.key in ["AUTH_ACCOUNTS_ONLY" "AUTH_ADMISSION"]) or ($e.key starts-with "AUTH_RECOVERY_") or ($e.key == "SECURITY_NOTIFY_URL" and ($e.value | into string | str trim | is-not-empty)) }
 		| reduce -f {} {|it, acc| $acc | insert $it.key ($it.value | into string | str trim) })
 	let extra_secrets = ($environment | transpose key value
 		| where {|e| $e.key in ["SECURITY_NOTIFY_SECRET" "RECOVERY_CODE_SECRET"] and ($e.value | into string | str trim | is-not-empty) }

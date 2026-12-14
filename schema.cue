@@ -2574,6 +2574,7 @@ import (
 	}
 	meta: tiers: (#TierDefaults & {
 		signIn:      len([if A.capabilities.auth != _|_ if A.capabilities.auth.providers != _|_ for p in A.capabilities.auth.providers {p}]) > 0
+		enrolled:    len([if A.capabilities.auth != _|_ if A.capabilities.auth.passkeys != _|_ if A.capabilities.auth.passkeys == "enrolled" {true}]) > 0
 		conversions: A.meta.ads.buy.conversions != _|_
 	}).out
 
@@ -2607,7 +2608,10 @@ import (
 			// app whose accounts come from its providers (omnishell's
 			// GUIDE.md#signing-in).
 			// Unset, a passkey signs up. Enrolled, the providers are the only
-			// way an account is made, so there is one.
+			// way an account is made, so there is one. It is every
+			// deployment's but the dev tier's, whose passkeys sign up, as it
+			// offers no provider (#TierDefaults); a deployment's identity may
+			// state its own.
 			passkeys?: "signup" | "enrolled"
 			if passkeys != _|_ if passkeys == "enrolled" {providers: [_, ...]}
 			if admission != _|_ {guests: false}
@@ -4217,6 +4221,7 @@ import (
 		if A.flagDefinitions != _|_ {flags: A.flagDefinitions.flags}
 		bridges:     _declaredBridges
 		providers:   [if A.capabilities.auth != _|_ if A.capabilities.auth.providers != _|_ for p in A.capabilities.auth.providers {p}]
+		passkeys:    [if A.capabilities.auth != _|_ if A.capabilities.auth.passkeys != _|_ {A.capabilities.auth.passkeys}, "signup"][0]
 		ai:          A.capabilities.ai != _|_
 		aiTiers: {if A.capabilities.ai != _|_ for m in ["text", "image"] if A.capabilities.ai[m] != _|_ {(m): A.capabilities.ai[m]}}
 		aiModels: [if A.capabilities.ai != _|_ if A.capabilities.ai.models != _|_ {A.capabilities.ai.models}, {}][0]

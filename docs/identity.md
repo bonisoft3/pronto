@@ -68,7 +68,14 @@ SQL `true` admits the sign-in. A missing function or database error fails the
 request. The terminal still offers its configured providers and passkeys; with
 `capabilities.auth.passkeys: "enrolled"` a passkey makes no account, and is a
 way into one only once its owner adds it from the account's ways in (the
-auth service refuses `register`, and the shell asks no name).
+auth service refuses `register`, and the shell asks no name). The mode is each
+deployment's ([[release-targets#Layers|layers]]): the dev tier's passkeys sign
+up, as it offers no provider to make an account through; the auth service
+reads its deployment's section and answers the mode at `GET /auth/oidc`, which
+the shell draws by. A registration is still admitted like any sign-in, and a
+fresh passkey account has no links, so neither example below admits the
+account `visualSession` registers: the policy needs a clause for its local
+test accounts, such as a row the fixture writes that production never has.
 
 For example, this migration admits a Google Workspace account when both its
 hosted domain and its verified email domain match.
@@ -208,7 +215,8 @@ broker's settings. Adding it is the
 - **Local stacks sign in by what needs no one else.** An app's `launch` and
   `integrate` run no broker and turn on no provider (the `dev` section of
   `config.json` names none): a person comes in as a guest or with a
-  passkey. A release turns on the providers its deployment's section names, and the
+  passkey, which signs up there even where the program's passkeys are
+  enrolled. A release turns on the providers its deployment's section names, and the
   terminal draws only those the auth service names (`GET /auth/oidc`), so a
   way in shows where it works and nowhere else. Provider sign-in is tested
   against the broker in the auth service's and `plugins/pronto/identity/ory/compose.yaml`'s

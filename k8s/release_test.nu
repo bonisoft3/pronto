@@ -224,6 +224,8 @@ def test_auth_provider_secrets [] {
 	assert equal (auth-provider-environment $environment {name: dev, section: {tier: dev, target: compose}}).providers []
 	let named = (try { auth-provider-environment ($environment | insert OIDC_PROVIDERS google) $live; "" } catch {|e| $e.msg })
 	assert ($named | str contains "its providers are the deployment's identity") $named
+	let moded = (try { auth-provider-environment ($environment | insert AUTH_PASSKEYS enrolled) $live; "" } catch {|e| $e.msg })
+	assert ($moded | str contains "its passkeys mode is the deployment's identity") $moded
 	{App: {auth: {oidc: {OIDC_GOOGLE_CLIENT_SECRET: "must-be-refused"}}}} | to json | save -f $data
 	let refused = (try { render-manifests $app.cue_path "kind" --data $data; false } catch {|err|
 		assert ($err.msg | str contains "field not allowed")

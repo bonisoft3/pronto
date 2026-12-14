@@ -99,7 +99,7 @@ it('Admin draws server results under a CSP with no engine, and distinguishes ref
         conversionsAsked.push(window)
         return Response.json({ ...window, rows: fault === 'empty' ? [] : fault === 'busy' ? BUSY_CONVERSIONS(window) : CONVERSIONS })
       }
-      if (url.pathname === '/auth/oidc') return Response.json({ providers: ['google', 'email'], credential: { google: 'client.apps.googleusercontent.com' } })
+      if (url.pathname === '/auth/oidc') return Response.json({ passkeys: "signup", providers: ['google', 'email'], credential: { google: 'client.apps.googleusercontent.com' } })
       const file = url.pathname === '/admin' ? '/admin/index.html' : url.pathname === '/admin/chart' ? '/admin/chart.html' : url.pathname
       const ext = file.split('.').pop()
       const mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json' }[ext!]

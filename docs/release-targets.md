@@ -85,7 +85,7 @@ or `k8s` and is refused elsewhere: kind is `{target: "k8s", tier: "dev"}`.
 
 A deployment's configuration is the program's unified with two layers,
 `meta.tiers[<tier>]` and its own `with`. A layer is runtime configuration
-alone, effects' sinks, sign-in (`identity: {providers, broker}`),
+alone, effects' sinks, sign-in (`identity: {providers, broker, passkeys}`),
 `conversions` and its AI models (`ai`), never code, so every deployment of one target runs one asset
 and promoting one changes its configuration alone. Two layers stating one
 fact apart are refused at `generate`, naming both, so each fact has one owner.
@@ -120,12 +120,16 @@ settings (`AI_HOST_*`), never an app's.
 
 pronto's tier policies are defaults of `meta.tiers`, which an app reads and
 overrides there (`meta: tiers: sandbox: conversions: true`): the dev tier
-offers no sign-in, its stand-ins standing in for every provider, and
+offers no sign-in, its stand-ins standing in for every provider, so its
+passkeys sign up where `capabilities.auth.passkeys` enrolls them, and
 conversions are sent from `dev`, to the ads simulator, and from `production`,
 never from `sandbox`. Each network's conversion sink is a tier layer pronto
 writes beside them. Elsewhere a deployment offers every provider of
-`capabilities.auth`; `pages` and `deno` run no sign-in service, so a deployment
-there carries no identity and a layer giving it one is refused.
+`capabilities.auth` and enrolls passkeys where the program does; a layer
+enrolls them only there, and a deployment enrolling them with no provider is
+refused, as no account could be made in it. `pages` and `deno` run no sign-in
+service, so a deployment there carries no identity and a layer giving it one
+is refused.
 
 ### config.json
 
