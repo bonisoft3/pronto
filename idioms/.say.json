@@ -191,27 +191,6 @@
         }
       }
     },
-    "setup": {
-      "rulemap": {
-        "builtin": {
-          "cmds": [
-            {
-              "do": "setup",
-              "use": "./setup.nu"
-            },
-            {
-              "do": "mkdir .certs"
-            },
-            {
-              "do": "mise exec -- mkcert -cert-file .certs/localhost.pem -key-file .certs/localhost-key.pem localhost 127.0.0.1 ::1"
-            },
-            {
-              "do": "print 'the browser trusts this certificate only once you run: mise exec -- mkcert -install'"
-            }
-          ]
-        }
-      }
-    },
     "test": {
       "rulemap": {
         "builtin": {

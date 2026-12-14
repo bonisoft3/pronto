@@ -73,18 +73,12 @@ tasks:
         ([\"#!/bin/sh\" \"exit 0\" \"\"] | str join (char nl)) | save -f (\$wbin | path join \"task\")
         ^chmod +x (\$wbin | path join \"task\")
       }
-      let subs = (if (\".pronto/shell/index.json\" | path exists) { open .pronto/shell/index.json | get -o units | default {} | values | get -o subdomain | where (\$it != null and \$it != \"\") | uniq | each {|s| [\$\"(\$s).localhost\" \$\"(\$s).caddy\"] } | flatten } else { [] })
-      let dns_hosts = ([\"localhost\" \"caddy\"] | append \$subs)
-      let san = (if (\".certs/localhost.pem\" | path exists) { try { ^openssl x509 -in .certs/localhost.pem -noout -ext subjectAltName } catch { \"\" } } else { \"\" })
-      if (not (\".certs/localhost.pem\" | path exists)) or (not (\".certs/localhost-key.pem\" | path exists)) or (\$dns_hosts | any {|h| not (\$san | str contains \$\"DNS:(\$h)\") }) {
-        mkdir .certs
-        with-env { CAROOT: (\".certs\" | path expand) } {
-          ^mise x -- mkcert -cert-file .certs/localhost.pem -key-file .certs/localhost-key.pem ...\$dns_hosts 127.0.0.1 ::1
-        }
-      }
-      let caroot_ca = ((^mise x -- mkcert -CAROOT | str trim) | path join \"rootCA.pem\")
-      let cert_p = (\$work | path join \"ca.pem\")
-      ([\".certs/localhost.pem\" \".certs/rootCA.pem\" \$caroot_ca] | where (\$it | path exists) | each {|p| open --raw \$p } | str join (char nl)) | save -f \$cert_p
+      let door_defaults = (open --raw .bayt/process-compose.yaml | parse -r 'CADDY_TLS_HOST_PORT:-(?<p>[0-9]+)' | get p | uniq)
+      if (\$door_defaults | length) != 1 { error make {msg: \$\"launch@host: .bayt/process-compose.yaml gives CADDY_TLS_HOST_PORT (\$door_defaults | length) defaults, not one\"} }
+      let door_set = (\$env | get -o \"CADDY_TLS_HOST_PORT\" | default \"\")
+      let door_port = (if (\$door_set | is-empty) { \$door_defaults | first } else { \$door_set })
+      let pronto = (if ((\$env.PRONTO_DIR? | default \"\") != \"\") { \$env.PRONTO_DIR } else { ^mise where github:bonisoft3/pronto | str trim })
+      let door = (^mise x -- deno run --allow-read --allow-write --allow-env --allow-run=mise (\$pronto | path join development-door.ts) \$door_port \$work \".pronto/docker/Caddyfile\" | from json)
       let served_dir = (\$work | path join \"served\")
       if (\".bayt/bayt.served.json\" | path exists) {
         let omnishell = (if ((\$env.OMNISHELL_DIR? | default \"\") != \"\") { \$env.OMNISHELL_DIR } else { (^mise where github:bonisoft3/omnishell | str trim) })
@@ -135,7 +129,7 @@ tasks:
       \" | save -f (\$work | path join \"pc-logs.yaml\")
       let pvars = (open --raw .bayt/process-compose.yaml | lines | parse -r '(?<var>[A-Z0-9_]+_PORT):-(?<def>[0-9]+)' | where ((\$it.def | into int) >= 10000) and (\$it.var != \"CADDY_TLS_HOST_PORT\") | get var | uniq | sort | append (if \$os == \"windows\" { [\"_PC_PORT\"] } else { [] }))
       let start_p = (20000 + (\$h_int mod 7000))
-      let alloc = (^mise x -- deno eval --no-config 'const vars = JSON.parse(Deno.args[0]); let p = Number(Deno.args[1]); const out = {}; for (const k of vars) { while (true) { try { const l = Deno.listen({ hostname: \"127.0.0.1\", port: p }); l.close(); break; } catch { p++; } } out[k] = String(p++); } console.log(JSON.stringify(out));' (\$pvars | to json -r) (\$start_p | into string) | from json)
+      let alloc = (^mise x -- deno eval --no-config 'const vars = JSON.parse(Deno.args[0]); let p = Number(Deno.args[1]); const out = {}; for (const k of vars) { while (true) { if (p === Number(Deno.args[2])) p++; try { const l = Deno.listen({ hostname: \"127.0.0.1\", port: p }); l.close(); break; } catch { p++; } } out[k] = String(p++); } console.log(JSON.stringify(out));' (\$pvars | to json -r) (\$start_p | into string) \$door_port | from json)
       let port = (\$alloc._PC_PORT? | default \$def_port)
       let pc_conn = (if \$os == \"windows\" { [\"-p\" \$port] } else { [\"-U\" \"-u\" \$sock] })
       ({ work: \$work, port: \$port } | to json -r) | save -f \$state_file
@@ -152,8 +146,7 @@ tasks:
         SAYT_PLATFORM: \"host\"
         PC_DISABLE_TUI: \"true\"
         DENO_NO_PROMPT: \"1\"
-        DENO_CERT: \$cert_p
-      } | insert \$path_key \$val_p)
+      } | merge \$door.env | insert \$path_key \$val_p)
       try {
         with-env \$pc_env {
           ^\$pc_bin ...\$pc_conn -D -L (\$work | path join \"pc.log\") -f .bayt/process-compose.yaml -f (\$work | path join \"pc-logs.yaml\") up launch
@@ -201,14 +194,7 @@ tasks:
         cleanup-work \$work
         rm -f \$sock \$state_file
       } else {
-        let door_defaults = (open --raw .bayt/process-compose.yaml | parse -r 'CADDY_TLS_HOST_PORT:-(?<p>[0-9]+)' | get p | uniq)
-        if (\$door_defaults | length) != 1 { error make {msg: \$\"launch@host: .bayt/process-compose.yaml gives CADDY_TLS_HOST_PORT (\$door_defaults | length) defaults, not one\"} }
-        let door_set = (\$env | get -o \"CADDY_TLS_HOST_PORT\" | default \"\")
-        let door_port = (if (\$door_set | is-empty) { \$door_defaults | first } else { \$door_set })
-        let origin_set = (\$env.ORIGIN? | default \"\")
-        let origin = (if (\$origin_set | is-empty) { \$\"https://localhost:(\$door_port)\" } else { \$origin_set })
-        let sub_origins = (if (\$origin_set | is-empty) { \$subs | where (\$it | str ends-with \".localhost\") | each {|s| \$\"https://(\$s):(\$door_port)\" } } else { [] })
-        for o in ([\$origin] | append \$sub_origins) { print \$\"launch@host: serving (\$o)/\" }
+        for o in \$door.origins { print \$\"launch@host: serving (\$o)/\" }
         let pc_cmd = \$\"MISE_ENV=host mise x -- process-compose (\$pc_conn | str join ' ')\"
         print \$\"launch@host: processes: (\$pc_cmd) process list\"
         print \$\"launch@host: logs: (\$pc_cmd) process logs <process> -n 100\"

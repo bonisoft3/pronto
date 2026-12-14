@@ -12,10 +12,6 @@ say:
       builtin:
         cmds:
         - do: >-
-            if not ('.certs/localhost.pem' | path exists) { mkdir .certs; mise exec --
-            mkcert -cert-file .certs/localhost.pem -key-file .certs/localhost-key.pem localhost
-            127.0.0.1 ::1 }
-        - do: >-
             use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto |
             str trim); run-mise exec -- deno run --config ($pronto | path join deno.json)
             --allow-read --allow-write=. --allow-run --allow-env ($pronto | path join
@@ -151,17 +147,6 @@ say:
         cmds:
         - do: auto-bayt
           use: ./auto-bayt.nu
-  setup:
-    rulemap:
-      builtin:
-        cmds:
-        - do: setup
-          use: ./setup.nu
-        - do: mkdir .certs
-        - do: >-
-            mise exec -- mkcert -cert-file .certs/localhost.pem -key-file
-            .certs/localhost-key.pem localhost 127.0.0.1 ::1
-        - do: "print 'the browser trusts this certificate only once you run: mise exec -- mkcert -install'"
   test:
     rulemap:
       builtin:
