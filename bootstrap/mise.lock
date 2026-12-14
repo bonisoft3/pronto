@@ -228,49 +228,49 @@ url = "https://github.com/bonisoft3/pronto/releases/download/v1.45.0/pronto-wind
 url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/875504303"
 
 [[tools."github:bonisoft3/sayt"]]
-version = "0.52.0"
+version = "0.52.1"
 backend = "github:bonisoft3/sayt"
-specifiers = ["0.52.0"]
+specifiers = ["0.52.1"]
 
 [tools."github:bonisoft3/sayt"."platforms.linux-arm64"]
-checksum = "sha256:708cb3aca80dc2ba30ac07b96f9b67f76ab5eb2f68ae6cf84fa08bf804e89d98"
-url = "https://github.com/bonisoft3/sayt/releases/download/v0.52.0/sayt-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/869765054"
+checksum = "sha256:4c989d10b4db6ad239ced6e01f2b185654edf53ee47ad2d97c5aaa9a341c2c2c"
+url = "https://github.com/bonisoft3/sayt/releases/download/v0.52.1/sayt-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/878792827"
 
 [tools."github:bonisoft3/sayt"."platforms.linux-arm64-musl"]
-checksum = "sha256:708cb3aca80dc2ba30ac07b96f9b67f76ab5eb2f68ae6cf84fa08bf804e89d98"
-url = "https://github.com/bonisoft3/sayt/releases/download/v0.52.0/sayt-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/869765054"
+checksum = "sha256:4c989d10b4db6ad239ced6e01f2b185654edf53ee47ad2d97c5aaa9a341c2c2c"
+url = "https://github.com/bonisoft3/sayt/releases/download/v0.52.1/sayt-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/878792827"
 
 [tools."github:bonisoft3/sayt"."platforms.linux-x64"]
-checksum = "sha256:23d2f5bcaf2a9880de012a5533128d22f7b9df0e46412675763ae56dc47f5a39"
-url = "https://github.com/bonisoft3/sayt/releases/download/v0.52.0/sayt-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/869765236"
+checksum = "sha256:47e74e74792795ecddfee5a2ab3c627b5ee7f9ecd54cc02d72659702578ba13b"
+url = "https://github.com/bonisoft3/sayt/releases/download/v0.52.1/sayt-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/878793044"
 
 [tools."github:bonisoft3/sayt"."platforms.linux-x64-musl"]
-checksum = "sha256:23d2f5bcaf2a9880de012a5533128d22f7b9df0e46412675763ae56dc47f5a39"
-url = "https://github.com/bonisoft3/sayt/releases/download/v0.52.0/sayt-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/869765236"
+checksum = "sha256:47e74e74792795ecddfee5a2ab3c627b5ee7f9ecd54cc02d72659702578ba13b"
+url = "https://github.com/bonisoft3/sayt/releases/download/v0.52.1/sayt-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/878793044"
 
 [tools."github:bonisoft3/sayt"."platforms.macos-arm64"]
-checksum = "sha256:8aae35db065d86d792c051d760b218d6f5829aa4856f8d6304324407a2eeb54e"
-url = "https://github.com/bonisoft3/sayt/releases/download/v0.52.0/sayt-macos-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/869765053"
+checksum = "sha256:16f3aec2b8f4f5a8df0a34bfd5842444d41ca6437ade5a7c70b11218668fb9aa"
+url = "https://github.com/bonisoft3/sayt/releases/download/v0.52.1/sayt-macos-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/878792825"
 
 [tools."github:bonisoft3/sayt"."platforms.macos-x64"]
-checksum = "sha256:11c9adcf18219edcce7a173a4931320fffeeda0e1f907a5e5d4fac2ec8fc64a0"
-url = "https://github.com/bonisoft3/sayt/releases/download/v0.52.0/sayt-macos-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/869765189"
+checksum = "sha256:3ee64b894b87a2b854e1f3887cb00db836162cbca8ec691931b121fdd20dbf29"
+url = "https://github.com/bonisoft3/sayt/releases/download/v0.52.1/sayt-macos-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/878793021"
 
 [tools."github:bonisoft3/sayt"."platforms.windows-arm64"]
-checksum = "sha256:71c31b508f614e45968fd3e5dd603d5284beac6a5e8754d88b1203b85855c155"
-url = "https://github.com/bonisoft3/sayt/releases/download/v0.52.0/sayt-windows-arm64.zip"
-url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/869765225"
+checksum = "sha256:24be806aafe5d9a08fc3fb1c0854153e109444439263d9835aa4ac267c950e65"
+url = "https://github.com/bonisoft3/sayt/releases/download/v0.52.1/sayt-windows-arm64.zip"
+url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/878792981"
 
 [tools."github:bonisoft3/sayt"."platforms.windows-x64"]
-checksum = "sha256:8648a79ef68bd3b93630922c782d9e702855d7d04dd966139787ff00e77e78cd"
-url = "https://github.com/bonisoft3/sayt/releases/download/v0.52.0/sayt-windows-x64.zip"
-url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/869765052"
+checksum = "sha256:dff4d4e8f7770cb25b50dbe19f3b960a27569c4879f5ab14299458b3a51243ac"
+url = "https://github.com/bonisoft3/sayt/releases/download/v0.52.1/sayt-windows-x64.zip"
+url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/878792828"
 
 [[tools."github:bufbuild/buf"]]
 version = "1.74.0"
