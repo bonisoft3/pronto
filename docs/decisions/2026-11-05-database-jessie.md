@@ -16,8 +16,12 @@ On PostgreSQL the `plv8` language is QuickJS's pljs, built under that name in th
 database image and in `@host`'s Postgres from one pin
 ([libraries/mecha/services/database/pljs/pins.cue](https://github.com/bonisoft3/mecha/blob/v0.60.0/services/database/pljs/pins.cue)). It defines the
 `plv8` global, and raises a JavaScript error's first line as the error, its text and
-stack as the detail. The edge's `pgl_step` still runs the host's V8; pljs inside
-PGlite, on the edge and in the page, is the next step and retires that callback.
+stack as the detail. Mecha's PGlite build, which the edge, the page and check-sql
+load, links the same pljs as `plv8`, so check-sql runs an app's plv8 migrations and
+invariants without docker; its interrupt polls `statement_timeout`'s deadline, since
+PGlite's one thread never runs PostgreSQL's timer while a script spins. The edge
+still steps machines and functions through `pgl_step` on the host's V8; moving them
+onto pljs follows a benchmark of QuickJS in Wasm against that path.
 
 Each is a module SES confines and omnishell's `instrument.ts` meters with fuel, so
 the battery's executor runs the file production runs. Fuel is deterministic, the same
@@ -54,8 +58,8 @@ stricter is the predicate's polarity: `every` over an empty edge passes where
   referenced row changes; a rule that must survive that is a set constraint.
 - **A backward edge costs its fan-in** on every write; a batch pays it once.
 - **One engine per seat.** The database image builds pljs from its pinned tag and
-  commit, so a cluster lacking it fails at the step that creates `plv8`. PGlite hosts no
-  JavaScript engine yet, so
+  commit, so a cluster lacking it fails at the step that creates `plv8`. PGlite
+  carries pljs, but pronto fences validations away from it, so
   the browser tier runs the store seat alone and `pages`, `deno` and `cloudflare` refuse a validation.
   The edge's `pgl_step` already runs Mecha reducer steps inside PGlite's transaction;
   validations do not use it yet.

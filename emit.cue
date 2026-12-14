@@ -544,7 +544,7 @@ _sqlType: {
 	// error, and only a value the wrapper can tell apart from a verdict lets it
 	// raise a different ERRCODE for it. REVOKE, because PostgREST publishes
 	// every function the anon role may execute as an /rpc/ endpoint. Fenced:
-	// PGlite has no plv8, and a tier without it replays the step without them.
+	// the tiers on PGlite replay the step without them.
 	_functions: [for n, v in V.e.validations {
 		"""
 			-- tier: container
@@ -5590,7 +5590,7 @@ _pgrollDir: ".pronto/database/pgroll"
 	// The edge serves a shared entity's reach (mecha-edge's cluster.ts) and no
 	// test holds it there to what the policies show, so the target is refused
 	// until one does; it also builds its directory on PGlite (bundle/pgdata.ts),
-	// which has no plv8, and validations do not compile to pgl_step yet
+	// which replays validations fenced away, and they do not compile to pgl_step yet
 	// (docs/decisions/2026-11-05-database-jessie.md#validations).
 	_sharedTargets:    cloudflare: true & [if E._targetSet["cloudflare"] != _|_ {len([for _, e in E.code.state.entities if e.access != _|_ if (#isShared & {a: e.access}).out {e}]) == 0}, true][0]
 	_validatedTargets: cloudflare: true & [if E._targetSet["cloudflare"] != _|_ {len(E._validated) == 0}, true][0]
