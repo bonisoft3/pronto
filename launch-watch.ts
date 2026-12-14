@@ -1,3 +1,4 @@
+import { developmentDoor, issueLocalCertificate } from "./development-door.ts";
 import { basename, delimiter, dirname, resolve } from "node:path";
 import { exists, ifMissing } from "./missing.ts";
 import { type LiveStatic, prepareLiveTree } from "./live-tree.ts";
@@ -141,6 +142,68 @@ async function launch(args: string[]): Promise<void> {
   // The stubs' lock sits beside sayt's .mise.toml; mise reads it only from a
   // trusted config.
   const trusted = [sayt, Deno.env.get("MISE_TRUSTED_CONFIG_PATHS")].filter(Boolean).join(delimiter);
+  const launchEnv: Record<string, string> = {};
+  const compose = (more: string[], piped = false, signal?: AbortSignal) =>
+    new Deno.Command("mise", {
+      args: ["tool-stub", `${sayt}/compose.toml`, ...more],
+      signal,
+      env: {
+        ...launchEnv,
+        MISE_TRUSTED_CONFIG_PATHS: trusted,
+        COMPOSE_BAKE: "true",
+        BUILDX_NO_DEFAULT_ATTESTATIONS: "1",
+      },
+      stdin: "inherit",
+      stdout: piped ? "piped" : "inherit",
+      stderr: piped ? "piped" : "inherit",
+    });
+  const manifestPath = ".bayt/bayt.caddy.json";
+  if (await exists(manifestPath) && !args.includes("--down")) {
+    const manifest = JSON.parse(await Deno.readTextFile(manifestPath));
+    const name = `${manifest.project}-caddy`;
+    const result = await compose(["config", "--format", "json"], true).output();
+    if (!result.success) throw new Error(new TextDecoder().decode(result.stderr));
+    const { services } = JSON.parse(new TextDecoder().decode(result.stdout));
+    const door = services[name];
+    const auth = services[`${manifest.project}-auth`]?.environment ?? {};
+    const shell = JSON.parse(await Deno.readTextFile(".pronto/shell/index.json"));
+    const mapping = door.ports?.find((p: { protocol: string; target: number }) =>
+      p.protocol === "tcp" && p.target === manifest.expose.door.port
+    );
+    if (!mapping) throw new Error(`no published port for ${name}`);
+    const resolvedOrigin = door.environment?.ORIGIN;
+    const customOrigin = Deno.env.get("ORIGIN") ||
+      (resolvedOrigin !== `https://localhost:${mapping.published}` ? resolvedOrigin : undefined);
+    const { https, env, origin, subdomains } = developmentDoor(shell, mapping.published, customOrigin, auth);
+    Object.assign(launchEnv, env);
+    if (!https) {
+      const path = resolve(".task/launch-http.yaml");
+      await Deno.mkdir(dirname(path), { recursive: true });
+      const binding = `127.0.0.1:${mapping.published}:${manifest.expose.http.port}`;
+      await Deno.writeTextFile(path, `services:
+  ${name}:
+    ports: !override ["${binding}"]
+`);
+      const settings = await compose(["config", "--environment"], true).output();
+      if (!settings.success) throw new Error(new TextDecoder().decode(settings.stderr));
+      const values = new TextDecoder().decode(settings.stdout);
+      const separator = /^COMPOSE_PATH_SEPARATOR=(.+)$/m.exec(values)?.[1] || delimiter;
+      const selected = /^COMPOSE_FILE=(.+)$/m.exec(values)?.[1];
+      const files = [selected || resolve("compose.yaml")];
+      if (!selected) {
+        for (const name of ["compose.override.yml", "compose.override.yaml", "docker-compose.override.yml", "docker-compose.override.yaml"]) {
+          if (await exists(name)) {
+            files.push(resolve(name));
+            break;
+          }
+        }
+      }
+      launchEnv.COMPOSE_FILE = [...files, path].join(separator);
+      console.error(`pronto launch: ${origin}/`);
+    } else {
+      await issueLocalCertificate(subdomains);
+    }
+  }
   if (!args.includes("--watch")) {
     const run = await new Deno.Command("mise", {
       args: [
@@ -151,26 +214,13 @@ async function launch(args: string[]): Promise<void> {
         "-c",
         "use launch.nu; launch ...($env.PRONTO_LAUNCH_ARGS | from json)",
       ],
-      env: { MISE_TRUSTED_CONFIG_PATHS: trusted, PRONTO_LAUNCH_ARGS: JSON.stringify(args) },
+      env: { ...launchEnv, MISE_TRUSTED_CONFIG_PATHS: trusted, PRONTO_LAUNCH_ARGS: JSON.stringify(args) },
       stdin: "inherit",
       stdout: "inherit",
       stderr: "inherit",
     }).output();
     Deno.exit(run.code);
   }
-  const compose = (more: string[], piped = false, signal?: AbortSignal) =>
-    new Deno.Command("mise", {
-      args: ["tool-stub", `${sayt}/compose.toml`, ...more],
-      signal,
-      env: {
-        MISE_TRUSTED_CONFIG_PATHS: trusted,
-        COMPOSE_BAKE: "true",
-        BUILDX_NO_DEFAULT_ATTESTATIONS: "1",
-      },
-      stdin: "inherit",
-      stdout: piped ? "piped" : "inherit",
-      stderr: piped ? "piped" : "inherit",
-    });
   const resolved = await compose(["config", "--format", "json"], true).output();
   if (!resolved.success) {
     throw new Error(

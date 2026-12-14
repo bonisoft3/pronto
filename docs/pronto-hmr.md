@@ -19,6 +19,25 @@ about an interaction, not evidence that the current source conforms to Pronto.
 This distinction matters especially when an LLM authors the application: runtime
 success must not become the agent's completion criterion.
 
+## Local browser origin
+
+`sayt launch`, `sayt launch --watch`, and `sayt launch@host` publish HTTP on IPv4 loopback for
+single-host apps that batch their live polls or have no server. Set
+`PRONTO_DEV_HTTPS=1` for HTTPS on the same published port. The launcher issues
+a missing localhost certificate with mkcert. Trust its CA once with
+`mise exec -- mkcert -install`.
+
+Apps with unbatched live polls, subdomain units, or an explicit HTTPS origin
+default to HTTPS. Set `PRONTO_DEV_HTTPS=0` to try HTTP on localhost. Each open
+tab consumes from the browser’s per-origin HTTP/1.1 connection pool. Switching
+scheme also selects a separate browser origin for service workers and local
+data. Register the selected callback URI with any external sign-in provider.
+
+HTTP launch gives passkeys an exact localhost origin. A configured primary
+origin can also admit localhost through `WEBAUTHN_ORIGINS` when both origins
+belong to the configured relying party and use distinct host and port pairs.
+Set `PRONTO_DEV_HTTPS=1 sayt launch@host` to use a certificate on the native stack.
+
 ## What happens on a save
 
 1. `sayt launch --watch` generates/builds through the normal dependency graph,

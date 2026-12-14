@@ -94,7 +94,8 @@ Deno.test("launch@host names the door it serves and the commands that reach its 
   const command: string = JSON.parse(got.out);
   for (const part of [
     `parse -r 'CADDY_TLS_HOST_PORT:-(?<p>[0-9]+)'`,
-    `$"https://localhost:($door_port)"`,
+    `path join development-door.ts`,
+    `merge $door.env`,
     `print $"launch@host: serving ($o)/"`,
     `print $"launch@host: logs: ($pc_cmd) process logs <process> -n 100"`,
     `print "launch@host: stop: sayt launch@host --down"`,

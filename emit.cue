@@ -4442,7 +4442,8 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			// routes each to the verb it names. A name collision across the two
 			// is a conflict here rather than a silent overwrite.
 			verbs: {
-				for name, c in D.cluster.surface.verbs {(name): c}
+				// Local TLS certificates are issued by the selected launch transport.
+				for name, c in D.cluster.surface.verbs if name != "certs" && name != "certsLaunch" {(name): c}
 				for name, c in D.terminal.surface.verbs {(name): c}
 
 				// The pages target: the bundle is the artifact, and the tag pushed
