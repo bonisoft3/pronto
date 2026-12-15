@@ -9,8 +9,8 @@
 //
 // The world outside is a compose file beside it, standing on the networks the
 // cluster goes out on, each on a documentation range: the declared sink (the
-// fixture pair testdata/mecha-airlock/sink.pem, which the daprd trusts as its
-// one root) and an undeclared one on the daprd's `airlock-egress`, and Mailpit,
+// fixture pair testdata/mecha-airlock/sink.pem, added to daprd's system
+// roots) and an undeclared one on the daprd's `airlock-egress`, and Mailpit,
 // as smtp.mailpit.test, on the bridge's `bridge-mail-egress`. The second
 // effect reaches Mailpit through the cluster's mail bridge, and signs its body
 // with the key its effect declares, which only the compose environment holds.
@@ -192,14 +192,14 @@ Deno.test("the airlock plane bayt lowers reaches its declared sink, and nothing 
 
   try {
     await generate(dir);
-    // The sink's self-signed root, the daprd's only one: written at its start
-    // from the environment, ahead of the image's own entrypoint.
+    // A standalone SSL_CERT_FILE would mask an image missing daprd's system roots.
+    const roots = "/etc/ssl/certs/ca-certificates.crt";
     const meshStart = JSON.parse(await must(run("cue", ["export", ".", "-e", `project.targets["airlock-mesh"].dockerfile.entrypoint`, "--out", "json"], { cwd: dir }), "the daprd's entrypoint"));
     await Deno.writeTextFile(world, JSON.stringify({
       services: {
         [`${P}-airlock-mesh`]: {
-          environment: { SINK_CA: await Deno.readTextFile(`${FIXTURE}/sink.pem`), SSL_CERT_FILE: "/tmp/sink.pem" },
-          entrypoint: ["sh", "-c", `printf '%s\n' "$$SINK_CA" > /tmp/sink.pem && exec "$$0" "$$@"`, ...meshStart],
+          environment: { SINK_CA: await Deno.readTextFile(`${FIXTURE}/sink.pem`) },
+          entrypoint: ["sh", "-c", `grep -q '^-----BEGIN CERTIFICATE-----' ${roots} && printf '\n%s\n' "$$SINK_CA" >> ${roots} && exec "$$0" "$$@"`, ...meshStart],
         },
         sink: sink("airlock-egress", "sink.mecha.test"),
         other: sink("airlock-egress", "other.mecha.test"),
