@@ -303,10 +303,12 @@ cross runs. Parsed HTML does not sanitize strings for later rendering.
 
 `Xml.parse(source, {maxBytes?, maxDepth?})`, `Xml.escape(text)` and `Xml.element(name, attrs, ...children)` expose a strict namespace-aware XML 1.0 parser and serializer over `saxes`: DTDs, processing instructions, entity expansion, text outside root, duplicate attributes and inputs exceeding byte or depth limits throw. The endowment itself is frozen and returns plain element records without host constructors.
 
-`Pdf.fromJpegs({size, title?, pages})` writes a PDF of JPEG pages with the pinned
+`Pdf.fromJpegs({size, trim?, title?, pages})` writes a PDF of JPEG pages with the pinned
 `@pdfme/pdf-lib`: `size` is `{width, height}` in points, and each page is
 `{jpeg, x, y, width, height}`, the image drawn at that rectangle and clipped by the
-page, so one image gives several pages, a face each. It is the endowment's only
+page, so one image gives several pages, a face each. Optional `trim` gives the
+finished width and height in points. It sets a centered TrimBox and a full-page
+BleedBox on every page. It is the endowment's only
 call: no load, fonts, forms or encryption, the paths that reach the clock and
 `Math.random`, and the document carries no modification date, so the same input
 writes the same bytes.
