@@ -52,13 +52,13 @@ import (
 			reduce?:  string
 			// Tried in order: the first that is not true refuses the event with its reason.
 			requires?: [...{sql: string, reason: string & =~"^[a-z][a-z0-9_]{0,63}$"}]
-			actions?:  [...(#MechaAction & {assign?: _|_, lock?: _|_, raise?: #NotifyRaise | [...#NotifyRaise]})]
+			actions?:  [...(#MechaAction & {assign?: _|_, lock?: _|_, _raiseChecked: [...#NotifyRaise]})]
 		}
 	}
 
 	hatches: list.SortStrings([for name, _ in {
-		for _, stateSpec in M.states for _, transition in stateSpec.on if transition.actions != _|_ for actionSpec in transition.actions if actionSpec.hatch != _|_
-		for h in [if (actionSpec.hatch & [...]) != _|_ {actionSpec.hatch}, [actionSpec.hatch]][0] {(h.name): true}
+		for _, stateSpec in M.states for _, transition in stateSpec.on if transition.actions != _|_ for actionSpec in transition.actions
+		for h in actionSpec._hatchChecked {(h.name): true}
 	} {name}])
 	mecha: {
 		if M.ports != _|_ {

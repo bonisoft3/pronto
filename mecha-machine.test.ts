@@ -61,14 +61,15 @@ app: state: mecha: rows: PaymentMachine: states: pending: entry: ${entry}
 app: state: mecha: rows: PaymentMachine: states: pending: entry: {rasie: {notify: "x", payload: "y"}}
 `);
   assertEquals(typoOut.success, false);
-  assertStringIncludes(typoOut.stderr, "states.pending");
+  assertStringIncludes(typoOut.stderr, "rasie: field not allowed");
   for (const entry of ['{raise: {notify: "trace"}}', '[{raise: {notify: "trace"}}]']) {
     for (const args of [["export", "-", "-e", "app"], ["vet", "-c", "-"], ["export", "-", "-e", "out"]]) {
       const res = await cue(args, paymentProgram() + `
 app: state: mecha: rows: PaymentMachine: states: pending: entry: ${entry}
 `);
       assertEquals(res.success, false);
-      assertStringIncludes(res.stderr, "states.pending");
+      // Read through `out`, cue reports where the emitter read the action.
+      if (args[3] !== "out") assertStringIncludes(res.stderr, "states.pending");
     }
   }
   for (const entry of ["42", "null", '[[{reject: "x"}]]']) {
@@ -78,6 +79,91 @@ app: state: mecha: rows: PaymentMachine: states: pending: entry: ${entry}
     assertEquals(res.success, false);
     assertStringIncludes(res.stderr, "states.pending");
   }
+});
+
+// cue-lang/cue#4603 can stall before any behavioral test gets a verdict.
+Deno.test("Mecha action and transition fields avoid struct-or-list disjunctions", async () => {
+  const union = /(#(?:MechaAction|MechaTransition|OutcomeBranch|LifecycleTransition|RelationalEffect|SqlHatchCall|MechaRaise|NotifyRaise))[^|\n]*\|\s*\[\s*(?:\.\.\.)?\s*\(?\1\b/;
+  const rawRead = /(?:\.(?:actions|exit|entry|effect|hatch|raise|onDone|onError)|\["(?:actions|exit|entry|effect|hatch|raise|onDone|onError)"\])\s*&\s*\[\.\.\.\]/;
+  for (const name of ["schema.cue", "emit.cue", "writers.cue", "mecha-reducer.cue"]) {
+    const lines = (await Deno.readTextFile(new URL(name, import.meta.url))).split("\n");
+    assertEquals(lines.filter(line => union.test(line) || rawRead.test(line)), [], name);
+  }
+});
+
+const ACTION = `{raise: {notify: "trace", payload: "p"}}`;
+const outcomes = (pending: string, charging = `invoke: {src: "charge", onDone: "settled", onError: "failed"}`) => `
+        pending: ${pending}
+        charging: ${charging}
+        settled: type: "final"
+        failed: type: "final"`;
+// Where a machine takes actions, as the state that holds them and the machine it makes.
+const placements: Record<string, [string, (x: string) => string]> = {
+  entry: ["pending", (x) => outcomes(`{entry: ${x}, on: pay: "charging"}`)],
+  exit: ["pending", (x) => outcomes(`{exit: ${x}, on: pay: "charging"}`)],
+  on: ["pending", (x) => outcomes(`on: pay: {target: "charging", actions: ${x}}`)],
+  after: ["pending", (x) => outcomes(`{after: "1000": {target: "failed", actions: ${x}}, on: pay: "charging"}`)],
+  outcome: ["charging", (x) => outcomes(`on: pay: "charging"`, `invoke: {src: "charge", onDone: {target: "settled", actions: ${x}}, onError: "failed"}`)],
+  onError: ["charging", (x) => outcomes(`on: pay: "charging"`, `invoke: {src: "charge", onDone: "settled", onError: {target: "failed", actions: ${x}}}`)],
+};
+const machineSql = async (machine: string, extra = "") => (await emitFiles(paymentProgram({ machine }) + extra))[".pronto/database/migrations/010_machines.sql"].text;
+
+Deno.test("a single action and a list of one emit the same machine, wherever a machine takes actions", async () => {
+  for (const [name, [, machine]] of Object.entries(placements)) {
+    const single = await machineSql(machine(ACTION));
+    assertStringIncludes(single, "pg_notify('trace', 'p')");
+    assertEquals(await machineSql(machine(`[${ACTION}]`)), single, name);
+  }
+  const E = `{op: "create", table: "audit_log", values: {event: "e"}}`;
+  const hatches = `\napp: capabilities: hatches: billing: {kind: "sql", files: [".pronto/database/migrations/020_billing.sql"], note: "the billing function owns the write"}`;
+  const call = `{name: "billing", call: "bill", args: [{raw: "NEW.id"}]}`;
+  const raise = `{notify: "trace", payload: "p"}`;
+  for (const [field, value, marker] of [["effect", E, "audit_log"], ["hatch", call, "PERFORM bill(NEW.id)"], ["raise", raise, "pg_notify('trace', 'p')"]]) {
+    const single = await machineSql(placements.entry[1](`{${field}: ${value}}`), hatches);
+    assertStringIncludes(single, marker);
+    assertEquals(await machineSql(placements.entry[1](`{${field}: [${value}]}`), hatches), single, field);
+  }
+  const arrow = await machineSql(outcomes(`on: pay: "charging"`, `invoke: {src: "charge", onDone: "settled", onError: "failed"}`));
+  for (const [on, done] of [[`{target: "charging"}`, `{target: "settled"}`], [`[{target: "charging"}]`, `[{target: "settled"}]`]]) {
+    assertEquals(await machineSql(outcomes(`on: pay: ${on}`, `invoke: {src: "charge", onDone: ${done}, onError: "failed"}`)), arrow, on);
+  }
+});
+
+Deno.test("invalid actions fail both app and SQL export in every placement", async () => {
+  const malformed = ["{bogus: 1}", "[{bogus: 1}]", `{raise: {notify: "trace"}}`, `[{raise: {notify: "trace"}}]`];
+  const nested = [
+    "42", "null", `[[${ACTION}]]`,
+    `{effect: {notify: "payments", payload: "changed"}}`, `{effect: [{op: "create"}]}`,
+    `{hatch: {nam: "billing"}}`, `{hatch: [{nam: "billing"}]}`, `{raise: [{stream: 1}]}`,
+  ];
+  for (const [name, [state, machine]] of Object.entries(placements)) {
+    for (const x of name === "entry" ? nested : malformed) {
+      for (const expr of ["app", "out"]) {
+        const res = await cue(["export", "-", "-e", expr], paymentProgram({ machine: machine(x) }));
+        assertEquals(res.success, false, `${name} ${expr}: ${x}`);
+        // Read through `out`, cue reports where the emitter read the action.
+        if (expr === "app") assertStringIncludes(res.stderr, `states.${state}`);
+      }
+    }
+  }
+});
+
+Deno.test("an empty list of timers is refused as an empty list of outcomes is", async () => {
+  for (const expr of ["app", "out"]) {
+    const res = await cue(["export", "-", "-e", expr], paymentProgram({ machine: outcomes(`{after: "1000": [], on: pay: "charging"}`) }));
+    assertEquals(res.success, false, expr);
+  }
+});
+
+Deno.test("an abstract state with an open action is a valid definition", async () => {
+  const defs = `
+#Exit: pronto.#MechaState & {exit: {reject: string}}
+#On: pronto.#MechaState & {on: x: {actions: [{reject: string}]}}
+#After: pronto.#MechaState & {after: "100": {target: "a", actions: {hatch: {name: string, call: "f"}}}}
+#Invoke: pronto.#MechaState & {invoke: {src: "a", onDone: {target: "b", actions: {reject: string}}, onError: "c"}}
+`;
+  const res = await cue(["vet", "-c=false", "-"], paymentProgram() + defs);
+  assertEquals(res.success, true, res.stderr);
 });
 
 Deno.test("state actions run on entry and in exit-transition-entry order", async () => {
@@ -97,10 +183,11 @@ app: state: mecha: rows: PaymentMachine: states: {
 });
 
 Deno.test("signals are raises and SQL calls are hatches, never relational effects", async () => {
-  for (const effect of ['{notify: "payments", payload: "changed"}', '{stream: "payments"}', '{call: "bill"}']) {
+  for (const [effect, field] of [['{notify: "payments", payload: "changed"}', "notify"], ['{stream: "payments"}', "stream"], ['{call: "bill"}', "call"]]) {
     const res = await cue(["export", "-", "-e", "app"], paymentProgram() + `\napp: state: mecha: rows: PaymentMachine: states: pending: entry: effect: ${effect}`);
     assertEquals(res.success, false);
-    assertStringIncludes(res.stderr, "effect");
+    assertStringIncludes(res.stderr, "states.pending");
+    assertStringIncludes(res.stderr, `${field}: field not allowed`);
   }
   const files = await emitFiles(paymentProgram().replace('onDone: "settled"', 'onDone: {target: "settled", actions: {raise: [{notify: "payments", payload: "done"}, {notify: "audit", payload: "paid"}]}}'));
   const sql = files[".pronto/database/migrations/010_machines.sql"].text;
@@ -264,7 +351,7 @@ Deno.test("a strict create emits a bare INSERT, and an op outside #RelationalOp 
   assertEquals(refused.success, false);
   // The refusal is the op's: cue names the field and the word, so a fixture
   // that fails elsewhere does not pass as a refused op.
-  assertStringIncludes(refused.stderr, 'effect.op: conflicting values "create" and "insert"');
+  assertStringIncludes(refused.stderr, 'op: conflicting values "create" and "insert"');
 });
 
 Deno.test("mecha machine compiles mutation lifecycle reducer with relational effects", async () => {

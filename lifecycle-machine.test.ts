@@ -45,6 +45,39 @@ Deno.test("the lifecycle interpreter checks guards before relational actions", a
   assertStringIncludes(update, "AFTER INSERT OR UPDATE OR DELETE");
 });
 
+Deno.test("lifecycle shorthand and explicit actions normalize to the same SQL", async () => {
+  const action = '{raise: {notify: "payments", payload: "updated"}}';
+  const program = (value: string) => paymentProgram() + `
+app: state: mecha: rows: PaymentRules: {entity: "Payment", on: update: ${value}}
+`;
+  const sql = async (value: string) => (await emitFiles(program(value)))[".pronto/database/migrations/010_machines.sql"].text;
+  const single = await sql(action);
+  assertStringIncludes(single, "pg_notify('payments', 'updated')");
+  for (const form of [`[${action}]`, `{actions: ${action}}`, `{actions: [${action}]}`]) {
+    assertEquals(await sql(form), single);
+  }
+  for (const invalid of [`{actions: {}, reject: "mixed"}`, `[{raise: {notify: "payments"}}]`]) {
+    for (const expr of ["app", "out"]) {
+      const result = await cue(["export", "-", "-e", expr], program(invalid));
+      assertEquals(result.success, false, `${expr}: ${invalid}`);
+    }
+  }
+});
+
+Deno.test("guarded deletes validate the actions inside the transition", async () => {
+  for (const [raise, issue] of [
+    ['{notify: "payments", payload: "NEW.id::text"}', "references NEW in delete action"],
+    ['{stream: "missing"}', "references undeclared duckstream: missing"],
+  ]) {
+    const program = paymentProgram() + lifecycle + `
+app: state: mecha: rows: PaymentRules: on: delete: {guard: "positive", actions: {raise: ${raise}}}
+`;
+    const result = await cue(["export", "-", "-e", "app"], program);
+    assertEquals(result.success, false);
+    assertStringIncludes(result.stderr, issue);
+  }
+});
+
 Deno.test("lifecycle guards refuse missing ownership, unsafe timing and unused declarations", async () => {
   for (const program of [
     paymentProgram() + lifecycle.replace('insert: guard: "positive"', 'insert: guard: "missing"'),
