@@ -876,6 +876,9 @@
       "shell": "sh",
       "dockerfile": {
         "inject": {
+          "tmpfs": [
+            "/root/.docker"
+          ],
           "secrets": [
             {
               "id": "docker_host",
