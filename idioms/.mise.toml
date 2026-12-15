@@ -34,6 +34,10 @@ aqua.minisign = false
 # Issues the locally-trusted cert the https door serves (cluster setup check).
 "github:FiloSottile/mkcert" = "v1.4.4"
 
+[tools.'github:Z3Prover/z3']
+matching_regex = '^z3-.*\.zip$'
+version = 'z3-4.15.4'
+
 # Evaluates the fact-store invariants at lint (plugins/pronto/check-facts.ts).
 # http:, not github:, and the URL is spelled out per platform: the release ships
 # libduckdb-* — a header and a shared object — beside the CLI, and the github

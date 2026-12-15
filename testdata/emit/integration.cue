@@ -16,3 +16,5 @@ _batchedRules: (pronto.#emit & {code: _code, loop: _loop, cluster: _cluster, ter
 integrationPreservesPriority:  _batchedRules["pronto-integrate-1"].priority & 1
 integrationGroupsSamePriority: _batchedRules["pronto-integrate-1"].cmds[0].do & "use integrate.nu; integrate --bake --no-up --with-buildx --target ci-first,ci-second"
 integrationKeepsLaterPriority: _batchedRules["pronto-integrate-2"].cmds[0].do & "use integrate.nu; integrate --bake --no-up --with-buildx --target ci-last"
+
+mountedEventsWithoutGuardDeclarations: _loop.surface.checks.screenGuardBoundaries.verb & "test"

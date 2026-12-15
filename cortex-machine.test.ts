@@ -200,14 +200,14 @@ Deno.test("optional Cortex tracing keeps normalized identity for invoked outcome
   };
   try {
     await db.exec(`${installCortexTraceSql()}
-      CREATE TABLE job(id text PRIMARY KEY, status text NOT NULL);
+      CREATE TABLE job(slug text PRIMARY KEY, status text NOT NULL);
       CREATE FUNCTION machine() RETURNS trigger LANGUAGE plpgsql AS $$
       DECLARE cortex_event text; cortex_payload jsonb; cortex_changed integer := 0; outcome jsonb := '{"kind":"failed"}';
-      BEGIN ${compileCortexRecipe(outcome, { trace: true })} END $$;
+      BEGIN ${compileCortexRecipe(outcome, { trace: true, traceKey: "slug" })} END $$;
       CREATE TRIGGER machine BEFORE UPDATE ON job FOR EACH ROW EXECUTE FUNCTION machine();
-      INSERT INTO job VALUES ('outcome', 'waiting'); UPDATE job SET status=status WHERE id='outcome';`);
-    assert.deepEqual((await db.query("SELECT state,event,branch,key,index,target,payload FROM machine_test.cortex_trace")).rows, [
-      { state: "waiting", event: "outcome:failed:waiting", branch: 0, key: "invoke:error", index: 1, target: "idle", payload: null },
+      INSERT INTO job VALUES ('outcome', 'waiting'); UPDATE job SET status=status WHERE slug='outcome';`);
+    assert.deepEqual((await db.query("SELECT state,event,branch,key,index,target,payload,row_key FROM machine_test.cortex_trace")).rows, [
+      { state: "waiting", event: "outcome:failed:waiting", branch: 0, key: "invoke:error", index: 1, target: "idle", payload: null, row_key: "outcome" },
     ]);
   } finally { await db.close(); }
 });

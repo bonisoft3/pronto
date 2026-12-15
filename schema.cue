@@ -2386,6 +2386,7 @@ import (
 			sql:  string & !=""
 			note: string & !=""
 		}
+		guardBoundaries?: [...#GuardBoundary]
 		effectScenarios?: [string]: #EffectScenario
 		// A Mecha machine as XState writes it, its Jessie rules, and the
 		// internal form the compilers read, derived.
@@ -5580,4 +5581,22 @@ import (
 	maxItems?:   int
 	items?:      #Bounds
 	fields?: [string]: #Bounds
+}
+
+#GuardBoundary: {
+	id: string & !=""
+	machine: string & !=""
+	phase: string & !=""
+	event: string & !=""
+	index: uint
+	branch?: {state: string, key: string}
+	field: string & !=""
+	cel: string & !=""
+	direction: -1 | 1
+	values?: [string, string, ...string]
+	payload?: {[string]: _}
+	actor?: string
+	prefix?: [...({kind: "event", event: string, payload: _, actor?: string} | {kind: "timer", event: string})]
+	rowWrite?: true
+	screen?: {name: string, region: string, field: string, params?: [string]: string}
 }

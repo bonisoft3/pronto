@@ -5,8 +5,7 @@ import { ROOT, fixture, initial, request, run, runEngines, terminal } from "./me
 
 Deno.test("the SQL engine bootstraps SES inside a function and reuses it across transitions", async () => {
   const { compiled } = await fixture();
-  const body = compiled.sql.match(/RETURNS jsonb LANGUAGE plv8 AS \$mecha\$([\s\S]*?)\$mecha\$;/)?.[1];
-  assert(body);
+  const body = engineBody(compiled.sql);
   // A bundle's top-level strict directive is lost when embedded inside the SES guard.
   const result = await run("deno", ["eval", "--no-config", `
     const engine = new Function("input", await new Response(Deno.stdin.readable).text());
@@ -84,9 +83,11 @@ Deno.test("SQL entropy omits UUID version and variant nibbles and fills byte bou
 });
 
 const engineBody = (sql: string) => {
-  const body = sql.match(/RETURNS jsonb LANGUAGE plv8 AS \$mecha\$([\s\S]*?)\$mecha\$;/)?.[1];
+  const body = sql.match(/RETURNS text LANGUAGE plv8 AS \$mecha\$([\s\S]*?)\$mecha\$;/)?.[1];
   assert(body);
-  return body;
+  return `return JSON.parse((function(input) {
+${body}
+})(JSON.stringify(input)));`;
 };
 const playInput = `{state: ${JSON.stringify(initial())}, event: ${JSON.stringify(request(0).event)}, context: {actor: "a", tier: "omnishell", now: 1000}, viewers: ["a", "b"]}`;
 

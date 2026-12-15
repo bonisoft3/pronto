@@ -82,20 +82,31 @@ Deno.test({ name: "the generated mecha XState engine executes in native PLV8 and
     if (!result.ok) throw Error(result.err);
     return result.out;
   };
-  const engine = (source: string) => {
-    const found = source.match(/CREATE OR REPLACE FUNCTION hybrid_xstate_probe\.engine\(input jsonb\)[\s\S]*? AS (\$\w+\$)[\s\S]*?\1;/);
-    if (!found) throw Error("generated mecha engine is absent");
-    return found[0];
-  };
   const literal = (value: unknown) => `'${JSON.stringify(value).replaceAll("'", "''")}'::jsonb`;
   await must("postgres", `CREATE DATABASE ${database}`);
   try {
     const compiled = await compileMechaReducer(spec, rules, terminal);
-    await must(database, `CREATE EXTENSION plv8; CREATE SCHEMA hybrid_xstate_probe; CREATE TABLE changes(n integer); INSERT INTO changes VALUES(0); ${engine(compiled.sql)}`);
+    await must(database, `CREATE EXTENSION plv8; CREATE SCHEMA hybrid_xstate_probe; CREATE TABLE changes(n integer); INSERT INTO changes VALUES(0); ${compiled.engine}`);
     const expected = await executeMecha(compiled.source, spec.fuel, input());
     assert.deepEqual(JSON.parse(await must(database, `SELECT hybrid_xstate_probe.engine(${literal(input())});`)), expected);
+    const bounds = structuredClone(row);
+    bounds.fields.count.min = Number.MIN_SAFE_INTEGER;
+    bounds.fields.count.max = Number.MAX_SAFE_INTEGER;
+    const wide = { ...spec, state: bounds, view: bounds };
+    const exact = await compileMechaReducer(wide, rules, terminal);
+    await must(database, exact.engine);
+    const project = (count: unknown) => ({ ...input(), event: null, state: { phase: "idle", count } });
+    for (const count of [Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER - 1]) {
+      const result = await must(database, `SELECT hybrid_xstate_probe.engine(${literal(project(count))});`);
+      assert.deepEqual(JSON.parse(result), await executeMecha(exact.source, wide.fuel, project(count)));
+    }
+    for (const count of [0.5, Number.MAX_SAFE_INTEGER + 1, "42", null]) {
+      const invalid = await sql(database, `SELECT hybrid_xstate_probe.engine(${literal(project(count))});`);
+      assert.equal(invalid.ok, false);
+      assert.match(invalid.err, /state.count: invalid integer/);
+    }
     const broken = await compileMechaReducer(spec, rules.replace("one: ({context: state}) => state.count === 1", "one: () => 'invalid'"), terminal);
-    await must(database, engine(broken.sql));
+    await must(database, broken.engine);
     const refused = await sql(database, `BEGIN; UPDATE changes SET n=1; SELECT hybrid_xstate_probe.engine(${literal(input())}); COMMIT;`);
     assert.equal(refused.ok, false);
     assert.match(refused.err, /guard one must return a boolean/);

@@ -171,6 +171,7 @@ say:
       machines:
         priority: -1
         cmds:
+          - do: "let z3 = (^mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { mise exec -- deno test --config deno.json --frozen --allow-read --allow-env --allow-net=127.0.0.1 $'--allow-run=docker,($z3)' cel-guard-boundary.integration.test.ts }"
           - do: "mise exec -- deno test --config ../../libraries/mecha/packages/machine-test/deno.json --unstable-raw-imports --allow-read --allow-env --allow-run=cue mecha-coverage.test.ts"
           - do: "mise exec -- deno test --config ../../libraries/mecha/packages/machine-test/deno.json --allow-read --allow-write --allow-env --allow-run=cue mecha-row-coverage.test.ts"
           - do: "mise exec -- deno test --config deno.json --frozen --allow-read --allow-write --allow-env --allow-run=cue check-effects_test.ts"

@@ -53,3 +53,7 @@ linux-x64-musl = { asset_pattern = "protoc-*-linux-x86_64.zip" }
 macos-arm64 = { asset_pattern = "protoc-*-osx-aarch_64.zip" }
 macos-x64 = { asset_pattern = "protoc-*-osx-x86_64.zip" }
 windows-x64 = { asset_pattern = "protoc-*-win64.zip" }
+
+[tools.'github:Z3Prover/z3']
+matching_regex = '^z3-.*\.zip$'
+version = 'z3-4.15.4'

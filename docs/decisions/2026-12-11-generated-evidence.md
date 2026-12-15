@@ -1,8 +1,8 @@
 ---
 type: decision
 title: "Generated evidence: tours, laws and solver witnesses for every app"
-description: Proposed — every pronto app gets the planner, generated tours over lifecycle handlers as well as charts, history-independence laws held by differential testing, invariants generated from declarations, an authoring surface made of XState event cases, JSON Schema and CEL with a gate on leaving all of them empty, and an SMT reading of CEL guards for z3.
-status: proposed
+description: Shared test planning, generated tours over lifecycle handlers as well as charts, history-independence laws held by differential testing, invariants generated from declarations, an authoring surface made of XState event cases, JSON Schema and CEL with a gate on leaving all of them empty, and an SMT reading of CEL guards for z3.
+status: partially implemented
 ---
 
 # Generated evidence
@@ -82,8 +82,9 @@ is run over the tables it is seen writing and advised to state them.
    exists only in a state that has one, an effect a state enters with is
    queued. From a declared derivation: the materialized rows equal the query
    at quiescence. From a relation: the cardinality and uniqueness the schema
-   implies and the database does not enforce. From both: no row rests in a
-   non-final state no arrow leaves.
+   implies and the database does not enforce. Diagnose a stranded state when
+   a declared progress obligation requires it to leave and the modeled events,
+   timers and effect completions supply no such path.
 
 5. **Authored evidence uses three formats a model already writes.**
 
@@ -117,12 +118,66 @@ is run over the tables it is seen writing and advised to state them.
    row its columns' constraints admit, which is sound and proves whatever
    those constraints imply alone.
 
+## Automatic coverage under a budget
+
+The target is a generated battery for every machine. Event shapes, row
+constraints, charts and interpretable guards supply candidates without an
+app enrolling each branch. Types provide independent expectations wherever
+the host enforces them. For example, both 401 and 402 fit an HTTP status
+field. Which one pauses a provider is a business rule. When the declarations
+leave that rule opaque, an authored expectation can supply the missing
+verdict. Today the guard runner requires an explicit boundary declaration.
+Automatic discovery and budgeted selection of those pairs are pending.
+
+The developer chooses how long to wait for feedback during an edit. CI buys
+more exploration from the same candidate pool. Translate those time budgets
+into fuel using measured setup, prefix, execution and replay costs. Preserve
+mandatory regressions at zero generated fuel. Charge a boundary pair and its
+required hosts together so a half-run pair cannot count as covered.
+
+Start with a simple estimate of detection value per unit cost. Give weight
+to changed behavior, lightly exercised branches and cases that have caught
+a regression or killed a relevant mutant. Record selections as well as
+failures so the estimate accounts for exposure. Reserve fuel for seeded
+exploration of different cases, payloads and histories across CI runs. Save
+the seed and concrete failing history for local replay. Report unfunded
+cases separately from unreachable starts and executed verdicts.
+
+Use a representative app to decide which free-form tests can be retired.
+At both development and CI budgets, compare the generated battery and the
+existing suite against historical regressions and targeted mutants. Measure
+time to detection and record which defects each suite catches. Move a unique
+authored assertion into a reusable declaration where possible. Keep the test
+while it supplies independent evidence the battery still misses.
+
 ## Order
 
-1. Event cases on Mecha reducers, then payload schemas and the lint gate.
-2. Lifecycle tours and the laws of item 3.
-3. The planner as default.
-4. The SMT renderer, CEL guards in Mecha, and the solver's witnesses.
+Case generation, scheduling and verdicts have independent acceptance criteria.
+
+1. Share the existing scheduler first. Snapcards supplies its commands and
+   assertions. Mecha owns case compilation and scheduling policy. Verify the
+   same mandatory cases at zero generated fuel and run the result through the
+   existing adapters. The contract lives in
+   [machine testing](https://github.com/bonisoft3/mecha/blob/v0.62.0/docs/machine-testing.md).
+2. Make the emitted SQL replay gate a second consumer. Keep PGlite discovery
+   and its concrete histories. Require the native plan to retain observed
+   arrows, rejection reasons, authored payloads and pinned regressions. Run the
+   selected histories against PostgreSQL and report divergence. An app without
+   machine witnesses has zero SQL replay cases. Its fold or HTTP checks retain
+   their own verdicts.
+3. Extend the supply of cases with lifecycle sequences, generated invariants,
+   and the remaining payload-schema and lint work. Case IDs, recorded inputs
+   and named assertions must survive replay on every supported host.
+4. Add CEL-to-SMT guard witnesses as a separate semantic change. Differentially
+   check the supported fragment against the runtime, including nulls and numeric
+   boundaries. Keep an unsupported expression or a solver `unknown` visible.
+   A satisfiable abstract action result still needs a concrete run to witness
+   the transition. The app runner executes declared boundary cases on Mecha
+   reducers, Cortex command rows and mounted Omnishell charts. The contract
+   and worked examples live in
+   [machine testing](https://github.com/bonisoft3/mecha/blob/v0.62.0/docs/machine-testing.md).
+   Inferring contracts from opaque guards and symbolic nullable operands
+   remain open.
 
 ## Held for later
 

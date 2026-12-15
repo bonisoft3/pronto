@@ -74,6 +74,10 @@ function predicate(expr: Expr): (v: unknown) => boolean {
   };
 }
 
+export function evaluateRowGuard(ir: ParsedExpr, row: Record<string, unknown>, columns: Columns): boolean {
+  return predicate(ir.expr)(binding(row, null, columns));
+}
+
 /** Top-level `&&` operands, left to right. */
 function conjuncts(e: Expr): Expr[] {
   const c = e.callExpr;

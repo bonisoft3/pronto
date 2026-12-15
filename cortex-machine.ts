@@ -11,6 +11,7 @@ export type CortexSqlRecipe = {
 export type CortexInputDefinition = { key: string; value: unknown };
 export type CortexCompileOptions = {
   trace?: boolean;
+  traceKey?: string;
   inputs?: { namespace: string; cells: CortexInputDefinition[] };
 };
 type Trace = { kind: "action"; sql: string } | { kind: "guard"; sql: string; value: boolean };
@@ -56,7 +57,7 @@ export function compileCortexRecipe(recipe: CortexSqlRecipe, options: CortexComp
     accepted[acceptance] = () => {
       taken = true;
       unchanged = t.unchanged ?? "false";
-      if (options.trace) trace.push({ kind: "action", sql: cortexTraceInsertSql(recipe, t, branch, t.target ?? recipe.state) });
+      if (options.trace) trace.push({ kind: "action", sql: cortexTraceInsertSql(recipe, t, branch, t.target ?? recipe.state, options.traceKey ?? "id") });
     };
     const transition: any = { actions: [acceptance, action(`NEW.${identifier(recipe.field)} := ${literal(t.target ?? recipe.state)};`), ...t.actions.map(action)] };
     if (t.target !== undefined) transition.target = `#${keys.get(t.target)}`;
@@ -198,9 +199,9 @@ DELETE FROM machine_test.cortex_definitions;
 ${cells.length ? `INSERT INTO machine_test.cortex_definitions(key, value) VALUES\n${cells.map((cell) => `(${literal(cell.key)}, ${literal(JSON.stringify(cell.value))}::jsonb)`).join(",\n")};` : ""}`;
 }
 
-function cortexTraceInsertSql(recipe: CortexSqlRecipe, transition: SqlTransition, branch: number, target: string): string {
+function cortexTraceInsertSql(recipe: CortexSqlRecipe, transition: SqlTransition, branch: number, target: string, key: string): string {
   return `INSERT INTO machine_test.cortex_trace(state, field, event, branch, key, index, target, relation, row_key, payload)
-VALUES (${literal(recipe.state)}, ${literal(recipe.field)}, ${literal(transition.event)}, ${branch}, ${literal(transition.key ?? transition.event)}, ${transition.index ?? branch}, ${literal(target)}, TG_RELID::regclass::text, to_jsonb(NEW)->'id', cortex_payload);`;
+VALUES (${literal(recipe.state)}, ${literal(recipe.field)}, ${literal(transition.event)}, ${branch}, ${literal(transition.key ?? transition.event)}, ${transition.index ?? branch}, ${literal(target)}, TG_RELID::regclass::text, to_jsonb(NEW)->${literal(key)}, cortex_payload);`;
 }
 
 export function installCortexTraceSql(): string {

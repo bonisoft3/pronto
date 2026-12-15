@@ -1,6 +1,7 @@
 import {
 	compileCortexInputSql,
 	compileCortexSql,
+	installCortexTraceSql,
 	type CortexInputDefinition,
 	type CortexSqlRecipe,
 } from "./cortex-machine.ts";
@@ -13,7 +14,7 @@ type Machine = {
 };
 type CheckInputs = {
 	machines: Record<string, Machine>;
-	entities: Record<string, { server?: boolean; table?: string }>;
+	entities: Record<string, { server?: boolean; table?: string; fields: { name: string; pk?: boolean }[] }>;
 	effects: unknown;
 };
 export type CortexTraceIdentity = {
@@ -102,11 +103,7 @@ function traceIdentity(
 	});
 }
 
-// Reinstalls an already-migrated app's Cortex row triggers with test tracing.
-export async function emitCortexCoverageSql(
-	app: string,
-	pronto: string,
-): Promise<CortexCoverageSql> {
+async function cortexSources(app: string, pronto: string) {
 	const input = JSON.parse(
 		await Deno.readTextFile(`${app}/.pronto/check-inputs.json`),
 	) as CheckInputs;
@@ -125,6 +122,35 @@ export async function emitCortexCoverageSql(
 			"[for m in _input.machines {(#mechaMachineSql & {machine: m, entities: _input.entities, effects: _input.effects, runtime: false}).out}]",
 		)
 		: [];
+	return { sources, machines, input };
+}
+
+/** Instrument the released function only when its migrated body still matches the compiler. */
+export async function emitCortexCommandTracing(app: string, pronto: string) {
+	const { sources, machines, input } = await cortexSources(app, pronto);
+	const functions = machines.map((machine, i) => {
+		const table = input.entities[machine.entity].table ?? machine.entity;
+		const name = `trg_${table}_${machine.field}_machine`;
+		const prefix = `CREATE OR REPLACE FUNCTION "${name}"() RETURNS trigger\n`;
+		const start = sources[i].indexOf(prefix);
+		const body = sources[i].indexOf(" AS $$\n", start);
+		const end = sources[i].indexOf("\nEND $$;", body);
+		if (start < 0 || body < 0 || end < 0) {
+			throw Error(`cannot locate emitted Cortex trigger ${name}`);
+		}
+		const source = sources[i].slice(body + " AS $$".length, end + "\nEND ".length);
+		return {
+			machine: machine.name, table, name,
+			body: compileCortexSql(source),
+			tracedBody: compileCortexSql(source, { trace: true, traceKey: input.entities[machine.entity].fields.find(f => f.pk)?.name }),
+		};
+	});
+	return { schema: installCortexTraceSql(), functions };
+}
+
+// Reinstalls an already-migrated app's Cortex row triggers with test tracing.
+export async function emitCortexCoverageSql(app: string, pronto: string): Promise<CortexCoverageSql> {
+	const { sources, machines, input } = await cortexSources(app, pronto);
 	const traced: string[] = [],
 		production: string[] = [],
 		traces: CortexTraceIdentity[] = [],

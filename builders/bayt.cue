@@ -779,7 +779,10 @@ _toolchainTrees: {
 				[for n, t in B.meta.deploymentTargets if t == "pages" || t == "cloudflare" || t == "k8s" {n}],
 			])}
 		}
-		_bundleGate: {priority: -2, cmds: [{do: "\(_omnishellBundle); omnishell-bundle"}]}
+		_bundleCommands: [{do: "\(_omnishellBundle); omnishell-bundle"}]
+		_bundleGate: {priority: -2, cmds: _bundleCommands}
+		// Cache the test modules after setup installs the tools that build their imports.
+		files: "say.yaml": say: setup: rulemap: "omnishell-bundle": {priority: 1, cmds: _bundleCommands}
 		if len(B.meta.native) > 0 {
 			files: "say.yaml": say: build: rulemap: {
 				if list.Contains(B.meta.native, "android") {

@@ -470,6 +470,7 @@ pronto: say: say: {
     assertStringIncludes(publicConfig, "bayt-task test --generate");
     assert(!publicConfig.includes("lint-extension"), publicConfig);
 
+    await run([join(repo, "plugins/sayt/sayt.nu"), "setup"]);
     assertStringIncludes(
       await run([join(repo, "plugins/sayt/sayt.nu"), "build"]),
       "build-extension",

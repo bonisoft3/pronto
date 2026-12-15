@@ -4520,15 +4520,19 @@ _traceHeader: include_patterns: ["^traceparent$"]
 
 				outcomes: {verb: "lint", cmds: [_distribution.checks.outcomes], note: "declared presentation, source outcomes and workflow obligations"}
 
+				if len(D.code.surface.screens) > 0 {
+					screenGuardBoundaries: {verb: "test", cmds: [_distribution.checks.screenGuardBoundaries], note: "declared guards and budgeted events on mounted Omnishell screens"}
+				}
 				// What a Mecha machine can do, over its declarations.
 				if len(D.code.state.mecha.reducers) > 0 {
 					mecha: {verb: "lint", cmds: [_distribution.checks.mecha], note: "Pronto Mecha machines"}
 					mechaCoverage: {verb: "test", cmds: *[_distribution.checks.mechaCoverage] | [...string], note: *"chart-derived Mecha transition cases" | string}
-					mechaSqlCoverage: {verb: "integrate", cmds: [*_distribution.checks.mechaSqlCoverage | string], note: *"Mecha cases through isolated generated SQL on PGlite" | string}
 				}
 
-				if len(D.code.state.mecha.reducers) == 0 if D.code.state.mecha.rows != _|_ if len(D.code.state.mecha.rows) > 0 {
-					mechaSqlCoverage: {verb: "integrate", cmds: [*_distribution.checks.mechaSqlCoverage | string], note: *"Mecha cases through isolated generated SQL on PGlite" | string}
+				let sqlGuardCases = [if D.code.state.guardBoundaries != _|_ for g in D.code.state.guardBoundaries if g.screen == _|_ {g.id}]
+				let rowMachines = [if D.code.state.mecha.rows != _|_ for n, _ in D.code.state.mecha.rows {n}]
+				if len(D.code.state.mecha.reducers) + len(rowMachines) + len(sqlGuardCases) > 0 {
+					mechaLocalCoverage: {verb: "test", cmds: [_distribution.checks.mechaLocalCoverage, ...string], note: "chart edges on the in-process SQL host"}
 				}
 
 				// A computation's tests run it as mecha's compute service does.
@@ -4623,6 +4627,18 @@ _traceHeader: include_patterns: ["^traceparent$"]
 					}
 				}
 			}
+			if len(D.code.surface.screens) + len(D.code.state.mecha.reducers) + len([if D.code.state.mecha.rows != _|_ for _, r in D.code.state.mecha.rows {r}]) > 0 {
+				// Sayt's default setup stops before the battery prerequisites.
+				sayYaml: say: setup: rulemap: builtin: {
+					priority: -1
+					stop:     false
+					cmds: [{do: "setup", use: "./setup.nu"}, ...]
+				}
+				sayYaml: say: setup: rulemap: "machine-test-dependencies": {priority: 2, cmds: [{do: _distribution.prepareMachineTests}]}
+			}
+			if len(D.code.state.mecha.reducers) > 0 || len([if D.code.state.mecha.rows != _|_ for _, r in D.code.state.mecha.rows {r}]) > 0 {
+				sayYaml: say: setup: rulemap: "mecha-pglite": cmds: [{do: _distribution.prepareMechaPglite}]
+			}
 			sayYaml: _distribution.say
 		}
 	}
@@ -4644,17 +4660,13 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		accountsOnly: [if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.guests != _|_ if !D.code.capabilities.auth.guests {true}, false][0]
 		screenSources:   [for _, s in D.code.surface.screens for path in [s.files.html, s.files.css] {path}]
 		project: files: "checks.yaml": D.loop.surface.sayYaml
-		// The Mecha cases on PostgreSQL, where the engines are the migrations'
-		// own: beside the cluster, in databases of its own on the cluster's
-		// server, so no route starts a database for it. It explores for itself
-		// and reads no report of the PGlite proof, which the loop runs on the
-		// compose route alone.
+		// Both cluster routes run independently of the local PGlite report.
 		let _mechaNative = {
 			database: true
 			// What the proof reads: the manifests, and each migration the shell
 			// index names. Globs, so an app that emits no effects still builds.
 			srcs: list.Concat([[".pronto/*.json", ".pronto/shell/index.json", ".pronto/airlock/*.json", ".pronto/database/**"], D.cluster.state.migrations])
-			cmds: ["\(#Platforms.check); deno run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) --frozen --allow-read --allow-env --allow-net --allow-write=.pronto/development ($mecha | path join packages machine-test check-sql.ts) . $pronto $omnishell .pronto/development/mecha-native-coverage.json --native"]
+			cmds: ["\(#Platforms.check); let z3 = (^mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { deno run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) --frozen --allow-read --allow-env --allow-net $'--allow-run=cue,($z3)' --allow-write=.pronto/development ($mecha | path join packages machine-test check-sql.ts) . $pronto $omnishell .pronto/development/mecha-native-coverage.json --native }"]
 			note: "Mecha cases through generated SQL on the cluster's PostgreSQL, under the migrations' own engines"
 		}
 		if len(D.code.state.mecha.reducers) > 0 {
@@ -7205,6 +7217,7 @@ _pgrollDir: ".pronto/database/pgroll"
 				if len(_effectBridges) > 0 {effectBridges: _effectBridges}
 				if E.code.state.signals != _|_ if len(E.code.state.signals) > 0 {signals: E.code.state.signals}
 				if E.code.state.effectScenarios != _|_ if len(E.code.state.effectScenarios) > 0 {effectScenarios: E.code.state.effectScenarios}
+				if E.code.state.guardBoundaries != _|_ {guardBoundaries: E.code.state.guardBoundaries}
 				if E.code.state.invariants != _|_ if len(E.code.state.invariants) > 0 {invariants: E.code.state.invariants}
 				if len(_handlerContracts) > 0 {handlers: _handlerContracts}
 				if E.code.state.cortex != _|_ {

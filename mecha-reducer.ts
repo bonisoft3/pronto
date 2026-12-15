@@ -188,7 +188,7 @@ export async function compileMechaReducer(
 "use strict";
 ${sesLockdownGuard(terminal.ses)}
 ${cachedCompartment({identity: schema, script, fuel: spec.fuel, message: 'mecha fuel exhausted', binding: 'run'})}
-return JSON.parse(run(JSON.stringify(input)));
+return run(input);
 `;
   // An app's strings must never terminate either SQL function body.
   let tag = "$mecha$";
@@ -216,9 +216,13 @@ return JSON.parse(run(JSON.stringify(input)));
   const parts = options.serverOnly ? [] : partsOf(spec);
   const protocol = literal(mechaProtocol(spec));
   const isolation = options.serverOnly ? "serializable" : "read committed";
-  // The engine statement alone is the machine's code identity: its digest is
-  // what histories replay under.
-  const engine = `CREATE OR REPLACE FUNCTION ${schema}.engine(input jsonb) RETURNS jsonb LANGUAGE plv8 AS ${tag}${body}${tag};`;
+  // pljs rounds JSONB numbers through float8_numeric. Only the compartment
+  // parses and serializes the typed reducer values. Digest both functions.
+  const engine = `CREATE OR REPLACE FUNCTION ${schema}.engine_text(input text) RETURNS text LANGUAGE plv8 AS ${tag}${body}${tag};
+REVOKE ALL ON FUNCTION ${schema}.engine_text(text) FROM PUBLIC;
+CREATE OR REPLACE FUNCTION ${schema}.engine(input jsonb) RETURNS jsonb LANGUAGE sql AS $wrapper$
+SELECT ${schema}.engine_text(input::text)::jsonb
+$wrapper$;`;
   // A new protocol is a migration's to carry instances forward, refused here
   // rather than half applied.
   const guard = `DO $protocol$ BEGIN

@@ -43,6 +43,10 @@ import (
 	...
 	"github:cue-lang/cue":     "0.18.0"
 	"github:denoland/deno":    "v2.9.7"
+	"github:Z3Prover/z3": {
+		version:        "z3-4.15.4"
+		matching_regex: "^z3-.*\\.zip$"
+	}
 	"github:go-task/task":     "v3.54.0"
 	"github:nushell/nushell":  "0.116.1"
 	"github:bonisoft3/pronto": #Version
@@ -231,6 +235,8 @@ import (
 	// selects it at the address the drivers would run against.
 	let _gcpBrowser = "run-mise exec -- deno run -A --config ($pronto | path join deno.json) ($pronto | path join verify verify.ts) . --platform gcp --mecha \(P._mecha)"
 	verifyGcp: (_run & {args: "if ('SAY_VERIFY_ARGS_DOMAIN' in $env) or ([$env.SAY_VERIFY_ARGS_TARGET? $env.APP_URL?] | compact | any {|v| $v != \"\"}) { \(_gcpBrowser) \(_givenDomain) \(_verifyArgs) } else if ([$env.SAY_VERIFY_ARGS_TIER? $env.SAY_VERIFY_ARGS_HEADLESS? $env.SAY_VERIFY_ARGS_SESSION?] | compact | any {|v| $v != \"\"}) { \(_gcpBrowser) ...['--target' (run-mise exec -- nu ($pronto | path join gcp verify.nu) address | str trim)] \(_verifyArgs) } else { run-mise exec -- nu ($pronto | path join gcp verify.nu) }"}).out
+	prepareMachineTests: (_run & {args: "let mecha = \(P._mecha); run-mise exec -- nu ($mecha | path join packages machine-test prepare.nu) $pronto \(P._omnishell) $mecha"}).out
+	prepareMechaPglite: (_run & {args: "let mecha = \(P._mecha); run-mise exec -- deno run --no-config --no-lock --allow-read --allow-run=docker --allow-write=.pronto/development ($mecha | path join packages mecha-pglite fetch.ts) --prepare .pronto/development"}).out
 	checks: {
 		derive: (_run & {args: "run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read=. ($pronto | path join derive.ts) --self-test"}).out
 		// Its own tests import siblings a release of it does not carry.
@@ -242,7 +248,8 @@ import (
 		outcomes: (_run & {args: "run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read ($pronto | path join check-verification.ts) . --omnishell \(P._omnishell)"}).out
 		mecha:    (_run & {args: "run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read ($pronto | path join check-mecha.ts) ."}).out
 		mechaCoverage: (_run & {args: "let mecha = \(P._mecha); let omnishell = \(P._omnishell); run-mise exec -- deno run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) --frozen --allow-read --allow-env --allow-write=.pronto/development ($mecha | path join packages machine-test check.ts) . $omnishell .pronto/development/mecha-coverage.json"}).out
-		mechaSqlCoverage: (_run & {args: "let mecha = \(P._mecha); let omnishell = \(P._omnishell); run-mise exec -- deno run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) --frozen --allow-read --allow-env --allow-run=docker --allow-write=.pronto/development ($mecha | path join packages machine-test check-sql.ts) . $pronto $omnishell .pronto/development/mecha-sql-coverage.json"}).out
+		screenGuardBoundaries: (_run & {args: "let mecha = \(P._mecha); let omnishell = \(P._omnishell); let z3 = (run-mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { run-mise exec -- deno run --cached-only --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) --frozen --allow-read --allow-env $'--allow-run=($z3)' --allow-write=.pronto/development ($mecha | path join packages machine-test app-guards.ts) . $pronto $omnishell .pronto/development/screen-guard-boundaries.json }"}).out
+		mechaLocalCoverage: (_run & {args: "let mecha = \(P._mecha); let omnishell = \(P._omnishell); let z3 = (run-mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { run-mise exec -- deno run --cached-only --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) --frozen --allow-read --allow-env $'--allow-run=cue,($z3)' --allow-write=.pronto/development ($mecha | path join packages machine-test check-sql.ts) . $pronto $omnishell .pronto/development/mecha-local-coverage.json --offline }"}).out
 		// Under the compute service's own pins, as it runs them: queries over
 		// DuckDB, the cage's workers, the wasm.
 		computations: (_run & {args: "if ('computations' | path exists) { run-mise exec -- deno test --config (\(P._mecha) | path join services compute deno.json) --frozen --permit-no-files --unstable-worker-options --allow-read --allow-ffi --allow-env --allow-sys=homedir computations }"}).out
