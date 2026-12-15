@@ -3652,6 +3652,8 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	// Development admits declared capabilities before markup first uses them.
 	_collections: {
 		if !S.development {for t, n in S.code.#collections {(t): n}}
+		for _, component in S.code.surface.interactions for table in [if component.state != _|_ {component.state.table}, if component.options != _|_ {component.options.table}, if component.output != _|_ {component.output.table}, if component.input != _|_ {component.input.table}] {(table): S.code._entityByTable[table]}
+		for _, p in S.code.surface.preferences {(p.table): S.code._entityByTable[p.table]}
 		if S.development {for n, e in S.code.state.entities {(e.table): n}}
 	}
 	_tables:    {for t, _ in S._collections {(t): true}}
@@ -3943,8 +3945,10 @@ _traceHeader: include_patterns: ["^traceparent$"]
 					}
 				}
 				if len(s.hatches) > 0 {hatches: s.hatches}
+				if s.commands != _|_ {commands: s.commands}
 				files: {
-					for k, v in s.files if k != "handlers" && k != "adapters" {(k): v}
+					for k, v in s.files if k != "handlers" && k != "adapters" && k != "shared" {(k): v}
+					shared: S.code._screenShared[n]
 					if !S.development {adapters: s.files.adapters, handlers: s.files.handlers}
 					if S.development {
 						let routeAdapters = {for p in s.files.adapters {(pathpkg.Base(p)): true}}
@@ -3986,6 +3990,8 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		if S.includeSchema {
 			schema: S._schema
 		}
+		if len(S.code.surface.preferences) > 0 {preferences: S.code.surface.preferences}
+		if len(S.code.surface.interactions) > 0 {interactions: {for name, component in S.code.surface.interactions if component.kind != "basecoat-control" && component.kind != "token-editor" && component.kind != "sdk-combobox" && component.kind != "sdk-calendar" && component.kind != "sdk-control" {(name): component}}}
 
 		// The type table (types.cue), served rather than restated. The
 		// client canonicalizes a value with code — Electric hands it an
@@ -4067,7 +4073,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		// What a page's bundle inlines.
 		if S.code.capabilities.seedBlobs != _|_ {seedBlobs: S.code.capabilities.seedBlobs}
 		if len([for h in S.code.capabilities.hatches if h.kind == "host-dom" {h}]) > 0 {
-			hostDom: {for hn, h in S.code.capabilities.hatches if h.kind == "host-dom" {(hn): {src: h.src, note: h.note}}}
+			hostDom: {for hn, h in S.code.capabilities.hatches if h.kind == "host-dom" {(hn): {src: h.src, note: h.note, if h.dom != _|_ {dom: h.dom}}}}
 		}
 
 		// The units a data-hatch may name, and what the terminal is allowed to
@@ -4712,7 +4718,10 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		for _, s in D.code.surface.screens for i in s.files.handlers {(i): true}
 		for _, s in D.code.surface.screens for i in s.files.adapters if !strings.HasPrefix(i, "/") {(i): true}
 	}
-	_sharedSet:     {for _, s in D.code.surface.screens for i in s.files.shared {(i): true}}
+	_sharedSet: {
+		for _, paths in D.code._screenShared for i in paths {(i): true}
+		if D.code.surface.vercelAssets != _|_ if len(D.code.surface.vercelAssets) > 0 {"shell/shared/ui-sdk.css": true}
+	}
 	_rendererSet:   {for _, s in D.code.surface.screens if s.files.renderers != _|_ for i in s.files.renderers {(i): true}}
 	_unitSet:       {for _, v in D.code.capabilities.vendored for f in v.files {(f): true}}
 	_validationSet: {for _, e in D.code.state.entities for _, v in e.validations {(v.src): true}}
@@ -4750,7 +4759,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			if D.boot != _|_ {
 				assets: boot: D.boot
 			}
-			screens:   [for _, s in D.code.surface.screens {name: s.name, html: s.files.html, css: s.files.css, shared: s.files.shared}]
+			screens:   [for n, s in D.code.surface.screens {name: s.name, html: s.files.html, css: s.files.css, shared: D.code._screenShared[n]}]
 			handlers:  list.SortStrings([for i, _ in D._handlerSet {i}])
 			renderers: list.SortStrings([for i, _ in D._rendererSet {i}])
 			// The union of what screens import, so the served set is exactly what
@@ -4761,7 +4770,10 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				for _, pl in D.code.state.pipelines if pl.fold != _|_ {pl.fold.src},
 			])
 			validations: list.SortStrings([for s, _ in D._validationSet {s}])
-			hostDom:     list.SortStrings([for f, _ in {for _, h in D.code.capabilities.hatches if h.kind == "host-dom" for f in h.files {(f): true}} {f}])
+			hostDom: list.SortStrings([for f, _ in {
+				for _, h in D.code.capabilities.hatches if h.kind == "host-dom" for f in h.files {(f): true}
+				if D.code.surface.vercelAssets != _|_ for c in D.code.surface.vercelAssets for f in #SDKControlProfiles[c].files if strings.HasPrefix(f, "shell/hatches/ui-sdk/") {(f): true}
+			} {f}])
 			engines:           list.SortStrings([for n, _ in D.code.surface.engines {"shell/engines/\(n).json"}])
 			shellSchemaTables: list.SortStrings([for t, _ in D.code.#collections {t}])
 			shellRouteScreens: [for _, s in D.code.surface.screens {s.name}]
@@ -5142,9 +5154,9 @@ _pgrollDir: ".pronto/database/pgroll"
 				srcs: globs: [for s in own {s.file}]
 				dockerfile: {
 					from: name: omnishell.#Address.image
-					workdir: "/app"
+					workdir:   "/app"
 					finalCopy: [omnishell.#Address.tree, omnishell.#Address.home]
-					copy: [{from: {name: omnishell.#RuntimeImage}, srcs: ["/"], dst: omnishell.#Address.home}]
+					copy:      [{from: {name: omnishell.#RuntimeImage}, srcs: ["/"], dst: omnishell.#Address.home}]
 					let place = [for s in list.Concat([runtime, own]) {
 						let source = [
 							if strings.HasPrefix(s.target, "/omnishell/") {"\(omnishell.#Address.home)/\(strings.TrimPrefix(s.target, "/omnishell/"))"},
@@ -5165,16 +5177,16 @@ _pgrollDir: ".pronto/database/pgroll"
 				_iceServers: *null | [...]
 				cmd: "builtin": null
 				activate: ""
-				deps: [":served-source:outs"]
+				deps:     [":served-source:outs"]
 				dockerfile: {
 					from: name: omnishell.#Address.image
-					workdir: "/app"
+					workdir:   "/app"
 					finalCopy: [omnishell.#Address.tree, omnishell.#Address.scripts]
-					copy: [for dir in [omnishell.#Address.tree, omnishell.#Address.home] {{from: {ref: ":served-source"}, srcs: ["\(dir)/"], dst: "\(dir)/"}}]
+					copy:      [for dir in [omnishell.#Address.tree, omnishell.#Address.home] {{from: {ref: ":served-source"}, srcs: ["\(dir)/"], dst: "\(dir)/"}}]
 					let request = omnishell.#PreparationRequest & {
 						operation: "finalize"
-						tree: omnishell.#Address.tree
-						scripts: omnishell.#Address.scripts
+						tree:      omnishell.#Address.tree
+						scripts:   omnishell.#Address.scripts
 						binding: {
 							frames: (#doorFrames & {vendored: D.code.capabilities.vendored, app: D.code.meta.name}).out
 							if _iceServers != null {iceServers: _iceServers}

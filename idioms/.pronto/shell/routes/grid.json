@@ -12,9 +12,9 @@
       "shell/handlers/press.js",
       "shell/handlers/tally.js"
     ],
+    "shared": [],
     "html": "shell/screens/grid.html",
-    "css": "shell/screens/grid.css",
-    "shared": []
+    "css": "shell/screens/grid.css"
   },
   "ssr": "spa",
   "states": [

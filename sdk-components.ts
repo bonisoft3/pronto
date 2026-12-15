@@ -1,0 +1,1199 @@
+/// <reference lib="dom" />
+
+import {
+	appendCommitBridge,
+	clearCommandOwners,
+	markCommandOwner,
+} from "./interaction-bridge.ts";
+import { dirname, isAbsolute, join, relative } from "node:path";
+import { pathToFileURL } from "node:url";
+import { parseHTML } from "npm:linkedom@0.18.4";
+import { terminalPath } from "./derive.ts";
+import { ifMissing } from "./missing.ts";
+import { controlProfilesCue } from "./sdk-control-profiles.ts";
+import { compileCalendarUnavailable } from "./sdk-capabilities.ts";
+import {
+	type SDKMarkupOwner,
+	sdkMarkupTags,
+	validateSDKMarkupCoverage,
+} from "./sdk-markup-coverage.ts";
+import { DENIED, jessieFacts } from "./jessie.ts";
+
+type Entity = {
+	table: string;
+	durability: string;
+	fields: { name: string; type: string }[];
+	seed?: Record<string, unknown>[];
+};
+type Component = {
+	name: string;
+	state?: { table: string; id: string };
+	screen: string;
+	element: string;
+	dom: Record<string, unknown>;
+	output?: { table: string; id: string; field: string };
+};
+type Query = { filter: { src: string }; limit: number };
+type SDKComponent =
+	& Component
+	& (
+		| {
+			kind: "token-editor";
+			options: { table: string };
+			mentions: Query & { element: string; char: string; type: string };
+		}
+		| {
+			kind: "sdk-calendar";
+			calendar: Record<string, unknown> & {
+				unavailable?: { src: string; inputs: [] };
+			};
+		}
+		| {
+			kind: "sdk-control";
+			control: string;
+			local?: boolean;
+			config: Record<string, unknown>;
+			targets?: Record<string, string>;
+			commands?: Record<
+				string,
+				({ source: string } | { value: string }) & {
+					target: string;
+					completion?: { success: string; failure: string };
+				}
+			>;
+			input?: Component["output"];
+		}
+		| {
+			kind: "sdk-combobox";
+			options: Query & { table: string };
+			dialog: { element: string };
+		}
+	);
+
+const styleImport =
+	'/* pronto:ui-sdk-style */\n@import url("shared/ui-sdk.css");\n';
+
+async function clearGeneratedStyles(
+	appDir: string,
+	declarations: Record<string, unknown>,
+) {
+	const roots = new Map<string, Set<string>>();
+	for (const value of Object.values(declarations)) {
+		const spec = value as SDKComponent;
+		const elements = roots.get(spec.screen) ?? new Set<string>();
+		elements.add(
+			spec.kind === "sdk-combobox" ? spec.dialog.element : spec.element,
+		);
+		roots.set(spec.screen, elements);
+	}
+	const directory = join(appDir, "shell/screens");
+	let files: Deno.DirEntry[];
+	try {
+		files = await Array.fromAsync(Deno.readDir(directory));
+	} catch (error) {
+		if (!(error instanceof Deno.errors.NotFound)) throw error;
+		return;
+	}
+	for (const entry of files) {
+		if (!entry.isFile || !/\.(html|css)$/.test(entry.name)) continue;
+		const file = join(directory, entry.name);
+		const source = await Deno.readTextFile(file);
+		if (entry.name.endsWith(".css")) {
+			const next = roots.has(entry.name.slice(0, -4))
+				? source
+				: source.replaceAll(styleImport, "");
+			if (next !== source) await Deno.writeTextFile(file, next);
+		} else if (
+			source.includes("data-ui-sdk-style-generated") ||
+			source.includes("data-sdk-command-generated") || source.includes("data-sdk-shortcut")
+		) {
+			const document = parseHTML(source).document;
+			clearCommandOwners(document, "data-sdk-command-generated");
+			for (const part of document.querySelectorAll("ui-dialog-trigger[data-sdk-shortcut],ui-command-item[data-sdk-shortcut]")) {
+				if (!part.hasAttribute("shortcut")) part.setAttribute("shortcut", part.getAttribute("data-sdk-shortcut")!);
+				part.removeAttribute("data-sdk-shortcut");
+				for (const hint of part.querySelectorAll(":scope > button > ui-dialog-shortcut, :scope > ui-command-shortcut")) hint.removeAttribute("shortcut");
+			}
+			for (
+				const root of document.querySelectorAll("[data-ui-sdk-style-generated]")
+			) {
+				if (roots.get(entry.name.slice(0, -5))?.has(root.id)) continue;
+				root.removeAttribute("data-ui-sdk-style");
+				root.removeAttribute("data-ui-sdk-style-generated");
+			}
+			await Deno.writeTextFile(file, document.toString());
+		}
+	}
+}
+
+function markStyleRoot(root: Element) {
+	if (!root.hasAttribute("data-ui-sdk-style")) {
+		root.setAttribute("data-ui-sdk-style", "");
+		root.setAttribute("data-ui-sdk-style-generated", "");
+	}
+}
+
+function partAttributeAccepts(rule: any, value: string) {
+	if (/\{[^{}]+\}/.test(value)) return true;
+	if (rule.type === "string") return true;
+	if (rule.type === "boolean") return ["", "true", "false"].includes(value);
+	if (rule.type === "number") {
+		return value.trim() !== "" && Number.isFinite(Number(value));
+	}
+	if (rule.type === "enum") {
+		return rule.values.some((allowed: unknown) => String(allowed) === value);
+	}
+	throw Error(`Unknown SDK part attribute type: ${rule.type}`);
+}
+
+export async function controlCodecURL(
+	runtime: string,
+	codec: string,
+	entries: unknown,
+) {
+	if (
+		!entries || typeof entries !== "object" || Array.isArray(entries) ||
+		!Object.hasOwn(entries, codec)
+	) {
+		throw Error(`SDK compiler codec mapping missing: ${codec}`);
+	}
+	const entry = (entries as Record<string, unknown>)[codec];
+	if (
+		typeof entry !== "string" ||
+		!/^ui-sdk\/validators\/[a-z][a-z0-9-]*\.js$/.test(entry)
+	) {
+		throw Error(`Invalid SDK compiler codec mapping: ${codec}`);
+	}
+	const base = await Deno.realPath(runtime);
+	const path = await Deno.realPath(join(base, entry));
+	const inside = relative(join(base, "ui-sdk/validators"), path);
+	if (inside.startsWith("..") || isAbsolute(inside)) {
+		throw Error(
+			`SDK compiler codec must stay inside packaged validators: ${codec}`,
+		);
+	}
+	return pathToFileURL(path).href;
+}
+
+function authoredControlConfig(
+	root: Element,
+	rules: Record<string, { type: string; values?: unknown[] }>,
+	declared: Record<string, unknown>,
+) {
+	const config = { ...declared };
+	for (const [key, rule] of Object.entries(rules)) {
+		const raw = root.getAttribute(key);
+		if (raw === null) continue;
+		if (Object.hasOwn(config, key)) {
+			throw Error("SDK static option declared twice: " + key);
+		}
+		if (/\{[^{}]+\}/.test(raw)) {
+			throw Error("SDK static attribute requires a literal: " + key);
+		}
+		if (rule.type === "number" && raw.trim() === "") {
+			throw Error("Invalid numeric attribute: " + key);
+		}
+		const value = rule.type === "boolean"
+			? key === "disabled" || key === "required" || raw !== "false"
+			: rule.type === "number"
+			? Number(raw)
+			: rule.type === "enum"
+			? rule.values?.find((candidate) => String(candidate) === raw)
+			: raw;
+		config[key] = value;
+	}
+	return config;
+}
+
+async function copySDKFile(source: string, destination: string) {
+	const content = await Deno.readFile(source);
+	const current = await ifMissing(Deno.readFile(destination), null);
+	if (current?.length === content.length && current.every((byte, i) => byte === content[i])) return;
+	const temporary = destination + "." + crypto.randomUUID();
+	await Deno.writeFile(temporary, content, { createNew: true });
+	try {
+		await Deno.rename(temporary, destination);
+	} finally {
+		await ifMissing(Deno.remove(temporary), undefined);
+	}
+}
+
+async function copySDKStyles(runtime: string, appDir: string) {
+	await Deno.mkdir(join(appDir, "shell/shared"), { recursive: true });
+	await copySDKFile(
+		join(runtime, "runtime.css"),
+		join(appDir, "shell/shared/ui-sdk.css"),
+	);
+}
+
+export async function materializeSDKComponents(
+	appDir: string,
+	declarations: Record<string, unknown>,
+	entities: Record<string, Entity>,
+	nativeScreens: readonly string[] = [],
+	pageControls: readonly string[] = [],
+) {
+	const owners = new Map<string, string>();
+	for (const [name, value] of Object.entries(declarations)) {
+		const spec = value as SDKComponent;
+		const elements = spec.kind === "token-editor"
+			? [spec.element, spec.mentions.element]
+			: spec.kind === "sdk-combobox"
+			? [spec.element, spec.dialog.element]
+			: [spec.element];
+		for (const element of elements) {
+			const key = `${spec.screen}:${element}`;
+			if (owners.has(key)) {
+				throw Error(
+					`SDK element ${key} is already owned by ${
+						owners.get(key)
+					}; cannot also bind ${name}`,
+				);
+			}
+			owners.set(key, name);
+		}
+	}
+	const directory = join(appDir, "shell/screens");
+	let entries: Deno.DirEntry[];
+	try {
+		entries = await Array.fromAsync(Deno.readDir(directory));
+	} catch (error) {
+		if (!(error instanceof Deno.errors.NotFound)) throw error;
+		entries = [];
+	}
+	const authoredScreens = await Promise.all(
+		entries.filter((entry) => entry.isFile && entry.name.endsWith(".html")).map(
+			async (entry) => ({
+				name: entry.name.slice(0, -5),
+				document: parseHTML(
+					await Deno.readTextFile(join(directory, entry.name)),
+				).document as unknown as Document,
+			}),
+		),
+	);
+	if (!Object.keys(declarations).length && !pageControls.length && !nativeScreens.length &&
+		!authoredScreens.some(({ document }) => /<ui-/i.test(document.toString()))) {
+		await clearGeneratedStyles(appDir, declarations);
+		return;
+	}
+	const runtime = await terminalPath("components/ui-sdk", appDir);
+	const { notificationSources } = await import(pathToFileURL(join(runtime, "../interaction-adapter.js")).href);
+	const { insideHostDom, prepareHostDomOwnership } = await import(pathToFileURL(join(runtime, "../../interpreter/dom-ownership.js")).href);
+	const { controlAuthoredParts, packageAuthoredParts } = await import(
+		pathToFileURL(join(runtime, "src/authored-parts.js")).href
+	);
+	const { pinnedWebVersion } = await import(
+		pathToFileURL(join(runtime, "src/parity-catalog.js")).href
+	);
+	const knownTags = sdkMarkupTags(
+		JSON.parse(await Deno.readTextFile(join(runtime, "sdk-tags.json"))),
+		{
+			sdkVersion: pinnedWebVersion,
+			authoredParts: {
+				controls: controlAuthoredParts,
+				packages: packageAuthoredParts,
+			},
+		},
+	);
+	if (!Object.keys(declarations).length && !pageControls.length) {
+		for (const { document } of authoredScreens) {
+			validateSDKMarkupCoverage(document, [], knownTags);
+		}
+		if (nativeScreens.length) await copySDKStyles(runtime, appDir);
+		await clearGeneratedStyles(appDir, declarations);
+		return;
+	}
+	const { validateSlot } = await import(
+		pathToFileURL(join(runtime, "src/slot.js")).href
+	);
+	const { calendarCodec } = await import(
+		pathToFileURL(join(runtime, "src/calendar.js")).href
+	);
+	const {
+		controlProfile,
+		controlStateElement,
+		parseControlValue,
+		validateControlConfig,
+		validateControlStructure,
+		validateControlAdmission,
+	} = await import(pathToFileURL(join(runtime, "src/controls.js")).href);
+	const { resolveControlTargets } = await import(
+		pathToFileURL(join(runtime, "src/control-targets.js")).href
+	);
+	const assets = JSON.parse(
+		await Deno.readTextFile(join(runtime, "asset-manifest.json")),
+	);
+	const { controlProfiles } = await import(
+		pathToFileURL(join(runtime, "src/control-profiles.js")).href
+	);
+	const catalog = await Deno.readTextFile(
+		new URL("./sdk-control-profiles.cue", import.meta.url),
+	);
+	const { localControls } = await import(pathToFileURL(join(runtime, "src/native-controls.js")).href);
+	if (catalog !== controlProfilesCue(controlProfiles, assets, localControls)) {
+		throw Error(
+			"SDK control profiles or assets changed; run deno run -A plugins/pronto/maintenance/refresh-sdk-control-profiles.ts",
+		);
+	}
+	for (const { name: screenName, document } of authoredScreens) {
+		const roots: SDKMarkupOwner[] = [];
+		for (const [name, value] of Object.entries(declarations)) {
+			const spec = value as SDKComponent;
+			if (spec.screen !== screenName) continue;
+			const section = document.querySelector(
+				`section.screen[data-screen="${spec.screen}"]`,
+			);
+			if (!section) {
+				throw Error(`SDK component ${name} needs its authored screen section`);
+			}
+			const root = (id: string, tag: string) => {
+				const matches = [...section.querySelectorAll("[id]")].filter(
+					(element) => element.id === id,
+				);
+				if (matches.length !== 1 || matches[0].localName !== tag) {
+					throw Error(`SDK component ${name} needs one ${tag}#${id}`);
+				}
+				return matches[0];
+			};
+			if (spec.kind === "sdk-control") {
+				const profile = controlProfile(spec.control);
+				const element = root(spec.element, profile.tag);
+				roots.push({
+					name,
+					element,
+					parts: controlAuthoredParts[spec.control],
+					embedded: profile.state?.part
+						? [controlStateElement(element, profile)]
+						: [],
+				});
+			} else if (spec.kind === "sdk-calendar") {
+				roots.push({
+					name,
+					element: root(spec.element, "ui-calendar"),
+					parts: packageAuthoredParts.calendar,
+					forbiddenAttributes: ["for", "as-child"],
+				});
+			} else if (spec.kind === "token-editor") {
+				roots.push({
+					name,
+					element: root(spec.element, "ui-token-input"),
+					parts: packageAuthoredParts["token-input"],
+					forbiddenAttributes: ["for", "as-child"],
+				}, {
+					name,
+					element: root(spec.mentions.element, "ui-trigger-menu"),
+					parts: packageAuthoredParts["trigger-menu"],
+					forbiddenAttributes: ["for", "as-child"],
+				});
+			} else if (spec.kind === "sdk-combobox") {
+				roots.push({
+					name,
+					element: root(spec.element, "ui-combobox"),
+					parts: packageAuthoredParts.combobox,
+					forbiddenAttributes: ["for", "as-child"],
+				}, {
+					name,
+					element: root(spec.dialog.element, "ui-dialog"),
+					parts: packageAuthoredParts.dialog,
+					forbiddenAttributes: ["for", "as-child"],
+				});
+			}
+		}
+		validateSDKMarkupCoverage(document, roots, knownTags);
+	}
+	await clearGeneratedStyles(appDir, declarations);
+	const base = await Deno.realPath(appDir);
+	const entitiesByTable = new Map(
+		Object.values(entities).map((entity) => [entity.table, entity]),
+	);
+	await Deno.mkdir(join(appDir, "shell/hatches"), { recursive: true });
+	const selectedAssets = new Set<string>();
+	for (const control of pageControls) {
+		if (!Object.hasOwn(assets.controls, control)) throw Error("Unknown Vercel page control: " + control);
+		for (const file of assets.controls[control].files) {
+			if (file.startsWith("ui-sdk/")) selectedAssets.add(file);
+		}
+	}
+	for (const declaration of Object.values(declarations)) {
+		const spec = declaration as SDKComponent;
+		if (spec.kind === "sdk-control") {
+			const profile = controlProfile(spec.control);
+			if (profile.codecEntry) {
+				await import(
+					await controlCodecURL(
+						runtime,
+						profile.codecEntry,
+						assets.codecEntries,
+					)
+				);
+			}
+			for (const file of assets.controls[spec.control].files) {
+				selectedAssets.add(file);
+			}
+		} else for (const file of assets.runtime) selectedAssets.add(file);
+	}
+	// Keep the current graph available to open pages while generating.
+	async function prune(folder: string) {
+		const path = join(appDir, "shell/hatches", folder);
+		if ((await Deno.lstat(path)).isSymlink) throw Error("SDK output directory must not be a symlink");
+		for await (const entry of Deno.readDir(path)) {
+			const file = folder + "/" + entry.name;
+			if (entry.isDirectory) await prune(file);
+			else if (entry.isSymlink || !selectedAssets.has(file)) await Deno.remove(join(path, entry.name));
+		}
+	}
+	await Deno.mkdir(join(appDir, "shell/hatches/ui-sdk"), { recursive: true });
+	await prune("ui-sdk");
+	for (const file of selectedAssets) {
+		const destination = join(
+			appDir,
+			"shell/hatches",
+			file === "runtime.js"
+				? "ui-sdk-runtime.js"
+				: file === "control-runtime.js"
+				? "ui-sdk-control-runtime.js"
+				: file,
+		);
+		await Deno.mkdir(dirname(destination), { recursive: true });
+		await copySDKFile(join(runtime, file), destination);
+	}
+	await copySDKStyles(runtime, appDir);
+	for (
+		const screen of new Set(
+			Object.values(declarations).map((value) =>
+				(value as SDKComponent).screen
+			),
+		)
+	) {
+		const file = join(appDir, "shell/screens", `${screen}.css`);
+		const css = (await Deno.readTextFile(file)).replaceAll(styleImport, "");
+		const charset = /^(?:\uFEFF)?@charset\s+"[^"]*";\s*/i.exec(css)?.[0] ?? "";
+		await Deno.writeTextFile(
+			file,
+			`${charset}${styleImport}${css.slice(charset.length)}`,
+		);
+	}
+	for (const [name, declaration] of Object.entries(declarations)) {
+		const authored = declaration as SDKComponent;
+		const profile = authored.kind === "sdk-control"
+			? controlProfile(authored.control)
+			: undefined;
+		const local = authored.kind === "sdk-control" && authored.local === true;
+		const stateless = profile?.state === null || local;
+		const readOnly = profile?.state?.readOnly === true;
+		if (
+			authored.kind === "sdk-control" &&
+			(stateless
+				? authored.input || authored.output || authored.state
+				: readOnly
+				? !authored.input || authored.output
+				: authored.input || !authored.output)
+		) {
+			throw Error(
+				`SDK component ${name} requires only its declared ${
+					stateless ? "no" : readOnly ? "input" : "output"
+				} binding`,
+			);
+		}
+		const spec = authored.kind === "sdk-control" && readOnly
+			? { ...authored, output: authored.input! }
+			: { ...authored };
+		const control = spec.kind === "sdk-control";
+		const native = nativeScreens.includes(spec.screen);
+		if (control && native) {
+			const screen = authoredScreens.find((screen) =>
+				screen.name === spec.screen
+			);
+			const root = screen?.document.getElementById(spec.element);
+			if (!root || root.localName !== profile.tag) {
+				throw Error("Missing SDK control: " + spec.element);
+			}
+			// Later validation and runtime mounting must see the same effective configuration.
+			spec.config = authoredControlConfig(root, profile.static, spec.config);
+		}
+
+		const token = spec.kind === "token-editor";
+		const calendar = spec.kind === "sdk-calendar";
+		const query = token
+			? spec.mentions
+			: spec.kind === "sdk-combobox"
+			? spec.options
+			: undefined;
+		const input = !calendar && !control
+				? entitiesByTable.get(spec.options.table)
+				: undefined,
+			output = spec.output
+				? entitiesByTable.get(spec.output!.table)
+				: undefined;
+		let controlValue: unknown;
+		if (!stateless) {
+			if (
+				!output ||
+				(!calendar && !control && (!input || input.durability !== "tab")) ||
+				output.durability !== "tab"
+			) {
+				throw Error(
+					`SDK component ${name} requires declared tab input and output tables`,
+				);
+			}
+			if (input) {
+				for (const field of ["id", "label", "badge"]) {
+					if (
+						!input.fields.some((f) => f.name === field && f.type === "string")
+					) {
+						throw Error(`SDK component ${name} input requires string ${field}`);
+					}
+				}
+			}
+			if (
+				spec.output!.field === "id" ||
+				!output.fields.some((f) =>
+					f.name === spec.output!.field && f.type === "string"
+				)
+			) {
+				throw Error(
+					`SDK component ${name} output must name a non-key string field`,
+				);
+			}
+			const row = output.seed?.find((row) => row.id === spec.output!.id);
+			if (
+				!row || typeof row[spec.output!.field] !== "string" ||
+				(token && !Array.isArray(JSON.parse(row[spec.output!.field] as string)))
+			) {
+				throw Error(
+					`SDK component ${name} needs a seeded string output row (a JSON token array for token editors)`,
+				);
+			}
+			if (calendar) calendarCodec(spec.calendar).parse(row[spec.output!.field]);
+			if (control) {
+				controlValue = parseControlValue(
+					spec.control,
+					row[spec.output!.field],
+					spec.config,
+				);
+			}
+		}
+		if (control) validateControlConfig(spec.control, spec.config);
+		const callbacks: Record<string, string> = {};
+		const readCallback = async (src: string) => {
+			const callbackPath = await Deno.realPath(join(base, src));
+			const inside = relative(base, callbackPath);
+			if (inside.startsWith("..") || isAbsolute(inside)) {
+				throw Error(`SDK component ${name} callback must stay inside the app`);
+			}
+			return Deno.readTextFile(callbackPath);
+		};
+		if (query) {
+			const source = await readCallback(query.filter.src);
+			const facts = jessieFacts(source, "callback");
+			const denied = new Set(
+				DENIED.filter((rule) => rule.exceptRole !== "callback").map((rule) =>
+					rule.name
+				),
+			);
+			if (
+				!["arrow", "name"].includes(facts.completion) ||
+				facts.references.some((reference) => denied.has(reference))
+			) {
+				throw Error(
+					`SDK component ${name} filter must be a confined function; received ${facts.completion}, references ${
+						facts.references.join(", ")
+					}`,
+				);
+			}
+			callbacks.filter = source;
+		}
+		if (calendar && spec.calendar.unavailable !== undefined) {
+			const declaration = spec.calendar.unavailable;
+			const source = await readCallback(declaration.src);
+			compileCalendarUnavailable(declaration, { [declaration.src]: source });
+			callbacks.unavailable = source;
+		}
+		const file = join(appDir, "shell/screens", `${spec.screen}.html`);
+		const document = (parseHTML(await Deno.readTextFile(file)) as unknown as {
+			document: Document;
+		}).document;
+		const section = document.querySelector(
+			`section.screen[data-screen="${spec.screen}"]`,
+		);
+		if (!section) {
+			throw Error(`SDK component ${name} needs its authored screen section`);
+		}
+		if (!spec.dom) {
+			throw Error(`SDK component ${name} needs its generated DOM profile`);
+		}
+		const one = (id: string, tag: string) => {
+			const elements = [...document.querySelectorAll("[id]")].filter(
+				(element) => element.id === id,
+			);
+			if (elements.length !== 1 || elements[0].localName !== tag) {
+				throw Error(`SDK component ${name} needs one ${tag}#${id}`);
+			}
+			return elements[0];
+		};
+		let list: Element | null = null;
+		if (control) {
+			const root = one(spec.element, profile.tag);
+			validateControlStructure(root, profile);
+			if (profile.notifications) {
+				for (const button of notificationSources(section,root)) markCommandOwner(button,name,"data-sdk-command-generated");
+			}
+			const itemControl = spec.control === "menu" || spec.control === "command";
+			const ownPart = (part: Element) => {
+				for (
+					let node: Element | null = part;
+					node && node !== root;
+					node = node.parentElement
+				) {
+					const owner = owners.get(`${spec.screen}:${node.id}`);
+					if (owner && owner !== name) return false;
+				}
+				return true;
+			};
+			const parts = [root, ...root.querySelectorAll("*")].filter(ownPart);
+			const actionParts = parts.filter((part) =>
+				part.hasAttribute("action") &&
+				Object.hasOwn(profile.partAttributes?.[part.localName] ?? {}, "action")
+			);
+			if (spec.commands !== undefined || itemControl || actionParts.length) {
+				const { resolveCommands } = await import(
+					pathToFileURL(join(runtime, "../action-binding.js")).href
+				);
+				const { commandProfiles } = await import(
+					pathToFileURL(join(runtime, "src/command-profiles.js")).href
+				);
+				const resolved = resolveCommands(
+					section,
+					root,
+					spec.commands ?? {},
+					commandProfiles[spec.control],
+				);
+				const wired = new Set(
+					resolved.map(({ source }: { source: Element }) => source),
+				);
+				for (const part of actionParts) {
+					if (!wired.has(part)) {
+						const value = part.getAttribute("value");
+						const selector = value
+							? `value: ${JSON.stringify(value)}`
+							: `source: ${JSON.stringify(part.id || "<close-part-id>")}`;
+						throw Error(
+							`Unwired ${part.localName}[action] in ${spec.screen}#${root.id}. Declare commands: {<name>: {${selector}, target: "<machine-id>"}}.`,
+						);
+					}
+				}
+				if (itemControl) {
+					for (
+						const item of root.querySelectorAll("ui-" + spec.control + "-item")
+					) {
+						if (
+							spec.control === "command" && item.hasAttribute("shortcut") &&
+							(item.hasAttribute("hidden") ||
+								item.closest("ui-command-group[hidden]"))
+						) {
+							throw Error(
+								"Shortcut items and their groups must leave hidden state to palette filtering",
+							);
+						}
+						if (
+							wired.has(item) ||
+							item.matches('[disabled]:not([disabled="false"])')
+						) continue;
+						if (
+							spec.control === "menu" &&
+							item.matches('[close-on-select="true"],[close-on-select=""]')
+						) continue;
+						const value = item.getAttribute("value");
+						throw Error(
+							`Unwired ${item.localName} value=${
+								JSON.stringify(value)
+							} in ${spec.screen}#${root.id}. Declare an sdk-control interaction for this element with commands: {<name>: {value: ${
+								JSON.stringify(value)
+							}, target: "<machine-id>"}}`,
+						);
+					}
+				}
+				for (const { source } of resolved) {
+					const button = source.matches("button")
+						? source
+						: source.querySelector(":scope > button");
+					if (button) {
+						markCommandOwner(
+							button,
+							name,
+							"data-sdk-command-generated",
+						);
+					}
+				}
+			}
+			if (!stateless) validateControlAdmission(root, profile, controlValue);
+			resolveControlTargets(section, root, profile, spec.targets);
+			const stateElement = controlStateElement(root, profile);
+			const property = profile.state?.property.replace(
+				/[A-Z]/g,
+				(letter: string) => `-${letter.toLowerCase()}`,
+			);
+			const resetsOnMount = profile.lifecycle?.some((op: { property?: string }) => op.property === profile.state?.property);
+			const localAttribute = resetsOnMount ? undefined : readOnly ? property : `default-${property}`;
+			if (local && localAttribute && stateElement.hasAttribute(localAttribute)) {
+				const literal = stateElement.getAttribute(localAttribute)!;
+				if (/[{}]/.test(literal)) throw Error("Local SDK state needs a literal " + localAttribute);
+				if (readOnly) parseControlValue(spec.control, literal, spec.config);
+			}
+			for (
+				const attribute of property ? [property, `default-${property}`] : []
+			) {
+				if (
+					stateElement.hasAttribute(attribute) &&
+					!(local && attribute === localAttribute)
+				) {
+					throw Error(
+						`SDK component ${name} ${attribute} belongs to its row binding`,
+					);
+				}
+			}
+			for (const attribute of Object.keys(profile.static)) {
+				if (!native && root.hasAttribute(attribute)) {
+					throw Error(`SDK component ${name} ${attribute} belongs in config`);
+				}
+			}
+			const standard = new Set([
+				"id",
+				"class",
+				"style",
+				"title",
+				"lang",
+				"dir",
+				"hidden",
+				"role",
+				"tabindex",
+			]);
+			for (const element of parts) {
+				if (element.localName === "template") {
+					parts.push(
+						...[...element.querySelectorAll("*")].filter(ownPart),
+					);
+				}
+				if (!element.localName.startsWith("ui-")) continue;
+				for (const attribute of element.attributes) {
+					if (
+						standard.has(attribute.name) ||
+						(local && element === stateElement &&
+							attribute.name === localAttribute) ||
+						(native && root === element &&
+							Object.hasOwn(profile.static, attribute.name)) ||
+						/^(aria|data)-/.test(attribute.name)
+					) continue;
+					const rules = Object.entries(profile.partAttributes ?? {}).flatMap((
+						[selector, attributes],
+					) =>
+						element !== root && element.matches(selector) &&
+							Object.hasOwn(attributes as object, attribute.name)
+							? [(attributes as Record<string, unknown>)[attribute.name]]
+							: []
+					);
+					if (
+						rules.length &&
+						rules.every((rule) => partAttributeAccepts(rule, attribute.value))
+					) continue;
+					throw Error(
+						`SDK component ${name} does not support ${element.localName} attribute ${attribute.name}`,
+					);
+				}
+			}
+			for (const part of parts) {
+				if (!part.matches("ui-dialog-trigger[shortcut],ui-command-item[shortcut]")) continue;
+				const chord = part.getAttribute("shortcut")!;
+				part.setAttribute("data-sdk-shortcut", chord);
+				part.removeAttribute("shortcut");
+				for (const hint of part.querySelectorAll(":scope > button > ui-dialog-shortcut, :scope > ui-command-shortcut")) hint.setAttribute("shortcut", chord);
+			}
+			for (const selector of profile.forbiddenParts ?? []) {
+				if (parts.some((part) => part !== root && part.matches(selector))) {
+					throw Error(`SDK component ${name} does not support ${selector}`);
+				}
+			}
+			if (!Array.isArray(profile.interactiveParts)) {
+				throw Error(
+					`SDK control ${spec.control} needs reviewed interactive part selectors`,
+				);
+			}
+			const owner = `interaction_${name}`;
+			for (const part of parts) {
+				if (part.getAttribute("data-host-modal") === owner) {
+					part.removeAttribute("data-host-modal");
+				}
+				const generated = part.getAttribute("data-ui-sdk-part-generated");
+				if (!generated) continue;
+				if (part.id === generated) part.removeAttribute("id");
+				part.removeAttribute("data-ui-sdk-part-generated");
+			}
+			const declaredParts = [
+				...(profile.state?.part ? [profile.state.part] : []),
+				...profile.interactiveParts,
+				...["opaque", "presentation", "focus", "selection", "scroll"].flatMap((
+					key,
+				) =>
+					profile.dom[key].flatMap((target: { part?: string }) =>
+						target.part ? [target.part] : []
+					)
+				),
+			];
+			for (const part of parts) {
+				if (
+					profile.interactiveParts.some((selector: string) =>
+						part.matches(selector)
+					)
+				) {
+					if (
+						part.matches(
+							'button, input[type="button"], input[type="submit"], input[type="reset"], input[type="image"]',
+						)
+					) part.setAttribute("data-host-dom", owner);
+					else if (part.getAttribute("data-host-dom") === owner) {
+						part.removeAttribute("data-host-dom");
+					}
+				}
+				if (
+					part === root || part.id || part.closest("template,[data-live]") ||
+					!declaredParts.some((selector) => part.matches(selector))
+				) continue;
+				const path: number[] = [];
+				for (let node = part; node !== root; node = node.parentElement!) {
+					path.unshift([...node.parentElement!.children].indexOf(node));
+				}
+				const id = `interaction-${name}-part-${path.join("-")}`;
+				if (document.getElementById(id)) {
+					throw Error(
+						`SDK component ${name} generated part ID collides: ${id}`,
+					);
+				}
+				part.id = id;
+				part.setAttribute("data-ui-sdk-part-generated", id);
+			}
+			if (profile.modalPart) {
+				const content = [...root.querySelectorAll(profile.modalPart)].find(
+					ownPart,
+				);
+				if (!content) {
+					throw Error(`SDK component ${name} needs ${profile.modalPart}`);
+				}
+				content.setAttribute("data-host-modal", `interaction_${name}`);
+			}
+			markStyleRoot(root);
+		} else if (calendar) {
+			const root = one(spec.element, "ui-calendar");
+			if (
+				root.childNodes.length && root.textContent?.trim() ||
+				root.children.length
+			) throw Error(`SDK component ${name} needs an empty calendar root`);
+			const allowed = new Set([
+				"id",
+				"class",
+				"aria-label",
+				"aria-labelledby",
+				"aria-describedby",
+				"data-ui-sdk-style",
+				"data-ui-sdk-style-generated",
+			]);
+			for (const attribute of root.attributes) {
+				if (!allowed.has(attribute.name)) {
+					throw Error(
+						`SDK component ${name} calendar configuration belongs in its declaration: ${attribute.name}`,
+					);
+				}
+			}
+			markStyleRoot(root);
+		} else if (token) {
+			const editor = one(spec.element, "ui-token-input");
+			markStyleRoot(editor);
+			const menu = one(spec.mentions.element, "ui-trigger-menu");
+			if (!editor.querySelector("ui-token-input-editor")) {
+				throw Error(`SDK component ${name} needs ui-token-input-editor`);
+			}
+			if (!editor.contains(menu)) {
+				throw Error(`SDK component ${name} must own its mention menu`);
+			}
+			const template = editor.querySelector(":scope > template");
+			if (!template) {
+				throw Error(`SDK component ${name} needs a token template`);
+			}
+			validateSlot(template);
+			list = menu.querySelector(
+				"ui-trigger-menu-content ui-trigger-menu-list [data-live]",
+			);
+		} else {
+			const combo = one(spec.element, "ui-combobox");
+			const dialog = one(spec.dialog.element, "ui-dialog");
+			markStyleRoot(dialog);
+			if (
+				!dialog.contains(combo) ||
+				!dialog.querySelector("ui-dialog-content")?.contains(combo)
+			) {
+				throw Error(
+					`SDK component ${name} must be inside its declared dialog content`,
+				);
+			}
+			dialog.querySelector("ui-dialog-content")!.setAttribute(
+				"data-host-modal",
+				`interaction_${name}`,
+			);
+			for (
+				const selector of [
+					"ui-dialog-trigger button",
+					"ui-dialog-backdrop",
+					"ui-dialog-title",
+					"ui-dialog-close button",
+				]
+			) {
+				if (!dialog.querySelector(selector)) {
+					throw Error(`SDK component ${name} needs ${selector}`);
+				}
+			}
+			for (
+				const selector of [
+					"ui-combobox-label",
+					"ui-combobox-input input",
+					"ui-combobox-content",
+					"ui-combobox-empty",
+				]
+			) {
+				if (!combo.querySelector(selector)) {
+					throw Error(`SDK component ${name} needs ${selector}`);
+				}
+			}
+			for (
+				const button of dialog.querySelectorAll(
+					"ui-dialog-trigger button, ui-dialog-close button",
+				)
+			) {
+				button.setAttribute("data-host-dom", `interaction_${name}`);
+			}
+			if (combo.hasAttribute("multiple")) {
+				throw Error(`SDK component ${name} requires single selection`);
+			}
+			list = combo.querySelector(
+				"ui-combobox-content ui-combobox-list[data-live]",
+			);
+		}
+
+		const popupOverrides = [
+			"container",
+			"presentation",
+			"inline",
+			"modal",
+			"persistent-elements",
+			"initial-focus",
+			"final-focus",
+		];
+		for (
+			const part of section.querySelectorAll(
+				"ui-dialog, ui-dialog-content, ui-combobox-content, ui-trigger-menu-content",
+			)
+		) {
+			for (const attribute of popupOverrides) {
+				if (part.hasAttribute(attribute)) {
+					throw Error(
+						`SDK component ${name} does not support popup override ${attribute}`,
+					);
+				}
+			}
+		}
+
+		if (!calendar && !control) {
+			if (!list || list.getAttribute("data-live") !== input!.table) {
+				throw Error(
+					`SDK component ${name} needs an IVM list of ${input!.table}`,
+				);
+			}
+			const filter = `limit=${query!.limit}`;
+			const previousFilter = list.getAttribute("data-token-editor-filter");
+			if (
+				(list.hasAttribute("data-filter") &&
+					list.getAttribute("data-filter") !== filter &&
+					list.getAttribute("data-filter") !== previousFilter) ||
+				(list.hasAttribute("data-order") &&
+					list.getAttribute("data-order") !== "id.asc")
+			) {
+				throw Error(
+					`SDK component ${name} list must match the declared limit and id.asc order`,
+				);
+			}
+			list.setAttribute("data-filter", filter);
+			list.setAttribute("data-token-editor-filter", filter);
+			list.setAttribute("data-order", "id.asc");
+		}
+		const bridgeId = `interaction-${name}-commit`,
+			errorId = `interaction-${name}-error`;
+		for (
+			const owned of section.querySelectorAll(
+				`[data-token-editor-generated="${name}"]`,
+			)
+		) owned.remove();
+		if (document.getElementById(bridgeId) || document.getElementById(errorId)) {
+			throw Error(
+				`SDK component ${name} generated IDs collide with authored markup`,
+			);
+		}
+		if (!readOnly && !stateless) {
+			appendCommitBridge(
+				section,
+				name,
+				spec.state!,
+				spec.output!,
+				"data-token-editor-generated",
+			);
+		}
+		if (!stateless) {
+			const admission = document.createElement("div");
+			admission.hidden = true;
+			admission.setAttribute("data-token-editor-generated", name);
+			admission.setAttribute("data-live", output!.table);
+			admission.setAttribute(
+				"data-filter",
+				`id=eq.${encodeURIComponent(spec.output!.id)}&limit=1`,
+			);
+			section.append(admission);
+			const error = document.createElement("p");
+			error.id = errorId;
+			error.setAttribute("data-token-editor-generated", name);
+			error.setAttribute("role", "alert");
+			error.hidden = true;
+			section.append(error);
+		}
+		prepareHostDomOwnership(section, { [name]: spec });
+
+		await Deno.writeTextFile(file, document.toString());
+		const binding = stateless ? undefined : {
+			table: output!.table,
+			key: spec.output!.id,
+			field: spec.output!.field,
+		};
+		const contract = control
+			? {
+				version: 1,
+				kind: spec.kind,
+				name,
+				element: spec.element,
+				binding,
+				control: spec.control,
+				...(local ? { local: true } : {}),
+				config: spec.config,
+				targets: spec.targets,
+				commands: spec.commands,
+			}
+			: calendar
+			? {
+				version: 1,
+				kind: spec.kind,
+				name,
+				element: spec.element,
+				binding,
+				calendar: {
+					...spec.calendar,
+					...(spec.calendar.unavailable === undefined ? {} : {
+						unavailable: { callback: "unavailable", inputs: [] },
+					}),
+				},
+			}
+			: token
+			? {
+				version: 1,
+				kind: spec.kind,
+				name,
+				editor: { element: spec.element, binding },
+				mentions: {
+					element: spec.mentions.element,
+					char: spec.mentions.char,
+					type: spec.mentions.type,
+					limit: spec.mentions.limit,
+					table: input!.table,
+				},
+			}
+			: {
+				version: 1,
+				kind: spec.kind,
+				name,
+				element: spec.element,
+				binding,
+				options: {
+					table: input!.table,
+					limit: query!.limit,
+				},
+				dialog: spec.dialog,
+			};
+
+		const factory = profile?.controllerFactory;
+		const entryExport = factory || (profile?.notifications ? "mountNotifications" : "");
+
+		await Deno.writeTextFile(
+			join(appDir, `shell/hatches/interaction_${name}.js`),
+			`// generated by pronto — do not edit\n${
+				control ? `import ${entryExport ? `{${entryExport}} from ` : ""}'./${assets.controls[spec.control].entry}';\n` : ""
+			}import {mountPackage} from './${
+				control ? "ui-sdk-control-runtime.js" : "ui-sdk-runtime.js"
+			}';\nexport const callbacks=${
+				JSON.stringify(callbacks)
+			};\nexport default (screen,environment)=>mountPackage(screen,${factory ? `{...environment,${factory}}` : "environment"},${
+				JSON.stringify(contract)
+			}${profile?.notifications ? ",mountNotifications" : ""});\n`,
+		);
+		const irPath = join(appDir, "ir.html"),
+			ir = await Deno.readTextFile(irPath),
+			hatch = `interaction_${name}`;
+		if (!ir.includes(`id="${hatch}"`)) {
+			if (!ir.includes("</body>")) {
+				throw Error("SDK component generation needs the normal ir.html body");
+			}
+			await Deno.writeTextFile(
+				irPath,
+				ir.replace(
+					"</body>",
+					`<section id="${hatch}" data-kind="hatch"><h2>Packaged SDK interaction</h2><p>Trusted SDK browser interaction with declared row bindings and DOM ownership. Generation owns this adapter.</p></section></body>`,
+				),
+			);
+		}
+	}
+	for (
+		const screen of new Set(
+			Object.values(declarations).map((value) =>
+				(value as SDKComponent).screen
+			),
+		)
+	) {
+		const document = parseHTML(
+			await Deno.readTextFile(
+				join(appDir, "shell/screens", `${screen}.html`),
+			),
+		).document;
+		const section = document.querySelector(
+			`section.screen[data-screen="${screen}"]`,
+		);
+		prepareHostDomOwnership(
+			section,
+			Object.fromEntries(
+				Object.entries(declarations).filter(([, value]) =>
+					(value as SDKComponent).screen === screen
+				),
+			),
+		);
+		for (const value of Object.values(declarations)) {
+			const spec = value as SDKComponent;
+			if (spec.screen !== screen || spec.kind !== "sdk-control") continue;
+			const root = section!.querySelector(`[id="${spec.element}"]`)!;
+			const targets = resolveControlTargets(
+				section,
+				root,
+				controlProfile(spec.control),
+				spec.targets,
+			);
+			for (const target of Object.values(targets)) {
+				if (insideHostDom(target)) {
+					throw Error(
+						`SDK component ${spec.name} target is inside opaque ownership`,
+					);
+				}
+			}
+		}
+	}
+}

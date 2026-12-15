@@ -76,6 +76,7 @@ const TERMINAL = ["Intl", "TextEncoder", "TextDecoder", "URL", "URLSearchParams"
 const MECHA = ["Crypto", "Cheerio", "Xml", "Pdf", "Xlsx", "TextEncoder", "TextDecoder", "URL", "URLSearchParams"] as const;
 export const ENDOWABLE: Record<string, readonly string[]> = {
   handler: TERMINAL,
+  callback: [],
   adapter: TERMINAL,
   renderer: TERMINAL,
   validation: TERMINAL,

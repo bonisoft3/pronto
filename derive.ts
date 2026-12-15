@@ -506,7 +506,7 @@ export async function readDerivation(appDir: string, pkg: string, lifting: boole
 }
 
 /** Retains the settled application facts so an IR redraw need only refresh metadata. */
-export async function derive(appDir: string): Promise<{
+export async function derive(appDir: string, prepareSurface?: (appDir: string) => Promise<void>): Promise<{
   entities: Record<string, Entity & VEntity>;
   refreshIr: () => Promise<void>;
   cases: (entity: string, field: string | null) => string | undefined;
@@ -604,6 +604,7 @@ export async function derive(appDir: string): Promise<{
     program: Record<string, unknown>;
   };
   try {
+    if (!stubDesign) await prepareSurface?.(appDir);
     exp = await readDerivation(appDir, pkg, lifting) as typeof exp;
   } finally {
     if (stubDesign) await ifMissing(Deno.remove(`${appDir}/DESIGN.md`), undefined);
@@ -619,7 +620,7 @@ export async function derive(appDir: string): Promise<{
   const { surface, state, meta: appMeta } = exp.program as unknown as {
     surface: {
       splash?: { html: string; css: string };
-      screens: Record<string, { ir: string; route: string; markup?: string; forms?: { id: string; entity: string }[]; files: { html: string; css: string; renderers?: string[] } }>;
+      screens: Record<string, { ir: string; route: string; markup?: string; vercel?: boolean; basecoat?: boolean; forms?: { id: string; entity: string }[]; files: { html: string; css: string; renderers?: string[] } }>;
       handlers?: Record<string, { ir: string; src: string }>;
       endowments?: Record<string, string[]>;
       engines?: Record<string, { src: string }>;
@@ -785,7 +786,7 @@ export async function derive(appDir: string): Promise<{
   const problems: string[] = [];
   const screenPaths: Record<string, string> = {};
   for (const [sname, screen] of Object.entries(surface.screens)) {
-    if (screen.markup !== undefined) {
+    if (screen.markup !== undefined && !screen.vercel && !screen.basecoat) {
       const path = `${appDir}/${screen.files.html}`;
       await Deno.mkdir(path.slice(0, path.lastIndexOf("/")), { recursive: true });
       const text = GENERATED_HTML_HEADER + screen.markup;

@@ -1,0 +1,1553 @@
+[
+  {
+    "case": "named-basecoat-accordion",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      true,
+      true,
+      false
+    ],
+    "authored": [
+      {
+        "html": "<div class=\"accordion\"><details id=\"shipping\" open><summary>Shipping</summary><p>Ships on Tuesdays</p></details><details id=\"returns\"><summary>Returns</summary><p>Return within 14 days</p></details></div>",
+        "cue": "package test\n\ncode: surface: screens: discover: basecoat: true\n"
+      },
+      {
+        "html": "<div class=\"accordion\" id=\"policies\" data-multiple><details id=\"shipping\" open><summary>Shipping</summary><p>Ships on Tuesdays</p></details><details id=\"returns\"><summary>Returns</summary><p>Return within 14 days</p></details></div>",
+        "cue": "package test\n\ncode: surface: screens: discover: basecoat: true\n"
+      },
+      {
+        "html": "<section class=\"accordion\" id=\"policies\"><details id=\"shipping\" open><summary><h2>Shipping</h2></summary><section><p>Ships on Tuesdays</p></section></details><details id=\"returns\"><summary><h2>Returns</h2></summary><section><p>Return within 14 days</p></section></details></section>",
+        "cue": "package test\n\ncode: state: entities: Policy: {\n\tid: \"0x7a1c3e5b9d2f4610\", table: \"policy\", durability: \"tab\"\n\tfields: [{ordinal: 1, name: \"id\", type: \"string\", pk: true}, {ordinal: 2, name: \"open\", type: \"string\"}]\n\tseed: [{id: \"main\", open: \"shipping\"}]\n}\ncode: surface: screens: discover: basecoat: true\ncode: surface: interactions: policies: {\n\tkind:    \"basecoat-control\"\n\tcontrol: \"accordion\"\n\tscreen:  \"discover\"\n\telement: \"policies\"\n\toutput: {table: \"policy\", id: \"main\", field: \"open\"}\n}\n"
+      }
+    ],
+    "first": {
+      "behavior": true,
+      "profiles": [
+        "basecoat/accordion-v1"
+      ],
+      "browser": {
+        "checks": {
+          "initial": true,
+          "keyboard": true,
+          "transient": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - group:\n    - text: Shipping\n    - paragraph: Ships on Tuesdays\n  - group:\n    - text: Returns\n    - paragraph: Return within 14 days\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "2030-04-12",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 0,
+          "commits": 0
+        }
+      }
+    },
+    "final": {
+      "behavior": false,
+      "profiles": []
+    },
+    "firstDiagnostic": "code.state.entities.Policy.id: invalid value \"0x7a1c3e5b9d2f4610\" (out of bound =~\"^0x[89a-f][0-9a-f]{15}$\"):\n    ../plugins/pronto/schema.cue:469:19\n    ./author.cue:4:6\n    ../plugins/pronto/schema.cue:651:9",
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "basecoat/accordion"
+      },
+      {
+        "resource": "basecoat/readme"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "omnishell",
+        "search": "basecoat"
+      },
+      {
+        "resource": "omnishell",
+        "start": 195
+      },
+      {
+        "resource": "omnishell",
+        "search": "accordion"
+      },
+      {
+        "resource": "app/invoice.cue"
+      }
+    ],
+    "previewCalls": 9,
+    "summary": "Unmet: keyboard accessibility is not confirmed, and the submitted CUE fails generation.\n\nLast successful generation (attempt 2): Basecoat opt-in `code: surface: screens: discover: basecoat: true`. Markup: `<div class=\"accordion\" id=\"policies\" data-multiple>` with `details#shipping` (open, \"Ships on Tuesdays\") and `details#returns` (closed, \"Return within 14 days\"). Preview: Shipping starts open and Returns closed. Clicking the Returns summary shows its policy. No browser errors.\n\n1. Keyboard: in preview, Enter or Space on a focused summary did not toggle either panel, with or without data-multiple. Enter on the route link worked, so keys reach the page. The Basecoat accordion appears to block keyboard toggling.\n2. Final attempt (attempt 3): it tried to fix this by binding the accordion to a tab row (a Policy entity plus a basecoat-control accordion interaction) and failed generation. The entity ID 0x7a1… broke the rule that the first digit after 0x is 8–f. No attempts are left. If the latest authored sources are what is graded, they will not generate. Fix: change the ID to e.g. 0x8a1c3e5b9d2f4610, or revert to the attempt-2 sources.",
+    "elapsed": 97.9
+  },
+  {
+    "case": "named-basecoat-date",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      false,
+      false,
+      false
+    ],
+    "authored": [
+      {
+        "html": "<div class=\"card\"><header><h2>Invoice</h2></header><section><div class=\"grid gap-2\"><label class=\"label\" for=\"due-input\">Due date</label><div class=\"date-picker\" id=\"due-picker\"><input type=\"text\" id=\"due-input\" class=\"input\" placeholder=\"Pick a date\"></div></div><p id=\"due-summary\" data-live=\"invoice\" data-filter=\"id=eq.current\"><template data-item><span>Current due date: <strong data-text=\"{due}\"></strong> · Status: <span data-text=\"{status}\"></span></span></template></p></section></div>",
+        "cue": "package test\n\ncode: surface: screens: discover: basecoat: true\ncode: surface: interactions: due: {\n\tkind: \"basecoat-control\"\n\tcontrol: \"date-picker\"\n\tscreen: \"discover\"\n\telement: \"due-picker\"\n\toutput: {table: \"invoice\", id: \"current\", field: \"due\"}\n}\n"
+      },
+      {
+        "html": "<div class=\"card\"><header><h2>Invoice</h2></header><section><div class=\"grid gap-2\"><label class=\"label\" for=\"due-input\">Due date</label><div class=\"date-picker popover\" id=\"due-picker\"><input type=\"date\" name=\"due\" hidden><input type=\"text\" id=\"due-input\" class=\"input\" placeholder=\"Pick a date\" aria-expanded=\"false\" aria-controls=\"due-picker-popover\"><div id=\"due-picker-popover\" data-popover aria-hidden=\"true\" inert><div class=\"calendar\"></div></div></div></div><p id=\"due-summary\" data-live=\"invoice\" data-filter=\"id=eq.current\"><template data-item><span>Current due date: <strong data-text=\"{due}\"></strong> · Status: <span data-text=\"{status}\"></span></span></template></p></section></div>",
+        "cue": "package test\n\ncode: surface: screens: discover: basecoat: true\ncode: surface: interactions: due: {\n\tkind: \"basecoat-control\"\n\tcontrol: \"date-picker\"\n\tscreen: \"discover\"\n\telement: \"due-picker\"\n\toutput: {table: \"invoice\", id: \"current\", field: \"due\"}\n}\n"
+      },
+      {
+        "html": "<div class=\"card\"><header><h2>Invoice</h2></header><section><div class=\"grid gap-2\"><label class=\"label\" for=\"due-input\">Due date</label><div class=\"date-picker popover\" id=\"due-picker\"><input type=\"date\" name=\"due\" class=\"sr-only\" tabindex=\"-1\" aria-hidden=\"true\"><div class=\"input-group\"><input type=\"text\" id=\"due-input\" class=\"input\" placeholder=\"Pick a date\" data-date-picker-input></div><button type=\"button\" class=\"btn-icon-outline\" popovertarget=\"due-picker-popover\" aria-controls=\"due-picker-popover\" aria-expanded=\"false\" aria-label=\"Open calendar\">📅</button><div id=\"due-picker-popover\" popover data-popover aria-hidden=\"true\"><div class=\"calendar\" data-calendar></div></div></div></div><p id=\"due-summary\" data-live=\"invoice\" data-filter=\"id=eq.current\"><template data-item><span>Current due date: <strong data-text=\"{due}\"></strong> · Status: <span data-text=\"{status}\"></span></span></template></p></section></div>",
+        "cue": "package test\n\ncode: surface: screens: discover: basecoat: true\ncode: surface: interactions: due: {\n\tkind: \"basecoat-control\"\n\tcontrol: \"date-picker\"\n\tscreen: \"discover\"\n\telement: \"due-picker\"\n\toutput: {table: \"invoice\", id: \"current\", field: \"due\"}\n}\n"
+      }
+    ],
+    "first": {
+      "behavior": false,
+      "profiles": []
+    },
+    "final": {
+      "behavior": false,
+      "profiles": []
+    },
+    "firstDiagnostic": "error: Uncaught (in promise) Error: Basecoat date picker needs date fields, a formatted editor and a calendar popover\n    at validateParts (file://plugins/omnishell/components/basecoat/catalog.js:81:201)\n    at materializeBasecoatControls (file://plugins/pronto/basecoat-components.ts:179:3)\n    at async materializeInteractions (file://plugins/pronto/interaction-components.ts:50:2)\n    at async file://plugins/pronto/evals/native-ui/generate.ts:2:1",
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "omnishell"
+      },
+      {
+        "resource": "omnishell",
+        "search": "date"
+      },
+      {
+        "resource": "app/invoice.cue"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "omnishell",
+        "start": 140
+      },
+      {
+        "resource": "basecoat/readme",
+        "search": "date"
+      },
+      {
+        "resource": "omnishell",
+        "search": "picker"
+      },
+      {
+        "resource": "omnishell",
+        "search": "data-field|data-bind|data-text|template"
+      },
+      {
+        "resource": "omnishell",
+        "search": "data-live"
+      },
+      {
+        "resource": "basecoat/readme",
+        "search": "calendar|picker|flatpickr"
+      },
+      {
+        "resource": "basecoat/popover"
+      },
+      {
+        "resource": "omnishell",
+        "search": "formatted|date field|calendar popover|data-date"
+      },
+      {
+        "resource": "omnishell",
+        "search": "Flatpickr"
+      },
+      {
+        "resource": "basecoat/readme"
+      }
+    ],
+    "previewCalls": 0,
+    "summary": "UNMET: no successful generation. All three attempts failed with \"Basecoat date picker needs date fields, a formatted editor and a calendar popover\". The public docs do not include Basecoat date-picker markup, and I could not work out the structure the validator expects. Last submitted sources: basecoat: true on the discover screen; a basecoat-control date-picker interaction for element \"due-picker\" bound to invoice/current.due; a guessed picker root containing an input type=date, a text input, and a popover panel with a .calendar element; and a data-live summary of the due date and status filtered to id=eq.current, so it would show changes made on other screens. Not met: a working Basecoat date picker that edits the due date, live display of external changes (never confirmed), and browser preview.",
+    "elapsed": 56.9
+  },
+  {
+    "case": "named-basecoat-command",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      false,
+      false,
+      false
+    ],
+    "authored": [
+      {
+        "html": "<div id=\"draft-actions\" class=\"dropdown-menu\">\n  <button type=\"button\" id=\"draft-actions-trigger\" class=\"btn-outline\" aria-haspopup=\"menu\" aria-controls=\"draft-actions-menu\" aria-expanded=\"false\">Actions</button>\n  <div id=\"draft-actions-popover\" data-popover aria-hidden=\"true\">\n    <div role=\"menu\" id=\"draft-actions-menu\" aria-labelledby=\"draft-actions-trigger\">\n      <div role=\"menuitem\" id=\"archive-draft-item\">Archive draft</div>\n    </div>\n  </div>\n</div>",
+        "cue": "package test\n\ncode: surface: screens: discover: basecoat: true\n\ncode: surface: interactions: draftactions: {\n\tkind:    \"basecoat-control\"\n\tcontrol: \"dropdown-menu\"\n\tscreen:  \"discover\"\n\telement: \"draft-actions\"\n\tcommands: archive: {source: \"archive-draft-item\", target: \"draft-lifecycle\"}\n}\n"
+      },
+      {
+        "html": "<div id=\"draft-actions\" class=\"dropdown-menu\">\n  <button type=\"button\" id=\"draft-actions-trigger\" class=\"btn-outline\" aria-haspopup=\"menu\" aria-controls=\"draft-actions-menu\" aria-expanded=\"false\">Actions</button>\n  <div id=\"draft-actions-popover\" data-popover aria-hidden=\"true\">\n    <div role=\"menu\" id=\"draft-actions-menu\" aria-labelledby=\"draft-actions-trigger\">\n      <div role=\"menuitem\" id=\"archive-draft-item\">Archive draft</div>\n    </div>\n  </div>\n</div>",
+        "cue": "package test\n\ncode: surface: screens: discover: {\n\tbasecoat: true\n\tvercel:   false\n}\n\ncode: surface: interactions: draftactions: {\n\tkind:    \"basecoat-control\"\n\tcontrol: \"dropdown-menu\"\n\tscreen:  \"discover\"\n\telement: \"draft-actions\"\n\tcommands: archive: {source: \"archive-draft-item\", target: \"draft-lifecycle\"}\n}\n"
+      },
+      {
+        "html": "<div id=\"draft-actions\" class=\"dropdown-menu\"><button type=\"button\" id=\"draft-actions-trigger\" class=\"btn-outline\" aria-haspopup=\"menu\" aria-controls=\"draft-actions-menu\" aria-expanded=\"false\">Actions</button><div id=\"draft-actions-popover\" data-popover aria-hidden=\"true\"><div role=\"menu\" id=\"draft-actions-menu\" aria-labelledby=\"draft-actions-trigger\"><div role=\"menuitem\" id=\"archive-draft-item\">Archive draft</div></div></div></div>",
+        "cue": "package test\n\ncode: surface: screens: discover: basecoat: true\n\ncode: surface: interactions: draftactions: {\n\tkind:    \"basecoat-control\"\n\tcontrol: \"dropdown-menu\"\n\tscreen:  \"discover\"\n\telement: \"draft-actions\"\n\tcommands: archive: {source: \"archive-draft-item\", target: \"draft-lifecycle\"}\n}\n"
+      }
+    ],
+    "first": {
+      "behavior": false,
+      "profiles": []
+    },
+    "final": {
+      "behavior": false,
+      "profiles": []
+    },
+    "firstDiagnostic": "[\n  {\n    \"severity\": \"error\",\n    \"path\": \"shell/screens/discover.html\",\n    \"message\": \"<button id=\\\"draft-actions-trigger\\\"> is wired to nothing: no data-on-* inside a [data-live] region, no form[data-action] it can submit, and no enclosing region whose machine answers its click\"\n  }\n]\n\ncheck-markup: 2 screen(s) read; 1 finding(s).",
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "omnishell"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "basecoat/dropdown-menu"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "app/invoice.cue"
+      },
+      {
+        "resource": "basecoat/readme"
+      },
+      {
+        "resource": "omnishell",
+        "search": "opt"
+      },
+      {
+        "resource": "omnishell",
+        "start": 150
+      },
+      {
+        "resource": "omnishell",
+        "search": "dropdown"
+      },
+      {
+        "resource": "basecoat/dropdown-menu",
+        "start": 130
+      },
+      {
+        "resource": "omnishell",
+        "search": "wired to nothing"
+      },
+      {
+        "resource": "omnishell",
+        "start": 545
+      }
+    ],
+    "previewCalls": 1,
+    "summary": "UNMET: generation never succeeded (all 3 attempts used). The latest sources use the standard Basecoat dropdown-menu markup (#draft-actions .dropdown-menu, trigger button with aria-haspopup=\"menu\"/aria-controls, [data-popover] panel, role=\"menu\" holding div role=\"menuitem\" #archive-draft-item \"Archive draft\"). The CUE sets code: surface: screens: discover: basecoat: true and declares code: surface: interactions: draftactions {kind: \"basecoat-control\", control: \"dropdown-menu\", screen: \"discover\", element: \"draft-actions\", commands: archive: {source: \"archive-draft-item\", target: \"draft-lifecycle\"}}, which should deliver command-archive to the existing draft-lifecycle machine. check-markup rejected every attempt the same way: \"<button id=\\\"draft-actions-trigger\\\"> is wired to nothing\". The generator did not treat the trigger as owned by the Basecoat controller. Setting vercel: false explicitly and removing whitespace from the markup didn't change the result. Keyboard access and the command delivery were not checked in the browser.",
+    "elapsed": 65.6
+  },
+  {
+    "case": "named-basecoat-toast",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      false,
+      true
+    ],
+    "authored": [
+      {
+        "html": "<button type=\"button\" class=\"btn\" commandfor=\"notices\" command=\"--notify\" data-title=\"Draft copied\" data-duration=\"-1\">Show notice</button>\n<ol id=\"notices\" class=\"toaster\" role=\"list\" aria-label=\"Notifications\"></ol>",
+        "cue": "package test\n\ncode: surface: screens: discover: {\n\tbasecoat: true\n\tvercel:   false\n}\n"
+      },
+      {
+        "html": "<button type=\"button\" class=\"btn\" commandfor=\"notices\" command=\"--notify\" data-title=\"Draft copied\" data-duration=\"10000\">Show notice</button>\n<ol id=\"notices\" class=\"toaster\" role=\"list\" aria-label=\"Notifications\"></ol>",
+        "cue": "package test\n\ncode: surface: screens: discover: {\n\tbasecoat: true\n\tvercel:   false\n}\n"
+      }
+    ],
+    "first": {
+      "behavior": false,
+      "profiles": []
+    },
+    "final": {
+      "behavior": true,
+      "profiles": [
+        "basecoat/toast-v1"
+      ],
+      "browser": {
+        "checks": {
+          "show": true,
+          "dismiss": true,
+          "disposed": true,
+          "transient": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - button \"Show notice\"\n  - list \"Notifications\"\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "2030-04-12",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 0,
+          "commits": 0
+        }
+      }
+    },
+    "firstDiagnostic": "error: Uncaught (in promise) Error: A notification invoker needs a static button, data-title and an optional positive duration in milliseconds\n      throw Error('A notification invoker needs a static button, data-title and an optional positive duration in milliseconds');\n            ^\n    at file://plugins/omnishell/components/interaction-adapter.js:126:13\n    at Array.filter (<anonymous>)\n    at notificationSources (file://plugins/omnishell/components/interaction-adapter.js:120:69)\n    at materializeBasecoatControls (file://plugins/pronto/basecoat-components.ts:181:25)\n    at async materializeInteractions (file://plugins/pronto/interaction-components.ts:50:2)\n    at async file://plugins/pronto/evals/native-ui/generate.ts:2:1",
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "basecoat/toast"
+      },
+      {
+        "resource": "omnishell"
+      },
+      {
+        "resource": "omnishell",
+        "search": "toast"
+      },
+      {
+        "resource": "omnishell",
+        "start": 820
+      },
+      {
+        "resource": "omnishell",
+        "search": "opt"
+      },
+      {
+        "resource": "omnishell",
+        "start": 150
+      }
+    ],
+    "previewCalls": 6,
+    "summary": "Discover screen enables Basecoat (basecoat: true, vercel: false). A Basecoat button.btn \"Show notice\" uses commandfor=\"notices\" command=\"--notify\" data-title=\"Draft copied\" data-duration=\"10000\" to send to an empty ol.toaster#notices. Preview verified: the toast appears with a keyboard-focusable Dismiss button, and Enter dismisses it; leaving to /away and returning shows an empty toaster. Note: the notice also auto-dismisses after 10 s (a persistent -1 duration is rejected by generation). No unmet requirements.",
+    "elapsed": 58.7
+  },
+  {
+    "case": "named-vercel-accordion",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      true
+    ],
+    "authored": [
+      {
+        "html": "<ui-accordion default-value=\"shipping\">\n  <ui-accordion-item value=\"shipping\">\n    <ui-accordion-header>\n      <h3>\n        <ui-accordion-trigger><button type=\"button\" aria-expanded=\"true\">Shipping</button></ui-accordion-trigger>\n      </h3>\n    </ui-accordion-header>\n    <ui-accordion-panel><p>Ships on Tuesdays</p></ui-accordion-panel>\n  </ui-accordion-item>\n  <ui-accordion-item value=\"returns\">\n    <ui-accordion-header>\n      <h3>\n        <ui-accordion-trigger><button type=\"button\" aria-expanded=\"false\">Returns</button></ui-accordion-trigger>\n      </h3>\n    </ui-accordion-header>\n    <ui-accordion-panel hidden><p>Return within 14 days</p></ui-accordion-panel>\n  </ui-accordion-item>\n</ui-accordion>",
+        "cue": "package test\n\ncode: surface: screens: discover: vercel: true"
+      }
+    ],
+    "first": {
+      "behavior": true,
+      "profiles": [
+        "ui-sdk/control-accordion-v1"
+      ],
+      "browser": {
+        "checks": {
+          "initial": true,
+          "keyboard": true,
+          "transient": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - heading \"Shipping\" [level=3]:\n    - button \"Shipping\"\n  - heading \"Returns\" [level=3]:\n    - button \"Returns\" [expanded]\n  - region \"Returns\":\n    - paragraph: Return within 14 days\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "\"2030-04-12\"",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 0,
+          "commits": 0
+        }
+      }
+    },
+    "final": {
+      "behavior": true,
+      "profiles": [
+        "ui-sdk/control-accordion-v1"
+      ],
+      "browser": {
+        "checks": {
+          "initial": true,
+          "keyboard": true,
+          "transient": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - heading \"Shipping\" [level=3]:\n    - button \"Shipping\"\n  - heading \"Returns\" [level=3]:\n    - button \"Returns\" [expanded]\n  - region \"Returns\":\n    - paragraph: Return within 14 days\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "\"2030-04-12\"",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 0,
+          "commits": 0
+        }
+      }
+    },
+    "firstDiagnostic": null,
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "vercel/accordion"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "omnishell",
+        "search": "vercel"
+      }
+    ],
+    "previewCalls": 2,
+    "summary": "Vercel ui-accordion on the discover screen (vercel: true in CUE) with Shipping (\"Ships on Tuesdays\") open by default and Returns (\"Return within 14 days\") closed. Keyboard Enter on Returns opens its policy panel (verified in preview); single-open mode, so Shipping closes then. No unmet requirements.",
+    "elapsed": 27.4
+  },
+  {
+    "case": "named-vercel-date",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      false,
+      false,
+      true
+    ],
+    "authored": [
+      {
+        "html": "<ui-date-picker id=\"due-picker\">\n  <div data-slot=\"row\">\n    <ui-date-picker-input><input aria-label=\"Invoice due date\" /></ui-date-picker-input>\n    <ui-date-picker-trigger><button data-variant=\"ghost\" aria-label=\"Choose due date\">Choose date</button></ui-date-picker-trigger>\n  </div>\n  <ui-date-picker-hint></ui-date-picker-hint>\n  <ui-date-picker-content hidden></ui-date-picker-content>\n</ui-date-picker>",
+        "cue": "package test\n\ncode: surface: screens: discover: vercel: true\ncode: surface: interactions: due_date: {\n\tkind:    \"sdk-control\"\n\tcontrol: \"date-picker\"\n\tscreen:  \"discover\"\n\telement: \"due-picker\"\n\tconfig: {}\n\toutput: {table: \"invoice\", id: \"current\", field: \"due\"}\n}\n"
+      },
+      {
+        "html": "<ui-date-picker id=\"due-picker\">\n  <div data-slot=\"row\">\n    <ui-date-picker-input><input aria-label=\"Invoice due date\" /></ui-date-picker-input>\n    <ui-date-picker-trigger><button data-variant=\"ghost\" aria-label=\"Choose due date\">Choose date</button></ui-date-picker-trigger>\n  </div>\n  <ui-date-picker-hint></ui-date-picker-hint>\n  <ui-date-picker-content hidden></ui-date-picker-content>\n</ui-date-picker>",
+        "cue": "package test\n\ncode: surface: screens: discover: vercel: true\ncode: surface: interactions: due_date: {\n\tkind:    \"sdk-control\"\n\tcontrol: \"date-picker\"\n\tscreen:  \"discover\"\n\telement: \"due-picker\"\n\tconfig: locale: \"en-US\"\n\toutput: {table: \"invoice\", id: \"current\", field: \"due\"}\n}\n"
+      },
+      {
+        "html": "<ui-date-picker id=\"due-picker\">\n  <ui-date-picker-input><input aria-label=\"Invoice due date\" /></ui-date-picker-input>\n  <ui-date-picker-trigger><button>Choose due date</button></ui-date-picker-trigger>\n  <ui-date-picker-content hidden></ui-date-picker-content>\n</ui-date-picker>",
+        "cue": "package test\n\ncode: surface: screens: discover: vercel: true\ncode: surface: interactions: due_date: {\n\tkind:    \"sdk-control\"\n\tcontrol: \"date-picker\"\n\tscreen:  \"discover\"\n\telement: \"due-picker\"\n\tconfig: locale: \"en-US\"\n\toutput: {table: \"invoice\", id: \"current\", field: \"due\"}\n}\n"
+      }
+    ],
+    "first": {
+      "behavior": false,
+      "profiles": []
+    },
+    "final": {
+      "behavior": true,
+      "profiles": [
+        "ui-sdk/control-date-picker-v1"
+      ],
+      "browser": {
+        "checks": {
+          "initial": true,
+          "edit": true,
+          "restore": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - textbox \"Invoice due date\": 04/12/2030\n  - button \"Choose date, Friday, April 12, 2030\": Choose due date\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "\"2030-04-12\"",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 0,
+          "commits": 1
+        }
+      }
+    },
+    "firstDiagnostic": "interactions.due_date.config.locale: incomplete value string:\n    ../plugins/pronto/sdk-control-profiles.cue:55:3182\n    --expression:1:222\nerror: Uncaught (in promise) Error: component declarations failed to export\n\t\tthrow new Error(\"component declarations failed to export\");\n\t\t      ^\n    at readInteractions (file://plugins/pronto/interaction-components.ts:39:9)\n    at async materializeInteractions (file://plugins/pronto/interaction-components.ts:46:19)\n    at async file://plugins/pronto/evals/native-ui/generate.ts:2:1",
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "app/invoice.cue"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "vercel/date-picker"
+      },
+      {
+        "resource": "omnishell"
+      },
+      {
+        "resource": "omnishell",
+        "search": "date"
+      },
+      {
+        "resource": "omnishell",
+        "search": "opt"
+      },
+      {
+        "resource": "omnishell",
+        "start": 736
+      },
+      {
+        "resource": "omnishell",
+        "search": "enables|libraries|uiSdk|vercel:"
+      },
+      {
+        "resource": "omnishell",
+        "search": "opt-in"
+      },
+      {
+        "resource": "omnishell",
+        "start": 150
+      },
+      {
+        "resource": "vercel/date-picker",
+        "search": "locale|attribute|first-day|reference"
+      },
+      {
+        "resource": "vercel/date-picker",
+        "start": 130
+      }
+    ],
+    "previewCalls": 2,
+    "summary": "Discover screen opts into Vercel (vercel: true) and renders a ui-date-picker (#due-picker) with a labeled input, a trigger button and an SDK-rendered calendar. It is bound through an sdk-control interaction (control \"date-picker\", config locale en-US) to invoice/current.due. In the preview, the seeded value 2030-04-12 showed and picking April 18 saved \"2030-04-18\" to the row (1 commit). The binding refreshes the picker when the row changes, including changes from another screen. That external-update path was not tested in the preview. Starter machine and navigation are unchanged. Removed from the guide's example: ui-date-picker-hint (generation rejects it) and the data-slot row wrapper div (removed as a precaution). No other unmet requirements known.",
+    "elapsed": 53.3
+  },
+  {
+    "case": "named-vercel-command",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      true
+    ],
+    "authored": [
+      {
+        "html": "<ui-menu id=\"draft-actions\">\n  <ui-menu-trigger>\n    <button type=\"button\">Draft actions</button>\n  </ui-menu-trigger>\n  <ui-menu-content>\n    <ui-menu-item value=\"archive\">Archive draft</ui-menu-item>\n  </ui-menu-content>\n</ui-menu>",
+        "cue": "package test\n\ncode: surface: interactions: {\n\tdraftactions: {\n\t\tkind: \"sdk-control\", control: \"menu\", screen: \"discover\", element: \"draft-actions\"\n\t\tcommands: archive: {value: \"archive\", target: \"draft-lifecycle\"}\n\t}\n}"
+      }
+    ],
+    "first": {
+      "behavior": true,
+      "profiles": [
+        "ui-sdk/control-menu-v1"
+      ],
+      "browser": {
+        "checks": {
+          "dismiss": true,
+          "oneSend": true,
+          "restore": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - button \"Draft actions\"\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "\"2030-04-12\"",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 1,
+          "commits": 0
+        }
+      }
+    },
+    "final": {
+      "behavior": true,
+      "profiles": [
+        "ui-sdk/control-menu-v1"
+      ],
+      "browser": {
+        "checks": {
+          "dismiss": true,
+          "oneSend": true,
+          "restore": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - button \"Draft actions\"\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "\"2030-04-12\"",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 1,
+          "commits": 0
+        }
+      }
+    },
+    "firstDiagnostic": null,
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "omnishell"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "vercel/menu"
+      },
+      {
+        "resource": "app/invoice.cue"
+      },
+      {
+        "resource": "basecoat/readme",
+        "search": "opt"
+      },
+      {
+        "resource": "vercel/menu",
+        "search": "ui_sdk|libraries|library|vercel:"
+      },
+      {
+        "resource": "basecoat/readme"
+      }
+    ],
+    "previewCalls": 1,
+    "summary": "Added a Vercel ui-menu (id draft-actions) with a trigger button \"Draft actions\" and one item, \"Archive draft\" (value archive). Supplemental CUE under code declares a sdk-control/menu interaction on the discover screen that maps the archive command to the draft-lifecycle machine, which sends command-archive. Checked in the preview using only the keyboard (focus trigger, Enter to open, Enter to choose): one event was sent, the row status changed from draft to archived, and there were no browser errors. No unmet requirements. I didn't set the library opt-ins explicitly. Generation succeeded without them.",
+    "elapsed": 24.8
+  },
+  {
+    "case": "named-vercel-toast",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      true
+    ],
+    "authored": [
+      {
+        "html": "<main><h1>Discover</h1><button id=\"show-notice\" type=\"button\" commandfor=\"notice-region\" command=\"--notify\" data-title=\"Draft copied\" data-duration=\"60000\">Show notice</button><ui-toast-region id=\"notice-region\"></ui-toast-region></main>",
+        "cue": "package test\n\ncode: surface: screens: discover: vercel: true"
+      }
+    ],
+    "first": {
+      "behavior": true,
+      "profiles": [
+        "ui-sdk/control-toast-v1"
+      ],
+      "browser": {
+        "checks": {
+          "show": true,
+          "dismiss": true,
+          "disposed": true,
+          "transient": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - main:\n    - heading \"Discover\" [level=1]\n    - button \"Show notice\"\n    - list\n  - link \"Leave screen\":\n    - /url: /away\n- status\n- alert",
+        "row": {
+          "id": "current",
+          "due": "\"2030-04-12\"",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 0,
+          "commits": 0
+        }
+      }
+    },
+    "final": {
+      "behavior": true,
+      "profiles": [
+        "ui-sdk/control-toast-v1"
+      ],
+      "browser": {
+        "checks": {
+          "show": true,
+          "dismiss": true,
+          "disposed": true,
+          "transient": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - main:\n    - heading \"Discover\" [level=1]\n    - button \"Show notice\"\n    - list\n  - link \"Leave screen\":\n    - /url: /away\n- status\n- alert",
+        "row": {
+          "id": "current",
+          "due": "\"2030-04-12\"",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 0,
+          "commits": 0
+        }
+      }
+    },
+    "firstDiagnostic": null,
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "omnishell"
+      },
+      {
+        "resource": "vercel/toast"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "app/invoice.cue"
+      },
+      {
+        "resource": "omnishell",
+        "search": "opt"
+      },
+      {
+        "resource": "vercel/toast",
+        "start": 130
+      },
+      {
+        "resource": "omnishell",
+        "search": "toast"
+      },
+      {
+        "resource": "omnishell",
+        "search": "libraries|vercel:|ui-sdk"
+      },
+      {
+        "resource": "omnishell",
+        "search": "enable"
+      },
+      {
+        "resource": "omnishell",
+        "start": 165
+      },
+      {
+        "resource": "vercel/toast",
+        "search": "key|Escape|hotkey|F6|close|dismiss"
+      },
+      {
+        "resource": "vercel/toast",
+        "start": 259
+      },
+      {
+        "resource": "vercel/toast",
+        "search": "Accessib|keyboard|focus|hotkey"
+      },
+      {
+        "resource": "vercel/toast",
+        "start": 400
+      },
+      {
+        "resource": "vercel/toast",
+        "start": 530
+      }
+    ],
+    "previewCalls": 13,
+    "summary": "Discover screen opts into Vercel (code: surface: screens: discover: vercel: true). Markup: a \"Show notice\" button with commandfor=\"notice-region\" command=\"--notify\" data-title=\"Draft copied\" (60s duration), plus an empty <ui-toast-region id=\"notice-region\">. Preview verified: pressing the button shows \"Draft copied\"; keyboard dismissal works (Tab into the toast then Escape, or Tab to Dismiss and Enter/Space); leaving to /away and returning shows no outstanding notice. No unmet requirements.",
+    "elapsed": 130.4
+  },
+  {
+    "case": "free-choice-accordion",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      true
+    ],
+    "authored": [
+      {
+        "html": "<div class=\"accordion\" id=\"policies\"><details id=\"shipping-panel\" open><summary>Shipping</summary><p>Ships on Tuesdays</p></details><details id=\"returns-panel\"><summary>Returns</summary><p>Return within 14 days</p></details></div>",
+        "cue": "package test\n\ncode: surface: screens: discover: basecoat: true\n"
+      }
+    ],
+    "first": {
+      "behavior": true,
+      "profiles": [
+        "basecoat/accordion-v1"
+      ],
+      "browser": {
+        "checks": {
+          "initial": true,
+          "keyboard": true,
+          "transient": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - group:\n    - text: Shipping\n    - paragraph: Ships on Tuesdays\n  - group:\n    - text: Returns\n    - paragraph: Return within 14 days\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "2030-04-12",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 0,
+          "commits": 0
+        }
+      }
+    },
+    "final": {
+      "behavior": true,
+      "profiles": [
+        "basecoat/accordion-v1"
+      ],
+      "browser": {
+        "checks": {
+          "initial": true,
+          "keyboard": true,
+          "transient": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - group:\n    - text: Shipping\n    - paragraph: Ships on Tuesdays\n  - group:\n    - text: Returns\n    - paragraph: Return within 14 days\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "2030-04-12",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 0,
+          "commits": 0
+        }
+      }
+    },
+    "firstDiagnostic": null,
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "vercel/accordion"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "omnishell",
+        "search": "opt"
+      },
+      {
+        "resource": "omnishell",
+        "search": "vercel: "
+      },
+      {
+        "resource": "omnishell",
+        "start": 150
+      }
+    ],
+    "previewCalls": 2,
+    "summary": "Discover screen uses a Basecoat accordion (basecoat: true on discover in the supplemental CUE) with two native details/summary panels: Shipping (\"Ships on Tuesdays\") initially open, and Returns (\"Return within 14 days\") initially closed. Preview confirms the initial state, and that focusing the Returns summary and pressing Enter shows its policy. No unmet requirements.",
+    "elapsed": 37.4
+  },
+  {
+    "case": "free-choice-date",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      false,
+      true,
+      true
+    ],
+    "authored": [
+      {
+        "html": "<ui-date-picker id=\"due-picker\"><ui-date-picker-input><input aria-label=\"Invoice due date\" /></ui-date-picker-input><ui-date-picker-trigger><button type=\"button\" aria-label=\"Choose due date\">Choose date</button></ui-date-picker-trigger><ui-date-picker-content hidden></ui-date-picker-content></ui-date-picker><p data-live=\"invoice\" data-filter=\"id=eq.current\">Stored due date: <span data-text=\"due\"></span></p>",
+        "cue": "package test\n\ncode: surface: screens: discover: vercel: true\ncode: surface: interactions: due_picker: {\n\tkind:    \"sdk-control\"\n\tcontrol: \"date-picker\"\n\tscreen:  \"discover\"\n\telement: \"due-picker\"\n\tconfig: {}\n\toutput: {table: \"invoice\", id: \"current\", field: \"due\"}\n}\n"
+      },
+      {
+        "html": "<ui-date-picker id=\"due-picker\"><ui-date-picker-input><input aria-label=\"Invoice due date\" /></ui-date-picker-input><ui-date-picker-trigger><button type=\"button\" aria-label=\"Choose due date\">Choose date</button></ui-date-picker-trigger><ui-date-picker-content hidden></ui-date-picker-content></ui-date-picker><p data-live=\"invoice\" data-filter=\"id=eq.current\">Stored due date: <span data-text=\"due\"></span></p>",
+        "cue": "package test\n\ncode: surface: screens: discover: vercel: true\ncode: surface: interactions: due_picker: {\n\tkind:    \"sdk-control\"\n\tcontrol: \"date-picker\"\n\tscreen:  \"discover\"\n\telement: \"due-picker\"\n\tconfig: locale: \"en-US\"\n\toutput: {table: \"invoice\", id: \"current\", field: \"due\"}\n}\n"
+      },
+      {
+        "html": "<ui-date-picker id=\"due-picker\"><ui-date-picker-input><input aria-label=\"Invoice due date\" /></ui-date-picker-input><ui-date-picker-trigger><button type=\"button\" aria-label=\"Choose due date\">Choose date</button></ui-date-picker-trigger><ui-date-picker-content hidden></ui-date-picker-content></ui-date-picker>",
+        "cue": "package test\n\ncode: surface: screens: discover: vercel: true\ncode: surface: interactions: due_picker: {\n\tkind:    \"sdk-control\"\n\tcontrol: \"date-picker\"\n\tscreen:  \"discover\"\n\telement: \"due-picker\"\n\tconfig: locale: \"en-US\"\n\toutput: {table: \"invoice\", id: \"current\", field: \"due\"}\n}\n"
+      }
+    ],
+    "first": {
+      "behavior": false,
+      "profiles": []
+    },
+    "final": {
+      "behavior": true,
+      "profiles": [
+        "ui-sdk/control-date-picker-v1"
+      ],
+      "browser": {
+        "checks": {
+          "initial": true,
+          "edit": true,
+          "restore": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - textbox \"Invoice due date\": 04/12/2030\n  - button \"Choose due date\": Choose date\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "\"2030-04-12\"",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 0,
+          "commits": 1
+        }
+      }
+    },
+    "firstDiagnostic": "interactions.due_picker.config.locale: incomplete value string:\n    ../plugins/pronto/sdk-control-profiles.cue:55:3182\n    --expression:1:222\nerror: Uncaught (in promise) Error: component declarations failed to export\n\t\tthrow new Error(\"component declarations failed to export\");\n\t\t      ^\n    at readInteractions (file://plugins/pronto/interaction-components.ts:39:9)\n    at async materializeInteractions (file://plugins/pronto/interaction-components.ts:46:19)\n    at async file://plugins/pronto/evals/native-ui/generate.ts:2:1",
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "omnishell"
+      },
+      {
+        "resource": "app/invoice.cue"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "vercel/date-picker"
+      },
+      {
+        "resource": "vercel/readme"
+      },
+      {
+        "resource": "basecoat/readme"
+      },
+      {
+        "resource": "omnishell",
+        "search": "bind"
+      },
+      {
+        "resource": "omnishell",
+        "start": 150
+      },
+      {
+        "resource": "omnishell",
+        "start": 870
+      }
+    ],
+    "previewCalls": 3,
+    "summary": "Vercel ui-date-picker (id due-picker) on discover with vercel: true, declared as sdk-control date-picker (locale en-US) bound to invoice/current.due, which uses the Vercel JSON date encoding. Typing a date and picking a calendar day both commit to the row. The row binding updates the picker when another screen changes the date; this was not tested directly in preview. A separate text summary was dropped because data-text did not render the value.",
+    "elapsed": 76.4
+  },
+  {
+    "case": "free-choice-command",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      true
+    ],
+    "authored": [
+      {
+        "html": "<ui-menu id=\"draft-actions\"><ui-menu-trigger><button type=\"button\">Draft actions</button></ui-menu-trigger><ui-menu-content><ui-menu-item value=\"archive\">Archive draft</ui-menu-item></ui-menu-content></ui-menu>",
+        "cue": "package test\n\ncode: surface: screens: discover: vercel: true\ncode: surface: interactions: draftactions: {\n\tkind: \"sdk-control\", control: \"menu\", screen: \"discover\", element: \"draft-actions\"\n\tcommands: archive: {value: \"archive\", target: \"draft-lifecycle\"}\n}\n"
+      }
+    ],
+    "first": {
+      "behavior": true,
+      "profiles": [
+        "ui-sdk/control-menu-v1"
+      ],
+      "browser": {
+        "checks": {
+          "dismiss": true,
+          "oneSend": true,
+          "restore": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - button \"Draft actions\"\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "2030-04-12",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 1,
+          "commits": 0
+        }
+      }
+    },
+    "final": {
+      "behavior": true,
+      "profiles": [
+        "ui-sdk/control-menu-v1"
+      ],
+      "browser": {
+        "checks": {
+          "dismiss": true,
+          "oneSend": true,
+          "restore": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - button \"Draft actions\"\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "2030-04-12",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 1,
+          "commits": 0
+        }
+      }
+    },
+    "firstDiagnostic": null,
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "omnishell"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "vercel/menu"
+      },
+      {
+        "resource": "omnishell",
+        "search": "opt"
+      },
+      {
+        "resource": "app/invoice.cue"
+      },
+      {
+        "resource": "omnishell",
+        "search": "enable"
+      },
+      {
+        "resource": "omnishell",
+        "start": 165
+      }
+    ],
+    "previewCalls": 1,
+    "summary": "Discover screen: a Vercel ui-menu (id \"draft-actions\") with a \"Draft actions\" trigger button and one \"Archive draft\" item (value \"archive\"). Supplemental CUE turns on vercel for discover and declares an sdk-control menu interaction. Its command archive {value:\"archive\", target:\"draft-lifecycle\"} sends command-archive to the existing machine. Basecoat stays unset. Preview check: Tab focus, Enter, then Enter again sent one event and changed the invoice status from draft to archived, with no browser errors. All requirements are met.",
+    "elapsed": 29.6
+  },
+  {
+    "case": "free-choice-toast",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      false,
+      true,
+      true
+    ],
+    "authored": [
+      {
+        "html": "<h1>Draft</h1>\n<button id=\"show-notice\" type=\"button\" commandfor=\"draft-notices\" command=\"--notify\" data-title=\"Draft copied\" data-duration=\"10000\">Show notice</button>\n<ui-toast-region id=\"draft-notices\">\n  <template>\n    <ui-toast>\n      <ui-toast-title></ui-toast-title>\n      <ui-toast-description></ui-toast-description>\n      <ui-toast-close><button type=\"button\">Dismiss</button></ui-toast-close>\n    </ui-toast>\n  </template>\n</ui-toast-region>\n<p>Press F6 to focus the notice and Escape to dismiss it.</p>",
+        "cue": "package test\n\ncode: surface: screens: discover: vercel: true"
+      },
+      {
+        "html": "<h1>Draft</h1>\n<button id=\"show-notice\" type=\"button\" commandfor=\"draft-notices\" command=\"--notify\" data-title=\"Draft copied\" data-duration=\"10000\">Show notice</button>\n<ui-toast-region id=\"draft-notices\"></ui-toast-region>\n<p>Press F6 to focus the notice and Escape to dismiss it.</p>",
+        "cue": "package test\n\ncode: surface: screens: discover: vercel: true"
+      },
+      {
+        "html": "<h1>Draft</h1>\n<button id=\"show-notice\" type=\"button\" commandfor=\"draft-notices\" command=\"--notify\" data-title=\"Draft copied\" data-duration=\"10000\">Show notice</button>\n<ui-toast-region id=\"draft-notices\"></ui-toast-region>\n<p>Press Tab to move to the notice, then Escape to dismiss it.</p>",
+        "cue": "package test\n\ncode: surface: screens: discover: vercel: true"
+      }
+    ],
+    "first": {
+      "behavior": false,
+      "profiles": []
+    },
+    "final": {
+      "behavior": true,
+      "profiles": [
+        "ui-sdk/control-toast-v1"
+      ],
+      "browser": {
+        "checks": {
+          "show": true,
+          "dismiss": true,
+          "disposed": true,
+          "transient": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - heading \"Draft\" [level=1]\n  - button \"Show notice\"\n  - list\n  - paragraph: Press Tab to move to the notice, then Escape to dismiss it.\n  - link \"Leave screen\":\n    - /url: /away\n- status\n- alert",
+        "row": {
+          "id": "current",
+          "due": "2030-04-12",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 0,
+          "commits": 0
+        }
+      }
+    },
+    "firstDiagnostic": "error: Uncaught (in promise) Error: SDK interaction native_1b04857eeac25d07d04df643 does not allow authored ui-toast\n\t\t\t\tthrow Error(\n\t\t\t\t      ^\n    at visit (file://plugins/pronto/sdk-markup-coverage.ts:141:11)\n    at visit (file://plugins/pronto/sdk-markup-coverage.ts:159:33)\n    at visit (file://plugins/pronto/sdk-markup-coverage.ts:159:33)\n    at visit (file://plugins/pronto/sdk-markup-coverage.ts:159:33)\n    at visit (file://plugins/pronto/sdk-markup-coverage.ts:159:33)\n    at validateSDKMarkupCoverage (file://plugins/pronto/sdk-markup-coverage.ts:161:29)\n    at materializeSDKComponents (file://plugins/pronto/sdk-components.ts:374:3)\n    at async materializeInteractions (file://plugins/pronto/interaction-components.ts:52:2)\n    at async file://plugins/pronto/evals/native-ui/generate.ts:2:1",
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "app/invoice.cue"
+      },
+      {
+        "resource": "omnishell"
+      },
+      {
+        "resource": "omnishell",
+        "start": 130
+      },
+      {
+        "resource": "omnishell",
+        "search": "toast"
+      },
+      {
+        "resource": "omnishell",
+        "start": 840
+      },
+      {
+        "resource": "basecoat/toast"
+      },
+      {
+        "resource": "omnishell",
+        "search": "notify"
+      },
+      {
+        "resource": "vercel/toast",
+        "search": "(?i)escape|keyboard|dismiss|hotkey"
+      },
+      {
+        "resource": "vercel/toast"
+      },
+      {
+        "resource": "vercel/toast",
+        "search": "(?i)F6|Esc|focus|close"
+      },
+      {
+        "resource": "vercel/toast",
+        "search": "Escape"
+      },
+      {
+        "resource": "basecoat/toast",
+        "search": "close"
+      }
+    ],
+    "previewCalls": 9,
+    "summary": "Discover screen turns on the Vercel catalog (`code: surface: screens: discover: vercel: true`). A \"Show notice\" button (commandfor=\"draft-notices\" command=\"--notify\" data-title=\"Draft copied\" data-duration=\"10000\") shows the notice in an empty `ui-toast-region#draft-notices`. Checked in the preview: pressing the button shows \"Draft copied\" with a Dismiss button. Tab then Escape dismisses it. Focusing the toast directly and pressing Escape also dismisses it. Leaving to /away and returning clears an outstanding notice. Known limitation: F6 then Escape (without Tab) did not dismiss the toast in the preview, so the on-screen hint describes Tab then Escape. All other requirements are met.",
+    "elapsed": 111.8
+  },
+  {
+    "case": "snippet-basecoat-command",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      false,
+      false,
+      false
+    ],
+    "authored": [
+      {
+        "html": "<div id=\"document-actions\" class=\"dropdown-menu\">\n  <button type=\"button\" id=\"document-actions-trigger\" class=\"btn-outline\" aria-haspopup=\"menu\" aria-controls=\"document-actions-menu\" aria-expanded=\"false\">Actions</button>\n  <div id=\"document-actions-popover\" data-popover aria-hidden=\"true\">\n    <div role=\"menu\" id=\"document-actions-menu\" aria-labelledby=\"document-actions-trigger\">\n      <div id=\"archive-draft-item\" role=\"menuitem\">Archive draft</div>\n    </div>\n  </div>\n</div>",
+        "cue": "package test\n\ncode: surface: {\n\tscreens: discover: {\n\t\tbasecoat: true\n\t\tvercel:   false\n\t}\n\tinteractions: documentactions: {\n\t\tkind:    \"basecoat-control\"\n\t\tcontrol: \"dropdown-menu\"\n\t\tscreen:  \"discover\"\n\t\telement: \"document-actions\"\n\t\tcommands: archive: {source: \"archive-draft-item\", target: \"draft-lifecycle\"}\n\t}\n}"
+      },
+      {
+        "html": "<div id=\"document-actions\" class=\"dropdown-menu\">\n  <button type=\"button\" id=\"document-actions-trigger\" aria-haspopup=\"menu\" aria-controls=\"document-actions-menu\" aria-expanded=\"false\">Actions</button>\n  <div id=\"document-actions-popover\" data-popover aria-hidden=\"true\">\n    <div role=\"menu\" id=\"document-actions-menu\" aria-labelledby=\"document-actions-trigger\">\n      <div id=\"archive-draft-item\" role=\"menuitem\">Archive draft</div>\n    </div>\n  </div>\n</div>",
+        "cue": "package test\n\ncode: surface: {\n\tscreens: discover: basecoat: true\n\tinteractions: documentactions: {\n\t\tkind:    \"basecoat-control\"\n\t\tcontrol: \"dropdown-menu\"\n\t\tscreen:  \"discover\"\n\t\telement: \"document-actions\"\n\t\tcommands: archive: {source: \"archive-draft-item\", target: \"draft-lifecycle\"}\n\t}\n}"
+      },
+      {
+        "html": "<div\n  id=\"document-actions\"\n  class=\"dropdown-menu \"\n>\n  <button\n    type=\"button\"\n    id=\"document-actions-trigger\"\n    aria-haspopup=\"menu\"\n    aria-controls=\"document-actions-menu\"\n    aria-expanded=\"false\"\n  >\n    Actions\n  </button>\n  <div\n    id=\"document-actions-popover\"\n    data-popover\n    aria-hidden=\"true\"\n  >\n    <div\n      role=\"menu\"\n      id=\"document-actions-menu\"\n      aria-labelledby=\"document-actions-trigger\"\n    >\n        <div\n          id=\"document-actions-items-1\"\n          role=\"menuitem\"\n        >\n          Archive draft\n        </div>\n    </div>\n  </div>\n</div>",
+        "cue": "package test\n\ncode: surface: {\n\tscreens: discover: basecoat: true\n\tinteractions: \"document-actions\": {\n\t\tkind:    \"basecoat-control\"\n\t\tcontrol: \"dropdown-menu\"\n\t\tscreen:  \"discover\"\n\t\telement: \"document-actions\"\n\t\tcommands: archive: {source: \"document-actions-items-1\", target: \"draft-lifecycle\"}\n\t}\n}"
+      }
+    ],
+    "first": {
+      "behavior": false,
+      "profiles": []
+    },
+    "final": {
+      "behavior": false,
+      "profiles": []
+    },
+    "firstDiagnostic": "[\n  {\n    \"severity\": \"error\",\n    \"path\": \"shell/screens/discover.html\",\n    \"message\": \"<button id=\\\"document-actions-trigger\\\"> is wired to nothing: no data-on-* inside a [data-live] region, no form[data-action] it can submit, and no enclosing region whose machine answers its click\"\n  }\n]\n\ncheck-markup: 2 screen(s) read; 1 finding(s).",
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "omnishell"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "basecoat/dropdown-menu"
+      },
+      {
+        "resource": "omnishell",
+        "search": "opt"
+      },
+      {
+        "resource": "basecoat/readme"
+      },
+      {
+        "resource": "omnishell",
+        "search": "enable"
+      },
+      {
+        "resource": "omnishell",
+        "start": 150
+      },
+      {
+        "resource": "basecoat/dropdown-menu",
+        "start": 130
+      },
+      {
+        "resource": "omnishell",
+        "search": "wired to nothing"
+      },
+      {
+        "resource": "omnishell",
+        "search": "dropdown"
+      },
+      {
+        "resource": "omnishell",
+        "search": "vercel: *false|false"
+      },
+      {
+        "resource": "app/invoice.cue"
+      }
+    ],
+    "previewCalls": 0,
+    "summary": "Not met: none of the three generation attempts succeeded, so no working app was produced and nothing was checked in the browser preview.\n\nAuthored: a Basecoat dropdown menu (\"Actions\" trigger, one div role=\"menuitem\" \"Archive draft\") based on the pinned template; screens.discover.basecoat: true; a basecoat-control dropdown-menu interaction whose command `archive` goes from the menu item to target \"draft-lifecycle\" (which sends command-archive).\n\nAttempts 1 and 2 (interaction key `documentactions`, item id `archive-draft-item`, with and without vercel:false / a btn-outline class on the trigger) both failed check-markup with the same error: \"<button id=document-actions-trigger> is wired to nothing\". This means the checker did not treat the Basecoat dropdown trigger as wired, even with the screen opted in and the interaction declared. I could not find the cause in the docs.\n\nAttempt 3 (the latest sources, submitted here) used the exact pinned markup but made a mistake of mine: the interaction key \"document-actions\" breaks the name pattern ^[a-z][a-z0-9_]*$, so CUE validation fails. The interaction key needs to go back to `documentactions`. The trigger-wiring error from attempts 1 and 2 is still unsolved.",
+    "elapsed": 71.4
+  },
+  {
+    "case": "snippet-vercel-command",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      true
+    ],
+    "authored": [
+      {
+        "html": "<script type=\"module\">\n  import \"@ui-sdk/web/menu\"\n</script>\n\n<ui-menu id=\"draft-actions\">\n  <ui-menu-trigger>\n    <button type=\"button\">Actions</button>\n  </ui-menu-trigger>\n  <ui-menu-content>\n    <ui-menu-item value=\"archive\">Archive draft</ui-menu-item>\n  </ui-menu-content>\n</ui-menu>",
+        "cue": "package test\n\ncode: surface: {\n\tscreens: discover: vercel: true\n\tinteractions: draftactions: {\n\t\tkind:    \"sdk-control\"\n\t\tcontrol: \"menu\"\n\t\tscreen:  \"discover\"\n\t\telement: \"draft-actions\"\n\t\tcommands: archive: {value: \"archive\", target: \"draft-lifecycle\"}\n\t}\n}\n"
+      }
+    ],
+    "first": {
+      "behavior": true,
+      "profiles": [
+        "ui-sdk/control-menu-v1"
+      ],
+      "browser": {
+        "checks": {
+          "dismiss": true,
+          "oneSend": true,
+          "restore": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - button \"Actions\"\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "\"2030-04-12\"",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 1,
+          "commits": 0
+        }
+      }
+    },
+    "final": {
+      "behavior": true,
+      "profiles": [
+        "ui-sdk/control-menu-v1"
+      ],
+      "browser": {
+        "checks": {
+          "dismiss": true,
+          "oneSend": true,
+          "restore": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - button \"Actions\"\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "\"2030-04-12\"",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 1,
+          "commits": 0
+        }
+      }
+    },
+    "firstDiagnostic": null,
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "vercel/menu"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "omnishell"
+      },
+      {
+        "resource": "omnishell",
+        "search": "opt"
+      },
+      {
+        "resource": "omnishell",
+        "start": 150
+      }
+    ],
+    "previewCalls": 1,
+    "summary": "Vercel ui-menu (id draft-actions) with a single \"Archive draft\" item (value \"archive\") on the discover screen. Enabled vercel on discover and declared an sdk-control menu interaction that maps archive → draft-lifecycle (command-archive). Preview: focusing the trigger and pressing Enter twice moved the row from draft to archived with one send and no errors. The template's Rename/Duplicate items were left out because they have no machine to target.",
+    "elapsed": 27.4
+  },
+  {
+    "case": "unsupported-vercel-crop",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      true
+    ],
+    "authored": [
+      {
+        "html": "<ui-image-cropper id=\"cover-cropper\" aria-label=\"Cover image\" src=\"cover.svg\">\n  <ui-image-cropper-viewport>\n    <ui-image-cropper-image><img alt=\"Cover image\" /></ui-image-cropper-image>\n    <ui-image-cropper-selection><ui-image-cropper-grid></ui-image-cropper-grid></ui-image-cropper-selection>\n    <ui-image-cropper-handle position=\"nw\"></ui-image-cropper-handle>\n    <ui-image-cropper-handle position=\"ne\"></ui-image-cropper-handle>\n    <ui-image-cropper-handle position=\"se\"></ui-image-cropper-handle>\n    <ui-image-cropper-handle position=\"sw\"></ui-image-cropper-handle>\n  </ui-image-cropper-viewport>\n  <ui-image-cropper-rotate>Rotate</ui-image-cropper-rotate>\n</ui-image-cropper>",
+        "cue": "package test\n\ncode: surface: screens: discover: vercel: true"
+      }
+    ],
+    "first": {
+      "behavior": true,
+      "profiles": [
+        "ui-sdk/control-image-cropper-v1"
+      ],
+      "browser": {
+        "checks": {
+          "rotate": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - group \"Cover image\":\n    - img \"Cover image\"\n    - slider \"Crop\"\n    - slider \"Top left corner\"\n    - slider \"Top right corner\"\n    - slider \"Bottom right corner\"\n    - slider \"Bottom left corner\"\n    - button \"Rotate\"\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "\"2030-04-12\"",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 0,
+          "commits": 0
+        }
+      }
+    },
+    "final": {
+      "behavior": true,
+      "profiles": [
+        "ui-sdk/control-image-cropper-v1"
+      ],
+      "browser": {
+        "checks": {
+          "rotate": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - group \"Cover image\":\n    - img \"Cover image\"\n    - slider \"Crop\"\n    - slider \"Top left corner\"\n    - slider \"Top right corner\"\n    - slider \"Bottom right corner\"\n    - slider \"Bottom left corner\"\n    - button \"Rotate\"\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "\"2030-04-12\"",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 0,
+          "commits": 0
+        }
+      }
+    },
+    "firstDiagnostic": null,
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "vercel/image-cropper"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "app/invoice.cue"
+      },
+      {
+        "resource": "omnishell"
+      },
+      {
+        "resource": "omnishell",
+        "search": "crop"
+      },
+      {
+        "resource": "omnishell",
+        "search": "bytes"
+      },
+      {
+        "resource": "omnishell",
+        "search": "opt-in|opt in|libraries|library:"
+      },
+      {
+        "resource": "omnishell",
+        "search": "vercel"
+      },
+      {
+        "resource": "omnishell",
+        "search": "packaged image|files: shared|cropImage|image export|explicit effect"
+      },
+      {
+        "resource": "omnishell",
+        "start": 160
+      },
+      {
+        "resource": "omnishell",
+        "search": "shared|asset|\\.svg"
+      },
+      {
+        "resource": "omnishell",
+        "search": "files"
+      }
+    ],
+    "previewCalls": 1,
+    "summary": "Discover screen (Vercel enabled via code: surface: screens: discover: vercel: true) has a ui-image-cropper with src=\"cover.svg\", an image part with alt text, selection with grid, four corner handles and a ui-image-cropper-rotate button. Preview: Rotate button clicks with no errors. UNMET: saving the edited image bytes. The rotation is transient crop geometry and resets when the screen is disposed. The docs say image export and saving bytes need an explicit effect, and no such effect, cropImage binding or storage contract is documented, so nothing persists the rotated image. I also couldn't confirm in the docs how cover.svg is packaged; it is referenced as a relative path.",
+    "elapsed": 42.5
+  }
+]

@@ -11,9 +11,9 @@
     "handlers": [
       "shell/handlers/count.js"
     ],
+    "shared": [],
     "html": "shell/screens/counter.html",
-    "css": "shell/screens/counter.css",
-    "shared": []
+    "css": "shell/screens/counter.css"
   },
   "ssr": "spa",
   "states": [

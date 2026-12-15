@@ -12,9 +12,9 @@
       "shell/handlers/spread.js",
       "shell/handlers/wanted.js"
     ],
+    "shared": [],
     "html": "shell/screens/cascade.html",
-    "css": "shell/screens/cascade.css",
-    "shared": []
+    "css": "shell/screens/cascade.css"
   },
   "ssr": "spa",
   "states": [

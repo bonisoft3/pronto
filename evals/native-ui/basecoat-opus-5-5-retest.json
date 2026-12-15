@@ -1,0 +1,413 @@
+[
+  {
+    "case": "named-basecoat-accordion",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      true
+    ],
+    "authored": [
+      {
+        "html": "<div class=\"accordion\">\n  <details id=\"shipping\" open><summary>Shipping</summary><p>Ships on Tuesdays</p></details>\n  <details id=\"returns\"><summary>Returns</summary><p>Return within 14 days</p></details>\n</div>",
+        "cue": "package test\n\ncode: surface: screens: discover: basecoat: true"
+      }
+    ],
+    "first": {
+      "behavior": true,
+      "profiles": [
+        "basecoat/accordion-v1"
+      ],
+      "browser": {
+        "checks": {
+          "initial": true,
+          "keyboard": true,
+          "transient": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - group:\n    - text: Shipping\n    - paragraph: Ships on Tuesdays\n  - group:\n    - text: Returns\n    - paragraph: Return within 14 days\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "2030-04-12",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 0,
+          "commits": 0
+        }
+      }
+    },
+    "final": {
+      "behavior": true,
+      "profiles": [
+        "basecoat/accordion-v1"
+      ],
+      "browser": {
+        "checks": {
+          "initial": true,
+          "keyboard": true,
+          "transient": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - group:\n    - text: Shipping\n    - paragraph: Ships on Tuesdays\n  - group:\n    - text: Returns\n    - paragraph: Return within 14 days\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "2030-04-12",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 0,
+          "commits": 0
+        }
+      }
+    },
+    "firstDiagnostic": null,
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "basecoat/accordion"
+      },
+      {
+        "resource": "basecoat/readme"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "omnishell",
+        "search": "basecoat"
+      },
+      {
+        "resource": "omnishell",
+        "start": 196
+      }
+    ],
+    "previewCalls": 2,
+    "summary": "Basecoat accordion on the discover screen with two native details/summary panels: Shipping (\"Ships on Tuesdays\"), open at start, and Returns (\"Return within 14 days\"), closed at start. Basecoat is turned on with code: surface: screens: discover: basecoat: true. Checked in preview: focusing the Returns summary and pressing Enter shows its policy. All requirements met.",
+    "elapsed": 37.9
+  },
+  {
+    "case": "named-basecoat-command",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      true
+    ],
+    "authored": [
+      {
+        "html": "<div id=\"draft-actions\" class=\"dropdown-menu\">\n  <button type=\"button\" id=\"draft-actions-trigger\" class=\"btn-outline\" aria-haspopup=\"menu\" aria-controls=\"draft-actions-menu\" aria-expanded=\"false\">Actions</button>\n  <div id=\"draft-actions-popover\" data-popover aria-hidden=\"true\">\n    <div role=\"menu\" id=\"draft-actions-menu\" aria-labelledby=\"draft-actions-trigger\">\n      <div role=\"menuitem\" id=\"archive-draft-item\">Archive draft</div>\n    </div>\n  </div>\n</div>",
+        "cue": "package test\n\ncode: surface: screens: discover: basecoat: true\ncode: surface: interactions: draftactions: {\n\tkind: \"basecoat-control\", control: \"dropdown-menu\", screen: \"discover\", element: \"draft-actions\"\n\tcommands: archive: {source: \"archive-draft-item\", target: \"draft-lifecycle\"}\n}"
+      }
+    ],
+    "first": {
+      "behavior": true,
+      "profiles": [
+        "basecoat/dropdown-menu-v1"
+      ],
+      "browser": {
+        "checks": {
+          "dismiss": true,
+          "oneSend": true,
+          "restore": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - button \"Actions\"\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "2030-04-12",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 1,
+          "commits": 0
+        }
+      }
+    },
+    "final": {
+      "behavior": true,
+      "profiles": [
+        "basecoat/dropdown-menu-v1"
+      ],
+      "browser": {
+        "checks": {
+          "dismiss": true,
+          "oneSend": true,
+          "restore": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - button \"Actions\"\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "2030-04-12",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 1,
+          "commits": 0
+        }
+      }
+    },
+    "firstDiagnostic": null,
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "omnishell"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "basecoat/dropdown-menu"
+      },
+      {
+        "resource": "app/invoice.cue"
+      },
+      {
+        "resource": "basecoat/readme"
+      },
+      {
+        "resource": "omnishell",
+        "search": "basecoat:"
+      },
+      {
+        "resource": "omnishell",
+        "search": "opt",
+        "start": 130
+      }
+    ],
+    "previewCalls": 1,
+    "summary": "Basecoat dropdown menu (#draft-actions) on discover with an \"Archive draft\" menuitem (#archive-draft-item). Basecoat is enabled on discover, and a basecoat-control dropdown-menu interaction maps the archive command from that item to the draft-lifecycle machine (command-archive). Keyboard preview: focus trigger, Enter, Enter → row status went from draft to archived with one send and no errors. All requirements are met.",
+    "elapsed": 29.7
+  },
+  {
+    "case": "named-basecoat-date",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      true
+    ],
+    "authored": [
+      {
+        "html": "<div class=\"card\"><header><h2>Invoice</h2></header><section>\n<label class=\"label\" for=\"invoice-due-text\">Due date</label>\n<div class=\"date-picker\" id=\"invoice-due\">\n  <input type=\"date\" hidden>\n  <input id=\"invoice-due-text\" class=\"input\" aria-label=\"Invoice due date\" data-date-format=\"Y-m-d\">\n  <div class=\"popover\">\n    <button type=\"button\" class=\"btn-outline\" aria-expanded=\"false\">Choose date</button>\n    <div data-popover aria-hidden=\"true\"><div class=\"calendar\"></div></div>\n  </div>\n</div>\n<div data-live=\"invoice\" data-filter=\"id=eq.current\" aria-live=\"polite\">\n  <template data-item><p>Current due date: <strong data-text=\"{due}\"></strong></p></template>\n</div>\n</section></div>",
+        "cue": "package test\n\ncode: surface: screens: discover: basecoat: true\ncode: surface: interactions: invoice_due: {\n\tkind:    \"basecoat-control\"\n\tcontrol: \"date-picker\"\n\tscreen:  \"discover\"\n\telement: \"invoice-due\"\n\toutput: {table: \"invoice\", id: \"current\", field: \"due\"}\n}"
+      }
+    ],
+    "first": {
+      "behavior": true,
+      "profiles": [
+        "basecoat/date-picker-v1",
+        "basecoat/popover-v1"
+      ],
+      "browser": {
+        "checks": {
+          "initial": true,
+          "edit": true,
+          "restore": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - heading \"Invoice\" [level=2]\n  - text: Due date\n  - textbox \"Invoice due date\": 2030-04-12\n  - button \"Choose date\"\n  - paragraph:\n    - text: \"Current due date:\"\n    - strong: 2030-04-12\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "2030-04-12",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 0,
+          "commits": 1
+        }
+      }
+    },
+    "final": {
+      "behavior": true,
+      "profiles": [
+        "basecoat/date-picker-v1",
+        "basecoat/popover-v1"
+      ],
+      "browser": {
+        "checks": {
+          "initial": true,
+          "edit": true,
+          "restore": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - heading \"Invoice\" [level=2]\n  - text: Due date\n  - textbox \"Invoice due date\": 2030-04-12\n  - button \"Choose date\"\n  - paragraph:\n    - text: \"Current due date:\"\n    - strong: 2030-04-12\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "2030-04-12",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 0,
+          "commits": 1
+        }
+      }
+    },
+    "firstDiagnostic": null,
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "app/invoice.cue"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "basecoat/readme"
+      },
+      {
+        "resource": "omnishell"
+      },
+      {
+        "resource": "omnishell",
+        "search": "date"
+      },
+      {
+        "resource": "omnishell",
+        "start": 130
+      },
+      {
+        "resource": "omnishell",
+        "search": "data-text|data-bind|\\{\\{"
+      },
+      {
+        "resource": "omnishell",
+        "search": "another screen|template"
+      },
+      {
+        "resource": "omnishell",
+        "search": "template"
+      }
+    ],
+    "previewCalls": 4,
+    "summary": "Discover screen opts into Basecoat (screens.discover.basecoat: true). Basecoat single-date picker #invoice-due (hidden date input, Y-m-d text editor, popover with calendar) is bound via a basecoat-control \"date-picker\" interaction to invoice/current.due. A data-live summary on invoice id=eq.current shows the current due date with data-text=\"{due}\", so the picker and summary both reflect writes from other screens. Preview verified: typing 2030-05-20 and picking April 20 from the calendar each commit to the row and update the summary. Vercel opt-in left unset. No unmet requirements known; external-screen update not directly exercised in preview (relies on documented row-binding refresh).",
+    "elapsed": 64.1
+  },
+  {
+    "case": "snippet-basecoat-command",
+    "model": [
+      "claude-opus-5-5"
+    ],
+    "generations": [
+      false,
+      true
+    ],
+    "authored": [
+      {
+        "html": "<div id=\"document-actions\" class=\"dropdown-menu\">\n  <button type=\"button\" id=\"document-actions-trigger\" class=\"btn-outline\" aria-haspopup=\"menu\" aria-controls=\"document-actions-menu\" aria-expanded=\"false\">Actions</button>\n  <div id=\"document-actions-popover\" data-popover aria-hidden=\"true\">\n    <div role=\"menu\" id=\"document-actions-menu\" aria-labelledby=\"document-actions-trigger\">\n      <div id=\"archive-draft-item\" role=\"menuitem\">Archive draft</div>\n    </div>\n  </div>\n</div>",
+        "cue": "package test\n\ncode: surface: screens: discover: {\n\tbasecoat: true\n\tvercel:   false\n}\n\ncode: surface: interactions: \"document-actions\": {\n\tkind:    \"basecoat-control\"\n\tcontrol: \"dropdown-menu\"\n\tscreen:  \"discover\"\n\telement: \"document-actions\"\n\tcommands: archive: {source: \"archive-draft-item\", target: \"draft-lifecycle\"}\n}\n"
+      },
+      {
+        "html": "<div id=\"document-actions\" class=\"dropdown-menu\">\n  <button type=\"button\" id=\"document-actions-trigger\" class=\"btn-outline\" aria-haspopup=\"menu\" aria-controls=\"document-actions-menu\" aria-expanded=\"false\">Actions</button>\n  <div id=\"document-actions-popover\" data-popover aria-hidden=\"true\">\n    <div role=\"menu\" id=\"document-actions-menu\" aria-labelledby=\"document-actions-trigger\">\n      <div id=\"archive-draft-item\" role=\"menuitem\">Archive draft</div>\n    </div>\n  </div>\n</div>",
+        "cue": "package test\n\ncode: surface: screens: discover: {\n\tbasecoat: true\n\tvercel:   false\n}\n\ncode: surface: interactions: document_actions: {\n\tkind:    \"basecoat-control\"\n\tcontrol: \"dropdown-menu\"\n\tscreen:  \"discover\"\n\telement: \"document-actions\"\n\tcommands: archive: {source: \"archive-draft-item\", target: \"draft-lifecycle\"}\n}\n"
+      }
+    ],
+    "first": {
+      "behavior": false,
+      "profiles": []
+    },
+    "final": {
+      "behavior": true,
+      "profiles": [
+        "basecoat/dropdown-menu-v1"
+      ],
+      "browser": {
+        "checks": {
+          "dismiss": true,
+          "oneSend": true,
+          "restore": true
+        },
+        "errors": [],
+        "tree": "- main:\n  - button \"Actions\"\n  - link \"Leave screen\":\n    - /url: /away",
+        "row": {
+          "id": "current",
+          "due": "2030-04-12",
+          "status": "draft",
+          "$hasPendingWrites": false,
+          "$origin": "local",
+          "$key": "current",
+          "$collectionId": "mecha:invoice"
+        },
+        "events": {
+          "sends": 1,
+          "commits": 0
+        }
+      }
+    },
+    "firstDiagnostic": "code.surface.interactions.\"document-actions\".kind: conflicting values \"combobox\" and \"basecoat-control\":\n    ./author.cue:9:11\n    ./program.cue:5:7\n    ../plugins/pronto/interaction-components.cue:6:9\n    ../plugins/pronto/interaction-components.cue:29:52\n    ../plugins/pronto/schema.cue:2862:36\ncode.surface.interactions.\"document-actions\".kind: conflicting values \"multiselect\" and \"basecoat-control\":\n    ./author.cue:9:11\n    ./program.cue:5:7\n    ../plugins/pronto/interaction-components.cue:6:22\n    ../plugins/pronto/interaction-components.cue:29:52\n    ../plugins/pronto/schema.cue:2862:36\ncode.surface.interactions.\"document-actions\".kind: conflicting values \"sdk-calendar\" and \"basecoat-control\":\n    ./author.cue:9:11\n    ./program.cue:5:7\n    ../plugins/pronto/interaction-components.cue:29:130\n    ../plugins/pronto/interaction-components.cue:149:11\n    ../plugins/pronto/schema.cue:2862:36\ncode.surface.interactions.\"document-actions\".kind: conflicting values \"sdk-combobox\" and \"basecoat-control\":\n    ./author.cue:9:11\n    ./program.cue:5:7\n    ../plugins/pronto/interaction-components.cue:29:106\n    ../plugins/pronto/interaction-components.cue:72:11\n    ../plugins/pronto/schema.cue:2862:36\ncode.surface.interactions.\"document-actions\".kind: conflicting values \"sdk-control\" and \"basecoat-control\":\n    ./author.cue:9:11\n    ./program.cue:5:7\n    ../plugins/pronto/interaction-components.cue:29:154\n    ../plugins/pronto/interaction-components.cue:201:11\n    ../plugins/pronto/schema.cue:2862:36\ncode.surface.interactions.\"document-actions\".kind: conflicting values \"token-editor\" and \"basecoat-control\":\n    ./author.cue:9:11\n    ./program.cue:5:7\n    ../plugins/pronto/interaction-components.cue:29:82\n    ../plugins/pronto/interaction-components.cue:34:11\n    ../plugins/pronto/schema.cue:2862:36\ncode.surface.interactions.\"document-actions\".name: invalid value \"document-actions\" (out of bound =~\"^[a-z][a-z0-9_]*$\"):\n    ../plugins/pronto/interaction-components.cue:250:20\n    ../plugins/pronto/interaction-components.cue:250:11\n    ../plugins/pronto/schema.cue:2862:67\ncode.surface.interactions.\"document-actions\": 8 errors in empty disjunction::\n    ../plugins/pronto/schema.cue:2258:87\ncode.surface.interactions.\"document-actions\".kind: 2 errors in empty disjunction::\n    ../plugins/pronto/schema.cue:2258:87",
+    "resources": [
+      {
+        "resource": "list"
+      },
+      {
+        "resource": "app/program.cue"
+      },
+      {
+        "resource": "app/invoice.cue"
+      },
+      {
+        "resource": "app/screen.html"
+      },
+      {
+        "resource": "omnishell"
+      },
+      {
+        "resource": "basecoat/readme"
+      },
+      {
+        "resource": "basecoat/dropdown-menu"
+      },
+      {
+        "resource": "omnishell",
+        "search": "opt"
+      },
+      {
+        "resource": "omnishell",
+        "start": 150
+      }
+    ],
+    "previewCalls": 1,
+    "summary": "Basecoat dropdown menu (from the pinned template) on the discover screen with a single \"Archive draft\" menuitem (#archive-draft-item). CUE enables basecoat on discover (vercel false) and declares interaction document_actions (kind basecoat-control, control dropdown-menu, element document-actions) with commands.archive {source: archive-draft-item, target: draft-lifecycle}, which sends command-archive. Preview verified keyboard-only: focus trigger, Enter, ArrowDown, Enter → row status draft → archived, no errors. No unmet requirements.",
+    "elapsed": 37.9
+  }
+]

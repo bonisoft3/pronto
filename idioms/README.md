@@ -34,3 +34,5 @@ shows what the brief promised: a page written by hand or a test written around
 the handlers is not the app. Rewrite the app's journal with the turn's before and
 after, as the pronto-change skill says.
 
+
+For packaged mentions/token editing, see [[../ui-sdk/README|Margin]] and [[../../plugins/pronto/docs/interaction-components|interaction components]]. That package has a trusted browser interaction boundary; the idioms app retains its hatch-free replay contract.

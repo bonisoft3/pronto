@@ -11,9 +11,9 @@
     "handlers": [
       "shell/handlers/remove.js"
     ],
+    "shared": [],
     "html": "shell/screens/todo.html",
-    "css": "shell/screens/todo.css",
-    "shared": []
+    "css": "shell/screens/todo.css"
   },
   "ssr": "spa",
   "states": [

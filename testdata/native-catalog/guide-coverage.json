@@ -1,0 +1,1296 @@
+[
+  {
+    "family": "accordion",
+    "heading": "Usage",
+    "line": 108,
+    "outcome": "compiled"
+  },
+  {
+    "family": "accordion",
+    "heading": "Build Your Own",
+    "line": 147,
+    "outcome": "custom parts or fragment"
+  },
+  {
+    "family": "accordion",
+    "heading": "Collapsible",
+    "line": 297,
+    "outcome": "compiled"
+  },
+  {
+    "family": "alert-dialog",
+    "heading": "Usage",
+    "line": 80,
+    "outcome": "compiled"
+  },
+  {
+    "family": "alert-dialog",
+    "heading": "Build Your Own",
+    "line": 126,
+    "outcome": "custom parts or fragment"
+  },
+  {
+    "family": "autocomplete",
+    "heading": "Usage",
+    "line": 92,
+    "outcome": "compiled"
+  },
+  {
+    "family": "autocomplete",
+    "heading": "Build Your Own",
+    "line": 141,
+    "outcome": "custom parts or fragment"
+  },
+  {
+    "family": "avatar",
+    "heading": "Usage",
+    "line": 63,
+    "outcome": "compiled"
+  },
+  {
+    "family": "avatar",
+    "heading": "Build Your Own",
+    "line": 92,
+    "outcome": "custom parts or fragment"
+  },
+  {
+    "family": "avatar",
+    "heading": "Fallback Delay",
+    "line": 107,
+    "outcome": "compiled"
+  },
+  {
+    "family": "avatar",
+    "heading": "Image Attributes",
+    "line": 118,
+    "outcome": "compiled"
+  },
+  {
+    "family": "avatar",
+    "heading": "Interactive Avatar",
+    "line": 141,
+    "outcome": "compiled"
+  },
+  {
+    "family": "button",
+    "heading": "Usage",
+    "line": 39,
+    "outcome": "compiled"
+  },
+  {
+    "family": "button",
+    "heading": "Pending Content",
+    "line": 121,
+    "outcome": "compiled"
+  },
+  {
+    "family": "button",
+    "heading": "Disabled",
+    "line": 192,
+    "outcome": "compiled"
+  },
+  {
+    "family": "button",
+    "heading": "Focusable When Disabled",
+    "line": 214,
+    "outcome": "compiled"
+  },
+  {
+    "family": "button",
+    "heading": "Links",
+    "line": 267,
+    "outcome": "compiled"
+  },
+  {
+    "family": "button",
+    "heading": "Forms",
+    "line": 294,
+    "outcome": "compiled"
+  },
+  {
+    "family": "button",
+    "heading": "Pending Buttons",
+    "line": 391,
+    "outcome": "compiled"
+  },
+  {
+    "family": "button",
+    "heading": "Pending Buttons",
+    "line": 401,
+    "outcome": "compiled"
+  },
+  {
+    "family": "calendar",
+    "heading": "Usage",
+    "line": 84,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-calendar has no declared interaction owner"
+  },
+  {
+    "family": "carousel",
+    "heading": "Usage",
+    "line": 74,
+    "outcome": "compiled"
+  },
+  {
+    "family": "carousel",
+    "heading": "Turning It Off",
+    "line": 647,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "carousel",
+    "heading": "Slides from Markup",
+    "line": 665,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-carousel-content has no declared interaction owner"
+  },
+  {
+    "family": "checkbox",
+    "heading": "Usage",
+    "line": 56,
+    "outcome": "compiled"
+  },
+  {
+    "family": "checkbox",
+    "heading": "Indeterminate",
+    "line": 175,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "collapsible",
+    "heading": "Usage",
+    "line": 78,
+    "outcome": "compiled"
+  },
+  {
+    "family": "collapsible",
+    "heading": "Build Your Own",
+    "line": 110,
+    "outcome": "custom parts or fragment"
+  },
+  {
+    "family": "collapsible",
+    "heading": "Disabled",
+    "line": 123,
+    "outcome": "compiled"
+  },
+  {
+    "family": "color-picker",
+    "heading": "Usage",
+    "line": 67,
+    "outcome": "compiled"
+  },
+  {
+    "family": "color-picker",
+    "heading": "Spaces and Channels",
+    "line": 100,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK interaction (component) does not allow authored ui-color-picker-area-canvas"
+  },
+  {
+    "family": "color-picker",
+    "heading": "OKLCH",
+    "line": 155,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK component (component) does not support ui-color-picker attribute space"
+  },
+  {
+    "family": "color-picker",
+    "heading": "Disabled",
+    "line": 278,
+    "outcome": "compiled"
+  },
+  {
+    "family": "combobox",
+    "heading": "Usage",
+    "line": 92,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-combobox has no declared interaction owner"
+  },
+  {
+    "family": "combobox",
+    "heading": "Build Your Own",
+    "line": 141,
+    "outcome": "custom parts or fragment"
+  },
+  {
+    "family": "combobox",
+    "heading": "Object Values",
+    "line": 897,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "command",
+    "heading": "Usage",
+    "line": 120,
+    "outcome": "diagnostic",
+    "diagnostic": "Unwired ui-command-item value=\"new-file\" in discover#pronto-command-1. Declare an sdk-control interaction for this element with commands: {<name>: {value: \"new-file\", target: \"<machine-id>\"}}"
+  },
+  {
+    "family": "command",
+    "heading": "Build Your Own",
+    "line": 156,
+    "outcome": "custom parts or fragment"
+  },
+  {
+    "family": "date-input",
+    "heading": "Usage",
+    "line": 55,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-field has no declared interaction owner"
+  },
+  {
+    "family": "date-picker",
+    "heading": "Usage",
+    "line": 91,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK interaction (component) does not allow authored ui-date-picker-hint"
+  },
+  {
+    "family": "date-picker",
+    "heading": "Disabled and Read Only",
+    "line": 472,
+    "outcome": "diagnostic",
+    "diagnostic": "Control ui-date-picker does not support root default-value"
+  },
+  {
+    "family": "date-picker",
+    "heading": "Staying Open",
+    "line": 481,
+    "outcome": "diagnostic",
+    "diagnostic": "Control ui-date-picker requires exactly one static ui-date-picker-input > input"
+  },
+  {
+    "family": "dialog",
+    "heading": "Usage",
+    "line": 85,
+    "outcome": "compiled"
+  },
+  {
+    "family": "dialog",
+    "heading": "Build Your Own",
+    "line": 122,
+    "outcome": "custom parts or fragment"
+  },
+  {
+    "family": "dialog",
+    "heading": "Focus",
+    "line": 288,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-dialog-content has no declared interaction owner"
+  },
+  {
+    "family": "drawer",
+    "heading": "Usage",
+    "line": 104,
+    "outcome": "compiled"
+  },
+  {
+    "family": "drawer",
+    "heading": "Controlled",
+    "line": 308,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "drawer",
+    "heading": "Not Dismissible",
+    "line": 332,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "drawer",
+    "heading": "Forms",
+    "line": 509,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "drawer",
+    "heading": "Opening from Anywhere",
+    "line": 610,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "drawer",
+    "heading": "Responsive",
+    "line": 681,
+    "outcome": "custom parts or fragment"
+  },
+  {
+    "family": "drawer",
+    "heading": "Driver and Physics",
+    "line": 718,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "drawer",
+    "heading": "Page Integration",
+    "line": 735,
+    "outcome": "diagnostic",
+    "diagnostic": "Invalid static theme-color"
+  },
+  {
+    "family": "drawer",
+    "heading": "Custom Rendering",
+    "line": 747,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "field",
+    "heading": "Usage",
+    "line": 56,
+    "outcome": "compiled"
+  },
+  {
+    "family": "field",
+    "heading": "Usage",
+    "line": 78,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK interaction (component) does not allow authored ui-field-description"
+  },
+  {
+    "family": "field",
+    "heading": "Controls",
+    "line": 95,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-field has no declared interaction owner"
+  },
+  {
+    "family": "field",
+    "heading": "Controls",
+    "line": 106,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-field has no declared interaction owner"
+  },
+  {
+    "family": "field",
+    "heading": "Controls",
+    "line": 118,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-field has no declared interaction owner"
+  },
+  {
+    "family": "field",
+    "heading": "Errors from Your Code",
+    "line": 194,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "field",
+    "heading": "Character Count",
+    "line": 233,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "field",
+    "heading": "Disabled Field Sets",
+    "line": 303,
+    "outcome": "compiled"
+  },
+  {
+    "family": "field",
+    "heading": "Groups in a Field Set",
+    "line": 321,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK interaction (component) does not allow authored ui-checkbox-group"
+  },
+  {
+    "family": "file-input",
+    "heading": "Usage",
+    "line": 73,
+    "outcome": "compiled"
+  },
+  {
+    "family": "file-input",
+    "heading": "Upload Button",
+    "line": 101,
+    "outcome": "compiled"
+  },
+  {
+    "family": "file-input",
+    "heading": "Accepted Types",
+    "line": 122,
+    "outcome": "diagnostic",
+    "diagnostic": "File input needs one native browse button inside its trigger"
+  },
+  {
+    "family": "file-input",
+    "heading": "Limits",
+    "line": 134,
+    "outcome": "diagnostic",
+    "diagnostic": "File input needs one native browse button inside its trigger"
+  },
+  {
+    "family": "file-input",
+    "heading": "One File",
+    "line": 147,
+    "outcome": "compiled"
+  },
+  {
+    "family": "file-input",
+    "heading": "File List",
+    "line": 180,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-file-input-list has no declared interaction owner"
+  },
+  {
+    "family": "file-input",
+    "heading": "Attachments",
+    "line": 215,
+    "outcome": "diagnostic",
+    "diagnostic": "File input requires local parts and a local drop zone"
+  },
+  {
+    "family": "file-input",
+    "heading": "Folders",
+    "line": 277,
+    "outcome": "diagnostic",
+    "diagnostic": "File input is transient. Use a declared form upload to submit file bytes."
+  },
+  {
+    "family": "file-input",
+    "heading": "Camera",
+    "line": 294,
+    "outcome": "compiled"
+  },
+  {
+    "family": "file-input",
+    "heading": "Opening from Anywhere",
+    "line": 314,
+    "outcome": "diagnostic",
+    "diagnostic": "File input needs one native browse button inside its trigger"
+  },
+  {
+    "family": "file-input",
+    "heading": "Forms",
+    "line": 350,
+    "outcome": "diagnostic",
+    "diagnostic": "File input is transient. Use a declared form upload to submit file bytes."
+  },
+  {
+    "family": "file-input",
+    "heading": "Fields",
+    "line": 368,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-field has no declared interaction owner"
+  },
+  {
+    "family": "file-input",
+    "heading": "Custom Rendering",
+    "line": 388,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-file-input-dropzone has no declared interaction owner"
+  },
+  {
+    "family": "hover-card",
+    "heading": "Usage",
+    "line": 65,
+    "outcome": "compiled"
+  },
+  {
+    "family": "hover-card",
+    "heading": "Positioning",
+    "line": 170,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-hover-card-content has no declared interaction owner"
+  },
+  {
+    "family": "hover-card",
+    "heading": "Delays",
+    "line": 187,
+    "outcome": "diagnostic",
+    "diagnostic": "Control ui-hover-card requires exactly one static ui-hover-card-content"
+  },
+  {
+    "family": "hover-card",
+    "heading": "Controlled",
+    "line": 195,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "hover-card",
+    "heading": "One Card for Many Links",
+    "line": 209,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "hover-card",
+    "heading": "Container",
+    "line": 237,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-hover-card-content has no declared interaction owner"
+  },
+  {
+    "family": "hover-card",
+    "heading": "Custom Rendering",
+    "line": 262,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-hover-card-trigger has no declared interaction owner"
+  },
+  {
+    "family": "image-cropper",
+    "heading": "Usage",
+    "line": 57,
+    "outcome": "compiled"
+  },
+  {
+    "family": "image-cropper",
+    "heading": "Disabled",
+    "line": 213,
+    "outcome": "diagnostic",
+    "diagnostic": "Image cropper needs one viewport, labeled image and selection"
+  },
+  {
+    "family": "input",
+    "heading": "Usage",
+    "line": 75,
+    "outcome": "compiled"
+  },
+  {
+    "family": "input",
+    "heading": "Fields",
+    "line": 92,
+    "outcome": "compiled"
+  },
+  {
+    "family": "input",
+    "heading": "Disabled and Read Only",
+    "line": 106,
+    "outcome": "compiled"
+  },
+  {
+    "family": "input",
+    "heading": "Validation",
+    "line": 122,
+    "outcome": "compiled"
+  },
+  {
+    "family": "input",
+    "heading": "Input Group",
+    "line": 141,
+    "outcome": "compiled"
+  },
+  {
+    "family": "input",
+    "heading": "Clear Button",
+    "line": 153,
+    "outcome": "compiled"
+  },
+  {
+    "family": "input",
+    "heading": "Filtering What's Typed",
+    "line": 180,
+    "outcome": "compiled"
+  },
+  {
+    "family": "input",
+    "heading": "Controller",
+    "line": 194,
+    "outcome": "compiled"
+  },
+  {
+    "family": "label",
+    "heading": "Usage",
+    "line": 60,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-label has no declared interaction owner"
+  },
+  {
+    "family": "label",
+    "heading": "Build Your Own",
+    "line": 90,
+    "outcome": "custom parts or fragment"
+  },
+  {
+    "family": "listbox",
+    "heading": "Usage",
+    "line": 71,
+    "outcome": "compiled"
+  },
+  {
+    "family": "listbox",
+    "heading": "Selection That Follows Focus",
+    "line": 148,
+    "outcome": "compiled"
+  },
+  {
+    "family": "listbox",
+    "heading": "Custom Rendering",
+    "line": 745,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-listbox-item has no declared interaction owner"
+  },
+  {
+    "family": "menu",
+    "heading": "Usage",
+    "line": 40,
+    "outcome": "diagnostic",
+    "diagnostic": "Unwired ui-menu-item value=\"rename\" in discover#pronto-menu-1. Declare an sdk-control interaction for this element with commands: {<name>: {value: \"rename\", target: \"<machine-id>\"}}"
+  },
+  {
+    "family": "menu",
+    "heading": "Placement",
+    "line": 385,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-menu-content has no declared interaction owner"
+  },
+  {
+    "family": "menu",
+    "heading": "Offsets and Collision Padding",
+    "line": 393,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-menu-content has no declared interaction owner"
+  },
+  {
+    "family": "menu",
+    "heading": "Modal",
+    "line": 441,
+    "outcome": "compiled"
+  },
+  {
+    "family": "menu",
+    "heading": "Submenu Delay",
+    "line": 454,
+    "outcome": "compiled"
+  },
+  {
+    "family": "menu",
+    "heading": "Keyboard Navigation",
+    "line": 472,
+    "outcome": "diagnostic",
+    "diagnostic": "Unwired ui-menu-item value=\"busy\" in discover#pronto-menu-1. Declare an sdk-control interaction for this element with commands: {<name>: {value: \"busy\", target: \"<machine-id>\"}}"
+  },
+  {
+    "family": "menu",
+    "heading": "Focus After Closing",
+    "line": 492,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-menu-content has no declared interaction owner"
+  },
+  {
+    "family": "menu",
+    "heading": "Keeping the Menu Open",
+    "line": 578,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "menu",
+    "heading": "Container",
+    "line": 595,
+    "outcome": "diagnostic",
+    "diagnostic": "ui-menu requires a local control and item list"
+  },
+  {
+    "family": "menu",
+    "heading": "Menus as Data",
+    "line": 814,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "menu",
+    "heading": "Links and Custom Rendering",
+    "line": 854,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-menu-item has no declared interaction owner"
+  },
+  {
+    "family": "menubar",
+    "heading": "Usage",
+    "line": 153,
+    "outcome": "diagnostic",
+    "diagnostic": "Menu requires static text items with unique values"
+  },
+  {
+    "family": "menubar",
+    "heading": "Menus as Data",
+    "line": 277,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "menubar",
+    "heading": "Disabled",
+    "line": 308,
+    "outcome": "compiled"
+  },
+  {
+    "family": "menubar",
+    "heading": "Modal",
+    "line": 325,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK component (component) does not support ui-menubar attribute modal"
+  },
+  {
+    "family": "menubar",
+    "heading": "Loop",
+    "line": 333,
+    "outcome": "compiled"
+  },
+  {
+    "family": "menubar",
+    "heading": "Controller",
+    "line": 341,
+    "outcome": "diagnostic",
+    "diagnostic": "ui-menu requires a local control and item list"
+  },
+  {
+    "family": "meter",
+    "heading": "Usage",
+    "line": 62,
+    "outcome": "compiled"
+  },
+  {
+    "family": "meter",
+    "heading": "Build Your Own",
+    "line": 93,
+    "outcome": "custom parts or fragment"
+  },
+  {
+    "family": "navigation-menu",
+    "heading": "Usage",
+    "line": 228,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK interaction (component) does not allow authored ui-navigation-menu-viewport"
+  },
+  {
+    "family": "navigation-menu",
+    "heading": "Link and Panel",
+    "line": 350,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-navigation-menu-item has no declared interaction owner"
+  },
+  {
+    "family": "navigation-menu",
+    "heading": "Delay",
+    "line": 867,
+    "outcome": "diagnostic",
+    "diagnostic": "Control ui-navigation-menu requires exactly one static ui-navigation-menu-list"
+  },
+  {
+    "family": "navigation-menu",
+    "heading": "Indicator",
+    "line": 877,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK interaction (component) does not allow authored ui-navigation-menu-indicator"
+  },
+  {
+    "family": "navigation-menu",
+    "heading": "Viewport Placement",
+    "line": 912,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-navigation-menu-viewport has no declared interaction owner"
+  },
+  {
+    "family": "navigation-menu",
+    "heading": "Without a Viewport",
+    "line": 926,
+    "outcome": "compiled"
+  },
+  {
+    "family": "navigation-menu",
+    "heading": "Controlled",
+    "line": 947,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "navigation-menu",
+    "heading": "Opening from Anywhere",
+    "line": 961,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "navigation-menu",
+    "heading": "Keep Mounted",
+    "line": 979,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-navigation-menu-content has no declared interaction owner"
+  },
+  {
+    "family": "navigation-menu",
+    "heading": "Close on Select",
+    "line": 987,
+    "outcome": "diagnostic",
+    "diagnostic": "Control ui-navigation-menu requires exactly one static ui-navigation-menu-list"
+  },
+  {
+    "family": "navigation-menu",
+    "heading": "Container",
+    "line": 1000,
+    "outcome": "diagnostic",
+    "diagnostic": "Control ui-navigation-menu requires exactly one static ui-navigation-menu-list"
+  },
+  {
+    "family": "number-input",
+    "heading": "Usage",
+    "line": 91,
+    "outcome": "compiled"
+  },
+  {
+    "family": "number-input",
+    "heading": "Disabled",
+    "line": 491,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-field has no declared interaction owner"
+  },
+  {
+    "family": "number-input",
+    "heading": "Read-Only",
+    "line": 517,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-field has no declared interaction owner"
+  },
+  {
+    "family": "number-input",
+    "heading": "Validation",
+    "line": 539,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-field has no declared interaction owner"
+  },
+  {
+    "family": "otp-input",
+    "heading": "Usage",
+    "line": 70,
+    "outcome": "compiled"
+  },
+  {
+    "family": "otp-input",
+    "heading": "Disabled and Read-Only",
+    "line": 368,
+    "outcome": "diagnostic",
+    "diagnostic": "Host-DOM (component) needs at least one declared part in #pronto-otp-input-1"
+  },
+  {
+    "family": "otp-input",
+    "heading": "Controller",
+    "line": 381,
+    "outcome": "diagnostic",
+    "diagnostic": "Host-DOM (component) needs at least one declared part in #pronto-otp-input-1"
+  },
+  {
+    "family": "pagination",
+    "heading": "Usage",
+    "line": 104,
+    "outcome": "compiled"
+  },
+  {
+    "family": "pagination",
+    "heading": "Simple",
+    "line": 219,
+    "outcome": "compiled"
+  },
+  {
+    "family": "pagination",
+    "heading": "Links",
+    "line": 255,
+    "outcome": "compiled"
+  },
+  {
+    "family": "pagination",
+    "heading": "Default Page",
+    "line": 314,
+    "outcome": "diagnostic",
+    "diagnostic": "Host-DOM (component) needs one declared part in #pronto-pagination-1"
+  },
+  {
+    "family": "pagination",
+    "heading": "Siblings",
+    "line": 324,
+    "outcome": "diagnostic",
+    "diagnostic": "Host-DOM (component) needs one declared part in #pronto-pagination-1"
+  },
+  {
+    "family": "pagination",
+    "heading": "Boundaries",
+    "line": 339,
+    "outcome": "diagnostic",
+    "diagnostic": "Host-DOM (component) needs one declared part in #pronto-pagination-1"
+  },
+  {
+    "family": "pagination",
+    "heading": "Paging from Anywhere",
+    "line": 354,
+    "outcome": "diagnostic",
+    "diagnostic": "Host-DOM (component) needs one declared part in #pronto-pagination-1"
+  },
+  {
+    "family": "pagination",
+    "heading": "Your Own Markup",
+    "line": 370,
+    "outcome": "custom parts or fragment"
+  },
+  {
+    "family": "password-input",
+    "heading": "Usage",
+    "line": 67,
+    "outcome": "compiled"
+  },
+  {
+    "family": "password-input",
+    "heading": "Custom Rendering",
+    "line": 457,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-password-input-toggle has no declared interaction owner"
+  },
+  {
+    "family": "popover",
+    "heading": "Usage",
+    "line": 80,
+    "outcome": "compiled"
+  },
+  {
+    "family": "popover",
+    "heading": "Container",
+    "line": 1084,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK component (component) does not support ui-popover attribute container"
+  },
+  {
+    "family": "preferences",
+    "heading": "Usage",
+    "line": 112,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "progress",
+    "heading": "Usage",
+    "line": 60,
+    "outcome": "compiled"
+  },
+  {
+    "family": "progress",
+    "heading": "Build Your Own",
+    "line": 87,
+    "outcome": "custom parts or fragment"
+  },
+  {
+    "family": "radio",
+    "heading": "Usage",
+    "line": 75,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-field has no declared interaction owner"
+  },
+  {
+    "family": "radio",
+    "heading": "Loop",
+    "line": 596,
+    "outcome": "compiled"
+  },
+  {
+    "family": "rating",
+    "heading": "Usage",
+    "line": 55,
+    "outcome": "compiled"
+  },
+  {
+    "family": "rating",
+    "heading": "Stars and Labels",
+    "line": 280,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "resizable",
+    "heading": "Usage",
+    "line": 73,
+    "outcome": "compiled"
+  },
+  {
+    "family": "resizable",
+    "heading": "Build Your Own",
+    "line": 102,
+    "outcome": "custom parts or fragment"
+  },
+  {
+    "family": "scroll-area",
+    "heading": "Usage",
+    "line": 72,
+    "outcome": "compiled"
+  },
+  {
+    "family": "segmented-control",
+    "heading": "Usage",
+    "line": 60,
+    "outcome": "compiled"
+  },
+  {
+    "family": "segmented-control",
+    "heading": "Loop",
+    "line": 262,
+    "outcome": "compiled"
+  },
+  {
+    "family": "select",
+    "heading": "Usage",
+    "line": 46,
+    "outcome": "compiled"
+  },
+  {
+    "family": "select",
+    "heading": "Icons",
+    "line": 232,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-select-trigger has no declared interaction owner"
+  },
+  {
+    "family": "select",
+    "heading": "Multiple",
+    "line": 495,
+    "outcome": "diagnostic",
+    "diagnostic": "Host-DOM (component) needs one declared part in #pronto-select-1"
+  },
+  {
+    "family": "select",
+    "heading": "Search with Groups",
+    "line": 630,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-select-content has no declared interaction owner"
+  },
+  {
+    "family": "select",
+    "heading": "Focus",
+    "line": 1446,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-select-content has no declared interaction owner"
+  },
+  {
+    "family": "separator",
+    "heading": "Usage",
+    "line": 44,
+    "outcome": "compiled"
+  },
+  {
+    "family": "separator",
+    "heading": "Build Your Own",
+    "line": 69,
+    "outcome": "custom parts or fragment"
+  },
+  {
+    "family": "slider",
+    "heading": "Usage",
+    "line": 61,
+    "outcome": "compiled"
+  },
+  {
+    "family": "slider",
+    "heading": "Read-Only",
+    "line": 750,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-field has no declared interaction owner"
+  },
+  {
+    "family": "switch",
+    "heading": "Usage",
+    "line": 54,
+    "outcome": "compiled"
+  },
+  {
+    "family": "tabs",
+    "heading": "Usage",
+    "line": 46,
+    "outcome": "compiled"
+  },
+  {
+    "family": "tabs",
+    "heading": "Build Your Own",
+    "line": 81,
+    "outcome": "custom parts or fragment"
+  },
+  {
+    "family": "tabs",
+    "heading": "Vertical",
+    "line": 129,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "tabs",
+    "heading": "Manual Activation",
+    "line": 224,
+    "outcome": "compiled"
+  },
+  {
+    "family": "tabs",
+    "heading": "Links",
+    "line": 593,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-tabs-tab has no declared interaction owner"
+  },
+  {
+    "family": "textarea",
+    "heading": "Usage",
+    "line": 44,
+    "outcome": "compiled"
+  },
+  {
+    "family": "textarea",
+    "heading": "Submit Shortcut",
+    "line": 234,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK component (component) does not support ui-textarea attribute submit-shortcut"
+  },
+  {
+    "family": "time-input",
+    "heading": "Usage",
+    "line": 55,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-field has no declared interaction owner"
+  },
+  {
+    "family": "timeline",
+    "heading": "Usage",
+    "line": 95,
+    "outcome": "compiled"
+  },
+  {
+    "family": "timeline",
+    "heading": "Custom Rendering",
+    "line": 436,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-timeline-title has no declared interaction owner"
+  },
+  {
+    "family": "toast",
+    "heading": "Usage",
+    "line": 80,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "toggle",
+    "heading": "Usage",
+    "line": 72,
+    "outcome": "compiled"
+  },
+  {
+    "family": "toggle",
+    "heading": "Icon and Label",
+    "line": 176,
+    "outcome": "compiled"
+  },
+  {
+    "family": "toggle",
+    "heading": "Disabled",
+    "line": 189,
+    "outcome": "compiled"
+  },
+  {
+    "family": "toggle",
+    "heading": "Disabled",
+    "line": 197,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-toggle-group has no declared interaction owner"
+  },
+  {
+    "family": "toggle",
+    "heading": "Focusable When Disabled",
+    "line": 209,
+    "outcome": "compiled"
+  },
+  {
+    "family": "toggle",
+    "heading": "Controlled",
+    "line": 220,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "toggle",
+    "heading": "Controlled Group",
+    "line": 254,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "toggle",
+    "heading": "Vertical",
+    "line": 283,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-toggle-group has no declared interaction owner"
+  },
+  {
+    "family": "toggle",
+    "heading": "Loop",
+    "line": 293,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-toggle-group has no declared interaction owner"
+  },
+  {
+    "family": "token-input",
+    "heading": "Usage",
+    "line": 88,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-token-input has no declared interaction owner"
+  },
+  {
+    "family": "toolbar",
+    "heading": "Usage",
+    "line": 95,
+    "outcome": "compiled"
+  },
+  {
+    "family": "toolbar",
+    "heading": "Menus",
+    "line": 240,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK interaction (component) does not allow authored ui-toolbar-button"
+  },
+  {
+    "family": "toolbar",
+    "heading": "Disabled",
+    "line": 579,
+    "outcome": "compiled"
+  },
+  {
+    "family": "tooltip",
+    "heading": "Usage",
+    "line": 60,
+    "outcome": "compiled"
+  },
+  {
+    "family": "tooltip",
+    "heading": "Side",
+    "line": 109,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-tooltip-content has no declared interaction owner"
+  },
+  {
+    "family": "tooltip",
+    "heading": "Delay and Grouping",
+    "line": 541,
+    "outcome": "diagnostic",
+    "diagnostic": "Control ui-tooltip requires exactly one static ui-tooltip-content"
+  },
+  {
+    "family": "tooltip",
+    "heading": "Offset",
+    "line": 549,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-tooltip-content has no declared interaction owner"
+  },
+  {
+    "family": "tooltip",
+    "heading": "Container",
+    "line": 562,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK element ui-tooltip-content has no declared interaction owner"
+  },
+  {
+    "family": "tooltip",
+    "heading": "Custom Rendering",
+    "line": 589,
+    "outcome": "diagnostic",
+    "diagnostic": "SDK interaction (component) does not allow authored ui-popover-trigger"
+  },
+  {
+    "family": "tree",
+    "heading": "Usage",
+    "line": 118,
+    "outcome": "compiled"
+  },
+  {
+    "family": "trigger-menu",
+    "heading": "Usage",
+    "line": 82,
+    "outcome": "imperative script"
+  },
+  {
+    "family": "waterfall",
+    "heading": "Usage",
+    "line": 105,
+    "outcome": "imperative script"
+  }
+]

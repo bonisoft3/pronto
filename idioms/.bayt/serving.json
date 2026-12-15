@@ -43,6 +43,21 @@
       "watch": true
     },
     {
+      "file": "interpreter/action-binding.js",
+      "target": "/omnishell/interpreter/action-binding.js",
+      "watch": true
+    },
+    {
+      "file": "interpreter/screen-shortcuts.js",
+      "target": "/omnishell/interpreter/screen-shortcuts.js",
+      "watch": true
+    },
+    {
+      "file": "interpreter/presentation-outputs.js",
+      "target": "/omnishell/interpreter/presentation-outputs.js",
+      "watch": true
+    },
+    {
       "file": "interpreter/time.js",
       "target": "/omnishell/interpreter/time.js",
       "watch": true
@@ -55,6 +70,11 @@
     {
       "file": "interpreter/data-sync.js",
       "target": "/omnishell/interpreter/data-sync.js",
+      "watch": true
+    },
+    {
+      "file": "interpreter/interaction-collections.js",
+      "target": "/omnishell/interpreter/interaction-collections.js",
       "watch": true
     },
     {
@@ -165,6 +185,11 @@
     {
       "file": "interpreter/host-dom.js",
       "target": "/omnishell/interpreter/host-dom.js",
+      "watch": true
+    },
+    {
+      "file": "interpreter/dom-ownership.js",
+      "target": "/omnishell/interpreter/dom-ownership.js",
       "watch": true
     },
     {

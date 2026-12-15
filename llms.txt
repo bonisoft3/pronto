@@ -298,7 +298,32 @@ Before the first compiler run on a new app, prepare these **7 prerequisite group
 
 ## 4. DOM ↔ FOLD TRUTH TABLES & LIFECYCLE MATRIX
 
+### Packaged interaction controls
+
+Before writing a searchable select, combobox, tag picker or multiselect, use `code.surface.interactions`.
+Start with the complete declaration, placement and styling recipe in `plugins/pronto/docs/interaction-components.md`; bind its output row into your app query rather than adding DOM listeners.
+The package supplies machines, maintained views, ARIA, popup/empty visibility and generated interaction tests.
+The guide includes an executable selection-to-query HTML example; use `data-text` for row text.
+Customize its options with `templates: option: src: "shell/templates/option.html"`:
+`<strong><slot name="label"></slot></strong><small>Extra copy</small>`.
+This is ordinary HTML composed at generation time; keep the required label slot,
+and style with CSS. The package owns behavior and protected attributes.
+See `plugins/pronto/docs/interaction-components.md` for declarations and allowed markup.
+
 ### A. Omnishell HTML Data Attributes
+
+**Pressed/selected state from a value comparison:** for a row `{id: "the", mode: "all"}`, derive the ARIA value in the view. Do not add a stored mirror boolean or a handler to synchronize one.
+
+```html
+<div data-live="view" data-filter="id=eq.the"
+     data-project='{"isAll":{"eq":["mode","all"]}}'>
+  <template data-item>
+    <button aria-pressed="{isAll}">All</button>
+  </template>
+</div>
+```
+
+Changing `mode` updates `aria-pressed` automatically. `isAll` exists only in the rendered row, as `"true"`/`"false"`; it is not a stored field. This is a templated region, not a slot: slots cannot use `data-project`. For a nested options region under the selected enclosing row, use `{"selected":{"eq":["id","{value}"]}}` on the options region. Braces bind names, not arbitrary JavaScript expressions. Full contract: `plugins/omnishell/REFERENCE.md`, Derived columns.
 
 | Attribute | Role | Target | Execution Timing |
 | :--- | :--- | :--- | :--- |

@@ -9,9 +9,9 @@
   "files": {
     "adapters": [],
     "handlers": [],
+    "shared": [],
     "html": "shell/screens/difficulty.html",
-    "css": "shell/screens/difficulty.css",
-    "shared": []
+    "css": "shell/screens/difficulty.css"
   },
   "ssr": "spa",
   "states": [

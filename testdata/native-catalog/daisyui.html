@@ -1,0 +1,31 @@
+<button class="btn" type="button" popovertarget="destinations">Destinations</button>
+<ul id="destinations" popover class="dropdown menu"><li><a data-route="discover">Explore destinations</a></li></ul>
+<details class="collapse collapse-arrow">
+  <summary class="collapse-title">Booking details</summary>
+  <div class="collapse-content"><span class="badge">Draft itinerary</span></div>
+</details>
+<div data-live="booking" data-filter="id=eq.main">
+  <form data-entity="booking" data-action="update">
+    <label>Destination <select class="select" name="city" data-value="{city}">
+      <option value="">Choose a destination</option><option value="crete">Crete</option><option value="lisbon">Lisbon</option>
+    </select></label>
+  </form>
+  <form data-entity="booking" data-action="update">
+    <fieldset class="fieldset"><legend class="fieldset-legend">Destination shortcuts</legend>
+      <label class="label"><input class="radio" type="radio" name="city" value="crete" data-value="{city}">Crete</label>
+      <label class="label"><input class="radio" type="radio" name="city" value="lisbon" data-value="{city}">Lisbon</label>
+    </fieldset>
+  </form>
+</div>
+<button class="btn" type="button" commandfor="archive-question" command="show-modal">Archive draft</button>
+<dialog id="archive-question" class="modal" aria-label="Archive draft">
+  <div class="modal-box">
+    <p>Archive this draft?</p>
+    <div class="modal-action">
+      <button class="btn" type="button" commandfor="archive-question" command="close">Cancel</button>
+      <button class="btn" type="button" id="archive-confirm" commandfor="archive-question" command="close">Archive</button>
+    </div>
+  </div>
+</dialog>
+<div id="archive-machine" data-live="booking" data-filter="id=eq.main"
+  data-machine='{"field":"archive_phase","initial":"draft","states":{"draft":{"on":{"command-archive":"archived"}},"archived":{}}}'></div>

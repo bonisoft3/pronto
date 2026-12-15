@@ -771,7 +771,7 @@ import (
 	// birth is what triggers them: a fresh database runs the migration, a
 	// fresh tab collection is seeded at open. A row the reader deletes
 	// therefore stays deleted for as long as its store lives.
-	seed: [...{[string]: string | int | bool}]
+	seed: [...{[string]: _}]
 	if durability == "device" {
 		// Not deferred — the tier is the wrong home for a stated row. A device
 		// collection outlives the page, so its birth and the terminal's boot
@@ -1694,6 +1694,10 @@ import (
 
 #Screen: {
 	let S = self
+	basecoat: *false | true
+	daisyui: *false | true
+	commands?: #ComponentCommands
+	vercel: *false | true
 	hatches: *[] | [...string]
 	name:    string
 	ir:      *name | string
@@ -1740,7 +1744,7 @@ import (
 	//   ssr: a document rendered with its public rows on request, by the
 	//        terminal's renderer, held until a read that drew it changes
 	//   spa: client-side single page app shell
-	ssr: "spa" | "ssg" | "ssr"
+	ssr:                   "spa" | "ssg" | "ssr"
 	streamMutationPrefix?: bool
 	if S.prerender {ssr: "ssg"}
 
@@ -2284,6 +2288,33 @@ import (
 
 #App: {
 	let A = self
+	let nativeInteractions = {for name, component in A.surface.interactions if component.kind != "basecoat-control" && component.kind != "token-editor" && component.kind != "sdk-combobox" && component.kind != "sdk-calendar" && component.kind != "sdk-control" {(name): component}}
+	if len(nativeInteractions) > 0 {
+		capabilities: hatches: interactions: {kind: "host-dom", note: "Packaged combobox and multiselect focus, pointer ownership and input-value synchronization; selection remains in normal store and restricted machines.", src: "shell/hatches/interactions.js", files: ["shell/hatches/interactions.js"]}
+	}
+	for name, c in A.surface.interactions if c.kind == "basecoat-control" {
+		surface: screens: (c.screen): basecoat: true
+		capabilities: hatches: "interaction_\(name)": {kind: "host-dom", note: "Screen-scoped Basecoat controller", dom: c.dom, src: "shell/hatches/interaction_\(name).js", files: ["shell/hatches/interaction_\(name).js", "shell/hatches/interaction-adapter.js", if (#BasecoatNativeCommand & c.control) == _|_ {"shell/hatches/basecoat/mount.js"}, if c.commands != _|_ for file in ["action-binding.js","basecoat/command-profile.js","basecoat/selectors.js"] {"shell/hatches/\(file)"}, if c.control == "menubar" {"shell/hatches/basecoat/menubar-focus.js"}, if (#BasecoatNativeCommand & c.control) == _|_ {"shell/hatches/basecoat/\(c.control).js"}, if c.control == "date-picker" {"shell/hatches/basecoat/flatpickr.js"}, if c.output != _|_ && c.control != "date-picker" {"shell/hatches/basecoat/value-binding.js"}, if c.output != _|_ && c.control == "date-picker" for file in ["date-binding.js","calendar-codec.js"] {"shell/hatches/basecoat/\(file)"}]}
+	}
+	for name, component in A.surface.interactions if (component.kind == "token-editor" || component.kind == "sdk-combobox" || component.kind == "sdk-calendar" || component.kind == "sdk-control") {
+		capabilities: hatches: "interaction_\(name)": {kind: "host-dom", note: "Packaged SDK interaction with declared tab bindings and DOM effects. The SDK owns transient browser interaction.", dom: component.dom, src: "shell/hatches/interaction_\(name).js", files: ["shell/hatches/interaction_\(name).js", if component.kind == "sdk-control" for file in #SDKControlProfiles[component.control].files {file}, if component.kind != "sdk-control" for file in #SDKRuntimeFiles {file}]}
+	}
+	for screenName, _ in A.surface.screens if len([for _, c in A.surface.interactions if c.screen == screenName {c.name}]) > 0 {
+		surface: screens: (screenName): hatches: [
+			if len([for _, c in A.surface.interactions if c.screen == screenName if c.kind != "basecoat-control" && c.kind != "token-editor" && c.kind != "sdk-combobox" && c.kind != "sdk-calendar" && c.kind != "sdk-control" {c.name}]) > 0 {"interactions"},
+			for name, c in A.surface.interactions if c.screen == screenName if (c.kind == "basecoat-control" || c.kind == "token-editor" || c.kind == "sdk-combobox" || c.kind == "sdk-calendar" || c.kind == "sdk-control") {"interaction_\(name)"},
+		]
+	}
+
+	_screenShared: {for name, screen in A.surface.screens {
+		(name): list.Concat([screen.files.shared, [
+			if screen.daisyui if !list.Contains(screen.files.shared, "shell/shared/daisyui-native.css") {"shell/shared/daisyui-native.css"},
+			if screen.basecoat if !list.Contains(screen.files.shared, "shell/shared/basecoat-native.css") {"shell/shared/basecoat-native.css"},
+			if !list.Contains(screen.files.shared, "shell/shared/ui-sdk.css")
+			if screen.vercel || len([for _, c in A.surface.interactions if c.screen == name if c.kind == "token-editor" || c.kind == "sdk-combobox" || c.kind == "sdk-calendar" || c.kind == "sdk-control" {c}]) > 0 {"shell/shared/ui-sdk.css"},
+		]])
+	}}
+
 	flagsRetired?: true
 	flagDefinitions?: {
 		flags: [string]: {
@@ -2779,6 +2810,7 @@ import (
 				note: !=""
 			}
 			if H.kind == "host-dom" {
+				dom?:  #InteractionDOM
 				note:  !=""
 				src!:  string & =~"^shell/hatches/([A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.(m?js)$"
 				files: [string, ...string] & [...(string & =~"^shell/hatches/([A-Za-z0-9_-]+/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*$")]
@@ -2887,6 +2919,23 @@ import (
 	}
 
 	surface: {
+		// Standalone pages need packaged modules but have no screen to mount a controller on.
+		vercelAssets?: [...#SDKControlName]
+		preferences: {}
+		preferences: [string & =~"^data-(view|color-scheme|pref-[a-z][a-z0-9-]*)$"]: {
+			let P = self
+			table: or([for n, e in A.state.entities if e.durability == "tab" if A._readKey[n] == "id" {e.table}])
+			let E = A.state.entities[A._entityByTable[P.table]]
+			id: or([for r in E.seed {r.id}])
+			values: [string, ...string]
+			field: or([for f in E.fields if f.type == "string" if !f.retired for r in E.seed if r.id == P.id if r[f.name] != _|_ if list.Contains(P.values, r[f.name]) {f.name}])
+		}
+		for name, c in A.surface.interactions if c.kind == "sdk-control" if c.control == "preferences" if len(A.surface.preferences) == 0 {
+			interactions: (name): config: error("ui-preferences needs a declared surface.preferences attribute, row and values")
+		}
+		interactions: [string]~(Name,_): #InteractionComponent & {name: Name}
+		interactions: {}
+
 		splash?: {html: string, css: string}
 		screens: [string]~(Name,_): {
 			let S = self

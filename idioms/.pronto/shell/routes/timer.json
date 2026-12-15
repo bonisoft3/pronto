@@ -12,9 +12,9 @@
       "shell/handlers/roll.js",
       "shell/handlers/tick.js"
     ],
+    "shared": [],
     "html": "shell/screens/timer.html",
-    "css": "shell/screens/timer.css",
-    "shared": []
+    "css": "shell/screens/timer.css"
   },
   "ssr": "spa",
   "states": [

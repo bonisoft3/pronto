@@ -1,0 +1,329 @@
+import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { parseHTML } from "npm:linkedom@0.18.4";
+import { terminalPath } from "./derive.ts";
+import { pathToFileURL } from "node:url";
+
+const file = "program_native_components.cue";
+const header = "// Generated from library-native screen markup by Pronto.\n";
+type Owner = { screen: string; element?: string; control?: string };
+type Profile = {
+	tag: string;
+	entry: string;
+	state: { part?: string } | null;
+	targets?: Record<string, unknown>;
+};
+
+export function bareSDKImports(source: string) {
+	const entries: string[] = [];
+	const statement =
+		/\s*import\s*(['"])(@ui-sdk\/web\/[a-z-]+)\1[ \t]*(?:;|\r?\n|$)/y;
+	let end = 0;
+	const trimmed = source.trim();
+	while (end < trimmed.length) {
+		const match = statement.exec(trimmed);
+		if (!match) return [];
+		entries.push(match[2]);
+		end = statement.lastIndex;
+	}
+	return entries;
+}
+
+export async function authoredCueFiles(app: string) {
+	const files: string[] = [];
+	let generated = false;
+	for await (const entry of Deno.readDir(app)) {
+		if (entry.name === file) generated = true;
+		else if (
+			entry.isFile && /^[^._].*\.cue$/.test(entry.name) &&
+			!entry.name.endsWith("_test.cue")
+		) files.push(entry.name);
+	}
+	if (!generated) return ["."];
+	if (!(await Deno.readTextFile(join(app, file))).startsWith(header)) {
+		throw Error(file + " is authored by the app");
+	}
+	return files.sort();
+}
+
+// Each stamped row needs a distinct disclosure. Native details keeps its
+// transient open state local, without giving a template a shared machine ID.
+function projectDisclosure(root: Element) {
+	const [trigger, panel] = root.children;
+	const button = trigger?.firstElementChild;
+	const plain = (node: Element, allowed: string[]) => [...node.attributes].every(a => allowed.includes(a.name));
+	const parts = (node: Element, count: number) => node.children.length === count &&
+		[...node.childNodes].every(n => n.nodeType === 1 || (n.nodeType === 3 && !n.textContent?.trim()));
+	if (!parts(root, 2) || !plain(root, ["class"]) || trigger.localName !== "ui-collapsible-trigger" ||
+		!parts(trigger, 1) || !plain(trigger, []) || !button?.matches('button[type="button"],button:not([type])') ||
+		!plain(button, ["class", "type", "data-text", "aria-label"]) ||
+		panel.localName !== "ui-collapsible-panel" || !plain(panel, [])) {
+		throw Error("Repeated ui-collapsible needs a plain trigger button and panel without shared state");
+	}
+	const details = root.ownerDocument.createElement("details");
+	const summary = root.ownerDocument.createElement("summary");
+	if (root.hasAttribute("class")) details.className = root.className;
+	if (!root.closest("[data-ui-sdk-style]")) details.setAttribute("data-ui-sdk-style", "");
+	for (const attr of button.attributes) if (attr.name !== "type") summary.setAttribute(attr.name, attr.value);
+	summary.setAttribute("data-slot", "collapsible-trigger");
+	summary.append(...button.childNodes);
+	details.append(summary, ...panel.childNodes);
+	root.replaceWith(details);
+}
+
+// A repeated form owns submission without a screen-wide button controller.
+export function projectRowControls(section: Element) {
+	let changed = false;
+	for (const template of section.querySelectorAll("template[data-item]")) {
+		for (const root of template.querySelectorAll("ui-collapsible")) {
+			projectDisclosure(root);
+			changed = true;
+		}
+		for (const root of template.querySelectorAll("ui-button")) {
+			const button = root.firstElementChild;
+			if (root.attributes.length || !button?.matches('button[type="submit"], button[type="reset"]') ||
+				!root.closest("form[data-action]") || button.hasAttribute("action") ||
+				[...root.childNodes].some(node => node !== button && (node.nodeType !== 3 || node.textContent?.trim())) ||
+				(button.hasAttribute("data-slot") && button.getAttribute("data-slot") !== "button")) {
+				throw Error("Repeated ui-button needs a plain submit or reset button in a data-action form");
+			}
+			button.setAttribute("data-slot", "button");
+			if (!button.closest("[data-ui-sdk-style]")) button.setAttribute("data-ui-sdk-style", "");
+			root.replaceWith(button);
+			changed = true;
+		}
+	}
+	return changed;
+}
+
+export async function discoverNativeComponents(
+	app: string,
+	basecoat: string[],
+	vercel: string[],
+	explicit: Record<string, Owner>,
+	hadGenerated: boolean,
+) {
+	const screens = new Set([...basecoat, ...vercel]);
+	if (!screens.size && !hadGenerated) return false;
+	const generated: Record<string, object> = {};
+	const profiles: Record<string, Profile> = vercel.length
+		? (await import(
+			pathToFileURL(
+				await terminalPath("components/ui-sdk/src/control-profiles.js", app),
+			).href
+		)).controlProfiles
+		: {};
+	const localControls: readonly string[] = vercel.length
+		? (await import(
+			pathToFileURL(
+				await terminalPath("components/ui-sdk/src/native-controls.js", app),
+			).href
+		)).localControls
+		: [];
+	const basecoatCatalog = basecoat.length
+		? (await import(
+			pathToFileURL(await terminalPath("components/basecoat/catalog.js", app))
+				.href
+		))
+		: undefined;
+	for (const name of [...screens].sort()) {
+		const path = join(app, "shell/screens", name + ".html");
+		const original = await Deno.readTextFile(path);
+		const document = parseHTML(original).document;
+		const section = document.querySelector(
+			'section.screen[data-screen="' + name + '"]',
+		);
+		if (!section) {
+			throw Error("Native component catalog needs its screen section: " + name);
+		}
+		for (const invoker of section.querySelectorAll('[command="--notify"]')) {
+			const target = document.getElementById(invoker.getAttribute("commandfor") ?? "");
+			const recognized = target && (
+				(basecoat.includes(name) && target.matches(basecoatCatalog.selectors.toast)) ||
+				(vercel.includes(name) && target.matches("ui-toast-region,ui-overlay-host"))
+			);
+			if (!invoker.matches("button") || !recognized || target.closest("section.screen") !== section) {
+				throw Error("A --notify button needs commandfor naming a notification region on its catalog screen");
+			}
+		}
+		const controls: { selector: string; control: string; kind: string }[] = [];
+		if (basecoat.includes(name)) {
+			if (section.querySelector(".toast")) throw Error("Basecoat toast content is created by its notification queue");
+			if (section.querySelectorAll(".sidebar").length > 1) throw Error("Basecoat sidebar requires one mobile focus owner per screen");
+			for (const canvas of section.querySelectorAll("canvas[data-chart-data],canvas[data-chart-series]")) {
+				if (!canvas.parentElement?.classList.contains("chart") || !canvas.hasAttribute("data-chart-data")) {
+					throw Error("Basecoat chart renderer needs a .chart container around its canvas and data-chart-data");
+				}
+			}
+			for (
+				const [control, selector] of Object.entries(
+					basecoatCatalog.selectors as Record<string, string>,
+				)
+			) {
+				controls.push({ control, selector, kind: "basecoat-control" });
+			}
+		}
+		if (vercel.includes(name)) {
+			for (const [control, profile] of Object.entries(profiles)) {
+				if (
+					(profile.state === null || localControls.includes(control)) &&
+					!Object.keys(profile.targets ?? {}).length
+				) {
+					controls.push({
+						selector: profile.tag,
+						control,
+						kind: "sdk-control",
+					});
+				}
+			}
+		}
+		const embedded = new Set();
+		for (const owner of Object.values(explicit)) {
+			if (owner.screen !== name || !owner.element || !owner.control) continue;
+			const part = profiles[owner.control]?.state?.part;
+			const root = document.getElementById(owner.element);
+			if (part && root) {
+				for (const child of root.querySelectorAll(part)) embedded.add(child);
+			}
+		}
+		let changed = vercel.includes(name) && projectRowControls(section);
+		for (const { kind, control, selector } of controls) {
+			const part = kind === "sdk-control" && profiles[control]?.state?.part;
+			if (!part) continue;
+			for (const root of section.querySelectorAll(selector)) {
+				for (const child of root.querySelectorAll(part)) {
+					if (child.closest(selector) === root) embedded.add(child);
+				}
+			}
+		}
+		if (vercel.includes(name)) {
+			// Pin the vendor-created wrapper before ownership and focus targets are resolved.
+			for (const root of section.querySelectorAll("ui-drawer,ui-otp-input")) {
+				if (root.closest("template,[data-live]")) continue;
+				if (
+					root.localName === "ui-drawer" &&
+					!root.querySelector("ui-drawer-viewport")
+				) {
+					const content = root.querySelectorAll(":scope > ui-drawer-content");
+					if (content.length !== 1) continue;
+					const viewport = document.createElement("ui-drawer-viewport");
+					content[0].before(viewport);
+					viewport.append(content[0]);
+					changed = true;
+				}
+				if (
+					root.localName === "ui-otp-input" &&
+					!root.querySelector("ui-otp-input-control,input") &&
+					root.querySelector("ui-otp-input-slot")
+				) {
+					const wrapper = document.createElement("ui-otp-input-control");
+					wrapper.append(document.createElement("input"));
+					root.append(wrapper);
+					changed = true;
+				}
+			}
+
+			for (const script of section.querySelectorAll("script[type=module]")) {
+				const source = script.textContent ?? "";
+				if (!source.includes("@ui-sdk/web/")) continue;
+				const entries = bareSDKImports(source);
+				if (
+					script.attributes.length !== 1 || !entries.length ||
+					entries.some((entry) =>
+						!(["calendar", "combobox", "trigger-menu", "token-input"].some(
+							(family) =>
+								entry === "@ui-sdk/web/" + family &&
+								section.querySelector("ui-" + family),
+						)) &&
+						!Object.values(profiles).some((profile) =>
+							profile.entry === entry && section.querySelector(profile.tag)
+						)
+					)
+				) {
+					throw Error(
+						"SDK screen imports must be a standalone import of a packaged control present on the screen",
+					);
+				}
+				script.remove();
+				changed = true;
+			}
+		}
+		for (const { selector, control, kind } of controls) {
+			let ordinal = 0;
+			const embeddedPart = kind === "sdk-control"
+				? profiles[control].state?.part
+				: undefined;
+			for (const element of section.querySelectorAll(selector)) {
+				if (
+					embedded.has(element) || element.closest("template,[data-live]") ||
+					(embeddedPart && !element.querySelector(embeddedPart))
+				) {
+					continue;
+				}
+				if (
+					kind === "basecoat-control" &&
+					!basecoatCatalog.needsController(control, element)
+				) continue;
+				if (!element.id) {
+					let id: string;
+					do {
+						id = "pronto-" + control + "-" + ++ordinal;
+					} while (document.getElementById(id));
+					element.id = id;
+					changed = true;
+				}
+				if (
+					Object.values(explicit).some((owner) =>
+						owner.screen === name && owner.element === element.id
+					)
+				) continue;
+				const key = "native_" +
+					createHash("sha256").update(JSON.stringify([name, element.id, kind]))
+						.digest("hex").slice(0, 24);
+				if (Object.hasOwn(explicit, key) || Object.hasOwn(generated, key)) {
+					throw Error(
+						"Ambiguous native component on " + name + ": " + element.id,
+					);
+				}
+				const triggers = [];
+				if (kind === "basecoat-control" && control === "sidebar") {
+					for (const button of section.querySelectorAll("button[aria-controls]")) {
+						if (button.getAttribute("aria-controls") !== element.id) continue;
+						if (!button.id) {
+							let n = triggers.length + 1;
+							while (document.getElementById(element.id + "-trigger-" + n)) n++;
+							button.id = element.id + "-trigger-" + n;
+							changed = true;
+						}
+						triggers.push(button.id);
+					}
+					if (!triggers.length) throw Error("Basecoat sidebar requires a local button with aria-controls naming the sidebar");
+				}
+				generated[key] = {
+					...(triggers.length ? {triggers} : {}),
+					kind,
+					control,
+					screen: name,
+					element: element.id,
+					...(kind === "sdk-control" && localControls.includes(control)
+						? { local: true }
+						: {}),
+				};
+			}
+		}
+		if (changed) await Deno.writeTextFile(path, document.toString());
+	}
+	if (!Object.keys(generated).length) {
+		if (hadGenerated) await Deno.remove(join(app, file));
+		return hadGenerated;
+	}
+	const source = await Deno.readTextFile(join(app, "program.cue"));
+	const pkg = /^package\s+(\w+)/m.exec(source)?.[1];
+	if (!pkg) throw Error("Expected CUE package in program.cue");
+	const text = header + "package " + pkg + "\ncode: surface: interactions: " +
+		JSON.stringify(generated, null, 2) + "\n";
+	if (!hadGenerated || text !== await Deno.readTextFile(join(app, file))) {
+		await Deno.writeTextFile(join(app, file), text);
+	}
+	return true;
+}

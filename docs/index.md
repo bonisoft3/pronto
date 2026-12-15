@@ -15,6 +15,8 @@ Writing an app needs these entries; the rest of this index is for when a gate or
 
 # Reference
 
+* [[interaction-components|Tab interaction components]] — author native Basecoat and Vercel components, bind rows and wire commands.
+* [[native-ui-authoring-test|Native UI authoring test]] — evaluate catalog adoption, diagnostic recovery and replay in fresh LLM sessions.
 * [[feature-flags|Feature flags]] — authoring, deployment defaults, evaluated values and operator overrides.
 * [[admin|Admin]] — operator enrollment, authorization and analytics queried in the app's DuckDB Worker on Cloudflare.
 

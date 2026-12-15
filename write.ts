@@ -1,3 +1,4 @@
+import { materializeInteractions } from "./interaction-components.ts";
 // pronto writer: materializes a program's emission onto disk.
 //
 //   deno run --allow-read=apps/todo --allow-write=apps/todo --allow-run=cue \
@@ -540,13 +541,25 @@ async function generate(): Promise<void> {
     verifyAuthorization(bindings, JSON.parse(new TextDecoder().decode(result.stdout)));
   }});
   const before = await derivedText();
-  let read = await timed("derive", () => derive(appDir));
+  const compiled = new Set<string>();
+  let read = await timed("derive", () => derive(appDir, dir => materializeInteractions(dir, compiled)));
+  // Each export contains the original markup. Keep the same compiled DOM the markup reader checked.
+  async function emit(result: Emission) {
+    for (const path of compiled) {
+      const file = result.files[path];
+      if (file?.format !== "html" || file.text === undefined) fail("Missing native screen emission: " + path);
+      const html = await Deno.readTextFile(resolve(appDir, path));
+      if (!html.startsWith(GENERATED_HTML_HEADER)) fail("Missing generated header: " + path);
+      file.text = html.slice(GENERATED_HTML_HEADER.length);
+    }
+    return writeEmission(result);
+  }
   // An entity's writers come from the screens, so ids are minted once a derivation exists.
   const minted = await mint(appDir, Object.values(read.entities), read.cases);
   const settled = await derivedText();
   const first = await timed("export", exportEmission);
   let currentEmission = first.emission;
-  let emission = await timed("emit", () => writeEmission(first.emission));
+  let emission = await timed("emit", () => emit(first.emission));
   let derivations = 1;
   // A drawing is stale only when CUE's own package files or embeds moved.
   let drawn: Drawing | undefined = emission.cueWrote ? undefined : first.drawing;
@@ -556,7 +569,7 @@ async function generate(): Promise<void> {
     if ((await derivedText()) !== settled) {
       const next = await timed("export", exportEmission);
       currentEmission = next.emission;
-      emission = await timed("emit", () => writeEmission(next.emission));
+      emission = await timed("emit", () => emit(next.emission));
       drawn = emission.cueWrote ? undefined : next.drawing;
       const again = await derivedText();
       read = await timed("derive", () => derive(appDir));
@@ -571,7 +584,7 @@ async function generate(): Promise<void> {
     if ((await derivedText()) !== beforeIr) {
       const afterIr = await timed("export", exportEmission);
       currentEmission = afterIr.emission;
-      emission = await timed("emit", () => writeEmission(afterIr.emission));
+      emission = await timed("emit", () => emit(afterIr.emission));
     }
   }
   // Drawing and minting can change the final facts after the last emission pass.
