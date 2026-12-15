@@ -139,7 +139,8 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
     }
     const mechaImages = JSON.parse(await cue(repo, ["export", "github.com/bonisoft3/pronto/clusters:mecha", "-e", "#Images", "--out", "json"])) as string[];
     const mechaPublished = JSON.parse(await cue(repo, ["export", "github.com/bonisoft3/pronto/clusters:mecha", "-e", "published", "--out", "json"])) as Record<string, string>;
-    assert(JSON.stringify(Object.keys(mechaPublished).sort()) === JSON.stringify([...mechaImages].sort()), `clusters/mecha.cue published keys (${Object.keys(mechaPublished).sort().join(",")}) do not cover #Images (${[...mechaImages].sort().join(",")})`);
+    // #Published validates optional event pins. Every core image must also be present.
+    for (const image of mechaImages) assert(Object.hasOwn(mechaPublished, image), `clusters/mecha.cue missing published.${image}`);
     for (const [svc, ref] of Object.entries(mechaPublished)) {
       // An image mecha has not released yet carries a pre-release tag.
       const tag = new RegExp(`^bonitao/mecha-${svc}:(${tools["github:bonisoft3/mecha"].replaceAll(".", "\\.")}|\\d+\\.\\d+\\.\\d+-rc\\.\\d+)@sha256:`);

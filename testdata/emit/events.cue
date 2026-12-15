@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	pronto "github.com/bonisoft3/pronto"
+	mecha "github.com/bonisoft3/pronto/clusters:mecha"
 )
 
 _eventsMeta: {
@@ -38,13 +39,14 @@ _eventfulTerminal: (pronto.#DefaultTerminal & {code: _eventful}).out
 _eventfulCluster:  (pronto.#DefaultCluster & {code: _eventful, statics: []}).out
 _eventfulLoop:     (pronto.#DefaultLoop & {code: _eventful, terminal: _eventfulTerminal, cluster: _eventfulCluster}).out
 _eventfulBuild:    (pronto.#DefaultBuild & {code: _eventful, loop: _eventfulLoop, cluster: _eventfulCluster, terminal: _eventfulTerminal}).out
-_eventfulFiles: (pronto.#emit & {
+_eventfulEmit: pronto.#emit & {
 	code:     _eventful
 	cluster:  _eventfulCluster
 	terminal: _eventfulTerminal
 	loop:     _eventfulLoop
 	build:    _eventfulBuild
-}).files
+}
+_eventfulFiles: _eventfulEmit.files
 _eventfulTargets: _eventfulBuild.project.targets
 _eventfulDoor:    _eventfulFiles[".pronto/docker/Caddyfile"].text
 
@@ -97,6 +99,10 @@ eventsCheckHostCatalog:    _lakeProbe.entrypoint.env.LAKE_CATALOG & ["postgresql
 // The writer, on mecha's image, its data on a volume and its catalog the
 // lake database beside the app's.
 eventsLake: _eventfulTargets.lake.dockerfile.from.name & "libraries_mecha-lake-image"
+eventsLakeInclude: [for path in _eventfulEmit.checkout["monorepo/service.yaml"].data.include if strings.HasSuffix(path, "/compose.lake-image.yaml") {path}] & [string]
+if mecha.published.lake != _|_ {
+	eventsLakePin: _eventfulTargets.lake.compose.build.additional_contexts["libraries_mecha-lake-image"] & "${MONOREPO_COMPOSE_MODE:-docker-image://\(mecha.published.lake)}${MONOREPO_COMPOSE_MODE:+:libraries_mecha-lake-image}"
+}
 eventsLakeEnv: _eventfulTargets.lake.compose.environment & {
 	LAKE_CATALOG:          "postgresql://lake@database:5432/lake"
 	PGPASSWORD:            "${LAKE_PASSWORD:-dev-lake-password}"

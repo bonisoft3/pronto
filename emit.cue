@@ -6975,7 +6975,7 @@ _pgrollDir: ".pronto/database/pgroll"
 	checkout: "monorepo/service.yaml": {
 		format: "yaml"
 		data: include: list.Concat([
-			[for s, _ in mecha.published if mecha.#PackageImages[s] == _|_ {"\(up)libraries/mecha/.bayt/compose.\(s)-image.yaml"}],
+			[for s, _ in mecha.published if mecha.#PackageImages[s] == _|_ if !list.Contains(mecha.#EventsImages, s) {"\(up)libraries/mecha/.bayt/compose.\(s)-image.yaml"}],
 			[for s in mecha.#Sourced if mecha.published[s] == _|_ {"\(up)libraries/mecha/.bayt/compose.\(s)-image.yaml"}],
 			[for s in mecha.#Sourced for b in *mecha.#Builds[s] | [] {"\(up)libraries/mecha/.bayt/compose.\(b).yaml"}],
 			[if E.code.meta.events != _|_ for s in mecha.#EventsImages {"\(up)libraries/mecha/.bayt/compose.\(s)-image.yaml"}],

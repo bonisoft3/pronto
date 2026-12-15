@@ -57,6 +57,7 @@ installedToolchainService: list.Contains(_service, "../../../.bayt/compose.pront
 installedExtensions:   list.Contains(_service, "../../../libraries/mecha/.bayt/compose.extensions-image.yaml") & true
 installedExtensionsBuild: list.Contains(_service, "../../../libraries/mecha/.bayt/compose.extensions-build.yaml") & true
 installedServiceCount: len(_service) & 13
+installedNoLake:       list.Contains(_service, "../../../libraries/mecha/.bayt/compose.lake-image.yaml") & false
 installedActivepieces: list.Contains(_service, "../../../libraries/mecha/.bayt/compose.activepieces-image.yaml") & true
 installedPulled:       _installedFiles["monorepo/docker-image.yaml"].data & {}
 installedRoot:         _installedProject.targets.caddy.compose.build.additional_contexts.root & ".."
