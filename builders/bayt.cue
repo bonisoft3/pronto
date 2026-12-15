@@ -1849,17 +1849,26 @@ _toolchainTrees: {
 								END $$;
 								SQL
 
-								pronto_replay_generated() (
-								  mode=$1
+								# The re-runnable steps not yet replayed this run, in their own order, up
+								# to the first sorting at or past $2 where it is given: a pending step
+								# runs after the replayed steps below it, as a fresh database applies
+								# them, and never before a step one below it depends on (validations
+								# follow the machines whatever their digits).
+								replayed=' '
+								pronto_replay_generated() {
+								  replay_mode=$1
+								  replay_bound=${2:-}
 								  set --
-								  for f in /docker-entrypoint-initdb.d/000_extensions.sql /docker-entrypoint-initdb.d/005_create_tables.sql /docker-entrypoint-initdb.d/006_policies.sql /docker-entrypoint-initdb.d/007_txid.sql /docker-entrypoint-initdb.d/008_publication.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_functions.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_machines.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_validations.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_mecha_actors.sql /docker-entrypoint-initdb.d/802_signals.sql; do
-								    case ' \#(strings.Join([for a in _applied if a =~ "^[0-9]{3}_[a-z_]+\\.sql$" {a}], " ")) ' in *" ${f##*/} "*) continue ;; esac
-								    if [ -f "$f" ]; then
-								      set -- "$@" "$f"
-								    fi
+								  for step in /docker-entrypoint-initdb.d/000_extensions.sql /docker-entrypoint-initdb.d/005_create_tables.sql /docker-entrypoint-initdb.d/006_policies.sql /docker-entrypoint-initdb.d/007_txid.sql /docker-entrypoint-initdb.d/008_publication.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_functions.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_machines.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_validations.sql /docker-entrypoint-initdb.d/[0-7][0-9][0-9]_mecha_actors.sql /docker-entrypoint-initdb.d/800_schedule.sql /docker-entrypoint-initdb.d/801_schedule_seed.sql /docker-entrypoint-initdb.d/802_signals.sql; do
+								    case ' \#(strings.Join([for a in _applied if a =~ "^[0-9]{3}_[a-z_]+\\.sql$" {a}], " ")) ' in *" ${step##*/} "*) continue ;; esac
+								    case "$replayed" in *" ${step##*/} "*) continue ;; esac
+								    [ -f "$step" ] || continue
+								    if [ -n "$replay_bound" ] && ! expr "x${step##*/}" \< "x$replay_bound" >/dev/null; then break; fi
+								    set -- "$@" "$step"
+								    replayed="$replayed${step##*/} "
 								  done
-								  pronto_generated_set "$mode" "$@"
-								)
+								  if [ $# -gt 0 ]; then pronto_generated_set "$replay_mode" "$@"; fi
+								}
 								marker=$(psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -XtAc "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = current_database()")
 								if [ "$marker" = "pronto initdb" ]; then
 								  echo "initdb: already built"
@@ -1871,13 +1880,14 @@ _toolchainTrees: {
 								      case "$base" in *seed*) continue ;; esac
 								      case ' \#(strings.Join([for a in _applied if a =~ "^[0-9]{3}_[a-z_]+\\.sql$" {a}], " ")) ' in
 								        *" $base "*) ;;
-								        *) case "$base" in 000_extensions.sql|005_create_tables.sql|006_policies.sql|007_txid.sql|008_publication.sql|[0-7][0-9][0-9]_functions.sql|[0-7][0-9][0-9]_machines.sql|[0-7][0-9][0-9]_validations.sql|[0-7][0-9][0-9]_mecha_actors.sql|802_signals.sql) continue ;; esac ;;
+								        *) case "$base" in 000_extensions.sql|005_create_tables.sql|006_policies.sql|007_txid.sql|008_publication.sql|[0-7][0-9][0-9]_functions.sql|[0-7][0-9][0-9]_machines.sql|[0-7][0-9][0-9]_validations.sql|[0-7][0-9][0-9]_mecha_actors.sql|800_schedule.sql|802_signals.sql) continue ;; esac ;;
 								      esac
 								      applied=$(psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -XtA -v name="$base" <<'SQL'
 								SELECT count(*) FROM public._pronto_migrations WHERE name = :'name';
 								SQL
 								)
 								      if [ "$applied" = "0" ]; then
+								        pronto_replay_generated apply "$base"
 								        echo "Applying pending migration $f..."
 								        psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -X -f "$f"
 								        psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -X -v name="$base" <<'SQL'
@@ -1886,7 +1896,13 @@ _toolchainTrees: {
 								      fi
 								    done
 								  fi
+								  interleaved=$replayed
 								  pronto_replay_generated apply
+								  # The whole set's digest, as an unchanged restart computes it.
+								  if [ "$interleaved" != ' ' ]; then
+								    replayed=' '
+								    pronto_replay_generated record
+								  fi
 								else
 								  psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -X -c "CREATE TABLE IF NOT EXISTS public._pronto_migrations (name text primary key, applied_at timestamptz default now())"
 								  docker_process_sql() { psql "$PRONTO_ADMIN_DB_URL" -v ON_ERROR_STOP=1 -X "$@"; }

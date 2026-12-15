@@ -36,7 +36,12 @@ without regenerating it. Omitted entries keep the current generated or mecha-pro
 scripts, and a k8s, gcp or external-database appliance release runs the re-runnable ones again when the
 initialization set changes on a database it already built: extensions, tables, policies,
 txid, publication, database functions, validations, the row machines, the
-reducers' step and `802_signals.sql`. Carry changes to an applied baseline in a forward `state.migrations`
+reducers' step, the schedule table and its seed (`800_schedule.sql`,
+`801_schedule_seed.sql`) and `802_signals.sql`. The tables step adds a
+field's column to a table that stands without it. The external-database appliance
+also applies the migrations its ledger lacks, each after the re-runnable steps listed
+before the first that sorts at or past it, so a step never replays ahead of one it
+follows (validations after the machines). Carry changes to an applied baseline in a forward `state.migrations`
 pgroll migration; the ledger still refuses a changed digest. A machine added
 after `010_machines.sql` was pinned takes its guard from the same generator,
 never a copy: `(pronto.#mechaMachineSql & {machine, entities, effects, signals,

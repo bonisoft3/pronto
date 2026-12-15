@@ -372,19 +372,26 @@ _sqlType: {
 	// Parent lookup, for a composition under a row that names a group.
 	entities: _
 	rls:      *false | bool
+	// Each field's column added where the table stands without it, so a replay
+	// on a database built before the field brings it; never in a migration's
+	// bytes, which the ledger holds to their digest. Asked of the catalog
+	// first: pgroll records even a skipped ADD COLUMN IF NOT EXISTS as a
+	// migration, one per field at every replay.
+	added: *false | bool
+	_columns: [for fld in T.e.fields {
+		let _hasCol = T.columns[T.e.name] != _|_ && T.columns[T.e.name][fld.name] != _|_
+		(#colSql & {
+			f: fld
+			if fld.default == _|_ if _hasCol {f: default: (#sqlLit & {v: T.columns[T.e.name][fld.name].initial}).out}
+			table: T.e.table
+			if T.e.cel.checks[fld.name] != _|_ {check: T.e.cel.checks[fld.name]}
+			if fld.cel == _|_ if _hasCol {
+				check: "\"\(fld.name)\" IN (" + strings.Join([for n in T.columns[T.e.name][fld.name].states {(#sqlLit & {v: n}).out}], ", ") + ")"
+			}
+		}).out
+	}]
 	_lines: list.Concat([
-		[for fld in T.e.fields {
-			let _hasCol = T.columns[T.e.name] != _|_ && T.columns[T.e.name][fld.name] != _|_
-			"  " + (#colSql & {
-				f: fld
-				if fld.default == _|_ if _hasCol {f: default: (#sqlLit & {v: T.columns[T.e.name][fld.name].initial}).out}
-				table: T.e.table
-				if T.e.cel.checks[fld.name] != _|_ {check: T.e.cel.checks[fld.name]}
-				if fld.cel == _|_ if _hasCol {
-					check: "\"\(fld.name)\" IN (" + strings.Join([for n in T.columns[T.e.name][fld.name].states {(#sqlLit & {v: n}).out}], ", ") + ")"
-				}
-			}).out
-		}],
+		[for c in T._columns {"  " + c}],
 		// Platform column, never a #Field: the write's transaction id, returned
 		// via Prefer: return=representation so clients can awaitTxId against
 		// the shape stream (007_txid.sql restamps it on UPDATE).
@@ -457,9 +464,17 @@ _sqlType: {
 		[if T.e.invariant.check != _|_ {"  CHECK (\(T.e.invariant.check))"}],
 	])
 	_create: "CREATE TABLE IF NOT EXISTS \(T.e.table) (\n" + strings.Join(_lines, ",\n") + "\n);"
+	// A generated column after the ordinary ones, whose values it reads.
+	_added: [if T.added for generated in [false, true] for i, c in T._columns if (T.e.fields[i].generated != _|_) == generated {
+		"IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid = '\(T.e.table)'::regclass AND attname = '\(T.e.fields[i].name)' AND NOT attisdropped) THEN ALTER TABLE \(T.e.table) ADD COLUMN \(c); END IF;"
+	}]
 	// Initdb runners may commit each statement; the table must never commit
 	// before its default-deny boundary, even when the later policy step fails.
-	out: [if T.rls {"DO " + (#sqlLit & {v: "BEGIN\n" + _create + "\nALTER TABLE \(T.e.table) ENABLE ROW LEVEL SECURITY;\nEND;"}).out + ";"}, if !T.rls {_create}][0]
+	out: [
+		if T.rls {"DO " + (#sqlLit & {v: "BEGIN\n" + strings.Join(list.Concat([[_create], _added, ["ALTER TABLE \(T.e.table) ENABLE ROW LEVEL SECURITY;"]]), "\n") + "\nEND;"}).out + ";"},
+		if len(_added) > 0 {_create + "\nDO " + (#sqlLit & {v: "BEGIN\n" + strings.Join(_added, "\n") + "\nEND;"}).out + ";"},
+		_create,
+	][0]
 }
 
 #sqlLit: {
@@ -7467,7 +7482,7 @@ _pgrollDir: ".pronto/database/pgroll"
                         list.Concat([[for ent in E._baseServer if ent.name != "AdminMember" {ent}], [for ent in E._baseServer if ent.name == "AdminMember" {ent}]])
                     }, E._baseServer][0]
 					text: strings.Join(list.Concat([
-						[for ent in _tables {(#tableSql & {e: ent, columns: E.code._machineColumns, entities: E.code.state.entities, if ent.access != _|_ {rls: true}}).out}],
+						[for ent in _tables {(#tableSql & {e: ent, columns: E.code._machineColumns, entities: E.code.state.entities, added: true, if ent.access != _|_ {rls: true}}).out}],
 						[if len(_indexLines) > 0 {strings.Join(_indexLines, "\n")}],
 						[if len(E._uniqueLines) > 0 {strings.Join(E._uniqueLines, "\n")}],
 					]), "\n\n") + "\n"
@@ -7670,9 +7685,10 @@ _pgrollDir: ".pronto/database/pgroll"
 				// The table is mecha's: the cluster, handed the schedules' names,
 				// places it in the database as 800_schedule.sql, and this seeds it
 				// after, one row per declaration. An upsert on the name, which keeps
-				// a watermark a schedule has earned; but initdb runs once per volume,
-				// so nothing restates a schedule on an existing one. The page's and
-				// the edge's builds place the table before it (bundle/edge-scripts.ts).
+				// a watermark a schedule has earned, so a k8s, gcp or external-database
+				// release replays it on a database it already built and a changed
+				// schedule takes; an embedded volume and an edge directory seed once. The page's
+				// and the edge's builds place the table before it (bundle/edge-scripts.ts).
 				".pronto/database/migrations/801_schedule_seed.sql": {
 					format: "sql"
 					text: strings.Join([for _, sc in E.code.state.schedules {

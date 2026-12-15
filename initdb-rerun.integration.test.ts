@@ -349,7 +349,11 @@ app: state: mecha: rows: PaymentRules: {
 
     // Regression: on a retained external appliance database with _pronto_migrations,
     // pending migrations below placed triggers run before those triggers (matching
-    // fresh initdb order), pending Airlock prerequisites apply before 802_signals.sql,
+    // fresh initdb order), and after the replayed steps below them: a pending
+    // backfill writing a column the program added since the database was built
+    // failed, since every pending migration ran before the tables replayed,
+    // and the replayed CREATE TABLE IF NOT EXISTS never added it.
+    // Pending Airlock prerequisites apply before 802_signals.sql,
     // replayed steps enter _pronto_migrations so pinning one later does not
     // re-execute it, and timer signature checks run under the replay lock.
     const signalled = await emitFiles(signalledReadProgram());
@@ -387,12 +391,13 @@ app: state: mecha: rows: PaymentRules: {
     await must(psql(ledgerDb, `
       CREATE TABLE _pronto_migrations (name text PRIMARY KEY, applied_at timestamptz DEFAULT now());
       INSERT INTO _pronto_migrations (name) VALUES ('000_extensions.sql');
-      CREATE TABLE payment (id uuid PRIMARY KEY, status text NOT NULL, total numeric(12,2) NOT NULL, failure text, pricings int, lineage uuid, nudges int NOT NULL DEFAULT 0);
+      CREATE TABLE payment (id uuid PRIMARY KEY, status text NOT NULL, total numeric(12,2) NOT NULL, pricings int, lineage uuid, nudges int NOT NULL DEFAULT 0);
       GRANT ALL ON payment TO anon, app_user;
       COMMENT ON DATABASE ${ledgerDb} IS 'pronto initdb';`));
     await must(run("docker", ["exec", container, "sh", "-c", "rm -rf /docker-entrypoint-initdb.d && mkdir -p /docker-entrypoint-initdb.d"]));
     for (const [name, text] of Object.entries({
       "000_extensions.sql": "SELECT 1/0;\n",
+      "005_create_tables.sql": placedEmitted[".pronto/database/migrations/005_create_tables.sql"].text,
       "009_functions.sql": fnSql,
       "011_graphile_worker.sql": `CREATE SCHEMA graphile_worker;
         CREATE FUNCTION graphile_worker.add_job(identifier text, payload json DEFAULT NULL, queue_name text DEFAULT NULL,
@@ -400,7 +405,7 @@ app: state: mecha: rows: PaymentRules: {
           flags text[] DEFAULT NULL, job_key_mode text DEFAULT 'replace') RETURNS void LANGUAGE sql AS $$ SELECT; $$;\n`,
       "012_airlock.sql": `${scheduleSql}\n${airlockSql}\n`,
       "013_airlock_job_key.sql": jobKeySql,
-      "019_backfill.sql": `INSERT INTO payment (id, status, total) VALUES ('${one}', 'pending', -99); UPDATE payment SET total = 7 WHERE id = '${one}';\n`,
+      "019_backfill.sql": `INSERT INTO payment (id, status, total, failure) VALUES ('${one}', 'pending', -99, 'none'); UPDATE payment SET total = 7 WHERE id = '${one}';\n`,
       "020_machines.sql": placedEmitted[".pronto/database/migrations/020_machines.sql"].text,
       "021_validations.sql": placedEmitted[".pronto/database/migrations/021_validations.sql"].text,
       "802_signals.sql": signalled[".pronto/database/migrations/802_signals.sql"].text,
@@ -409,15 +414,20 @@ app: state: mecha: rows: PaymentRules: {
       await must(run("docker", ["cp", `${dir}/${name}`, `${container}:/docker-entrypoint-initdb.d/${name}`]));
     }
     await must(runDocker(placedCommand));
-    assertEquals(await must(psql(ledgerDb, `SELECT total::text FROM payment WHERE id = '${one}'`)), "7.00");
+    assertEquals(await must(psql(ledgerDb, `SELECT total::text || ' ' || failure FROM payment WHERE id = '${one}'`)), "7.00 none");
     const badAfterBackfill = await psql(ledgerDb, `UPDATE payment SET total = -1 WHERE id = '${one}';`);
     assertEquals(badAfterBackfill.ok, false);
     assertStringIncludes(badAfterBackfill.err, "validation payment.positive");
     assertEquals(
       await must(psql(ledgerDb, "SELECT string_agg(name, ',' ORDER BY name) FROM _pronto_migrations")),
-      "000_extensions.sql,009_functions.sql,011_graphile_worker.sql,012_airlock.sql,013_airlock_job_key.sql,019_backfill.sql,020_machines.sql,021_validations.sql,802_signals.sql",
+      "000_extensions.sql,005_create_tables.sql,009_functions.sql,011_graphile_worker.sql,012_airlock.sql,013_airlock_job_key.sql,019_backfill.sql,020_machines.sql,021_validations.sql,802_signals.sql",
     );
     assertEquals(await must(psql(ledgerDb, "SELECT to_regprocedure('public.signal_in(json)') IS NOT NULL")), "t");
+    // Regression: a replay split around pending migrations recorded only its
+    // last part's digest, so the next, unchanged start replayed every step.
+    const interleaved = await must(psql(ledgerDb, "SELECT sha256 FROM _pronto_initdb.bundle"));
+    await must(runDocker(placedCommand));
+    assertEquals(await must(psql(ledgerDb, "SELECT sha256 FROM _pronto_initdb.bundle")), interleaved);
 
     await Deno.writeTextFile(`${dir}/021_validations.sql`, "SELECT 1/0;\n");
     await must(run("docker", ["cp", `${dir}/021_validations.sql`, `${container}:/docker-entrypoint-initdb.d/021_validations.sql`]));
