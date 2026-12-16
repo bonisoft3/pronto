@@ -21,6 +21,14 @@ async function exported(code: string, expression: string) {
   return { ...res, value: res.success ? JSON.parse(res.stdout) : undefined };
 }
 
+Deno.test("GitHub and Facebook use the broker as public clients", async () => {
+  const auth = await exported(signin(`${BROKER}, providers: ["github", "facebook"]`), "code.capabilities.auth.provider");
+  assertEquals(auth.success, true, auth.stderr);
+  for (const id of ["github", "facebook"]) {
+    assertEquals(auth.value[id], { issuer: "https://id.example.com", client: "origin", scope: "openid profile email", params: `provider=${id}` });
+  }
+});
+
 Deno.test("the broker stands in each provider's place, as defaults a deployment overrides and a release turns on", async () => {
   const env = await exported(signin(BROKER), "_cluster.surface.targets.auth.compose.environment");
   assertEquals(env.success, true, env.stderr);

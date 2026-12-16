@@ -966,6 +966,13 @@ export function consent(admin: Admin): (req: Request) => Promise<Response> {
   };
   return async (req) => {
     const url = new URL(req.url);
+    if (req.method === "POST" && url.pathname === "/internal/oidc-registration") {
+      if ((await req.json()).allowed === true) return Response.json({});
+      return Response.json({ messages: [{
+        instance_ptr: "#/traits/email",
+        messages: [{ id: 4000001, type: "error", text: "Sign in with your provider before adding an email address." }],
+      }] }, { status: 400 });
+    }
     if (url.pathname === "/health") return new Response("ok");
     if (req.method === "GET" && url.pathname === "/broker-api/brand") {
       const resolved = await resolveChallenge(url);
@@ -1228,7 +1235,7 @@ export function consent(admin: Admin): (req: Request) => Promise<Response> {
             state: identity.state ?? "active",
             ...(identity.metadata_public !== undefined ? { metadata_public: identity.metadata_public } : {}),
             ...(identity.metadata_admin !== undefined ? { metadata_admin: identity.metadata_admin } : {}),
-            traits: { ...identity.traits, email: verified.newEmail },
+            traits: { ...identity.traits, social_only: undefined, email: verified.newEmail },
           }),
         });
         if (putRes.status === 409) {

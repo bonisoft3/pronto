@@ -30,6 +30,15 @@ selfservice:
     registration:
       lifespan: 15m
       after:
+        oidc:
+          hooks:
+            - hook: web_hook
+              config:
+                url: http://consent:4456/internal/oidc-registration
+                method: POST
+                body: file:///etc/ory/registration.jsonnet
+                response: {parse: true}
+            - hook: session
         code:
           hooks:
             - hook: session

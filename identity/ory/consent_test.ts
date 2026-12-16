@@ -1271,8 +1271,28 @@ Deno.test("/broker-api/session and /broker-api/email-change/{start,confirm} veri
   }));
   assertEquals([throttled.status, (await throttled.json()).error], [429, "too_many_requests"]);
   assertEquals(sentMail.length, 0);
-  // Suppress unused variable warning for activeWhoami if needed.
-  activeWhoami = "ada";
+  identities.social = {
+    id: "social", schema_id: "person", state: "active",
+    traits: { social_only: true, name: "Sam" }, verifiable_addresses: [],
+  };
+  activeWhoami = "social";
+  const first = await serve(new Request("https://id.bonisoft3.com/broker-api/email-change/start", {
+    method: "POST",
+    headers: { origin: "https://id.bonisoft3.com", "content-type": "application/json" },
+    body: JSON.stringify({ new_email: "sam@example.test" }),
+  }));
+  assertEquals(first.status, 200);
+  assertEquals(claimsOf({ traits: identities.social.traits }, ["email", "profile"]), { name: "Sam" });
+  const firstConfirmed = await serve(new Request("https://id.bonisoft3.com/broker-api/email-change/confirm", {
+    method: "POST",
+    headers: {
+      origin: "https://id.bonisoft3.com", "content-type": "application/json",
+      cookie: first.headers.get("set-cookie")!.split(";")[0],
+    },
+    body: JSON.stringify({ code: sentMail[0].text.match(/\b(\d{6})\b/)![1] }),
+  }));
+  assertEquals(firstConfirmed.status, 200);
+  assertEquals(identities.social.traits, { name: "Sam", email: "sam@example.test" });
 });
 
 Deno.test("untrusted consent mints settings_hint and broker verifies account_hint across session and email-change/start", async () => {

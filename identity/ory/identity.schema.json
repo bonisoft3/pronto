@@ -20,9 +20,10 @@
             "recovery": {"via": "email"}
           }
         },
+        "social_only": {"type": "boolean", "const": true},
         "name": {"type": "string", "title": "Name", "maxLength": 200}
       },
-      "required": ["email"],
+      "oneOf": [{"required": ["email"]}, {"required": ["social_only"]}],
       "additionalProperties": false
     }
   },

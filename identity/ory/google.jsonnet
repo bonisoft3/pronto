@@ -17,6 +17,7 @@ local verified =
   identity: {
     traits: {
       [if verified then 'email']: claims.email,
+      [if !verified then 'social_only']: true,
       [if std.objectHas(claims, 'name') then 'name']: claims.name,
     },
     verified_addresses: if verified then [{ via: 'email', value: claims.email }] else [],

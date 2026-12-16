@@ -16,8 +16,18 @@ const SECRET = "a-test-secret-that-is-at-least-32-chars";
 const HYDRA = "http://localhost:4444", HYDRA_ADMIN = "http://localhost:4445";
 const KRATOS = "http://localhost:4433", KRATOS_ADMIN = "http://localhost:4434", MAILPIT = "http://localhost:8025";
 
+const project = `pronto-broker-test-${crypto.randomUUID()}`;
+const stack = ["compose", "-p", project, "-f", `${here}compose.yaml`, "-f", `${here}compose.test.yaml`];
+let started = false;
+globalThis.addEventListener("unload", () => {
+  if (!started) return;
+  const out = new Deno.Command("docker", { args: [...stack, "down", "-v", "--remove-orphans"] }).outputSync();
+  if (!out.success) throw new Error(new TextDecoder().decode(out.stderr));
+});
+
 async function compose(...args: string[]) {
-  const out = await new Deno.Command("docker", { args: ["compose", "-f", `${here}compose.yaml`, ...args], stdout: "piped", stderr: "piped" }).output();
+  started = true;
+  const out = await new Deno.Command("docker", { args: [...stack, ...args] }).output();
   if (!out.success) throw new Error(`docker compose ${args.join(" ")}: ${new TextDecoder().decode(out.stderr)}`);
 }
 
@@ -151,11 +161,128 @@ async function through(app: Awaited<ReturnType<typeof anApp>>, go: ReturnType<ty
 /** What Ory's UI does with a flow, as its page's script would: the flow,
  * and a submit carrying its CSRF token. */
 async function flowOf(go: ReturnType<typeof browser>, kind: "login" | "registration", challenge: string) {
-  const flow = await (await go(`${KRATOS}/self-service/${kind}/browser?login_challenge=${challenge}`, { headers: { accept: "application/json" } })).json();
+  const flow = await (await go(`${KRATOS}/self-service/${kind}/browser${challenge ? "?login_challenge=" + challenge : ""}`, { headers: { accept: "application/json" } })).json();
   const csrf = flow.ui.nodes.find((n: { attributes: { name?: string } }) => n.attributes.name === "csrf_token").attributes.value;
   return async (body: Record<string, unknown>) =>
     await (await go(`${KRATOS}/self-service/${kind}?flow=${flow.id}`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ ...body, csrf_token: csrf }) })).json();
 }
+
+async function socialCallback(go: ReturnType<typeof browser>, redirect: string, subject: string = crypto.randomUUID()) {
+  const auth = new URL(redirect);
+  assertEquals(auth.origin, "http://test-issuer:8080");
+  const callback = new URL(auth.searchParams.get("redirect_uri")!);
+  assertEquals(callback.origin, KRATOS);
+  callback.searchParams.set("state", auth.searchParams.get("state")!);
+  callback.searchParams.set("code", subject);
+  return await go(callback.href, { headers: { accept: "application/json" } });
+}
+
+Deno.test("Kratos offers both social providers and binds the GitHub code with PKCE", async () => {
+  await compose("up", "-d", "--wait");
+  const go = browser();
+  const headers = { accept: "application/json" };
+  const flow = await (await go(`${KRATOS}/self-service/login/browser`, { headers })).json();
+  const nodes: { group: string; attributes: { name: string; value: string } }[] = flow.ui.nodes;
+  const providers = nodes.filter((n) => n.group === "oidc" && n.attributes.name === "provider");
+  assertEquals(providers.map((n) => n.attributes.value).sort(), ["facebook", "github", "mock", "mockgoogle"]);
+
+  // Facebook's adapter contacts its discovery endpoint even to construct the redirect.
+  const csrf = nodes.find((n) => n.attributes.name === "csrf_token")!;
+  const response = await go(flow.ui.action, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ method: "oidc", provider: "github", csrf_token: csrf.attributes.value }),
+  });
+  const next = new URL((await response.json()).redirect_browser_to);
+  assertEquals(next.hostname, "github.com");
+  assertEquals(next.searchParams.get("client_id"), "test-github");
+  assertEquals(next.searchParams.get("scope"), "read:user");
+  assertEquals(next.searchParams.get("redirect_uri"), `${KRATOS}/self-service/methods/oidc/callback`);
+  assertEquals(next.searchParams.get("code_challenge_method"), "S256");
+});
+
+Deno.test({
+  name: "an OIDC callback creates a social identity and only a mailbox code adds an email login",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  async fn() {
+    await compose("up", "-d", "--wait");
+    const app = await anApp();
+    const go = browser();
+    await through(app, go, async (challenge) => {
+      const submit = await flowOf(go, "login", challenge);
+      const reply = await submit({ method: "oidc", provider: "mock" });
+      const res = await socialCallback(go, reply.redirect_browser_to);
+      const result = await res.json();
+      assertEquals(result.session.identity.traits, { social_only: true, name: "Sam" });
+      return result.continue_with.find((c: { action: string }) => c.action === "redirect_browser_to").redirect_browser_to;
+    });
+    assertEquals(app.linked[0].email, null);
+    const email = `sam+${crypto.randomUUID()}@example.test`;
+    const post = (path: string, body: Record<string, string>) => go(`http://localhost:4456/broker-api/email-change/${path}`, {
+      method: "POST", headers: { origin: "http://localhost:4456", "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const start = await post("start", { new_email: email });
+    assertEquals(start.status, 200);
+    await start.body?.cancel();
+    const confirmed = await post("confirm", { code: await mailedCode(email) });
+    assertEquals(await confirmed.json(), { email, email_verified: true });
+    const [person] = await (await fetch(`${KRATOS_ADMIN}/admin/identities?credentials_identifier=${encodeURIComponent(email)}`)).json();
+    assertEquals(person.traits, { email, name: "Sam" });
+    assertEquals(person.verifiable_addresses[0].verified, true);
+    const again = await anApp();
+    const fresh = browser();
+    await through(again, fresh, async (challenge) => {
+      const submit = await flowOf(fresh, "login", challenge);
+      const count = (await mailedMessages(email, 2)).length;
+      assertEquals((await submit({ method: "code", identifier: email })).state, "sent_email");
+      return (await submit({ method: "code", identifier: email, code: await mailedCode(email, count) })).redirect_browser_to;
+    });
+    assertEquals(again.linked[0].sub, app.linked[0].sub);
+  },
+});
+
+Deno.test({
+  name: "Workspace registration keeps the verified mailbox",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  async fn() {
+    await compose("up", "-d", "--wait");
+    const go = browser();
+    const submit = await flowOf(go, "registration", "");
+    const reply = await submit({ method: "oidc", provider: "mockgoogle" });
+    const subject = `workspace-${crypto.randomUUID()}`;
+    const res = await socialCallback(go, reply.redirect_browser_to, subject);
+    const { session } = await res.json();
+    assertEquals(session.identity.traits.email, `${subject}@example.test`);
+    assertEquals(session.identity.verifiable_addresses[0].verified, true);
+  },
+});
+
+Deno.test({
+  name: "social registration cannot attach a form-supplied email to a provider subject",
+  sanitizeResources: false,
+  sanitizeOps: false,
+  async fn() {
+    await compose("up", "-d", "--wait");
+    const register = await flowOf(browser(), "registration", "");
+    const code = await register({ method: "code", traits: { social_only: true } });
+    assertEquals(code.session, undefined);
+    assertNotEquals(code.state, "sent_email");
+    for (const [provider, prefix] of [["mock", ""], ["mockgoogle", ""], ["mockgoogle", "workspace-"]]) {
+      const go = browser();
+      const email = `${crypto.randomUUID()}@example.test`;
+      const submit = await flowOf(go, "registration", "");
+      const reply = await submit({ method: "oidc", provider, traits: { email } });
+      const res = await socialCallback(go, reply.redirect_browser_to, prefix + crypto.randomUUID());
+      assertEquals(res.status, 400);
+      await res.body?.cancel();
+      const lookup = await fetch(`${KRATOS_ADMIN}/admin/identities?credentials_identifier=${encodeURIComponent(email)}`);
+      assertEquals(await lookup.json(), []);
+    }
+  },
+});
 
 Deno.test({
   name: "an app signs a person in through the broker by the code Kratos mails them, under a subject of its own",
@@ -277,8 +404,9 @@ Deno.test({
       return done.continue_with.find((c: { action: string }) => c.action === "redirect_browser_to").redirect_browser_to;
     });
     const settings = await (await go(`${KRATOS}/self-service/settings/browser`, { headers: { accept: "application/json" } })).json();
-    // With profile and password off, settings offers nothing at all.
     const groups = new Set((settings.ui.nodes ?? []).map((n: { group: string }) => n.group));
+    assertEquals(groups.has("oidc"), true);
+    assertEquals(groups.has("password"), false);
     assertEquals(groups.has("profile"), false, `settings offers ${[...groups]}`);
   },
 });

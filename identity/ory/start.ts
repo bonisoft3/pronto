@@ -43,10 +43,18 @@ export function start(p: Start): (req: Request) => Promise<Response> {
   // A reader Kratos already knows is sent on without a provider.
   if (body.redirect_browser_to) return location.assign(body.redirect_browser_to);
   if (!res.ok || !body.ui) return location.assign(flow);
+  const provider = ${JSON.stringify(provider)};
+  if (!body.ui.nodes.some(({ group, attributes }) => group === "oidc" && attributes.name === "provider" && attributes.value === provider)) {
+    const link = document.createElement("a");
+    link.href = flow;
+    link.textContent = "Choose another sign-in method";
+    document.body.replaceChildren("This sign-in method is unavailable. ", link);
+    return;
+  }
   const form = document.createElement("form");
   form.method = "POST";
   form.action = body.ui.action;
-  const fields = { method: "oidc", provider: ${JSON.stringify(provider)}, csrf_token: body.ui.nodes.find((n) => n.attributes.name === "csrf_token").attributes.value };
+  const fields = { method: "oidc", provider, csrf_token: body.ui.nodes.find((n) => n.attributes.name === "csrf_token").attributes.value };
   for (const [name, value] of Object.entries(fields)) {
     const input = document.createElement("input");
     input.type = "hidden";

@@ -1,0 +1,25 @@
+services:
+  test-issuer:
+    image: denoland/deno:distroless-2.9.7@sha256:16583ef81ce73d6fdf806174fbda68bf4c57e914659ffe6b1c2b600ac2327962
+    command: ["run", "--allow-net=0.0.0.0:8080", "/app/test-issuer.ts"]
+    volumes:
+      - ./test-issuer.ts:/app/test-issuer.ts:ro
+  kratos:
+    depends_on:
+      test-issuer:
+        condition: service_started
+    volumes:
+      - ./google.jsonnet:/etc/ory/google.jsonnet:ro
+      - ./social.jsonnet:/etc/ory/social.jsonnet:ro
+    environment:
+      SELFSERVICE_METHODS_OIDC_ENABLED: "true"
+      SELFSERVICE_METHODS_OIDC_CONFIG_PROVIDERS: >-
+        [
+          {"id":"github","label":"GitHub","provider":"github","client_id":"test-github","client_secret":"local-only","scope":["read:user"],"pkce":"force","mapper_url":"file:///etc/ory/social.jsonnet"},
+          {"id":"facebook","label":"Facebook","provider":"facebook","client_id":"test-facebook","client_secret":"local-only","scope":["public_profile"],"mapper_url":"file:///etc/ory/social.jsonnet"},
+          {"id":"mock","provider":"generic","issuer_url":"http://test-issuer:8080","client_id":"test-client","client_secret":"local-only","mapper_url":"file:///etc/ory/social.jsonnet"},
+          {"id":"mockgoogle","provider":"generic","issuer_url":"http://test-issuer:8080","client_id":"test-client","client_secret":"local-only","mapper_url":"file:///etc/ory/google.jsonnet"}
+        ]
+  consent:
+    environment:
+      KRATOS_PROVIDERS: github,facebook

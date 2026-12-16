@@ -90,14 +90,17 @@ LANGUAGE sql IMMUTABLE RETURN
   AND split_part(e->>'email', '@', 2) = 'example.com';
 ```
 
-The input describes the method used for this session. A provider supplies its
-configured name, verified issuer and subject. OIDC supplies `email` only for
-a verified address and `hd` when present in the signed ID token. Through the
-broker that address comes only to an origin its `_pronto-identity` record
-trusts; elsewhere the input has the pairwise `sub` alone, and admission by
-email refuses. A passkey or recovery code supplies its own method, the
-`account` it signed into and that account's `links`, each
-`{provider, issuer, sub, email?}` with the address its provider last verified.
+A provider sign-in supplies `issuer` and `sub`. Direct sign-ins include the
+configured `provider` and any signed `hd`. Brokered sign-ins include only
+`requested_provider` for the route. An existing broker session can satisfy
+any route, so never authorize by that hint. Policies requiring a specific
+upstream must use a direct issuer. Both paths include `email` only when
+verified. The broker shares it only with origins trusted by the
+`_pronto-identity` record.
+
+Passkey and recovery sign-ins supply their method, the `account` and its
+`links`. Each link includes the issuer, subject and last verified email if
+available. Only links matching a configured direct issuer carry `provider`.
 An app admitting a provider's identity admits the passkeys its owner enrolled
 by the link:
 
@@ -141,7 +144,7 @@ session, so both read the rows under the same access policies.
 | --- | --- | --- |
 | **Guest** | mecha's auth service mints it | every mode with tables |
 | **Passkey** | mecha's auth service, the passkey bound to the app's own domain | every mode on a secure origin |
-| **Identity providers** (Google; Apple where an app names it) | the identity broker, or the app's own client, through mecha's auth service as an OpenID Connect provider | edge, container and cloud tiers; refused on `pages` |
+| **Identity providers** (Google, Apple, GitHub and Facebook where configured) | the identity broker, or the app's own client, through mecha's auth service as an OpenID Connect provider | edge, container and cloud tiers; refused on `pages` |
 | **Bluesky** | mecha's auth service, by AT Protocol's OAuth, the app's origin its client | edge, container and cloud tiers, on a public origin; refused on `pages` |
 
 **The account is a row of `app_user`**, which the program declares whenever it
@@ -205,7 +208,7 @@ broker's settings. Adding it is the
   redeems every code and token (`https://id.bonisoft3.com`, issuer with no trailing
   slash) and advertises DCR via `webfinger.oidc_discovery.client_registration_url`.
   Kratos handles identity credentials and verification codes (`code` passwordless +
-  recovery + verification; Google OIDC; passwords and unproven profile changes off)
+  recovery + verification; social sign-in; passwords and unproven profile changes off)
   behind custom pronto shell screens (`broker-ui.js` talking same-origin Kratos JSON
   APIs), while `consent.ts` bridges `/start`, `/consent`, and `/broker-api/{brand,logo}`.
   It runs as an 8-container Cloud Run service (`ory-broker`: `caddy`, `crud`, `auth`,
@@ -311,6 +314,36 @@ of their repository, keeps no token, and is offered only where a release
 serves the app on a public origin, which the person's server fetches the
 client from; no native host signs in by it yet.
 
+### GitHub and Facebook on the Ory broker
+
+Keep the app's existing `email` entry for **More options**. Kratos supplies
+the buttons for enabled providers. For a dedicated button, declare `github`
+or `facebook` in `identity.#Signin` with the broker issuer and enable it in
+the deployment. A direct choice starts only a provider offered by that Kratos
+flow. A provider name alone cannot provision a client.
+
+Each deployment opts in separately. Register the callbacks below on its
+broker origin. Append only the chosen entries to its existing
+`SELFSERVICE_METHODS_OIDC_CONFIG_PROVIDERS` secret array, preserving Google.
+Use the same value for `id` and `provider`, set `label` to the display name,
+and set `mapper_url` to `file:///etc/ory/social.jsonnet`. Keep `client_id`
+and `client_secret` in that secret. Roll out the broker image with the
+mapper and schema before enabling the clients. Deploy the consent service
+with Kratos. Its registration hook rejects an email credential unless
+Kratos verified that exact address after merging the form and provider
+claims. If consent is unavailable, OIDC registration fails closed.
+
+| Provider | Display name | Scope array | PKCE | Callback path |
+| --- | --- | --- | --- | --- |
+| `github` | GitHub | `["read:user"]` | `"pkce": "force"` | `/self-service/methods/oidc/callback` |
+| `facebook` | Facebook | `["public_profile"]` | default | `/self-service/methods/oidc/callback/facebook` |
+
+Kratos identifies the person by provider and subject. Neither provider
+proves current control of a mailbox. A new social account has no email
+or email recovery until the reader proves an address in settings. A
+provider-supplied address cannot grant Admin access or join two accounts.
+To keep an existing account, link the provider from its signed-in settings.
+
 ## What a session says
 
 Sessions speak OpenID Connect's claims, not a vocabulary of pronto's own, so
@@ -395,10 +428,8 @@ Kratos reports `amr` in its own words (`code`, `password`, `oidc`).
   that verified a contact point needs only the reader's consent, while the
   others need the contact collected first — a shorter funnel an app may weigh
   when it orders its ways.
-- **Provider scope.** Facebook was initially excluded; the later broker
-  handover proposes it under More ways. That operator choice remains open.
-  Instagram is excluded: its login serves professional accounts managing
-  their own presence.
+- **Provider scope.** GitHub and Facebook are operator choices as described
+  in [[#GitHub and Facebook on the Ory broker]]. Instagram is excluded.
 
 ## Completion sequence
 
@@ -420,8 +451,7 @@ before moving to the next; the sections below carry its contract.
 4. **Broker methods:** manage the broker's methods beside app-local passkeys,
    and prove a changed email before adopting it.
 5. **More ways:** passwords and phone channels, then transaction-bound proofs
-   and native step-up parity. Additional social providers are independent;
-   Facebook remains an unresolved operator choice, not a prerequisite.
+   and native step-up parity. Additional social providers are independent.
 
 Email code sign-in, saved single-use recovery codes, delayed recovery with
 cancellation, CAEP/RISC security notifications, `{op: "identity", recovery: {}}`,

@@ -16,7 +16,7 @@ services:
     volumes:
       - ./postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "broker", "-d", "hydra"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "broker", "-d", "hydra"]
       interval: 1s
       retries: 60
   postgres-init:
@@ -51,6 +51,7 @@ services:
     image: oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
     command: serve --config /etc/ory/kratos.yml --watch-courier
     volumes:
+      - ./registration.jsonnet:/etc/ory/registration.jsonnet:ro
       - ./kratos.yml:/etc/ory/kratos.yml:ro
       - ./identity.schema.json:/etc/ory/identity.schema.json:ro
     environment:
