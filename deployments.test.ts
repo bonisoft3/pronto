@@ -513,7 +513,7 @@ Deno.test("a deployment with a SOPS file takes its keys from it alone", async ()
 Deno.test("the CD's release of a deployment with a SOPS file decrypts it with the mirror's age key", async () => {
   const cd = (await emitFiles(snapcards))[".github/workflows/cd.yml"].text;
   assertEquals(cloudflareJob(cd).steps.filter(step => step.env?.SOPS_AGE_KEY).map(step => [step.run, step.env!.SOPS_AGE_KEY]), [
-    ["sayt release@cloudflare", "${{ secrets.SOPS_AGE_KEY }}"],
+    ["sayt release@cloudflare", "${{ secrets.SOPS_AGE_KEY }}\n${{ secrets.SOPS_AGE_KEY_PQ }}"],
   ]);
   assert(!cd.includes("google-github-actions/auth"), cd);
   assert(!(await emitFiles(snapcards.replace(`secrets: "staging.secrets.enc.yaml"`, "")))[".github/workflows/cd.yml"].text.includes("SOPS_AGE_KEY"));

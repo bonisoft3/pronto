@@ -54,6 +54,8 @@
     "npm:@electric-sql/pglite@0.5.17": "0.5.17",
     "npm:@endo/module-source@1.4.0": "1.4.0",
     "npm:@formatjs/icu-messageformat-parser@3.5.20": "3.5.20",
+    "npm:@hpke/core@1.10.1": "1.10.1",
+    "npm:@hpke/hybridkem-x-wing@0.7.1": "0.7.1",
     "npm:@libpg-query/parser@17.6.10": "17.6.10",
     "npm:@pdfme/pdf-lib@6.2.8": "6.2.8",
     "npm:@playwright/test@1.61.1": "1.61.1",
@@ -645,6 +647,22 @@
     },
     "@graphile/logger@0.3.0": {
       "integrity": "sha512-0+79VNQYCIPQ7sD/rjQCvRV15k9zhWYHFc1QE7Bv0GLchgmxsTNtkKT1RSG8zCy0jPchel7x6o2RQ1dnnzhF0A=="
+    },
+    "@hpke/common@1.13.0": {
+      "integrity": "sha512-PqaJR89RWJQmt/WOGuBLrcrtXtEMbWu91XIbxDjKDTDgKvqvhlxOzQ9BAf9a0Q+yqqbTtQ0pK6KUyVi2WMehbA=="
+    },
+    "@hpke/core@1.10.1": {
+      "integrity": "sha512-VZOk0rHC4vPsbW/fIRz7Q2IviSl0+9dRhP9yi/PmkKVKjj4vZDs1ufkN47twBFLZmiw37YFtTqBrxKAI7dlOrg==",
+      "dependencies": [
+        "@hpke/common"
+      ]
+    },
+    "@hpke/hybridkem-x-wing@0.7.1": {
+      "integrity": "sha512-8BdZnfIagg8MFuShruSbVuj7/ujg63eNaRx/EE8dJzMg1keh2Vm8BPAigEu5Zzskgu9zv001yHYdV7PK8K0+aA==",
+      "dependencies": [
+        "@hpke/common",
+        "mlkem"
+      ]
     },
     "@iconify/types@2.0.0": {
       "integrity": "sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg=="
@@ -2110,6 +2128,9 @@
         "uuid"
       ]
     },
+    "mlkem@2.7.2": {
+      "integrity": "sha512-oXYAlmmosZ2bfe75Hb8zr3Egr3KDH5i0dq3Tlx8bqGwvh4BpGxN1GUFc3zmpl/X+vk4QOh89xmpHbhFrQ+nI3g=="
+    },
     "mlly@1.8.2": {
       "integrity": "sha512-d+ObxMQFmbt10sretNDytwt85VrbkhhUA/JBGm1MPaWJ65Cl4wOgLaB1NYvJSZ0Ef03MMEU/0xpPMXUIQ29UfA==",
       "dependencies": [
@@ -2595,6 +2616,8 @@
       "npm:@bufbuild/cel@0.5.0",
       "npm:@e965/xlsx@0.20.3",
       "npm:@electric-sql/pglite@0.5.17",
+      "npm:@hpke/core@1.10.1",
+      "npm:@hpke/hybridkem-x-wing@0.7.1",
       "npm:@pdfme/pdf-lib@6.2.8",
       "npm:fast-check@4.11.0",
       "npm:jose@6.2.15"

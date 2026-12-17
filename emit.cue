@@ -1372,7 +1372,7 @@ _sqlType: {
 		SECURITY DEFINER
 		SET search_path = public, pg_catalog AS $$
 		BEGIN
-		  IF NEW."\(_f)" IS NOT NULL AND (NEW."\(_f)" !~ '^(?:seal1\\.[A-Za-z0-9_-]{16}\\.(?:[A-Za-z0-9_-]{128}){4}|seal2\\.[A-Za-z0-9_-]{16}\\.(?:[A-Za-z0-9_-]{128}){4}\\.[A-Za-z0-9_-]{16}\\.[A-Za-z0-9_-]{22,})$' OR length(NEW."\(_f)") > \(#SecretMaxLength)) THEN
+		  IF NEW."\(_f)" IS NOT NULL AND (NEW."\(_f)" !~ '^(?:seal1\\.[A-Za-z0-9_-]{16}\\.(?:[A-Za-z0-9_-]{128}){4}|seal2\\.[A-Za-z0-9_-]{16}\\.(?:[A-Za-z0-9_-]{128}){4}\\.[A-Za-z0-9_-]{16}\\.[A-Za-z0-9_-]{22,}|seal3\\.[A-Za-z0-9_-]{16}\\.(?:[A-Za-z0-9_-]{166}){9}\\.[A-Za-z0-9_-]{22,})$' OR length(NEW."\(_f)") > CASE WHEN left(NEW."\(_f)", 6) = 'seal3.' THEN \(#SecretMaxLength) ELSE 22420 END) THEN
 		    RAISE EXCEPTION '\(X.table).\(_f) takes a value sealed to the airlock''s key, and this one is not' USING ERRCODE = 'invalid_parameter_value';
 		  END IF;
 		  -- Every row an insert offers is marked, sealed value or not: one write
@@ -1398,7 +1398,7 @@ _sqlType: {
 		  sealed text := current_setting(\(_held), true);
 		BEGIN
 		  PERFORM set_config(\(_held), '', true);
-		  IF sealed ~ '^seal[12]\\.' THEN
+		  IF sealed ~ '^seal[123]\\.' THEN
 		    DELETE FROM "airlock"."secret" WHERE "expires_at" <= clock_timestamp();
 		    INSERT INTO "airlock"."secret" ("tbl", "row", "field", "value", "expires_at")
 		    VALUES ('\(X.table)', \((#ledgerRowSql & {pk: X.pk}).out), '\(_f)', sealed, clock_timestamp() + interval '\(#SecretTtlSeconds) seconds')
@@ -1422,9 +1422,9 @@ _sqlType: {
 		"""
 }
 
-// The longest sealed value (mecha's seal.ts SEALED), a seal2 envelope of
+// The longest sealed value (mecha's seal.ts SEALED), a seal3 envelope of
 // SEAL_MAX_BYTES: past the 255 a regular expression's bound may say.
-#SecretMaxLength: 22420
+#SecretMaxLength: 23385
 
 // How long a sealed value waits for its effect (mecha's seal.ts SEAL_TTL_SECONDS).
 #SecretTtlSeconds: 300
@@ -4765,6 +4765,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			}
 		}
 		surface: {
+			if len([for _, e in D.code.state.entities for f in e.fields if f.secret != _|_ {true}]) > 0 {secretFields: true}
 			if D.code.surface.splash != _|_ {
 				splash: D.code.surface.splash
 			}
@@ -8882,7 +8883,10 @@ _pgrollDir: ".pronto/database/pgroll"
 				for k in (#ProviderKeys & {code: E.code}).out {(k): true}
 				if E.code._deployments.deployments.cloudflare.secrets != _|_ {SOPS_AGE_KEY: true}
 			}
-			let stepEnv = {keys: {[string]: true}, out: "\n        env:" + strings.Join([for k, _ in keys {"\n          \(k): ${{ secrets.\(k) }}"}], "")}
+			let stepEnv = {keys: {[string]: true}, out: "\n        env:" + strings.Join([for k, _ in keys {
+				if k == "SOPS_AGE_KEY" {"\n          SOPS_AGE_KEY: |-\n            ${{ secrets.SOPS_AGE_KEY }}\n            ${{ secrets.SOPS_AGE_KEY_PQ }}"}
+				if k != "SOPS_AGE_KEY" {"\n          \(k): ${{ secrets.\(k) }}"}
+			}], "")}
 			let accountEnv = (stepEnv & {keys: accountKeys}).out
 			let releaseEnv = (stepEnv & {keys: releaseKeys}).out
 			// Verification lists the dispatcher's secret names through Wrangler.

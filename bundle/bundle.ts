@@ -27,7 +27,7 @@ import { encodeBase64 } from '@std/encoding/base64'
 import * as path from 'node:path'
 import { computationPackages, computationDefinitions, computationMachine, browserComputations } from './compute.ts'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { assetPaths, clusterPayload, clusterPins, pins } from './cluster-payload.ts'
+import { assetPaths, bundlePins, clusterPayload, clusterPins, pins } from './cluster-payload.ts'
 import { pageDefaults, pageFlagSql } from './pages-flags.ts'
 import { ASSET_FILES } from './database-assets.ts'
 import { loadShell } from '../load-shell.ts'
@@ -233,7 +233,7 @@ const pageLock = path.join(mecha, 'packages/mecha-browser/page.lock')
 const map: { imports: Record<string, string> } = {
   imports: {
     ...rebase(pinsFile, pins(pinsFile)),
-    ...rebase(path.join(here, 'deno.json'), pins(path.join(here, 'deno.json'))),
+    ...rebase(path.join(here, 'deno.json'), bundlePins(path.join(here, 'deno.json'))),
     'omnishell/': String(pathToFileURL(path.join(omnishell, 'interpreter') + '/')),
     'mecha-browser/': String(pathToFileURL(path.join(mecha, 'packages/mecha-browser') + '/')),
     'node:fs': String(pathToFileURL(path.join(here, 'node-shims.ts'))),

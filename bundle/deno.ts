@@ -10,7 +10,7 @@
 // caller.
 import * as path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { assetPaths, clusterLock, clusterPayload, clusterPins, pins } from './cluster-payload.ts'
+import { assetPaths, bundlePins, clusterLock, clusterPayload, clusterPins, pins } from './cluster-payload.ts'
 import { computationPackages } from './compute.ts'
 import { ASSET_FILES, type DatabaseAssets } from './database-assets.ts'
 import { loadShell } from '../load-shell.ts'
@@ -72,7 +72,7 @@ if (import.meta.main) {
   const map = {
     imports: {
       ...rebase(clusterPins(mecha), pins(clusterPins(mecha))),
-      ...rebase(path.join(here, 'deno.json'), pins(path.join(here, 'deno.json'))),
+      ...rebase(path.join(here, 'deno.json'), bundlePins(path.join(here, 'deno.json'))),
       'mecha-airlock/config.ts': pathToFileURL(path.join(mecha, 'services/airlock/config.ts')).href,
       'mecha-edge/machines.ts': pathToFileURL(path.join(mecha, 'packages/mecha-edge/src/machines.ts')).href,
       'mecha-flagd/host.ts': pathToFileURL(path.join(mecha, 'packages/flagd/host.ts')).href,

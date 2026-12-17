@@ -56,7 +56,7 @@ Deno.test('a declared secret is neither required nor uploaded, even when the env
 });
 Deno.test('a binding cannot be both a setting and a secret, or use a reserved name', () => {
  assert.throws(() => validateHatches([{...hatch, edge: {...hatch.edge, environment: ['KEY'], secrets: ['KEY']}}]), /both a setting and a secret/);
- for (const name of ['CLOUDFLARE_API_TOKEN', 'SOPS_AGE_KEY', 'JWT_SECRET']) {
+ for (const name of ['CLOUDFLARE_API_TOKEN', 'SOPS_AGE_KEY', 'SOPS_AGE_KEY_PQ', 'JWT_SECRET']) {
   assert.throws(() => validateHatches([{...hatch, edge: {...hatch.edge, environment: [name]}}]), /Invalid hatch environment binding/);
   assert.throws(() => validateHatches([{...hatch, edge: {...hatch.edge, secrets: [name]}}]), /Invalid hatch environment binding/);
  }

@@ -12,6 +12,8 @@
     "npm:@bufbuild/protobuf@2.14.1": "2.14.1",
     "npm:@duckdb/duckdb-wasm@1.33.1-dev57.0": "1.33.1-dev57.0",
     "npm:@electric-sql/pglite@0.5.17": "0.5.17",
+    "npm:@hpke/core@1.10.1": "1.10.1",
+    "npm:@hpke/hybridkem-x-wing@0.7.1": "0.7.1",
     "npm:acorn-walk@8.3.5": "8.3.5",
     "npm:acorn@8.19.0": "8.19.0",
     "npm:linkedom@0.18.4": "0.18.4",
@@ -67,6 +69,22 @@
     },
     "@electric-sql/pglite@0.5.17": {
       "integrity": "sha512-8SvKjiUjaU+0O0dbxjOfN+jXz14TEqDWbwDkYOW1aQ11y/ph2JvFVI27ABBo5nfw+ZfSqy4hKCNlbnbB1TDE+g=="
+    },
+    "@hpke/common@1.13.0": {
+      "integrity": "sha512-PqaJR89RWJQmt/WOGuBLrcrtXtEMbWu91XIbxDjKDTDgKvqvhlxOzQ9BAf9a0Q+yqqbTtQ0pK6KUyVi2WMehbA=="
+    },
+    "@hpke/core@1.10.1": {
+      "integrity": "sha512-VZOk0rHC4vPsbW/fIRz7Q2IviSl0+9dRhP9yi/PmkKVKjj4vZDs1ufkN47twBFLZmiw37YFtTqBrxKAI7dlOrg==",
+      "dependencies": [
+        "@hpke/common"
+      ]
+    },
+    "@hpke/hybridkem-x-wing@0.7.1": {
+      "integrity": "sha512-8BdZnfIagg8MFuShruSbVuj7/ujg63eNaRx/EE8dJzMg1keh2Vm8BPAigEu5Zzskgu9zv001yHYdV7PK8K0+aA==",
+      "dependencies": [
+        "@hpke/common",
+        "mlkem"
+      ]
     },
     "@swc/helpers@0.5.24": {
       "integrity": "sha512-6tcXo4kA8HgGO7AVmawB57RYi/piBPYVHVcO6dXjX+SZw8GoHmi262sp4v2Ha2kNP9Cx84qei27yT+fjS1lxgg=="
@@ -321,6 +339,9 @@
     "math-intrinsics@1.1.0": {
       "integrity": "sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g=="
     },
+    "mlkem@2.7.2": {
+      "integrity": "sha512-oXYAlmmosZ2bfe75Hb8zr3Egr3KDH5i0dq3Tlx8bqGwvh4BpGxN1GUFc3zmpl/X+vk4QOh89xmpHbhFrQ+nI3g=="
+    },
     "nth-check@2.1.1": {
       "integrity": "sha512-lqjrjmaOoAnWfMmBPL+XNnynZh2+swxiX3WUE0s4yEHI6m+AwrK2UZOimIRl3X/4QctVqS8AiZjFqyOGrMXb/w==",
       "dependencies": [
@@ -423,7 +444,9 @@
     "dependencies": [
       "jsr:@std/encoding@1.0.7",
       "jsr:@std/yaml@1.0.9",
-      "npm:@electric-sql/pglite@0.5.17"
+      "npm:@electric-sql/pglite@0.5.17",
+      "npm:@hpke/core@1.10.1",
+      "npm:@hpke/hybridkem-x-wing@0.7.1"
     ]
   }
 }

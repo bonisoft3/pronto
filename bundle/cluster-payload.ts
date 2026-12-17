@@ -20,6 +20,11 @@ export const clusterPins = (mecha: string) => path.join(mecha, 'packages/mecha-b
 export const clusterLock = (mecha: string) => path.join(mecha, 'packages/mecha-browser/deno.lock')
 export const pins = (file: string) => (JSON.parse(Deno.readTextFileSync(file)) as { imports: Record<string, string> }).imports
 
+// The publisher loads Airlock's HPKE dependencies. Adding them to the page
+// or Deno server import map would invalidate both of Mecha's frozen locks.
+export const bundlePins = (file: string) =>
+  Object.fromEntries(Object.entries(pins(file)).filter(([name]) => !name.startsWith('@hpke/')))
+
 export async function clusterPayload(
   app: string,
   mecha: string,

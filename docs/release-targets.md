@@ -187,9 +187,13 @@ every key the app names (its edge hatches' bindings included) and every
 variable any section references from the caller's, so a key the file lacks is
 missing, never the caller's production value; a verify only names the
 deployment. An app's CD runs `release@cloudflare`. A sandbox SOPS file carries
-an age recipient beside its Cloud KMS key: the CD's release step is handed the
-age private key, the mirror's `SOPS_AGE_KEY` secret, and a local decrypt uses
-the KMS key.
+an age recipient alongside its Cloud KMS key. Local decryption uses KMS.
+The CD release step supplies the mirror's `SOPS_AGE_KEY` and `SOPS_AGE_KEY_PQ`
+as separate lines in SOPS's identity list. For a migration, provision the latter
+with a fresh `age-keygen -pq` identity (age 1.3.1), replace the classical recipient
+in `.sops.yaml` and rotate the file's data key with SOPS 3.12.2. Verify decryption
+independently with age and KMS. Keep the classical identity while old releases
+need it. A rotation leaves historical ciphertext and its recipients unchanged.
 
 A deployment runs as its `name`, `<meta.name>-<deployment>` unless stated,
 and one of `meta.targets`' shorthand as the app; two deployments of one target
