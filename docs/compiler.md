@@ -70,6 +70,10 @@ at most two target envelopes per batch by default (`--jobs` changes the bound),
 and each retains its own named stack and database. A failed batch stops the
 remaining batches. Priority boundaries stay ordered.
 
+With `build.integrationCache`, the [[decisions/2026-12-17-machine-integration-cache|machine selector]]
+filters each priority group's targets before Bake. It needs a trusted verdict
+directory and an external input digest. Without either, it runs the full group.
+
 ## The ladder
 
 The rungs, and which of them are deterministic, are
