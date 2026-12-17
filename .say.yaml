@@ -107,7 +107,9 @@ say:
         cmds:
           - do: "deno test --config deno.json --frozen --cached-only --no-prompt --deny-net --allow-read --allow-write --allow-env --allow-run=cue,deno deno-gate.test.ts"
           - do: "deno test --parallel --config deno.json --allow-read --allow-env flags/"
-          - do: "deno test --parallel --config deno.json --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 bootstrap_test.ts installed_test.ts layout_test.ts derive-input.test.ts derive-dedup.test.ts project-config.test.ts write_test.ts terminal-corpus_test.ts checkout_test.ts"
+          # Inspect the checkout before writer fixtures create nested Git repositories under apps/.
+          - do: "deno test --config deno.json --allow-read --allow-run=git checkout_test.ts"
+          - do: "deno test --parallel --config deno.json --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 bootstrap_test.ts installed_test.ts layout_test.ts derive-input.test.ts derive-dedup.test.ts project-config.test.ts write_test.ts writer-gates.test.ts terminal-corpus_test.ts"
       types:
         priority: -1
         cmds:

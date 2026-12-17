@@ -223,7 +223,12 @@ coverage, including any fixture suites they replace. It does not provide databas
 isolation: checks must use scratch databases, explicit sessions or their own
 fixtures where needed. `PRONTO_HOST_PROFILE=isolated` runs the complete original
 roster with separate lifetimes. Builds without an explicit roster keep that
-behavior by default. Container integration is unchanged.
+behavior by default. For builds with a declared roster, host runs print each
+completed suite’s elapsed time from process start to exit. The remaining time
+includes service startup, waits between suites and teardown. Shared runs keep the
+configured interval for subprocess probes because they continue polling
+after readiness. Container
+integration is unchanged.
 
 ## Rejected
 

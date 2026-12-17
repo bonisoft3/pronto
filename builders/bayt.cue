@@ -495,6 +495,49 @@ _toolchainTrees: {
 		  print "launch@host: stop: sayt launch@host --down"
 		}
 		"""
+	// The shared cycle hides individual exits from CI. Read only lifecycle
+	// records before cleanup, without publishing command lines or service logs.
+	_hostStart: strings.Join([if B.hostIntegration != null {"let started = (date now)\n    "}], "")
+	// Exec probes keep starting subprocesses after readiness, throughout the shared run.
+	_hostProbeFilter: strings.Join([if B.hostIntegration != null {"(not $shared or $p.spec.readiness_probe?.exec? == null) and "}], "")
+	_hostTimings: strings.Join([if B.hostIntegration != null {
+		"""
+
+		    if ($sdir | path join "pc.log" | path exists) {
+		      let elapsed_cycle = ((date now) - $started)
+		      try {
+		        let timed_suites = (if $shared { $shared_suites } else { [$suite] })
+		        let events = (open --raw ($sdir | path join "pc.log") | ansi strip | lines
+		          | parse -r '^(?<stamp>[^ ]+ [^ ]+) INF (?<event>Started|Exited) .* process=(?<name>[^ ]+)$'
+		          | where {|row| $row.name in $timed_suites }
+		          | update stamp {|row| $row.stamp | into datetime -f "%y-%m-%d %H:%M:%S%.3f" })
+		        mut active = 0sec
+		        for name in $timed_suites {
+		          let times = ($events | where name == $name)
+		          let exits = ($times | where event == Exited)
+		          if ($exits | is-empty) and $suite_err != null { break }
+		          let starts = ($times | where event == Started)
+		          if ($starts | is-empty) or ($exits | is-empty) {
+		            error make {msg: $"incomplete process log for ($name)"}
+		          }
+		          let elapsed = (($exits | last | get stamp) - ($starts | first | get stamp))
+		          $active = $active + $elapsed
+		          print -e $"integrate@host ($name) ($elapsed)"
+		        }
+		        print -e $"integrate@host stack and teardown ($elapsed_cycle - $active) of ($elapsed_cycle)"
+		      } catch {|err|
+		        print -e $"integrate@host timing unavailable: ($err.msg)"
+		      }
+		    }
+		"""
+	}], "")
+	_hostCritical: strings.Join([if B.hostIntegration != null {
+		"""
+
+		        $plines | where ($it | str contains '"message":"critical ') | each {|line| print -e $line } | ignore
+		"""
+	}], "")
+
 	_localIntegrateDo: """
 		\(B._installBrowser)\(B._loadLocalEnv)
 		let base_tmp = (if (($env.RUNNER_TEMP? | default "") != "") { $env.RUNNER_TEMP } else { $nu.temp-dir })
@@ -540,7 +583,7 @@ _toolchainTrees: {
 		let suites = (if $shared { ["host-cycle"] } else { $original_suites })
 		# Host integration polls promptly without shortening the startup failure window.
 		let probes = (open .bayt/process-compose.yaml | get processes | transpose name spec
-		  | where {|p| (($p.spec.readiness_probe?.period_seconds? | default 1) > 1) and ($p.spec.readiness_probe?.failure_threshold? != null) }
+		  | where {|p| \(B._hostProbeFilter)(($p.spec.readiness_probe?.period_seconds? | default 1) > 1) and ($p.spec.readiness_probe?.failure_threshold? != null) }
 		  | each {|p| {($p.name): {readiness_probe: ($p.spec.readiness_probe | merge {
 		      period_seconds: 1
 		      failure_threshold: ($p.spec.readiness_probe.failure_threshold * $p.spec.readiness_probe.period_seconds)
@@ -559,7 +602,7 @@ _toolchainTrees: {
 		    # One merged file: process-compose drops the environment of a process a
 		    # second config file touches, and the probes touch every service.
 		    (open .bayt/process-compose.yaml | merge deep {log_location: $"($sdir_fwd)/proc.log", processes: ($probes | merge deep $chain | merge deep $group)}) | to yaml | save -f ($sdir | path join "pc.yaml")
-		    let suite_err = (try {
+		    \(B._hostStart)let suite_err = (try {
 		      ^$pc_bin --no-server -L ($sdir | path join "pc.log") -f ($sdir | path join "pc.yaml") run $suite
 		      null
 		    } catch {|err|
@@ -570,13 +613,13 @@ _toolchainTrees: {
 		    }
 		    try {
 		      ps -l | where ((($it.command? | default "") | str contains $sdir) or (($it.command? | default "") | str contains $sdir_fwd)) and ($it.pid != $nu.pid) and ($it.name =~ '(?i)(postgres|caddy|postgrest|deno|daprd|conduit|redis-server|rclone|imgproxy|redpanda-connect|mailpit|hydra)') | each {|p| try { kill -f $p.pid } catch { } } | ignore
-		    } catch { }
+		    } catch { }\(B._hostTimings)
 		    if $suite_err != null {
 		      let proc_log = ($sdir | path join "proc.log")
 		      if ($proc_log | path exists) {
 		        let plines = (open --raw $proc_log | lines | where (not ($it | str contains "http.log.access")) and (not ($it | str contains "NOTICE:")) and (not ($it | str contains "WARNING:  cast will be ignored")))
 		        print -e ($plines | where ($it | str contains $"\"process\":\"($suite)\"") | last 80 | str join (char nl))
-		        print -e ($plines | last 120 | str join (char nl))
+		        print -e ($plines | last 120 | str join (char nl))\(B._hostCritical)
 		      }
 		      let pc_log = ($sdir | path join "pc.log")
 		      if ($pc_log | path exists) {

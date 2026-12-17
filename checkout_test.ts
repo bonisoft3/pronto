@@ -30,7 +30,7 @@ async function ignored(app: string, paths: string[]): Promise<{ path: string; so
 Deno.test("every file an app's writer records is in a fresh checkout", async () => {
   const lost: string[] = [];
   for await (const entry of Deno.readDir(apps)) {
-    if (!entry.isDirectory) continue;
+    if (!entry.isDirectory || entry.name.startsWith(".")) continue;
     const app = join(apps, entry.name);
     const manifest = await Deno.readTextFile(join(app, ".pronto/manifest.json")).catch((e) => {
       if (e instanceof Deno.errors.NotFound) return null;

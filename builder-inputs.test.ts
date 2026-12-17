@@ -64,6 +64,49 @@ Deno.test("host integration can select several suites without changing the isola
   if (!shared.includes("let shared_suites = ['replay' 'visual']")) throw new Error("Shared suites were not emitted independently");
   const roster = (script: string) => script.split("\n").find((line: string) => line.includes("let original_suites ="));
   if (roster(original) !== roster(shared)) throw new Error("Shared selection erased the isolated roster");
+  const start = shared.lastIndexOf("try {", shared.indexOf("let timed_suites ="));
+  const report = shared.slice(start, shared.indexOf("\n    }", start));
+  const sdir = await Deno.makeTempDir();
+  try {
+    const log = [
+      "26-12-17 23:59:58.000 INF Started command=[secret] process=database",
+      "26-12-17 23:59:59.000 INF Started command=[secret] process=replay",
+      "26-12-18 00:00:01.000 INF Exited exit_code=0 process=replay",
+      "26-12-18 00:00:01.000 INF Started command=[secret] process=visual",
+      "\x1b[90m26-12-18 00:00:04.000\x1b[0m INF Exited exit_code=0 \x1b[36mprocess=\x1b[0mvisual",
+    ];
+    for (const mode of ["ok", "failed", "truncated", "malformed"]) {
+      const failed = mode === "failed" || mode === "malformed";
+      const records = mode === "malformed" ? ["bad stamp INF Started command=[] process=replay"]
+        : mode === "truncated" ? log.slice(2) : failed ? log.slice(0, 3) : log;
+      await Deno.writeTextFile(sdir + "/pc.log", records.join("\n"));
+      const script = `
+        let shared = true
+        let shared_suites = [replay visual]
+        let suite = 'host-cycle'
+        let suite_err = ${failed ? "{msg: 'failed'}" : "null"}
+        let elapsed_cycle = 6sec
+        let sdir = '.'
+        ${report}
+      `;
+      const result = await new Deno.Command("nu", {
+        args: ["--no-config-file", "-c", script], cwd: sdir, stdout: "piped", stderr: "piped",
+      }).output();
+      const lines = new TextDecoder().decode(result.stderr).trim().split(/\r?\n/);
+      if (mode === "truncated" || mode === "malformed") {
+        if (!result.success || !lines[0].startsWith("integrate@host timing unavailable:")) throw new Error(lines.join("\n"));
+        continue;
+      }
+      const expected = [
+        "integrate@host replay 2sec",
+        ...(failed ? [] : ["integrate@host visual 3sec"]),
+        `integrate@host stack and teardown ${failed ? 4 : 1}sec of 6sec`,
+      ];
+      if (!result.success || lines.join(",") !== expected.join(",")) throw new Error(lines.join("\n"));
+    }
+  } finally {
+    await Deno.remove(sdir, { recursive: true });
+  }
 });
 
 // Agent runners may allocate a PTY; terminal detection must not enable a TUI.
