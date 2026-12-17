@@ -4675,6 +4675,11 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		project: files: "checks.yaml": D.loop.surface.sayYaml
 		// Both cluster routes run independently of the local PGlite report.
 		let _mechaNative = {
+			warm: [
+				{tree: "mecha", treeEntrypoints: true, config: "packages/machine-test/deno.json", lock: "packages/machine-test/deno.lock", entrypoints: ["packages/machine-test/check-sql.ts"]},
+				#Harness.warm & {treeEntrypoints: true, entrypoints: ["check-machines.ts", "test/mecha-local.ts"]},
+				{tree: "pronto", treeEntrypoints: true, config: "deno.json", lock: "deno.lock", entrypoints: ["bundle/edge-scripts.ts", "cortex-coverage.ts", "app-guard-generator.ts"]},
+			]
 			database: true
 			// What the proof reads: the manifests, and each migration the shell
 			// index names. Globs, so an app that emits no effects still builds.

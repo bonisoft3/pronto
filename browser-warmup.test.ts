@@ -588,3 +588,17 @@ Deno.test("#DenoWarm rejects unsafe paths and flags at CUE compile time and fail
     await Deno.remove(tmp, { recursive: true });
   }
 });
+
+Deno.test("native SQL checks cache dynamically imported platform modules before offline execution", async () => {
+  const script = await exportEpilogue(
+    '_build.project.targets."check-mecha-native".dockerfile.epilogue',
+    paymentProgram(),
+  );
+  for (const entry of [
+    "$tree_mecha/packages/machine-test/check-sql.ts",
+    "$tree_omnishell/check-machines.ts",
+    "$tree_pronto/bundle/edge-scripts.ts",
+  ]) {
+    assert(script.includes(`--entrypoint "${entry}"`), entry);
+  }
+});

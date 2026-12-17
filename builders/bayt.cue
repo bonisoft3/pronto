@@ -99,10 +99,13 @@ _toolchainTrees: {
 #DenoWarmFlag: string & =~#"^(--allow-import(=[A-Za-z0-9.,_:\[\]-]+)?|--unstable-[a-z0-9-]+|--node-modules-dir=(none|auto|manual)|--vendor=(true|false))$"#
 
 // Frozen Deno dependency set pre-warmed into DENO_DIR at image build.
-// Entrypoints sit in the check's workspace (`tests/**` or `srcs`); `tree`
-// resolves `config` and `lock` under `mise where github:bonisoft3/<tree>`.
+// A tree supplies the lock and config. App tests use workspace entrypoints
+// even with a platform lock. Platform checks run the installed tree itself.
 #DenoWarm: {
-	tree?:       "pronto" | "omnishell" | "mecha"
+	let W = self
+	tree?: "pronto" | "omnishell" | "mecha"
+	if tree != _|_ {treeEntrypoints: *false | true}
+	_entryRoot: [if tree != _|_ if W.treeEntrypoints {"$tree_\(tree)"}, "."][0]
 	config?:     #DenoWarmPath
 	lock:        #DenoWarmPath
 	flags:       *[] | [...#DenoWarmFlag]
@@ -1226,7 +1229,7 @@ _toolchainTrees: {
 									let _tagPfx = [if w.tree != _|_ {"\(w.tree):"}, "ws:"][0]
 									let _lkExpr = "\"\(_rootPfx)/\(w.lock)\""
 									let _flagsTag = strings.Join(w.flags, "|")
-									let _epChecks = strings.Join([for ep in w.entrypoints {"test -f \"./\(ep)\""}], "; ")
+									let _epChecks = strings.Join([for ep in w.entrypoints {"test -f \"\(w._entryRoot)/\(ep)\""}], "; ")
 									strings.Join(list.Concat([
 										[if w.config != _|_ {"test -f \"\(_rootPfx)/\(w.config)\""}],
 										["test -f \(_lkExpr)", _epChecks],
@@ -1246,7 +1249,7 @@ _toolchainTrees: {
 									let _cfgArg = [if w.config != _|_ {"--config \"\(_rootPfx)/\(w.config)\""}, "--no-config"][0]
 									let _lkArg = "--lock \"\(_rootPfx)/\(w.lock)\""
 									let _flagArgs = strings.Join([for fl in w.flags {"\"\(fl)\""}], " ")
-									let _epArgs = strings.Join([for ep in w.entrypoints {"\"./\(ep)\""}], " ")
+									let _epArgs = strings.Join([for ep in w.entrypoints {"\"\(w._entryRoot)/\(ep)\""}], " ")
 									strings.Join([
 										for part in ["mise x -- deno install --allow-import", _cfgArg, _lkArg, "--frozen", _flagArgs, "--entrypoint", _epArgs]
 										if part != "" {part},
