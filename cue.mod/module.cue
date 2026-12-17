@@ -21,15 +21,15 @@ source: {
 // fails when one of these versions falls behind.
 deps: {
 	"github.com/bonisoft3/bayt@v0": {
-		v:       "v0.83.0"
+		v:       "v0.84.0"
 		default: true
 	}
 	"github.com/bonisoft3/mecha@v0": {
-		v:       "v0.65.0"
+		v:       "v0.66.0"
 		default: true
 	}
 	"github.com/bonisoft3/omnishell@v0": {
-		v:       "v0.65.0"
+		v:       "v0.66.0"
 		default: true
 	}
 	"github.com/bonisoft3/sayt@v0": {

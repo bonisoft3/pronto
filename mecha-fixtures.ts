@@ -7,7 +7,7 @@ import ses from "../omnishell/interpreter/vendor/ses.umd.min.js" with { type: "t
 export const terminal = { instrument, ses };
 
 export const ROOT = new URL("../../", import.meta.url);
-export const DATABASE = "bonitao/mecha-database:0.65.0@sha256:e87e2e03bfde3e1a726003497380daabc9be4a4a96fd3d55d6e72cdd1485a2c9";
+export const DATABASE = "bonitao/mecha-database:0.66.0@sha256:48571cca443b4db347b86e37542a7e488b7d8a5de3ce426687788cf7b35e0fd1";
 export const uuid = (n: number) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
 export const quote = (value: unknown) => `'${JSON.stringify(value).replaceAll("'", "''")}'::jsonb`;
 export const initial = () => ({ phase: "playing", turn: "a", a: [0, 1, 2], b: [3, 4, 5], plays: [], deadline: 9007199254740000 });

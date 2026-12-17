@@ -192,7 +192,7 @@ _postgresTool:    "postgres-" + strings.SliceRunes(hex.Encode(sha256.Sum256(_pos
 	}
 }
 
-#Version: "0.65.0"
+#Version: "0.66.0"
 
 #Tools: {
 	...
@@ -274,19 +274,19 @@ _postgresTool:    "postgres-" + strings.SliceRunes(hex.Encode(sha256.Sum256(_pos
 #EventsImages:  impl.#EventsImages
 
 published: impl.#Published & {
-	activepieces:     "bonitao/mecha-activepieces:0.65.0@sha256:dbd44c50ec6c721061a56866f7b342f0638dc7115e7e77b72149b3263b7e8d53"
-	airlock:          "bonitao/mecha-airlock:0.65.0@sha256:e2c3ab9f8d2a09f22005788e85993c232eed06f245af68339d670fdc2d159399"
-	auth:             "bonitao/mecha-auth:0.65.0@sha256:c7b375473dcc8427cd2b39e9190ebac80d16eb0551f98ec2663b2ae9ce8eb8b8"
-	clock:            "bonitao/mecha-clock:0.65.0@sha256:5e1219620496c802dc8d699f38fd271f2d9fdeda1f10bd5731644205cecb24c3"
-	compute:          "bonitao/mecha-compute:0.65.0@sha256:eddd6b36a7a5095a6ed50d24c205e4e31a698f2d9a31fde3e2af1fe0e38e4054"
-	conduit:          "bonitao/mecha-conduit:0.65.0@sha256:57ed1a39a5103a7fb7fcfffe7b8f07ed9f56c59565500b7fbe3aabcd37b27704"
-	database:         "bonitao/mecha-database:0.65.0@sha256:e87e2e03bfde3e1a726003497380daabc9be4a4a96fd3d55d6e72cdd1485a2c9"
-	"duckdb-workerd": "bonitao/mecha-duckdb-workerd:0.65.0@sha256:ed15ce1a22d31c54ce2e865a67a53647b10c5b2672eb23eff5a3fc0a69e639af"
-	extensions:       "bonitao/mecha-extensions:0.65.0@sha256:a81240cc87f9ef76fbee62098f59000a84a18727f55c7826d7b21c03be01237c"
-	lake:             "bonitao/mecha-lake:0.65.0@sha256:90e2aedf609bd18ccbea79e70f8279aaf90cea2c990ac87a1cc3a41296a0de7c"
-	mesh:             "bonitao/mecha-mesh:0.65.0@sha256:741e59654afdbf1e90005fca733db281e341815230c74b319a6dd72e4ebeecd4"
-	pglite:           "bonitao/mecha-pglite:0.65.0@sha256:6519a8c58c6a923bda47f3e82d76d055c543dbaf2dcbe4697bd6aeccc77797d2"
-	ticker:           "bonitao/mecha-ticker:0.65.0@sha256:960b7b325dcf4d06527b7c7c81db1ef994c3736cde6d92fd07537ca888fe4a8c"
+	activepieces:     "bonitao/mecha-activepieces:0.66.0@sha256:dc28d68605f447a2cb44e9bd39be303fee94b15f8894bed9558a2fde5c8faf6c"
+	airlock:          "bonitao/mecha-airlock:0.66.0@sha256:dbfa5e38391144ffefa14aa3f6192869fc76729ff658cecff656359477324b52"
+	auth:             "bonitao/mecha-auth:0.66.0@sha256:73088b69dbaa023a3f14fea128bfb32e163d1dffd93d2753204e7647808c7839"
+	clock:            "bonitao/mecha-clock:0.66.0@sha256:5e1219620496c802dc8d699f38fd271f2d9fdeda1f10bd5731644205cecb24c3"
+	compute:          "bonitao/mecha-compute:0.66.0@sha256:3f2e0c677bc0ed689359a6130da75132014c962487e50d8bd44a319903d1216f"
+	conduit:          "bonitao/mecha-conduit:0.66.0@sha256:165545a70cf5a61799a719c005160929f16664bd2c7571086b6d2bb008950e87"
+	database:         "bonitao/mecha-database:0.66.0@sha256:48571cca443b4db347b86e37542a7e488b7d8a5de3ce426687788cf7b35e0fd1"
+	"duckdb-workerd": "bonitao/mecha-duckdb-workerd:0.66.0@sha256:ed15ce1a22d31c54ce2e865a67a53647b10c5b2672eb23eff5a3fc0a69e639af"
+	extensions:       "bonitao/mecha-extensions:0.66.0@sha256:a81240cc87f9ef76fbee62098f59000a84a18727f55c7826d7b21c03be01237c"
+	lake:             "bonitao/mecha-lake:0.66.0@sha256:12ea898608e728d90f7245e9bf5aa51458cd1ace70ed5bdd0ce1b59c920e76de"
+	mesh:             "bonitao/mecha-mesh:0.66.0@sha256:741e59654afdbf1e90005fca733db281e341815230c74b319a6dd72e4ebeecd4"
+	pglite:           "bonitao/mecha-pglite:0.66.0@sha256:7482ff3fc51a7b65ddb2913c469f0e42aa804c006ef485e5b33ce758801532e4"
+	ticker:           "bonitao/mecha-ticker:0.66.0@sha256:324ec9721d0ab5bd29b7c762885fa702bbfe3cf851a7b42916e18abb432b4015"
 }
 
 #ActivepiecesContainer: impl.#ActivepiecesContainer
