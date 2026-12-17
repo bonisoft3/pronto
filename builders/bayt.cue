@@ -99,7 +99,7 @@ _toolchainTrees: {
 #DenoWarmFlag: string & =~#"^(--allow-import(=[A-Za-z0-9.,_:\[\]-]+)?|--unstable-[a-z0-9-]+|--node-modules-dir=(none|auto|manual)|--vendor=(true|false))$"#
 
 // Frozen Deno dependency set pre-warmed into DENO_DIR at image build.
-// Entrypoints sit in the check's workspace (`tests/**` or `srcs`); `tree`
+// Entrypoints sit in the check's workspace (`testSrcs` or `srcs`); `tree`
 // resolves `config` and `lock` under `mise where github:bonisoft3/<tree>`.
 #DenoWarm: {
 	tree?:       "pronto" | "omnishell" | "mecha"
@@ -108,6 +108,8 @@ _toolchainTrees: {
 	flags:       *[] | [...#DenoWarmFlag]
 	entrypoints: [#DenoWarmPath, ...#DenoWarmPath]
 }
+
+#TestSource: string & =~"^tests/[^/].*" & !~#"(^|/)\.\.?(/|$)|\\"#
 
 // The canonical pronto build graph for one app, authored as the program's
 // `build:` seat.
@@ -227,7 +229,10 @@ _toolchainTrees: {
 		// data, read-only, at LAKE_DATA, where the catalog names its files,
 		// and the writer's DuckDB extensions at LAKE_EXTENSIONS.
 		lake: *false | true
-		// What the commands read beyond tests/**, which every check carries.
+		// The runner takes this view as both its test files and its cache
+		// inputs. A check that discovers cases across suites needs them all.
+		testSrcs: *["tests/**"] | [#TestSource, ...#TestSource]
+		// Additional inputs, including fixtures outside tests/.
 		srcs: *[] | [...string]
 		// Frozen Deno dependency sets pre-warmed into DENO_DIR at image build.
 		warm: *[] | [...#DenoWarm]
@@ -1135,7 +1140,7 @@ _toolchainTrees: {
 					// The plane is an image-only dep, as visual lint's is.
 					deps: [base, ":launch:outs"]
 					// The tests grade the cluster .pronto/cluster.json describes.
-					srcs: globs:                 list.Concat([["tests/**", ".pronto/cluster.json"], c.srcs])
+					srcs: globs:                 list.Concat([c.testSrcs, [".pronto/cluster.json"], c.srcs])
 					"process-compose": activate: "mise x --"
 					entrypoint: {
 						shell: "nu"

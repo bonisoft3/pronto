@@ -69,6 +69,7 @@ How pronto works inside, what it decided and what it superseded.
 
 ## Decisions
 
+* [[decisions/2026-12-16-integrate-inputs|Reuse integration checks by their test inputs]] — proposed: isolate each check's test sources in its existing BuildKit runner.
 * [[decisions/2026-12-09-opa-authorization|App authorization with OPA and whole-shape sync leases]] — proposed policy inputs, checked relational mappings, database enforcement and mux renewal.
 
 * [[decisions/2026-11-21-time-machine|The time machine]] — proposed, not scheduled: state keyed by its history and forked, tests as a prefix trie and a maintained view, deterministic interleavings across tiers, bayt executing, and pronto running its own loop.

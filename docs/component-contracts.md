@@ -105,7 +105,13 @@ closure, built and brought up inside a build as a stack of its own,
 touches the stack a person launched. The verdict is the container's exit code.
 Each check starts from a fresh database: it seeds what it reads. The image is setup's — the trees and the app's
 pinned toolchain, under `mise x` — or, with `browser: true`, the same toolchain
-on playwright's base (with omnishell's frozen test harness pre-warmed into `DENO_DIR` at build time). It carries `tests/**`, plus whatever `srcs` names; a check that runs locked Deno modules beyond the browser harness declares `warm` (`config`, `lock`, `entrypoints`, or `#Harness.warm`) rather than inferring build inputs from runtime `cmds`.
+on playwright's base (with omnishell's frozen test harness pre-warmed into `DENO_DIR` at build time).
+
+Each check carries `tests/**` by default, plus `.pronto/cluster.json` and whatever `srcs` names.
+For a self-contained suite, `testSrcs` replaces `tests/**` with a nonempty list of globs under `tests/`.
+These are both the files in the image and the test inputs to its BuildKit cache. Include shared helpers,
+fixtures and lockfiles. Keep the default for discovery across suites. The host still sees all tests.
+A check that runs locked Deno modules beyond the browser harness declares `warm` (`config`, `lock`, `entrypoints`, or `#Harness.warm`) rather than inferring build inputs from runtime `cmds`.
 
 ```cue
 build: checks: "favorites": {

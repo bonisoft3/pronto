@@ -45,6 +45,20 @@ besideBrowser:   _besideTargets["check-painted"].dockerfile.from.ref & ":browser
 // A check's tests read the cluster they grade (.pronto/cluster.json): golaberto's
 // acceptance imported visual-ready.ts, which reads it, and died in the image.
 besideSources: _besideTargets["check-painted"].srcs.globs & ["tests/**", ".pronto/cluster.json", "fixtures/**"]
+// Two checks can share helpers without copying each other's cases into
+// their BuildKit inputs. The host still owns the complete battery.
+_scoped: (_besideBuild & {checks: {
+	plain:   testSrcs: ["tests/plain.ts", "tests/shared/**"]
+	painted: testSrcs: ["tests/painted.ts", "tests/shared/**"]
+	isolated: testSrcs: ["tests/isolated.ts"]
+}}).project.targets
+besideIsolatedInputs: _scoped["check-isolated"].srcs.globs & ["tests/isolated.ts", ".pronto/cluster.json"]
+besidePlainInputs: _scoped["check-plain"].srcs.globs & ["tests/plain.ts", "tests/shared/**", ".pronto/cluster.json"]
+besidePaintedInputs: _scoped["check-painted"].srcs.globs & ["tests/painted.ts", "tests/shared/**", ".pronto/cluster.json", "fixtures/**"]
+besideHostInputs: _scoped.integrate.cmd.builtin.srcs.globs & ["[t]ests/**", "fixtures/**"]
+besideRunnerInputs: _scoped["ci-plain"].deps & _besideTargets["ci-plain"].deps
+besideEmptyInputs: ((_besideBuild & {checks: plain: testSrcs: []}).checks.plain == _|_) & true
+besideOutsideInputs: ((_besideBuild & {checks: plain: testSrcs: ["tests/../other"]}).checks.plain == _|_) & true
 besideNoBrowser: ((pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _cluster, terminal: _terminal}).out.project.targets.browser == _|_) & true
 // The tests import omnishell from /omnishell, its runtime image, whichever
 // repository the app is built in; the browser base installs the toolchain as
