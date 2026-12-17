@@ -42,13 +42,13 @@ import "list"
 	#writers: {for n, e in A.state.entities {
 		(n): list.Concat([
 			[for sn, s in A.surface.screens
-			let formOps = _distinct & {of: [for f in s.forms if f.entity == n {f.action}]}
+			let formOps = _distinct & {of: [for f in s.forms if f.entity == n || f.entity == e.table {f.action}]}
 			if len(formOps.out) > 0 {by: sn, kind: "form", ops: formOps.out}],
 			// A reduce: the writes the markup states that no form and no chart of
 			// the screen already said; a navigate writes nothing.
 			[for sn, s in A.surface.screens
 			let said = {
-				for f in s.forms if f.entity == n {(f.action): true}
+				for f in s.forms if f.entity == n || f.entity == e.table {(f.action): true}
 				for c in s.charts for w in c.writes if w.table == e.table {(w.op): true}
 			}
 			let markupOps = _distinct & {of: [for w in s.writes if w.table == e.table if w.op != "navigate" if said[w.op] == _|_ {w.op}]}

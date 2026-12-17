@@ -689,6 +689,8 @@ import (
 	// Whether the rows live in the cluster: every durability but the two the browser keeps.
 	// The one spelling of that boundary; the emitter reads this, never the names.
 	server: durability != "tab" && durability != "device"
+	if server {appendOnly?: bool}
+	if !server {appendOnly?: _|_}
 	if durability == "tab" || durability == "device" {
 		access?: _|_
 	}
@@ -3495,6 +3497,7 @@ import (
 			let _stateSet = {for state, _ in m.states {(state): true}}
 			let _enumSet = [if e.cel.enums[m.field] != _|_ {{for v in e.cel.enums[m.field] {(v): true}}}, null][0]
 			list.Concat([
+				[if e.appendOnly != _|_ if e.appendOnly {"machine \(mn) cannot transition append-only entity \(en)"}],
 				[if m.states[m.initial] == _|_ {"machine \(mn) initial \(m.initial) is not a state"}],
 				[if A._entityFieldNames[en][m.field] == _|_ {"machine \(mn) field \(m.field) is not a column of \(en)"}],
 				[for f in e.fields if f.name == m.field if f.generated != _|_ {
@@ -4176,6 +4179,19 @@ import (
 		}],
 		[for s in _behaviorFields if s.behavior == "outputOnly" if s.field.immutable != _|_ if s.field.immutable {
 			"entity \(s.entity) field \(s.field.name) is outputOnly and immutable: a field no client writes has no change of a client's to refuse"
+		}],
+		[for en, e in A.state.entities if e.appendOnly != _|_ if e.appendOnly
+		if e.access != _|_ if e.access.scope == "public" if e.access.write != _|_ if e.access.write == "update" {
+			"append-only entity \(en) cannot grant update-only access"
+		}],
+		[for en, e in A.state.entities if e.appendOnly != _|_ if e.appendOnly
+		for w in e.writers for op in w.ops if op != "create" && op != "ensure" {
+			"\(w.kind) \(w.by) cannot \(op) append-only entity \(en)"
+		}],
+		[if A.state.migrations != _|_ for mn, m in A.state.migrations for operation in m.operations
+		for kind, spec in operation if kind != "sql" if spec.table != _|_ if spec.up != _|_
+		for en, e in A.state.entities if e.table == spec.table if e.appendOnly != _|_ if e.appendOnly {
+			"migration \(mn) \(kind) cannot backfill append-only entity \(en)"
 		}],
 		[for sn, s in A.surface.screens for fm in s.forms for en, e in A.state.entities if en == fm.entity || e.table == fm.entity
 		for ff in fm.fields for f in e.fields if f.name == ff.name if f.outputOnly != _|_ if f.outputOnly {

@@ -143,6 +143,56 @@ Deno.test({ name: "a client's output-only value is cleared and its immutable cha
       await sql(`SET ROLE app_user; UPDATE payment SET failure = 'by the client', code = 'N' WHERE id = '${id(4)}';`);
       assertEquals(await row(4), "pending,0,by the client,N");
     });
+
+    await t.step("append-only grants and guards survive a release, a cascade and a later grant", async () => {
+      const entry = `Entry: {table: "entry", durability: "server", appendOnly: true, fields: [
+        {name: "id", type: "uuid", pk: true}, {name: "created_at", type: "timestamp", default: "now()"},
+      ]}`;
+      const other = entry.replace("Entry:", "History:").replace('"entry"', '"history"');
+      const r = await cue(["export", "-", "-e", "_cluster.state.reconcile.zz_append_only", "--out", "text"],
+        paymentProgram({ entity: entry + "\n" + other }));
+      if (!r.success) throw new Error(r.stderr);
+      await sql(`
+        CREATE SCHEMA IF NOT EXISTS mecha;
+        CREATE TABLE parent(id uuid PRIMARY KEY);
+        CREATE DOMAIN ledger_time AS timestamptz;
+        CREATE TABLE entry(id uuid PRIMARY KEY REFERENCES parent ON DELETE CASCADE, created_at ledger_time NOT NULL DEFAULT now());
+        CREATE TABLE history(LIKE entry INCLUDING DEFAULTS) WITH (autovacuum_freeze_min_age=1234);
+        INSERT INTO history(id) VALUES ('${id(2)}');
+        INSERT INTO parent VALUES ('${id(1)}');
+        GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON entry TO app_user, service;
+        GRANT UPDATE(created_at) ON entry TO partner;
+        GRANT UPDATE(id) ON entry TO PUBLIC;
+        ${r.stdout}
+        BEGIN;
+        ${r.stdout}
+        DO $$ BEGIN
+          IF EXISTS (SELECT FROM pg_locks WHERE pid = pg_backend_pid() AND relation = 'entry'::regclass
+                     AND mode IN ('ShareLock', 'ShareRowExclusiveLock', 'ExclusiveLock', 'AccessExclusiveLock')) THEN
+            RAISE EXCEPTION 'unchanged guards blocked inserts';
+          END IF;
+        END $$;
+        COMMIT;
+        SET ROLE app_user;
+        INSERT INTO entry(id) VALUES ('${id(1)}') ON CONFLICT DO NOTHING;`);
+      assertEquals(await sql("SELECT count(*) FROM pg_indexes WHERE tablename IN ('entry','history') AND indexdef LIKE '% USING brin %'"), "1");
+      assertEquals(await sql("SELECT reloptions FROM pg_class WHERE oid='entry'::regclass"), "{autovacuum_freeze_min_age=0}");
+      assertEquals(await sql("SELECT reloptions FROM pg_class WHERE oid='history'::regclass"), "{autovacuum_freeze_min_age=1234}");
+      assertEquals(await sql("SELECT has_any_column_privilege('partner','entry','UPDATE'), has_any_column_privilege('anon','entry','UPDATE')"), "f|f");
+      const mutations = ["UPDATE entry SET created_at=now()", "DELETE FROM entry", "TRUNCATE entry"];
+      for (const op of mutations) {
+        assertStringIncludes((await psql(`SET ROLE service; ${op}`)).err, "permission denied");
+        assertStringIncludes((await psql(op)).err, "entry is append-only");
+      }
+      assertStringIncludes((await psql(`INSERT INTO entry(id) VALUES ('${id(3)}') ON CONFLICT (id) DO UPDATE SET created_at=now()`)).err, "entry is append-only");
+      await sql("GRANT UPDATE, DELETE, TRUNCATE ON entry TO app_user");
+      for (const op of mutations) assertStringIncludes((await psql(`SET ROLE app_user; ${op}`)).err, "entry is append-only");
+      assertStringIncludes((await psql("DELETE FROM parent")).err, "entry is append-only");
+      await sql(`ALTER TABLE entry DISABLE TRIGGER USER; ${r.stdout}`);
+      assertStringIncludes((await psql("SET ROLE app_user; DELETE FROM entry")).err, "permission denied");
+      assertStringIncludes((await psql("TRUNCATE entry")).err, "entry is append-only");
+      assertEquals(await sql("SET ROLE app_user; SELECT count(*) FROM entry"), "1");
+    });
   } finally {
     const removed = await run(["rm", "-f", container]);
     if (!removed.ok) throw new Error(removed.err);

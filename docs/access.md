@@ -151,6 +151,47 @@ subtly wrong floor, and a correction to the floor reaches every app by
 migration rather than by regeneration. The floor holds even when the
 generator is bypassed.
 
+## Append-only entities
+
+Set `appendOnly: true` on a server entity to preserve each inserted row.
+Use a new row for a reversal. Keep mutable workflow state on another entity.
+Release reconciliation revokes UPDATE (including column grants), DELETE,
+TRUNCATE and TRIGGER from non-owners. Refusing triggers also cover cascading
+changes and later grants. Existing read and insert policies still apply.
+Use plain INSERT or ON CONFLICT DO NOTHING. The statement trigger rejects
+ON CONFLICT DO UPDATE even when no row conflicts. Pronto rejects update-only
+public access, row state transitions and declared writers that change existing
+rows. Raw SQL and custom handlers still rely on database enforcement.
+Roles without UPDATE cannot use SELECT FOR UPDATE or FOR SHARE.
+
+A `ref` cascades deletes. Once a ledger row references a parent, deleting
+that parent fails too. Keep referenced identities for the ledger's lifetime
+or store a snapshot if the parent must be deletable.
+
+pgroll backfills issue UPDATE even when they only populate a new column.
+Pronto rejects structured migrations with an `up` expression targeting an
+append-only table, including retained migrations. To add a column, use a
+nullable column or a constant default without `up`. For a correction, append
+a compensating row. Review raw SQL migrations separately.
+
+The guards reject ordinary mutations even by the owner. A process holding
+owner credentials can disable the triggers or drop the table. Removing the
+flag alone leaves the guards in place. Use an explicit owner migration to
+remove `pronto_append_row` and `pronto_append_statement` and restore the
+intended grants. Partitioned tables and inheritance parents are unsupported.
+
+Pronto keeps column order and the heap's default fillfactor of 100. It sets
+`autovacuum_freeze_min_age = 0` unless the table already has a setting.
+This lets autovacuum freeze eligible rows on its first visit, moving some
+I/O and WAL generation earlier.
+
+On an empty heap, Pronto adds a BRIN index for a required, unindexed
+`created_at` timestamp with a default of `now()`, `CURRENT_TIMESTAMP` or
+`transaction_timestamp()`. It costs a little extra work on inserts and helps
+time-range scans when insertion order tracks the timestamp. Backdated inserts
+can reduce its effectiveness. For an existing populated table, schedule
+`CREATE INDEX CONCURRENTLY` separately to avoid blocking writes during a scan.
+
 ## Field behaviour
 
 A role decides who may write a row; a field's behaviour decides which of its

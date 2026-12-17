@@ -142,3 +142,69 @@ Deno.test("a control is never stricter than the field it submits", async () => {
     assertEquals(res.success, true, `${admitted.slice(-200)}\n${res.stderr}`);
   }
 });
+
+const entry = `Entry: {table: "entry", durability: "server", appendOnly: true, fields: [
+  {name: "id", type: "uuid", pk: true},
+  {name: "created_at", type: "timestamp", default: "now()"},
+]}`;
+
+Deno.test("append-only guards reconcile last, including tables introduced by pgroll", async () => {
+  const release = async (program: string) => {
+    const r = await cue(["export", "-", "-e", "{migrations: _cluster.state.migrations, reconcile: _cluster.state.reconcile}", "--out", "json"], program);
+    assertEquals(r.success, true, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const program = paymentProgram({ entity: entry });
+  const step = ".pronto/database/migrations/898_append_only.sql";
+  const fresh = await release(program);
+  assertEquals(fresh.migrations.includes(step), true);
+  const sql = fresh.reconcile.zz_append_only;
+  assertEquals((await emitFiles(program))[step].text.trim(), sql.trim());
+  assertStringIncludes(sql, "('public.entry'::regclass, true)");
+  const later = await release(program + '\napp: state: baseline: {entities: ["Payment", "AppUser"], after: "100"}');
+  assertEquals(later.migrations.includes(step), false);
+  assertEquals(later.reconcile.zz_append_only, sql);
+  const plain = await release(program.replace("appendOnly: true", "appendOnly: false"));
+  assertEquals(plain.migrations.includes(step), false);
+  assertEquals("zz_append_only" in plain.reconcile, false);
+});
+
+Deno.test("append-only storage leaves event time and explicitly indexed timestamps alone", async () => {
+  for (const entity of [
+    entry.replace("created_at", "occurred_at"),
+    entry.replace(', default: "now()"', ""),
+    entry.replace("fields:", 'indexes: [{on: "created_at"}], fields:'),
+    entry.replace('default: "now()"', 'default: "now()", unique: true'),
+  ]) {
+    const sql = (await emitFiles(paymentProgram({ entity })))[".pronto/database/migrations/898_append_only.sql"].text;
+    assertStringIncludes(sql, "('public.entry'::regclass, false)");
+  }
+});
+
+Deno.test("append-only rows cannot host state transitions or mutation forms", async () => {
+  const machine = paymentProgram().replace('table: "payment"', 'table: "payment", appendOnly: true');
+  assertStringIncludes(await refusal(machine), "cannot transition append-only entity Payment");
+  for (const action of ["update", "delete", "upsert"]) {
+    const p = paymentProgram({ entity: entry }).replace("forms: []", `forms: [{id: "edit", entity: "Entry", action: "${action}", fields: []}]`);
+    assertStringIncludes(await refusal(p), `cannot ${action} append-only entity Entry`);
+  }
+});
+
+Deno.test("append-only rejects update grants and machine writes from another entity", async () => {
+  const restricted = entry.replace("fields:", 'access: {scope: "public", write: "update"}, fields:');
+  assertStringIncludes(await refusal(paymentProgram({ entity: restricted })), "cannot grant update-only access");
+  const writer = paymentProgram({ entity: entry }).replace('pending: on: pay: "charging"',
+    'pending: on: pay: {target: "charging", actions: [{effect: {op: "delete", table: "entry", where: {id: "x"}}}]}');
+  assertStringIncludes(await refusal(writer), "machine PaymentMachine cannot delete append-only entity Entry");
+});
+
+Deno.test("pgroll backfills update even an append-only table, a constant default needs no backfill", async () => {
+  const add = paymentProgram({ entity: entry }) + `
+app: state: migrations: "101_code": operations: [{add_column: {
+  table: "entry", column: {name: "code", type: "text", default: "'unknown'"}
+}}]`;
+  const safe = await cue(["vet", "-c", "-"], add);
+  assertEquals(safe.success, true, safe.stderr);
+  const backfill = add.replace(`default: "'unknown'"`, "nullable: false").replace('column: {name: "code"', `up: "'unknown'", column: {name: "code"`);
+  assertStringIncludes(await refusal(backfill), "migration 101_code add_column cannot backfill append-only entity Entry");
+});

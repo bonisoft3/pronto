@@ -4295,6 +4295,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	seeded:            [for _, e in M.code.state.entities if len(e.seed) > 0 if e.server {e}]
 	_seedFile:         len(M.seeded) > 0 || M.code.state.seed != _|_
 	accessed:          [for _, e in M._base if e.access != _|_ {e}]
+	appendTables:      [for _, e in M._base if e.server if e.appendOnly != _|_ if e.appendOnly {e}]
 	updateOnly:        [for e in M.accessed if e.access.scope == "public" if e.access["write"] != _|_ if e.access.write == "update" {e}]
 	behaved:           [for _, e in M._base if e.server if (#behaved & {"e": e}).out {e}]
 	machines:          [if M.code.state.mecha.rows != _|_ {[for _, m in M.code.state.mecha.rows for en, e in M._base if en == m.entity || e.table == m.entity if e.server {m}]}, []][0]
@@ -4328,6 +4329,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		".pronto/database/migrations/805_type_aggregates.sql",
 		if len(M.code.state.mecha.reducers) > 0 if len([for r in M.raw if r.name == M._steps.actors {r}]) == 0 {".pronto/database/migrations/\(M._steps.actors)"},
 		for r in M.raw {r.src},
+		if len(M.appendTables) > 0 {".pronto/database/migrations/898_append_only.sql"},
 		if len(M.behaved) > 0 {".pronto/database/migrations/799_field_behavior.sql"},
 		if len(M.updateOnly) > 0 {".pronto/database/migrations/799_write_permissions.sql"},
 		if M.code.state.cortex != _|_ for migration, _ in {
@@ -4945,6 +4947,9 @@ _pgrollDir: ".pronto/database/pgroll"
 				if D.code.flagDefinitions == _|_ {reconcile: flags: _flagRetire}
 			}
 			reconcile: {
+				// Revoke last, after public_access and after pgroll creates later entities.
+				let appendTables = [for _, e in D.code.state.entities if e.server if e.appendOnly != _|_ if e.appendOnly {e}]
+				if len(appendTables) > 0 {zz_append_only: (#appendOnlySql & {tables: appendTables}).out}
 				let updateOnlyNames = [for n, e in D.code.state.entities if e.access != _|_ if e.access.scope == "public" if e.access["write"] != _|_ if e.access.write == "update" {n}]
 				if len(updateOnlyNames) > 0 {
 					public_access: strings.Join([for n in updateOnlyNames {(#publicUpdateSql & {"e": D.code.state.entities[n]}).out}], "\n\n")
@@ -4980,7 +4985,7 @@ _pgrollDir: ".pronto/database/pgroll"
 				let isChecked = _model._checked
 				let tokenSql = [if len(declared) > 0 {(#tokenRolesSql & {roles: declared, "checked": isChecked}).out}, (#tokenRolesPrune & {restate: true, "checked": isChecked}).out][0]
 				let rolesReconcile = {roles: [if isChecked {(#accessCheckSql & {access: _model.out}).out}, ""][0] + tokenSql}
-				let migrating = len(declared) > 0 || (_model._serverOn && (isChecked || D.code.state.tokenRoles != _|_ || len(updateOnlyNames) > 0 || len(behavedNames) > 0 || len([if D.code.state.migrations != _|_ for _, m in D.code.state.migrations {m}])+len(_appMigrations.later) > 0))
+				let migrating = len(declared) > 0 || (_model._serverOn && (isChecked || D.code.state.tokenRoles != _|_ || len(appendTables) > 0 || len(updateOnlyNames) > 0 || len(behavedNames) > 0 || len([if D.code.state.migrations != _|_ for _, m in D.code.state.migrations {m}])+len(_appMigrations.later) > 0))
 				if migrating {rolesReconcile}
 				// The telemetry tables and RPCs, restated on every release: a live
 				// database's initdb ran before the program declared privacy.
@@ -7497,6 +7502,12 @@ _pgrollDir: ".pronto/database/pgroll"
 				}
 			}
 
+			if len(E._appMigrations.appendTables) > 0 {
+				".pronto/database/migrations/898_append_only.sql": {
+					format: "sql"
+					text: (#appendOnlySql & {tables: E._appMigrations.appendTables}).out + "\n"
+				}
+			}
 			// Field behaviour shares the write permissions' prefix: after the
 			// authored schema migrations, before schedules and seeds, and a step
 			// of its own, so no database's applied 799_write_permissions.sql changes.
