@@ -54,8 +54,8 @@ the phase defaults and native dispatch contract, and
 `${CLAUDE_PLUGIN_ROOT}/skills/pronto-change/references/studio-seats.md` for the four
 review seats (`product`, `architect`, `engineer`, `qa`). Each seat is launched
 **in the background** (`run_in_background: true` on Agent or async Workflow
-invocation with `args: {context, ir, team, seat, routes}`) the moment its rung's
-mechanical gate turns green — do not block the lead waiting for a seat before
+invocation with `args: {context, ir, team, seat, routes}`) at the trigger in the
+review seats table. Do not block the lead waiting for a seat before
 starting the next rung. Address background seat findings when they report back
 (with full context from the downstream work) and verify before handoff. Skills
 that run in this conversation retain its model; report that actual route.
@@ -145,7 +145,9 @@ Once `sayt build && sayt test` are green:
 1. **Simplify — once:** Invoke the `simplify` skill exactly once over the
    hand-written diff. Re-run `sayt build && sayt test`; if the layer is not
    green, revert the simplification rather than repairing it.
-2. **Launch `engineer` seat in background:** Launch the **`engineer` seat in the
+2. **Commit the first green slice** as described under “First green commit” in
+   `${CLAUDE_PLUGIN_ROOT}/skills/pronto-change/SKILL.md`.
+3. **Launch `engineer` seat in background:** Launch the **`engineer` seat in the
    background** (`seat: 'engineer'`) and immediately proceed to Rung 4 while it
    reviews in parallel.
 
@@ -175,10 +177,10 @@ coverage, test drivers, live playtest evidence, and `journal.html`.
 ### 5. Commit and hand back
 
 Stop the stack, as `${CLAUDE_PLUGIN_ROOT}/skills/pronto-change/references/bootstrap.md`
-("Stopping a launched stack") says. Commit the change on the current branch
-unless the person named another — hand-written sources, generated files and
-`journal.html` with `journal/` — until nothing of the change is left
-uncommitted. Never commit `.certs/` (mkcert's private keys), `.task/` or
+("Stopping a launched stack") says. Commit remaining changes on the
+current branch unless the person named another. Follow the staging and
+amend rules in section 5 of `${CLAUDE_PLUGIN_ROOT}/skills/pronto-change/SKILL.md`.
+Never commit `.certs/` (mkcert's private keys), `.task/` or
 scratch screenshots; `.gitignore` them. Do not push, open a pull request or
 merge unless asked.
 

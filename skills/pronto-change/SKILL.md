@@ -36,8 +36,8 @@ types, screens and bindings, each gate and how to run it directly, and what the
 visual gate refuses. Where Pronto is an installed release it is at
 `$(mise where github:bonisoft3/pronto)/llms.txt`, and the `AGENTS.md`
 Pronto bootstraps says so. Read it before writing `program.cue` or a screen. When a gate fails,
-search it for the message before opening Pronto's compiler or runtime source;
-the source is the last place to look, not the first.
+search it for the message. Use the references and `llms.txt` as the contract.
+Never read Pronto's or Omnishell's installed sources to find a fix.
 
 ## Bootstrap before the change
 
@@ -57,6 +57,15 @@ Read [model routing](references/model-routing.md) before choosing phase models
 or delegating. Use its host-specific dispatch contract and report substitutions;
 the lead chooses the smallest route that can settle the actual risk.
 
+## First green commit
+
+Commit the requested slice after its last applicable gate in Rungs 1–3,
+even if the change skips Rung 3. For a spec-only change, commit once
+the oracle is ready and any required human decision is recorded.
+Follow the [staging rules](#5-commit-and-hand-back).
+Commit before waiting for reviews or starting integration so an interrupted
+session leaves a recoverable change.
+
 ## 1. Rung 1 — Spec / Oracle (`product` seat)
 
 Read the relevant brief, `ir.html`, `program.cue`, changed files, and the
@@ -72,7 +81,7 @@ Classify the slice:
 | Mechanical or internal | Sayt verb pair and a focused implementation/review pass. |
 | Visible surface | Design oracle (`product` seat), human decision if a choice is genuinely open, then Sayt. |
 | Durable data, policy, pipeline, validation | Schema / Generate rung (`architect` seat) plus its mechanical gates. |
-| Cross-layer or release-risk | Staged rungs (`product` → `architect` → `engineer` → `qa`) as each layer's gate turns green. |
+| Cross-layer or release-risk | Staged rungs (`product` → `architect` → `engineer` → `qa`) at the [review seat triggers](references/studio-seats.md). |
 
 For a visible surface without an existing accepted oracle, read
 [design tools](references/design-tools.md), generate a canvas or mockup, and ask
@@ -83,7 +92,8 @@ the slice has no visible behavior.
 When `brief.md`, `DESIGN.md`, `ir.html` framing/flows/storyboards, or
 `acceptance.md` changes, **launch the `product` seat in the background**
 ([review seats](references/studio-seats.md)) and immediately continue to Rung 2
-without blocking.
+without blocking; where the host's subagent calls block, hold it for the first
+green commit instead ([host adapter](#host-adapter)).
 
 ## 2. Rung 2 — Schema / Generate (`architect` seat in background)
 
@@ -100,7 +110,9 @@ When `program.cue`, `seed.cue`, `ir.html` topology (`entity`, `pipeline`,
    gate's own exit: piped into `tail` or `head`, a failed gate reports `0`.
 3. Right after `sayt generate && sayt lint` are green, **launch the `architect`
    seat in the background** ([review seats](references/studio-seats.md)) and
-   immediately continue to Rung 3 while it reviews in parallel.
+   immediately continue to Rung 3 while it reviews in parallel (held for the
+   first green commit where subagent calls block; see
+   [host adapter](#host-adapter)).
 4. Skip the `architect` seat when `program.cue`, `seed.cue`, topology, and
    hatches are untouched.
 
@@ -129,21 +141,14 @@ units/hatches, and unit/driver tests against the emitted contracts:
    simpler expression of the same behavior. Respect repository comment discipline
    and generated-file ownership. Re-run `sayt build && sayt test`; if a
    simplification breaks a gate, undo only that pass's changes.
-5. **Launch `engineer` seat in background:** When `shell/`, units/hatches, or
-   drivers changed, launch the **`engineer` seat in the background**
-   ([review seats](references/studio-seats.md)) and immediately proceed to
-   Rung 4 (`sayt integrate` and playtest) while `engineer` (and any still-running
-   `product` / `architect` seats) run in parallel.
+5. Make the [first green commit](#first-green-commit) after the applicable
+   gates pass and before launching `engineer`.
+6. **Launch the engineer review.** When `shell/`, units/hatches or drivers
+   changed, launch the [engineer seat](references/studio-seats.md) in the
+   background and proceed to Rung 4. If calls block, follow the
+   [host adapter](#host-adapter) here even when no engineer review is due.
 
 ## 4. Rung 4 — System / Verify (drain background seats, `qa` seat, journal, and handoff)
-
-**Commit the first green slice.** As soon as `sayt generate`, `sayt lint` and
-`sayt test` pass on a slice that does what was asked, commit it (rules in
-[section 5](#5-commit-and-hand-back)) before polishing, chasing integrate or
-writing the journal; fold later fixes and the journal in with `git commit
---amend`. Time runs out: a session that ends with good work uncommitted has
-delivered nothing. Never read Pronto's or Omnishell's installed sources to
-find a fix; the references and `llms.txt` are the contract.
 
 Run the smallest final gate that proves the changed layer, plus `sayt
 integrate` whenever the change affects an acceptance flow or rendered output.
@@ -183,13 +188,10 @@ passes whether or not each region's `data-reads` names every table the handler
 reads; the live walk is the check for that, and a change that adds a list or a
 limit walks enough records to cross it.
 
-**Collect background seat verdicts (`product`, `architect`, `engineer`) and run
-`qa`:** By the time `sayt integrate` and the initial playtest finish, the
-background seats launched at Rungs 1–3 have usually already completed in
-parallel. Collect their verdicts alongside anything the playtest uncovered,
-apply all confirmed fixes in one consolidated pass (with the benefit of full
-implementation context), and re-run the owning Sayt gates (max two revision
-rounds; escalate on a third flat round).
+**Collect review verdicts.** Combine findings from `product`, `architect`
+and `engineer` with the playtest results. Include verdicts already returned
+by blocking calls. Apply confirmed fixes together and re-run the owning
+Sayt gates (max two revision rounds, escalate on a third flat round).
 
 Write `journal.html` once the fixes are in and the gates they touched have
 re-run green: it cites only screenshots that exist and gates whose exit you
@@ -236,7 +238,12 @@ request to make a change is the request to commit it, and the last message
 gives the hash, never an offer to commit. Commit the hand-written sources, `journal.html` and its
 `journal/` files, and whatever `sayt generate` emitted, on the current branch
 unless the person named another, until `git status` shows nothing of the
-change's left over. Never commit local machinery: `.certs/` holds mkcert's
+change's left over. For later fixes and the journal, use `git commit --amend`
+only if `HEAD` is this change's own unpublished commit.
+Otherwise create a new commit. Check `git branch -r --contains HEAD` and
+treat uncertain publication as published.
+
+Never commit local machinery: `.certs/` holds mkcert's
 private keys, and `.task/` and scratch screenshots are per-machine. Ignore them
 before staging: if `.gitignore` does not name them, add them, confirm each with
 `git check-ignore -v <path>`, and read `git diff --cached --name-only` before
@@ -256,3 +263,10 @@ Use the host's native subagent facility for selected studio seats. Do not use
 another host's command syntax, environment variables, or proprietary skill
 names. `workflows/studio-review.js` is a Claude adapter, not a source of truth;
 the role briefs and Pronto artifacts are portable.
+
+If subagent calls block, defer the Rung 1 and 2 reviews. Immediately
+after the [first green commit](#first-green-commit), launch the selected
+`product`, `architect` and `engineer` reviews together in one message.
+Re-request a review only when
+a blocking finding from that seat changed code. Run `qa` separately in
+Rung 4 after integration, the live walk and the journal.

@@ -83,12 +83,9 @@ of claiming the phase ran on another model.
 
 ## Budget
 
-The portable change runs one lead and launches each selected review seat
-(`product`, `architect`, `engineer`, `qa`) as a **background subagent** the
-moment its rung's mechanical gate turns green, continuing immediately to the
-next rung while the seat reviews in parallel. By the time downstream work is
-built, earlier seats have completed without adding serial wait time, and their
-findings are addressed with full implementation context. Inventory and triage
+One lead runs the change. Follow the [review seat triggers](studio-seats.md)
+for background reviews and the [host adapter](../SKILL.md#host-adapter)
+when subagent calls block. Inventory and triage
 produce evidence, not design, security, or product approval. Do not delegate a
 task whose command can answer it more cheaply.
 
