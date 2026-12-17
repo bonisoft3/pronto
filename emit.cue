@@ -5680,9 +5680,15 @@ _pgrollDir: ".pronto/database/pgroll"
 		("pronto-integrate-\(p)"): {
 			verb:     "integrate"
 			priority: p
-			cmds: [(omnishell.#BkidCheck & {
-				runner: strings.Join([for name in names {"ci-\(name)"}], ",")
-			}).out]
+			let runners = strings.Join([for name in names {"ci-\(name)"}], ",")
+			if E.build.integrationCache == _|_ {
+				cmds: [(omnishell.#BkidCheck & {runner: runners}).out]
+			}
+			if E.build.integrationCache != _|_ {
+				cmds: [(distribution.#Run & {
+					args: "let sayt = (run-mise where github:bonisoft3/sayt | str trim); run-mise exec -- deno run --no-config --allow-read --allow-write --allow-env --allow-run ($pronto | path join integration-cache.ts) $nu.current-exe $sayt \(runners)"
+				}).out]
+			}
 			note: strings.Join([for name in names {E.build.checks[name].note}], "; ")
 		}
 	}}
@@ -7182,6 +7188,28 @@ _pgrollDir: ".pronto/database/pgroll"
 					}
 				}}
 				effects: {if E.code.state.effects != _|_ for en, _ in E.code.state.effects let at = E.code._deployments._resolved.dev.effects[en].at if at != null if at.bridge != _|_ {(en): at.bridge}}
+			}
+		}
+		if E.build.integrationCache != _|_ {
+			".pronto/integration-cache.json": {
+				format: "json"
+				data: {
+					version: 1
+					app: E.code.meta.name
+					machines: E.build.integrationCache.machines
+					checks: E.build.integrationCache.checks
+					// Keep intermediates even when they own no private files.
+					contacts: {if E.code.state.mecha.rows != _|_ for n, m in E.code.state.mecha.rows {
+						(n): [
+							"table:\(m.entity)",
+							for en, e in E.code.state.entities if en == m.entity {"table:\(e.table)"},
+							for a in m._actions if a.send != _|_ {"machine:\(a.send.machine)"},
+							for a in m._actions if a.spawn != _|_ {"machine:\(a.spawn.machine)"},
+							for a in m._actions if a.lock != _|_ {"table:\(a.lock.table)"},
+							for a in m._actions for effect in a._effectChecked {"table:\(effect.table)"},
+						]
+					}}
+				}
 			}
 		}
 		".pronto/check-inputs.json": {

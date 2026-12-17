@@ -153,6 +153,16 @@ _toolchainTrees: {
 	// The isolated profile retains the complete generated roster for comparison.
 	hostIntegration: *null | {suites: [string, ...string]}
 
+	// Exact files private to a machine. Everything else affects every check.
+	// Edges supplement the row machines' sends, spawns and table contacts.
+	integrationCache?: {
+		machines: [string]: {
+			files: [string, ...string]
+			dependsOn: *[] | [...string]
+		}
+		checks: [string]: [string, ...string]
+	}
+
 	// A stage that runs cue over the app: it starts from the image the program
 	// evaluates in and reads the app's whole tree, since its subpackages, embeds
 	// and derived sources are its own to add. The set sits in the
