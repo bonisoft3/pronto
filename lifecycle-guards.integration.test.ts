@@ -1,5 +1,5 @@
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
-import { cue, paymentProgram } from "./effects-fixtures.ts";
+import { cue, payerMigrations, paymentProgram } from "./effects-fixtures.ts";
 
 const DATABASE = "bonitao/mecha-database:0.65.0@sha256:e87e2e03bfde3e1a726003497380daabc9be4a4a96fd3d55d6e72cdd1485a2c9";
 async function run(args: string[], input?: string) {
@@ -112,25 +112,7 @@ app: state: mecha: rows: PaymentRules: {
 // column the writer fills, and an edge from it reads the origin's own rows of
 // the membership list.
 Deno.test({ name: "a lifecycle guard reads the write's origin and its memberships", sanitizeOps: false, sanitizeResources: false, fn: async () => {
-  const program = paymentProgram({ machine: "pending: {}" })
-    .replace(/\n    effects: charge: \{[\s\S]*?\n    }\n/, "\n") + `
-app: state: mecha: rows: PaymentRules: {
-  entity: "Payment"
-  guards: payer: {
-    src: "shell/validations/payer.js"
-    note: "a payer sends its own payments; the service sends any"
-    edges: [{table: "member", key: "user_id", from: "$origin"}]
-    module: {
-      statements: ""
-      completion: "({ context, event }) => event._origin === undefined ? context.rows.member.length === 0 : event._origin === 'user:' + event.row.sent_by && context.rows.member.some(m => m.group_id === 'payers')"
-    }
-  }
-  on: insert: guard: "payer"
-}
-`;
-  const emitted = await cue(["export", "-", "-e", '{predicates: out[".pronto/database/migrations/009_validations.sql"].text, machines: out[".pronto/database/migrations/010_machines.sql"].text}', "--out", "json"], program);
-  if (!emitted.success) throw new Error(emitted.stderr);
-  const { predicates, machines } = JSON.parse(emitted.stdout);
+  const { predicates, machines } = await payerMigrations();
   const container = `pronto-origin-${crypto.randomUUID().slice(0, 8)}`;
   const started = await run(["run", "-d", "--rm", "--name", container, "-e", "POSTGRES_PASSWORD=pw", DATABASE]);
   if (!started.ok) throw new Error(started.err);

@@ -190,7 +190,7 @@ Deno.test('placed flags move outside the immutable ledger at their placed digits
 
 // Regression: `*code.state.mecha.reducers | {}` collapsed to `{}` under CUE
 // v0.18 because `reducers` carries a pattern constraint and nested defaults on
-// `#Reducer`, stripping `src/machines.js` from edge releases (`pgl_step: no machine`).
+// `#Reducer`, stripping `src/machines.js` from edge releases.
 Deno.test('edge CUE queries preserve mecha reducers, functions, and optional capabilities without default disjunctions', async () => {
   const base = paymentProgram() + '\ncode: app\ncluster: _cluster\n'
   const emptyState = await cue(['export', '-', '-e', EDGE_STATE_CUE, '--out', 'json'], base)

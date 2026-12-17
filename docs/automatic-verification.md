@@ -212,26 +212,92 @@ instead of repeating input discovery. Changes to a host, compiler contract or
 migration expand the relevant selection. Framework and application findings
 remain separately attributed in reports, even when one execution checks both.
 
-## Proposed planning budgets and shared histories
+## Gate permissions
 
-The [solver comparison](https://github.com/bonisoft3/mecha/blob/v0.65.0/docs/decisions/2026-11-23-test-planner.md)
-validates joint selection of cases and snapshots under a precomputed planning
-budget. The author supplies required obligations and optional priorities;
-automation selects a finite execution plan. Planning costs are versioned model
-inputs, not elapsed time. Observed execution expense is advisory, including for
-manual tests. Assuming the framework enforces its operation bounds, the planner
-does not introduce another runtime fuel mechanism.
+Choose the gate by the resources a check needs. Generated traces, authored
+scenarios and hatches follow the same rules. A fixed seed is an input.
+Changing the seed does not grant a check more permissions.
 
-Cases retain reachable history, stimuli, oracle identity and host requirements.
-The default case advances one external event through settlement; acceptance
-cases declare an ordered shared history. Snapshots share setup without coupling
-unrelated mutable test state. Required obligations cannot be silently pruned;
-infeasible budgets and unsupported obligations remain explicit. Expensive hosts
-replay selected witnesses for their own obligations.
+| Gate | Work | Writable files | Network |
+| --- | --- | --- | --- |
+| `lint` | Deterministic checks of declared inputs, including compiler output and local baselines | None | None |
+| `test` | Exercise behavior against fixtures, in-memory models or embedded databases | Private temporary directory per invocation | None, including loopback |
+| `integrate` | Exercise the running local stack | Same private directory | Loopback and declared local services only |
+| `verify` | Probe a deployed target | Explicit evidence outputs | Explicit external target and credentials |
 
-The current spike uses one host, serial replay and snapshots retained until the
-plan ends. Its exact optimum applies only to those restrictions and declared
-costs. Runner integration, host assignment and snapshot eviction are unbuilt.
+For example, a reducer replay against embedded PGlite belongs in `test`.
+Running the same proof against the stack's Postgres belongs in `integrate`.
+A static check that needs scratch files moves to `test`. Keep wall time,
+ambient randomness and mutable host state out of lint. Deno permissions
+cannot enforce determinism.
+
+Install tools and warm locked dependencies during setup. Supply the Git
+comparison ref during checkout. Shared Deno checks run with `--no-prompt`,
+`--cached-only` and frozen locks. Missing inputs fail the check. Compiler
+lint denies writes, network and FFI. Native SQL integration admits
+`localhost`, `127.0.0.1`, `[::1]` and `database:5432`.
+
+For an app suite, bind the platform path and use the shared launcher
+from [[../distribution/config.cue|the distribution configuration]].
+
+```cue
+cmds: ["\(pronto.#Platforms.rule); \(pronto.#DenoGate) test test --config tests/deno.json tests/example.test.ts"]
+```
+
+The first `test` selects the gate. The second selects the Deno subcommand
+(`test` or `run`). The launcher passes selected environment inputs and sets
+`TMPDIR`, `TEMP` and `TMP` to fresh scratch space. Use `BATTERY_REPORT_DIR`
+for battery evidence or pass `@report/name.json` as a command argument.
+The parent publishes JSON to `.pronto/development/batteries/` and
+`.pronto/development/` respectively, even on a failing exit, then removes
+scratch. Tests get no write permission to the checkout.
+
+These restrictions apply to the Deno code in shared checks and suites using
+the launcher. Declare required executables explicitly. Forked tools such as
+Z3 and native libraries such as DuckDB run with host privileges. FFI suites and suites
+that specify `--node-config` immediately after the Deno subcommand get
+broad reads for Node configuration discovery and cached WASM assets. Custom shell and
+browser commands own their permissions. The launcher does not isolate the
+process tree or implement deployment verification.
+
+## Test paths
+
+Use [the shared
+machine battery](https://github.com/bonisoft3/mecha/blob/v0.65.0/docs/machine-testing.md#pronto-app-tests) first. Add authored scenarios when the business requirement
+needs a separate oracle. Keep direct tests for behavior outside the model,
+such as the planner's own failure handling.
+
+`check-verification.ts` lists generated targets, authored scenarios and test
+modules under `tests/`. Classification is optional. Unlisted modules appear
+as `unclassified` and produce a single advisory warning. They run normally.
+An optional `tests/test-paths.json` can list `battery` modules and map
+explicit `hatches` to their reasons.
+
+```json
+{
+  "battery": ["checkout.test.ts"],
+  "hatches": {
+    "planner.test.ts": "Exercises planner failures before any machine can run."
+  }
+}
+```
+
+Paths are relative to `tests/`. Lint checks declared entries for duplicates,
+stale paths and empty reasons. Execution reports establish which cases passed.
+
+### Follow-up on machine ownership
+
+Explore requiring every state change to belong to a machine. Give the
+planner a common hierarchy of machines, states and transitions. Each
+transition owns its event, guards, actions and effects. Invariants judge
+the resulting histories.
+
+Start with the existing [[archive/2026-10-12-lifecycle-guards|one-state
+lifecycle machines]]. Tour insert, update and delete with different actors
+and related rows, covering both acceptance and refusal. Keep pure handlers
+as functions. Derive obligations from their call sites and contracts,
+using seeded draws to find witnesses. Count obligations separately from
+draws. This design is future work and introduces no authoring requirement.
 
 ## Authoring and test retirement
 

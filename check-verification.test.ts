@@ -1,4 +1,4 @@
-import { assertEquals, assertRejects } from "jsr:@std/assert@1.0.13";
+import { assertEquals, assertRejects } from "@std/assert";
 import { checkVerification, declarationInventory, inventory } from "./check-verification.ts";
 
 Deno.test("verification inventory preserves oracle authority and unsupported coverage independently", () => {
@@ -98,4 +98,34 @@ Deno.test("Cortex root query and state effect resolve independent namespaces", (
   assertEquals(result.connections.map((item) => item.contractPath), [
     ".pronto/check-inputs.json#cortexImplementations.work.actors.same", ".pronto/check-inputs.json#effects.same",
   ]);
+});
+
+Deno.test("ordinary tests stay unclassified with or without a manifest", async () => {
+  const { testPaths } = await import("./test-paths.ts");
+  const app = await Deno.makeTempDir();
+  try {
+    await Deno.mkdir(app + "/tests");
+    await Deno.writeTextFile(app + "/tests/a.test.ts", "");
+    assertEquals((await testPaths(app)).unclassified, ["a.test.ts"]);
+    assertEquals((await testPaths(app)).hatches, []);
+    const write = (battery: string[], hatches: Record<string, string>) =>
+      Deno.writeTextFile(app + "/tests/test-paths.json", JSON.stringify({ battery, hatches }));
+    await write([], {});
+    assertEquals((await testPaths(app)).unclassified, ["a.test.ts"]);
+    await write([], { "a.test.ts": "clock" });
+    assertEquals((await testPaths(app)).unclassified, []);
+    assertEquals((await testPaths(app)).hatches, [{ path: "a.test.ts", reason: "clock" }]);
+    await write([], { "a.test.ts": " " });
+    await assertRejects(() => testPaths(app), Error, "needs a reason");
+    await write(["a.test.ts"], { "a.test.ts": "clock" });
+    await assertRejects(() => testPaths(app), Error, "duplicate");
+    await write(["a.test.ts"], {});
+    assertEquals((await testPaths(app)).hatches, []);
+    const scenario = { id: "charge", machine: "order", host: "sql" };
+    await Deno.writeTextFile(app + "/tests/machine-scenarios.json", JSON.stringify([scenario]));
+    await assertRejects(() => testPaths(app), Error, "no sql runner");
+    assertEquals((await testPaths(app, { machines: { order: {} } })).scenarios, [scenario]);
+  } finally {
+    await Deno.remove(app, { recursive: true });
+  }
 });

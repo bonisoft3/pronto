@@ -216,9 +216,10 @@ a schema no migration built or one built under another protocol). So the engine
 a database runs is the one the release it serves compiles to, with nothing
 carried by hand. Two things stay a migration's: what a changed protocol does to
 its instances, and any step a migration itself takes through a machine, which
-runs against the engine installed before it. The edge object installs the
-release's engine over its host import when it boots, held to the same protocol
-comment before anything is created.
+runs against the engine installed before it. The [edge object](https://github.com/bonisoft3/mecha/blob/v0.65.0/packages/mecha-edge/README.md#machines)
+checks each schema's protocol before installing the release's pljs engines
+on boot. A migration that replaces an engine invalidates its release stamp,
+so the next boot reinstalls the current engine even after an interrupted upgrade.
 
 The two paths must not claim the same column:
 

@@ -130,13 +130,11 @@ error: manifest cleanup removes what the last manifest listed and the current
 bundle lacks, hand-authored handlers included; omnishell's guide has
 [the recovery](https://github.com/bonisoft3/omnishell/blob/v0.65.0/GUIDE.md#the-writer-deleted-my-handler).
 
-The verbs are sayt's, and every check lands under the verb whose layer it
-needs: `lint` for anything that fails in seconds without executing the app
-(`cue vet`, `check-facts`, `check-sql`, `check-mecha`, `identity.ts check`,
-omnishell's `check handlers` and `check markup`), `test` for the app's behaviour against fixtures
-with no live service (`tests/*.test.ts`, `check machines`, `check battery`),
-`integrate` for anything that needs the cluster up (the migration replay, the
-scheduled pipelines, visual lint). `sayt launch` brings the cluster up,
+Choose the [[docs/automatic-verification#gate-permissions|gate]] by the
+resources the check needs. Use `lint` for deterministic read-only checks,
+`test` for offline behavior with private scratch space, and `integrate` for
+checks that need the running local stack. Reserve external probes for
+`verify`. `sayt launch` brings the cluster up,
 minting a local TLS pair on first run. An app adds a check as
 `loop: surface: checks: <name>: {verb, cmds, note}` in its program, and one
 that talks to the running app as `build: checks: <name>: {cmds, note}`, which

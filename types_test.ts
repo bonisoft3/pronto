@@ -36,11 +36,12 @@ Deno.test("generated type check expands portable globs without changing the cons
       if (!result.success) throw new Error(decoder.decode(result.stderr));
       const { cwd, args } = JSON.parse(decoder.decode(result.stdout)) as { cwd: string; args: string[] };
       if (await Deno.realPath(cwd) !== await Deno.realPath(app)) throw new Error("Mise left the consumer cwd");
-      if (JSON.stringify(args.slice(0, 5)) !== JSON.stringify(["exec", "--", "deno", "check", "--config"])) {
+      const prefix = ["exec", "--", "deno", "check", "--cached-only", "--frozen", "--config"];
+      if (JSON.stringify(args.slice(0, prefix.length)) !== JSON.stringify(prefix)) {
         throw new Error(`unexpected Mise arguments: ${JSON.stringify(args)}`);
       }
-      if (resolve(app, args[5]) !== join(runtime, "deno.json")) throw new Error("wrong Deno config path");
-      const files = args.slice(6);
+      if (resolve(app, args[prefix.length]) !== join(runtime, "deno.json")) throw new Error("wrong Deno config path");
+      const files = args.slice(prefix.length + 1);
       if (!files.every(isAbsolute)) throw new Error("glob returned relative paths");
       const actual = (await Promise.all(files.map((path) => Deno.realPath(path)))).sort();
       const canonical = (await Promise.all(expected.map((path) => Deno.realPath(path)))).sort();

@@ -19,7 +19,7 @@
 // the same carry, run here so the directory is loaded complete.
 //
 //   DENO_NO_PACKAGE_JSON=1 deno run -A --no-config --import-map <mecha>/packages/mecha-browser/cluster.deno.json --lock <mecha>/packages/mecha-browser/deno.lock --frozen \
-//     bundle/pgdata.ts <appDir> --mecha <dir> --out <dir> --pgroll <file> [--pglite <dir>] [--deployment <name>] [--derived <file>] [--from <dir>]
+//     bundle/pgdata.ts <appDir> --mecha <dir> --out <dir> --pgroll <file> --pglite <dir> [--deployment <name>] [--derived <file>] [--from <dir>]
 import * as path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -29,13 +29,14 @@ function fail(msg: string): never {
 }
 
 const args = Deno.args.slice()
-const app = path.resolve(args.shift() ?? fail('usage: pgdata.ts <appDir> --mecha <dir> --out <dir> --pgroll <file> [--pglite <dir>] [--deployment <name>] [--derived <file>] [--from <dir>]'))
+const app = path.resolve(args.shift() ?? fail('usage: pgdata.ts <appDir> --mecha <dir> --out <dir> --pgroll <file> --pglite <dir> [--deployment <name>] [--derived <file>] [--from <dir>]'))
 const flags: Record<string, string> = {}
 while (args.length) {
   const flag = args.shift()!
   flags[flag] = args.shift() ?? fail(`${flag} takes a value`)
 }
 for (const flag of Object.keys(flags)) if (!['--mecha', '--out', '--derived', '--from', '--pgroll', '--deployment', '--pglite'].includes(flag)) fail(`unknown flag ${flag}`)
+const pglite = flags['--pglite'] ?? fail('--pglite names the exported Mecha PGlite runtime')
 const mecha = path.resolve(flags['--mecha'] ?? fail('--mecha names the mecha root'))
 const out = path.resolve(flags['--out'] ?? fail('--out names the directory to write'))
 const derived = flags['--derived']
@@ -45,7 +46,7 @@ if (from && derived) fail("--derived refills tables an archive already holds")
 
 const browser = (p: string) => import(String(pathToFileURL(path.join(mecha, 'packages/mecha-browser', p))))
 const { createDatabase } = await browser('src/database.ts')
-const { browserTier } = await browser('fence.ts') as { browserTier: (sql: string) => string }
+const { pljsTier } = await browser('fence.ts') as { pljsTier: (sql: string) => string }
 
 import { loadShell } from '../load-shell.ts'
 
@@ -68,8 +69,6 @@ async function copy(src: string, dst: string) {
 await Deno.remove(out, { recursive: true }).catch((e) => { if (!(e instanceof Deno.errors.NotFound)) throw e })
 await Deno.mkdir(path.dirname(out), { recursive: true })
 if (from) await copy(from, out)
-const pglite = flags['--pglite']
-if (release.flagStore && !pglite) fail('--pglite names the exported SQL flag runtime')
 async function openEdgeDatabase(dist: string) {
   const { PgdataFilesystem } = await import('./pgdata-fs.ts')
   const { PGlite } = await import(String(pathToFileURL(path.resolve(dist, 'index.js'))))
@@ -82,19 +81,18 @@ async function openEdgeDatabase(dist: string) {
     fsBundle: new Blob([await bytes('pglite.data')]),
   }, PGlite)
 }
-const db = pglite && (release.flagStore || from) ? await openEdgeDatabase(pglite) : await createDatabase({ dataDir: out })
+const db = await openEdgeDatabase(pglite)
 const { applyScripts, recordScripts, UnrunnableScript } = await import(String(pathToFileURL(path.join(mecha, 'packages/pglite-workerd/scripts.ts'))))
 async function reconcileFlags() {
   if (!release.flagStore && !(await db.query("SELECT to_regprocedure('pronto_flags.seed(text,jsonb,jsonb)') AS seed")).rows[0].seed) return
-  if (!pglite) fail('--pglite names the exported SQL flag runtime')
-  const { installHostStep, installEngines } = await import(String(pathToFileURL(path.join(mecha, 'packages/mecha-edge/src/machines.ts'))))
+  const { installFlagHost, installFlags } = await import(String(pathToFileURL(path.join(mecha, 'packages/mecha-edge/src/machines.ts'))))
   const { flagHost } = await import(String(pathToFileURL(path.join(mecha, 'packages/flagd/host.ts'))))
-  installHostStep({}, {}, flagHost())
+  installFlagHost(flagHost())
   const id = (await Deno.readTextFile(path.join(app, '.pronto/flags-release'))).trim()
   const document = release.flagStore ? JSON.parse(await Deno.readTextFile(path.join(app, 'flags.flagd.json'))) : { flags: {} }
   await db.transaction(async (tx: typeof db) => {
     if (release.flagStore) await tx.exec(release.flagStore)
-    await installEngines(tx, {}, [], true)
+    await installFlags(tx)
     await tx.query('SELECT pronto_flags.seed($1,$2,$3)', [id, document, defaults ?? {}])
   })
 }
@@ -108,9 +106,9 @@ if (from) {
       continue
     }
     if (script.sql === null) throw new UnrunnableScript(script.name, 'an operation')
-    await db.exec(browserTier(script.sql))
+    await db.exec(pljsTier(script.sql))
   }
-  if (derived) await db.exec(browserTier(await Deno.readTextFile(path.resolve(derived))))
+  if (derived) await db.exec(pljsTier(await Deno.readTextFile(path.resolve(derived))))
   await recordScripts(db, release.scripts)
   await db.exec('VACUUM ANALYZE')
 }

@@ -399,8 +399,9 @@ a broken release, for a program with:
   seat, past the document's shim;
 - a shared entity, since one user shares with nobody, and no test holds its
   reach in the page's cluster to what the policies show;
-- a validation, which runs in plv8, and PGlite has none
-  ([Jessie in the database](decisions/2026-11-05-database-jessie.md#validations));
+- a server validation, pending end-to-end checks of the writing identity and
+  privileged reads on this target. The [[decisions/2026-11-05-database-jessie#validations|predicate]]
+  itself runs on Mecha PGlite.
 - a [rewrite](rewrites.md), which the container door alone applies yet. The
   cloudflare target refuses one too.
 

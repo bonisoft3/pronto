@@ -5,7 +5,7 @@ import {
   assertRejects,
   assertThrows,
 } from "jsr:@std/assert@1.0.11";
-import { renderMachines } from "./edge-machines.ts";
+import { renderComputeMachines } from "./edge-machines.ts";
 import {
   compileMechaReducer,
   type MechaReducerMachine,
@@ -26,7 +26,7 @@ async function edgeMachine(spec: MechaReducerMachine, rules: string) {
   const dir = await Deno.makeTempDir({ prefix: "edge-machine-parity-" });
   try {
     await Deno.writeTextFile(`${dir}/rules.js`, rules);
-    const source = await renderMachines(
+    const source = await renderComputeMachines(
       "parity",
       dir,
       fileURLToPath(new URL("plugins/omnishell", ROOT)),

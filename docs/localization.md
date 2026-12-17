@@ -143,9 +143,8 @@ A Jessie module can run in three runtimes with three ideas of a locale: a
 browser compartment, the Deno cage the checkers use, and, for a validation,
 the database's `plv8` language inside the write. A bare SES compartment has no `Intl`, and its tamed
 `toLocaleString` lies (`(1234.5).toLocaleString("pt-BR")` is `"1234.5"`).
-QuickJS, the database image's `plv8` engine, has no `Intl`, and PGlite hosts no
-engine at all, so
-in the browser the store's predicate is the only one.
+PostgreSQL and Mecha PGlite both run `plv8` predicates on QuickJS, which
+also lacks `Intl`.
 
 So `Intl` is the interpreter's. The terminal formats (`datetime`, `date`,
 `date-medium`, `time`, `number`, `language`) and picks plural arms, because a

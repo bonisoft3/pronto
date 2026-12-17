@@ -27,21 +27,24 @@ say:
         cmds:
         - do: >-
             use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto |
-            str trim); run-mise exec -- deno run --config ($pronto | path join deno.json)
-            --allow-read --allow-run --allow-env ($pronto | path join check-facts.ts) .
+            str trim); run-mise exec -- deno run --no-prompt --cached-only --frozen
+            --deny-write --deny-net --deny-ffi --config ($pronto | path join deno.json) --allow-read
+            --allow-run=mise --allow-env ($pronto | path join check-facts.ts) .
       identity:
         cmds:
         - do: >-
             use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto |
-            str trim); run-mise exec -- deno run --config ($pronto | path join deno.json)
-            --allow-read --allow-run --allow-env ($pronto | path join identity.ts) check .
+            str trim); run-mise exec -- deno run --no-prompt --cached-only --frozen
+            --deny-write --deny-net --deny-ffi --config ($pronto | path join deno.json) --allow-read
+            --allow-run=mise ($pronto | path join identity.ts) check .
       outcomes:
         cmds:
         - do: >-
             use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto |
-            str trim); run-mise exec -- deno run --config ($pronto | path join deno.json)
-            --allow-read ($pronto | path join check-verification.ts) . --omnishell (run-mise
-            where github:bonisoft3/omnishell | str trim)
+            str trim); run-mise exec -- deno run --no-prompt --cached-only --frozen
+            --deny-write --deny-net --deny-ffi --config ($pronto | path join deno.json) --allow-read
+            ($pronto | path join check-verification.ts) . --omnishell (run-mise where
+            github:bonisoft3/omnishell | str trim)
       caddy:
         cmds:
         - do: "with-env {ELECTRIC_SECRET: lint, ORIGIN: lint} { mise exec -- caddy adapt --config .pronto/docker/Caddyfile --adapter caddyfile out> (if $nu.os-info.name == \"windows\" { \"NUL\" } else { \"/dev/null\" }) }"
@@ -55,7 +58,8 @@ say:
         cmds:
         - do: >-
             use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto |
-            str trim); run-mise exec -- deno run --config ($pronto | path join deno.json)
+            str trim); run-mise exec -- deno run --no-prompt --cached-only --frozen
+            --deny-write --deny-net --deny-ffi --config ($pronto | path join deno.json)
             --allow-read=. ($pronto | path join derive.ts) --self-test
       types:
         cmds:
@@ -66,14 +70,16 @@ say:
             mecha-xstate-entry.ts mecha-xstate-bundle.ts cortex-conformance.ts
             access-test-fixture.ts mecha-snapshot-fixture.ts bundle/mecha-edge-fixture.ts] '*.ts') ...(glob
             --no-dir 'scales/*.ts') ...(glob --no-dir --exclude [*_test.ts *.test.ts]
-            'verify/*.ts') ] }; run-mise exec -- deno check --config ($pronto | path join deno.json)
-            ...$files
+            'verify/*.ts') ] }; run-mise exec -- deno check --cached-only --frozen --config ($pronto |
+            path join deno.json) ...$files
       proto:
         cmds:
         - do: >-
             use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto |
-            str trim); run-mise exec -- deno run --config ($pronto | path join deno.json)
-            --allow-read --allow-run --allow-env ($pronto | path join check-proto.ts) .
+            str trim); run-mise exec -- deno run --no-prompt --cached-only --frozen
+            --deny-write --deny-net --deny-ffi --config ($pronto | path join deno.json) --allow-read
+            --allow-run=mise,git --allow-env=CI,PRONTO_PROTO_BASELINE ($pronto | path join
+            check-proto.ts) .
   release:
     rulemap:
       pages:
@@ -175,7 +181,7 @@ say:
         - do: deno test --allow-read tests/handlers.test.ts
       screenGuardBoundaries:
         cmds:
-        - do: "use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); let mecha = (run-mise where github:bonisoft3/mecha | str trim); let omnishell = (run-mise where github:bonisoft3/omnishell | str trim); let z3 = (run-mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { run-mise exec -- deno run --cached-only --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) --frozen --allow-read --allow-env $'--allow-run=($z3)' --allow-write=.pronto/development ($mecha | path join packages machine-test app-guards.ts) . $pronto $omnishell .pronto/development/screen-guard-boundaries.json }"
+        - do: "use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); let mecha = (run-mise where github:bonisoft3/mecha | str trim); let omnishell = (run-mise where github:bonisoft3/omnishell | str trim); let z3 = (run-mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { run-mise exec -- deno run --no-config --cached-only --no-prompt --deny-net --allow-env --allow-read --allow-write --allow-run=deno ($pronto | path join deno-gate.ts) test run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) $'--allow-run=($z3)' ($mecha | path join packages machine-test app-guards.ts) . $pronto $omnishell @report/screen-guard-boundaries.json }"
       i18n:
         cmds:
         - do: use tools.nu [run-mise]; run-mise exec -- omnishell check i18n .

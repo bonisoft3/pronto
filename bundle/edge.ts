@@ -10,10 +10,8 @@ import { writePublicManifest } from './edge-release.ts'
 //
 // <out>/public   the terminal and app assets; data requests reach the Worker
 // <out>/pglite   mecha-pglite's package, exported from its pinned image
-// <out>/src/machines.js   the app's machines, each the step its migration
-//                declares (mecha-reducer.ts), for the object's host import
-// <out>/src/functions.js  the app's database functions (database-functions.ts),
-//                for the same host import
+// <out>/src/machines.js   SQL upgrades and schema protocols for retained reducers
+// <out>/src/functions.js  SQL engines for the release's database functions
 // <out>/pgdata   rls.sql, the migrations and --derived's rows, applied on disk;
 //                or, with --from, a copy of a directory built elsewhere (an
 //                archive) with the scripts its ledger lacks applied (pgdata.ts),
@@ -37,14 +35,14 @@ import { brokeredSettings, registerClients } from '../identity/register.ts'
 import { ASSET_CACHE_RULE, seedBlobFiles, writeEdgeAssets as writeSeedAssets } from './edge-blobs.ts'
 import { databaseScript, writeEdgeSsr } from './edge-ssr.ts'
 import { realmDocumentsOf, subdomainRealmsOf } from './edge-templates.ts'
-import { type Reducers, renderMachines } from './edge-machines.ts'
+import { type Reducers } from './edge-machines.ts'
 import { type MechaReducerMachine, timed } from '../mecha-reducer.ts'
 import { loadShell } from '../load-shell.ts'
 import { computationPackages } from './compute.ts'
 import { writeEdgeCompute } from './edge-compute.ts'
 import { writeEdgeReader } from './edge-reader.ts'
 import { adminQueries, writeEdgeAdmin } from './edge-admin.ts'
-import { type Functions, renderFunctions } from './edge-functions.ts'
+import { type Functions, renderFunctions, renderMachines } from './edge-functions.ts'
 import { renderEffects } from './edge-effects.ts'
 import { eventsPlan, eventsRelease } from './edge-events.ts'
 import { clusterEntry, entrySpecifier } from './edge-entry.ts'
@@ -418,19 +416,16 @@ await run(Deno.execPath(), [
 const release = await releaseScripts(app, mecha, shell.migrations, JSON.parse(new TextDecoder().decode(pgrollOut.stdout)), await clusterSteps(path.join(app, '.pronto/cluster.json')), hasFlags)
 await Deno.writeTextFile(path.join(out, 'migrations.json'), JSON.stringify(release.scripts))
 
-// The app's machines and functions: the migration declared each over an engine
-// this tier supplies (mecha-edge's machines.ts), so the object is handed the
-// same modules PostgreSQL would run in plv8 (edge-machines.ts, edge-functions.ts). And what owes a
-// tick — its cron schedules, its reducers that arm a deadline; a plv8
-// machine's timers never run here — for the clock outside the object below.
+// A retained directory skips migrations it already applied. Ship the current
+// SQL separately so an unchanged schema can run this release's rules.
 const stateOut = await new Deno.Command('cue', {
   args: ['export', '.', '-e', EDGE_STATE_CUE, '--out', 'json'],
   cwd: app, stdout: 'piped', stderr: 'inherit',
 }).output()
 if (!stateOut.success) fail('cue export of the machines and schedules failed')
 const { reducers, functions, crons } = JSON.parse(new TextDecoder().decode(stateOut.stdout)) as { reducers: Reducers; functions: Functions; crons: string[] }
-if (Object.keys(reducers).length) await Deno.writeTextFile(path.join(out, 'src/machines.js'), await renderMachines(name, app, omnishell, reducers))
-if (Object.keys(functions).length) await Deno.writeTextFile(path.join(out, 'src/functions.js'), await renderFunctions(name, app, omnishell, functions))
+if (Object.keys(reducers).length) await Deno.writeTextFile(path.join(out, 'src/machines.js'), await renderMachines(app, omnishell, reducers))
+if (Object.keys(functions).length) await Deno.writeTextFile(path.join(out, 'src/functions.js'), await renderFunctions(app, omnishell, functions))
 const withEffects = await hasEffects(app)
 if (withEffects) {
   // The dispatcher is named after the script that holds the object.

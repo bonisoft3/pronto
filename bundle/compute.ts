@@ -1,7 +1,7 @@
 import { duckdbDistribution, duckdbExtension } from './duckdb-assets.ts'
 import * as path from 'node:path'
 import { encodeBase64 } from '@std/encoding/base64'
-import { renderMachines } from './edge-machines.ts'
+import { renderComputeMachines } from './edge-machines.ts'
 import { batchMachine } from '../compute/machine.ts'
 
 type Spec = { name: string; file: string; wasm: string[]; risingwave?: string; steps?: string; to: string[]; sinkWrites?: Record<string, 'replace' | 'upsert'>; onComplete?: string; [key: string]: unknown }
@@ -31,7 +31,7 @@ export async function computationMachine(omnishell: string): Promise<string> {
   const work = await Deno.makeTempDir({ prefix: 'compute-machine-' })
   try {
     await Deno.copyFile(new URL('../compute/rules.js', import.meta.url), path.join(work, 'rules.js'))
-    return await renderMachines('duckstream', work, omnishell, { compute_batch: { reducer: batchMachine.machine as any, rules: 'rules.js' } })
+    return await renderComputeMachines('duckstream', work, omnishell, { compute_batch: { reducer: batchMachine.machine as any, rules: 'rules.js' } })
   } finally { await Deno.remove(work, { recursive: true }) }
 }
 export async function browserComputations(programs: PackagedComputation[], mecha: string) {

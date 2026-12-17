@@ -532,9 +532,7 @@ _sqlType: {
 // that owns these functions decides whether the server seat judges against the
 // truth or against one caller's slice.
 #validationPrecondition: """
-	-- tier: container
 	CREATE EXTENSION IF NOT EXISTS plv8;
-	-- tier: any
 
 	DO $$ BEGIN
 	  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND (rolsuper OR rolbypassrls)) THEN
@@ -558,11 +556,9 @@ _sqlType: {
 	// text, not boolean: a predicate that answers neither is the app's program
 	// error, and only a value the wrapper can tell apart from a verdict lets it
 	// raise a different ERRCODE for it. REVOKE, because PostgREST publishes
-	// every function the anon role may execute as an /rpc/ endpoint. Fenced:
-	// the tiers on PGlite replay the step without them.
+	// every function the anon role may execute as an /rpc/ endpoint.
 	_functions: [for n, v in V.e.validations {
 		"""
-			-- tier: container
 			CREATE OR REPLACE FUNCTION \(V._fn[n])(state jsonb, event jsonb) RETURNS text
 			LANGUAGE plv8 IMMUTABLE AS $validation$
 			\(V._statements[n])const verdict = (\(v.module.completion))({context: state, event});
@@ -570,7 +566,6 @@ _sqlType: {
 			$validation$;
 
 			REVOKE EXECUTE ON FUNCTION \(V._fn[n])(jsonb, jsonb) FROM PUBLIC;
-			-- tier: any
 			"""
 	}]
 	out: strings.Join(list.Concat([V._functions, [
@@ -4544,7 +4539,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				// What a Mecha machine can do, over its declarations.
 				if len(D.code.state.mecha.reducers) > 0 {
 					mecha: {verb: "lint", cmds: [_distribution.checks.mecha], note: "Pronto Mecha machines"}
-					mechaCoverage: {verb: "test", cmds: *[_distribution.checks.mechaCoverage] | [...string], note: *"chart-derived Mecha transition cases" | string}
+					mechaCoverage: {verb: "test", cmds: [_distribution.checks.mechaCoverage, ...string], note: *"chart-derived Mecha transition cases" | string}
 				}
 
 				let sqlGuardCases = [if D.code.state.guardBoundaries != _|_ for g in D.code.state.guardBoundaries if g.screen == _|_ {g.id}]
@@ -4684,7 +4679,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			// What the proof reads: the manifests, and each migration the shell
 			// index names. Globs, so an app that emits no effects still builds.
 			srcs: list.Concat([[".pronto/*.json", ".pronto/shell/index.json", ".pronto/airlock/*.json", ".pronto/database/**"], D.cluster.state.migrations])
-			cmds: ["\(#Platforms.check); let z3 = (^mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { deno run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) --frozen --allow-read --allow-env --allow-net $'--allow-run=cue,($z3)' --allow-write=.pronto/development ($mecha | path join packages machine-test check-sql.ts) . $pronto $omnishell .pronto/development/mecha-native-coverage.json --native }"]
+			cmds: ["\(#Platforms.check); let z3 = (^mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { \(#DenoGate) integrate run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) $'--allow-run=cue,($z3)' ($mecha | path join packages machine-test check-sql.ts) . $pronto $omnishell @report/mecha-native-coverage.json --native }"]
 			note: "Mecha cases through generated SQL on the cluster's PostgreSQL, under the migrations' own engines"
 		}
 		if len(D.code.state.mecha.reducers) > 0 {
@@ -5594,7 +5589,8 @@ _pgrollDir: ".pronto/database/pgroll"
 	// A presenter reads its pinned scripts and files through its own seat, past
 	// the bundled document's shim, so a program with one cannot be bundled yet;
 	// one user shares with nobody, and no test holds a shared entity's reach
-	// in the page's cluster to what the policies show; and a validation runs in plv8, which PGlite has none of.
+	// in the page's cluster to what the policies show. Validation deployment
+	// also needs end-to-end coverage of the writing session and its reads.
 	// The pages target, and deno serving the same cluster, are refused rather
 	// than released broken.
 	_pagesBundle: {
@@ -5629,9 +5625,7 @@ _pgrollDir: ".pronto/database/pgroll"
 	// yet, so those targets are refused rather than released without it.
 	// The edge serves a shared entity's reach (mecha-edge's cluster.ts) and no
 	// test holds it there to what the policies show, so the target is refused
-	// until one does; it also builds its directory on PGlite (bundle/pgdata.ts),
-	// which replays validations fenced away, and they do not compile to pgl_step yet
-	// (docs/decisions/2026-11-05-database-jessie.md#validations).
+	// until one does. The same restriction applies to privileged validation reads.
 	_sharedTargets:    cloudflare: true & [if E._targetSet["cloudflare"] != _|_ {len([for _, e in E.code.state.entities if e.access != _|_ if (#isShared & {a: e.access}).out {e}]) == 0}, true][0]
 	_validatedTargets: cloudflare: true & [if E._targetSet["cloudflare"] != _|_ {len(E._validated) == 0}, true][0]
 
@@ -6984,7 +6978,7 @@ _pgrollDir: ".pronto/database/pgroll"
 		if E.code._lifecycleRefusal {}
 		if E.code._screenAccessRefusal {}
 		for _, h in E.code.capabilities.hatches if h.kind == "host-dom" {if E.terminal.capabilities.hostDom != true {_unsupportedHostDom: error("terminal does not offer host-dom")}}
-		if E._targetSet["cloudflare"] != _|_ if len(E._validated) > 0 {_unsupportedEdgeValidations: error("cloudflare: server validations require plv8, which the edge's PGlite does not run yet")}
+		if E._targetSet["cloudflare"] != _|_ if len(E._validated) > 0 {_unsupportedEdgeValidations: error("cloudflare: server lifecycle validations are not supported on this target")}
 	}
 	// The compose file every closure includes, one per MONOREPO_COMPOSE_MODE
 	// (builders/bayt.cue): `service` declares the monorepo's targets the

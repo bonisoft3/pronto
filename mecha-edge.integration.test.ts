@@ -1,13 +1,9 @@
-// The mecha oracle (mecha.integration.test.ts) against the edge object: the
-// same machine, its migration applied to a data directory as an edge release
-// applies it (the plv8 engine fenced away), stepping through pgl_step into
-// the machines edge-machines.ts renders, in a Durable Object under wrangler
-// dev. Needs libraries/mecha/packages/mecha-pglite/dist.
+// Load an existing, engine-less directory and exercise the release SQL in workerd.
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
 import { compileMechaReducer, type MechaReducerMachine } from "./mecha-reducer.ts";
 import { compileMechaPorts } from "./mecha-ports.ts";
 import { executeMecha } from "../omnishell/test/mecha-local.ts";
-import { renderMachines } from "./bundle/edge-machines.ts";
+import { renderMachines } from "./bundle/edge-functions.ts";
 import { ROOT, fixture, initial, quote, request, run, surface, terminal, uuid } from "./mecha-fixtures.ts";
 import { startWorker } from "../../libraries/mecha/packages/pglite-workerd/wrangler-dev.ts";
 import { load } from "../../libraries/mecha/packages/pglite-workerd/load.ts";
@@ -63,7 +59,7 @@ Deno.test({ name: "mecha commands step in the edge object, and its alarm wakes a
   // The Worker: the edge object over the machines the release renders, with
   // a SQL door for the oracle's statements and a hand on the alarm.
   await Deno.mkdir(`${tmp}/worker`);
-  await Deno.writeTextFile(`${tmp}/worker/machines.js`, await renderMachines("proof", `${tmp}/app`, `${root}plugins/omnishell`, {
+  await Deno.writeTextFile(`${tmp}/worker/machines.js`, await renderMachines(`${tmp}/app`, `${root}plugins/omnishell`, {
     proof_turn: { reducer: spec as unknown as Record<string, unknown> & { name: string; version: number; fuel: number }, rules: "machines/turn.js" },
     proof_spin: { reducer: { ...spec, name: "proof_spin" } as unknown as Record<string, unknown> & { name: string; version: number; fuel: number }, rules: "machines/spin.js" },
   }));
@@ -114,7 +110,9 @@ Deno.test({ name: "mecha commands step in the edge object, and its alarm wakes a
       { type: "CompiledWasm", globs: ["**/*.wasm"], fallthrough: false },
       { type: "Data", globs: ["**/*.data", "**/*.tgz"], fallthrough: false },
     ],
+    compatibility_flags: ["nodejs_compat"],
     alias: {
+      typescript: `${edge}/typescript-absent.js`,
       "@electric-sql/pglite": `${dist}/index.js`,
       "@electric-sql/pglite/basefs": `${dist}/fs/base.js`,
       "@mecha/postgrest-js": `${mecha}/packages/postgrest-js/src/index.ts`,
@@ -156,7 +154,7 @@ Deno.test({ name: "mecha commands step in the edge object, and its alarm wakes a
 
     await t.step("the object supplies the engine the migration left to the tier", async () => {
       assertEquals(await one(`SELECT (SELECT lanname FROM pg_language WHERE oid = prolang) FROM pg_proc WHERE oid = '${schema}.engine(jsonb)'::regprocedure;`), "sql");
-      assertEquals(await one(`SELECT (SELECT lanname FROM pg_language WHERE oid = prolang) FROM pg_proc WHERE oid = 'public.pgl_step(text, jsonb)'::regprocedure;`), "c");
+      assertEquals(await one(`SELECT (SELECT lanname FROM pg_language WHERE oid = prolang) FROM pg_proc WHERE oid = '${schema}.engine_text(text)'::regprocedure;`), "plv8");
       assertEquals(await one("SHOW default_transaction_isolation;"), "read committed");
     });
 
@@ -220,15 +218,13 @@ Deno.test({ name: "mecha commands step in the edge object, and its alarm wakes a
       const outsider = await psql(call(13, 3, 106));
       assertEquals(outsider.ok, false);
       assertStringIncludes(outsider.err, "not a member");
-      // A step the rules refuse crosses back through pgl_step as the error
-      // the command's transaction aborts on, as plv8 raises it.
       const timer = await psql(call(13, 1, 107, request(0, "timeout", {})));
       assertEquals(timer.ok, false);
       assertStringIncludes(timer.err, "another tier");
       const spoof = await psql(call(13, 1, 108, request(0, "play", { card: 0, actor: "b" })));
       assertEquals(spoof.ok, false);
       assertStringIncludes(spoof.err, "undeclared field");
-      for (const query of [`SELECT * FROM ${schema}.instance`, `SELECT * FROM ${schema}.receipt`, `UPDATE ${schema}.instance SET revision=99`, `SELECT ${schema}.step('{}')`, `SELECT public.pgl_step('proof_turn', '{}')`, `UPDATE public.proof_turn_seat SET view = '{}'`]) {
+      for (const query of [`SELECT * FROM ${schema}.instance`, `SELECT * FROM ${schema}.receipt`, `UPDATE ${schema}.instance SET revision=99`, `SELECT ${schema}.step('{}')`, `SELECT ${schema}.engine_text('{}')`, `UPDATE public.proof_turn_seat SET view = '{}'`]) {
         const denied = await psql(`BEGIN; SET LOCAL ROLE app_user; ${query}; COMMIT;`);
         assertEquals(denied.ok, false, query);
         assertStringIncludes(denied.err, "permission denied");

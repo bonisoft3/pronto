@@ -124,36 +124,16 @@ export async function protoBaseline(appDir: string, branch = DEFAULT_BRANCH): Pr
   if (!anyHistory.success) {
     return null;
   }
-  // A branch missing from a repository which HAS history is fetched from origin;
-  // if still missing, it is a misconfiguration, and passing it silently would
-  // leave a gate that reads green while comparing nothing.
-  let known = await new Deno.Command("git", {
+  const known = await new Deno.Command("git", {
     args: ["rev-parse", "--verify", `${branch}^{commit}`],
     cwd: appDir,
-    stdout: "null",
+    stdout: "piped",
     stderr: "null",
   }).output();
   if (!known.success) {
-    const fetch = await new Deno.Command("git", {
-      args: ["fetch", "--depth=1", "origin", `${branch}:${branch}`],
-      cwd: appDir,
-      stdout: "null",
-      stderr: "null",
-    }).output();
-    if (fetch.success) {
-      known = await new Deno.Command("git", {
-        args: ["rev-parse", "--verify", `${branch}^{commit}`],
-        cwd: appDir,
-        stdout: "null",
-        stderr: "null",
-      }).output();
-    }
+    throw new Error(`missing local comparison ref "${branch}" in ${appDir}. Fetch the baseline during checkout before lint.`);
   }
-  if (!known.success) {
-    throw new Error(`this repository has history but no "${branch}" to compare against; name the branch to compare with as the second argument`);
-  }
-
-  return await git(appDir, "rev-parse", `${branch}^{commit}`);
+  return new TextDecoder().decode(known.stdout).trim();
 }
 
 async function main(appDir: string, branch: string) {

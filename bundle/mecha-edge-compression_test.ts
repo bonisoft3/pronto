@@ -6,7 +6,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { startWorker } from '../../../libraries/mecha/packages/pglite-workerd/wrangler-dev.ts'
 import { load } from '../../../libraries/mecha/packages/pglite-workerd/load.ts'
 import { seed } from '../../../libraries/mecha/packages/mecha-edge/test/seed.ts'
-import { renderMachines } from './edge-machines.ts'
+import { renderComputeMachines } from './edge-machines.ts'
 import { batchMachine } from '../compute/machine.ts'
 import { MECHA, OMNISHELL } from './mecha-edge-fixture.ts'
 
@@ -20,7 +20,7 @@ Deno.test({ name: 'storage maintenance authenticates and gates boot and computat
     GRANT SELECT ON note TO service; CHECKPOINT;`)
   await db.close()
   await Deno.copyFile(new URL('../compute/rules.js', import.meta.url), `${temporary}/rules.js`)
-  await Deno.writeTextFile(`${temporary}/machine.js`, await renderMachines('compression-test', temporary, OMNISHELL, {
+  await Deno.writeTextFile(`${temporary}/machine.js`, await renderComputeMachines('compression-test', temporary, OMNISHELL, {
     compute_batch: { reducer: batchMachine.machine as unknown as { name: string; version: number; fuel: number } & Record<string, unknown>, rules: 'rules.js' },
   }))
   await Deno.writeTextFile(`${temporary}/worker.ts`, `import { DurableObject } from 'cloudflare:workers'

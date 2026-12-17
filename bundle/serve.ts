@@ -8,7 +8,7 @@
 // migrations as createCluster does and writes the data directory, which every
 // boot then loads instead of running initdb and the migrations again.
 import { deploymentNamed, parseConfig } from 'mecha-airlock/config.ts'
-import { installEngines, installHostStep } from 'mecha-edge/machines.ts'
+import { installFlags, installFlagHost } from 'mecha-edge/machines.ts'
 import { flagHost } from 'mecha-flagd/host.ts'
 import { createCluster } from 'mecha-browser/cluster.ts'
 import { browserTier } from 'mecha-browser/fence.ts'
@@ -21,12 +21,12 @@ const payload = JSON.parse(await Deno.readTextFile(new URL('payload.json', root)
 const bytes = Object.fromEntries(await Promise.all(Object.entries(ASSET_FILES).map(async ([k, { file }]) =>
   [k, exact(await Deno.readFile(new URL(`assets/${file}`, root)))]))) as DatabaseBytes
 
-if (payload.flagDocument) installHostStep({}, {}, flagHost())
+if (payload.flagDocument) installFlagHost(flagHost())
 const dump = Deno.args[0] === '--dump' ? Deno.args[1] ?? (() => { throw new Error('--dump names the file to write') })() : undefined
 if (dump) {
   const db = await openDatabase(bytes)
   for (const sql of payload.sql) await db.exec(browserTier(sql))
-  if (payload.flagDocument) await installEngines(db, {}, [], true)
+  if (payload.flagDocument) await installFlags(db)
   await Deno.writeFile(dump, new Uint8Array(await (await db.dumpDataDir('gzip')).arrayBuffer()))
   await db.close()
   Deno.exit(0)

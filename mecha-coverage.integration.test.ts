@@ -1,4 +1,3 @@
-import { installEngines } from "../../libraries/mecha/packages/mecha-edge/src/machines.ts";
 import { assertEquals, assertRejects } from "jsr:@std/assert@1.0.11";
 import {
 	coverReducer,
@@ -12,9 +11,8 @@ import {
 	traceSql,
 } from "../../libraries/mecha/packages/machine-test/sql-session.ts";
 import { workerdFactory } from "../../libraries/mecha/packages/machine-test/workerd.ts";
-import { mechaExecutor } from "../omnishell/test/mecha-local.ts";
-import { browserTier } from "../../libraries/mecha/packages/mecha-browser/fence.ts";
-import { compileMechaReducer, mechaProtocol } from "./mecha-reducer.ts";
+import { pljsTier } from "../../libraries/mecha/packages/mecha-browser/fence.ts";
+import { compileMechaReducer } from "./mecha-reducer.ts";
 import { compileMechaPorts } from "./mecha-ports.ts";
 import {
 	DATABASE,
@@ -73,7 +71,7 @@ Deno.test("Postman cases execute and replay through generated SQL commands and t
 			try {
 				await branch.use((d) =>
 					d.exec(
-						"CREATE TABLE proof_effect(id integer);" + browserTier(migration),
+						"CREATE TABLE proof_effect(id integer);" + pljsTier(migration),
 					)
 				);
 				const before = await session.observe();
@@ -106,9 +104,6 @@ Deno.test("Postman cases execute and replay through generated SQL commands and t
 			"../../libraries/mecha/packages/mecha-pglite/dist/",
 			import.meta.url,
 		),
-		{
-			[spec.name]: await mechaExecutor(compiled.source, spec.fuel),
-		},
 	);
 	const db = await ForkableDatabase.create({}, factory);
 	const root = new SqlSession(db, spec, uuid(1), { owner: uuid(2) });
@@ -126,11 +121,10 @@ Deno.test("Postman cases execute and replay through generated SQL commands and t
       ${timers}
       GRANT SELECT,INSERT,UPDATE ON public.machine_timer_tick TO service;
       ${surface(spec.name)}
-      ${browserTier(compiled.sql)}
-      ${browserTier(compileMechaPorts({ [spec.name]: spec }))}`,
+      ${pljsTier(compiled.sql)}
+      ${pljsTier(compileMechaPorts({ [spec.name]: spec }))}`,
 			)
 		);
-		await db.use((d) => installEngines(d, { [spec.name]: { protocol: mechaProtocol(spec) } }));
 		await db.use((d) =>
 			d.exec(`
       ${traceSql(spec.name)}

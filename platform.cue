@@ -1,6 +1,12 @@
 package pronto
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/bonisoft3/pronto/distribution"
+)
+
+#DenoGate: distribution.#DenoGate
 
 // A check that runs code of a platform tree runs it under that tree's own
 // config and lock, found where mise puts the tree as the command runs

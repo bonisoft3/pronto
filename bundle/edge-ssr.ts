@@ -72,6 +72,7 @@ export async function writeEdgeSsr(out: string, omnishell: string, mecha: string
     catch (e) { if (e instanceof Deno.errors.NotFound) return false; throw e }
   }
   const hasFlags = await fileExists(path.join(out, 'src/flags.flagd.json'))
+  const hasFunctions = await fileExists(path.join(out, 'src/functions.js'))
   const hasMachines = await fileExists(path.join(out, 'src/machines.js'))
   const hasEffects = await fileExists(path.join(out, 'src/effects.js'))
   await Deno.writeTextFile(path.join(out, 'src/render.ts'), `
@@ -86,7 +87,7 @@ export default { fetch() { return new Response(null, { status: 404 }) } }
 import { RpcTarget } from 'cloudflare:workers'
 import { edgeObject, DataDirectoryLoading } from '${fromSrc(path.join(edge, 'object.ts'))}'
 ${separate ? `import { pokeCluster } from '${fromSrc(path.join(edge, 'clock.ts'))}'\n` : ''}import { PublicSnapshotCapacity } from '${fromSrc(path.join(edge, 'public-snapshot.ts'))}'
-${hasFlags ? "import declaration from './flags.flagd.json'\nimport store from './flags-store.json'\n" : ''}${hasMachines ? "import machines from './machines.js'\n" : ''}${hasEffects ? "import effects, { bridges } from './effect-declarations.js'\n" : ''}import config from './config.json'
+${hasFlags ? "import declaration from './flags.flagd.json'\nimport store from './flags-store.json'\n" : ''}${hasFunctions ? "import functions from './functions.js'\n" : ''}${hasMachines ? "import machines from './machines.js'\n" : ''}${hasEffects ? "import effects, { bridges } from './effect-declarations.js'\n" : ''}import config from './config.json'
 import pgliteWasm from '../pglite/pglite.wasm'
 import initdbWasm from '../pglite/initdb.wasm'
 import pgliteData from '../pglite/pglite.data'
@@ -110,7 +111,7 @@ const Base = edgeObject({
   ${cfg.auth?.admission ? 'admission: true,' : ''}
   tables: ${JSON.stringify(cfg.tables)},
   schema: ${JSON.stringify(cfg.schema ?? {})},
-  drains: ${JSON.stringify(drains)},${hasMachines ? '\n  machines,' : ''}${hasEffects ? '\n  effects, bridges,' : ''}
+  drains: ${JSON.stringify(drains)},${hasFunctions ? '\n  functions,' : ''}${hasMachines ? '\n  machines,' : ''}${hasEffects ? '\n  effects, bridges,' : ''}
   config,
   ${compute ? 'compute: { computations: ' + JSON.stringify(compute.definitions) + ', machine: computeMachines.compute_batch, physicalSnapshots: true, reader: ' + JSON.stringify(compute.reader.script_name) + ' },' : ''}
   ${separate ? "storageFormat: { version: 1, blockSize: 131072, codec: 'deflate' }," : ''}

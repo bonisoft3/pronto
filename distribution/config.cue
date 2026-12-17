@@ -114,6 +114,9 @@ import (
 	out:  "use tools.nu [run-mise]; let pronto = (run-mise where \(#Runtimes.pronto) | str trim); \(args)"
 }
 
+#DenoGate: "deno run --no-config --cached-only --no-prompt --deny-net --allow-env --allow-read --allow-write --allow-run=deno ($pronto | path join deno-gate.ts)"
+#LintFlags: "--no-prompt --cached-only --frozen --deny-write --deny-net --deny-ffi"
+
 #Writer: {
 	root: string
 	out:  "deno run --config (\(root) | path join deno.json) --allow-read --allow-write=. --allow-run --allow-env --allow-net=127.0.0.1 (\(root) | path join write.ts) ."
@@ -238,27 +241,27 @@ import (
 	prepareMachineTests: (_run & {args: "let mecha = \(P._mecha); run-mise exec -- nu ($mecha | path join packages machine-test prepare.nu) $pronto \(P._omnishell) $mecha"}).out
 	prepareMechaPglite: (_run & {args: "let mecha = \(P._mecha); run-mise exec -- deno run --no-config --no-lock --allow-read --allow-run=docker --allow-write=.pronto/development ($mecha | path join packages mecha-pglite fetch.ts) --prepare .pronto/development"}).out
 	checks: {
-		derive: (_run & {args: "run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read=. ($pronto | path join derive.ts) --self-test"}).out
+		derive: (_run & {args: "run-mise exec -- deno run \(#LintFlags) --config ($pronto | path join deno.json) --allow-read=. ($pronto | path join derive.ts) --self-test"}).out
 		// Its own tests import siblings a release of it does not carry.
-		types:    (_run & {args: "let files = do { cd $pronto; [ ...(glob --no-dir --exclude [*_test.ts *.test.ts \(strings.Join(#TestModules, " "))] '*.ts') ...(glob --no-dir 'scales/*.ts') ...(glob --no-dir --exclude [*_test.ts *.test.ts] 'verify/*.ts') ] }; run-mise exec -- deno check --config ($pronto | path join deno.json) ...$files"}).out
-		identity: (_run & {args: "run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read --allow-run --allow-env ($pronto | path join identity.ts) check ."}).out
-		facts:    (_run & {args: "run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read --allow-run --allow-env ($pronto | path join check-facts.ts) ."}).out
-		sql:      (_run & {args: "run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read --allow-run --allow-env ($pronto | path join check-sql.ts) ."}).out
-		proto:    (_run & {args: "run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read --allow-run --allow-env ($pronto | path join check-proto.ts) ."}).out
-		outcomes: (_run & {args: "run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read ($pronto | path join check-verification.ts) . --omnishell \(P._omnishell)"}).out
-		mecha:    (_run & {args: "run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read ($pronto | path join check-mecha.ts) ."}).out
-		mechaCoverage: (_run & {args: "let mecha = \(P._mecha); let omnishell = \(P._omnishell); run-mise exec -- deno run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) --frozen --allow-read --allow-env --allow-write=.pronto/development ($mecha | path join packages machine-test check.ts) . $omnishell .pronto/development/mecha-coverage.json"}).out
-		screenGuardBoundaries: (_run & {args: "let mecha = \(P._mecha); let omnishell = \(P._omnishell); let z3 = (run-mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { run-mise exec -- deno run --cached-only --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) --frozen --allow-read --allow-env $'--allow-run=($z3)' --allow-write=.pronto/development ($mecha | path join packages machine-test app-guards.ts) . $pronto $omnishell .pronto/development/screen-guard-boundaries.json }"}).out
-		mechaLocalCoverage: (_run & {args: "let mecha = \(P._mecha); let omnishell = \(P._omnishell); let z3 = (run-mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { run-mise exec -- deno run --cached-only --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) --frozen --allow-read --allow-env $'--allow-run=cue,($z3)' --allow-write=.pronto/development ($mecha | path join packages machine-test check-sql.ts) . $pronto $omnishell .pronto/development/mecha-local-coverage.json --offline }"}).out
+		types:    (_run & {args: "let files = do { cd $pronto; [ ...(glob --no-dir --exclude [*_test.ts *.test.ts \(strings.Join(#TestModules, " "))] '*.ts') ...(glob --no-dir 'scales/*.ts') ...(glob --no-dir --exclude [*_test.ts *.test.ts] 'verify/*.ts') ] }; run-mise exec -- deno check --cached-only --frozen --config ($pronto | path join deno.json) ...$files"}).out
+		identity: (_run & {args: "run-mise exec -- deno run \(#LintFlags) --config ($pronto | path join deno.json) --allow-read --allow-run=mise ($pronto | path join identity.ts) check ."}).out
+		facts:    (_run & {args: "run-mise exec -- deno run \(#LintFlags) --config ($pronto | path join deno.json) --allow-read --allow-run=mise --allow-env ($pronto | path join check-facts.ts) ."}).out
+		sql:      (_run & {args: "run-mise exec -- deno run \(#LintFlags) --config ($pronto | path join deno.json) --allow-read --allow-run=mise ($pronto | path join check-sql.ts) ."}).out
+		proto:    (_run & {args: "run-mise exec -- deno run \(#LintFlags) --config ($pronto | path join deno.json) --allow-read --allow-run=mise,git --allow-env=CI,PRONTO_PROTO_BASELINE ($pronto | path join check-proto.ts) ."}).out
+		outcomes: (_run & {args: "run-mise exec -- deno run \(#LintFlags) --config ($pronto | path join deno.json) --allow-read ($pronto | path join check-verification.ts) . --omnishell \(P._omnishell)"}).out
+		mecha:    (_run & {args: "run-mise exec -- deno run \(#LintFlags) --config ($pronto | path join deno.json) --allow-read ($pronto | path join check-mecha.ts) ."}).out
+		mechaCoverage: (_run & {args: "let mecha = \(P._mecha); let omnishell = \(P._omnishell); let z3 = (run-mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { run-mise exec -- \(#DenoGate) test run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) $'--allow-run=($z3)' ($mecha | path join packages machine-test check.ts) . $omnishell @report/mecha-coverage.json }"}).out
+		screenGuardBoundaries: (_run & {args: "let mecha = \(P._mecha); let omnishell = \(P._omnishell); let z3 = (run-mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { run-mise exec -- \(#DenoGate) test run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) $'--allow-run=($z3)' ($mecha | path join packages machine-test app-guards.ts) . $pronto $omnishell @report/screen-guard-boundaries.json }"}).out
+		mechaLocalCoverage: (_run & {args: "let mecha = \(P._mecha); let omnishell = \(P._omnishell); let z3 = (run-mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { run-mise exec -- \(#DenoGate) test run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) $'--allow-run=cue,($z3)' ($mecha | path join packages machine-test check-sql.ts) . $pronto $omnishell @report/mecha-local-coverage.json --offline }"}).out
 		// Under the compute service's own pins, as it runs them: queries over
 		// DuckDB, the cage's workers, the wasm.
-		computations: (_run & {args: "if ('computations' | path exists) { run-mise exec -- deno test --config (\(P._mecha) | path join services compute deno.json) --frozen --permit-no-files --unstable-worker-options --allow-read --allow-ffi --allow-env --allow-sys=homedir computations }"}).out
+		computations: (_run & {args: "if ('computations' | path exists) { run-mise exec -- \(#DenoGate) test test --config (\(P._mecha) | path join services compute deno.json) --permit-no-files --unstable-worker-options --allow-ffi --allow-sys=homedir computations }"}).out
 		// Each module loaded as the service loads it at startup, so one it
 		// would refuse fails here; the emitter appends the modules' paths.
-		admit: (_run & {args: "run-mise exec -- deno run --config (\(P._mecha) | path join services compute deno.json) --frozen --unstable-worker-options --allow-read --allow-env (\(P._mecha) | path join services compute admit.ts)"}).out
+		admit: (_run & {args: "run-mise exec -- deno run \(#LintFlags) --config (\(P._mecha) | path join services compute deno.json) --unstable-worker-options --allow-read --allow-env (\(P._mecha) | path join services compute admit.ts)"}).out
 		// Each effect's handler admitted as the airlock admits it at startup,
 		// against the manifest write emits beside it.
-		admitEffects: (_run & {args: "run-mise exec -- deno run --config (\(P._mecha) | path join services airlock deno.json) --frozen --unstable-worker-options --allow-read --allow-env (\(P._mecha) | path join services airlock admit.ts) .pronto/airlock/effects.json ."}).out
+		admitEffects: (_run & {args: "run-mise exec -- deno run \(#LintFlags) --config (\(P._mecha) | path join services airlock deno.json) --unstable-worker-options --allow-read --allow-env (\(P._mecha) | path join services airlock admit.ts) .pronto/airlock/effects.json ."}).out
 	}
 	say: say: {
 		...

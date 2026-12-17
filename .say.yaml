@@ -105,6 +105,7 @@ say:
       distribution:
         priority: -1
         cmds:
+          - do: "deno test --config deno.json --frozen --cached-only --no-prompt --deny-net --allow-read --allow-write --allow-env --allow-run=cue,deno deno-gate.test.ts"
           - do: "deno test --parallel --config deno.json --allow-read --allow-env flags/"
           - do: "deno test --parallel --config deno.json --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 bootstrap_test.ts installed_test.ts layout_test.ts derive-input.test.ts derive-dedup.test.ts project-config.test.ts write_test.ts terminal-corpus_test.ts checkout_test.ts"
       types:
@@ -257,8 +258,9 @@ say:
         platform: edge
         priority: -1
         cmds:
+          - do: "mise exec -- deno test --config deno.json --frozen --allow-read --allow-run=cue --deny-net lifecycle-pglite.test.ts"
           - do: "mise exec -- deno test --config ../../libraries/mecha/packages/machine-test/deno.json --unstable-raw-imports --allow-read --allow-env --allow-net=127.0.0.1 --allow-run=cue,docker mecha-coverage.integration.test.ts ../../libraries/mecha/packages/machine-test/workerd.test.ts"
-          - do: "mise exec -- deno test -A --config bundle/deno.json bundle/mecha-edge-compute_test.ts bundle/mecha-edge-retention_test.ts bundle/mecha-edge-compression_test.ts bundle/edge-isolate-workerd_test.ts bundle/edge-flags.integration.test.ts"
+          - do: "mise exec -- deno test -A --config bundle/deno.json database-functions-edge.integration.test.ts mecha-edge.integration.test.ts bundle/mecha-edge-compute_test.ts bundle/mecha-edge-retention_test.ts bundle/mecha-edge-compression_test.ts bundle/edge-isolate-workerd_test.ts bundle/edge-flags.integration.test.ts"
           # unaccent in PostgreSQL, npm PGlite and the edge object, whose
           # PGlite links it in; Docker beside wrangler dev, on that job's runner.
           - do: "mise exec -- deno test -A --config bundle/deno.json unaccent.integration.test.ts"

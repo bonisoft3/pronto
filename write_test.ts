@@ -425,6 +425,9 @@ Deno.test("Pronto check gates retain consumer rules and track test fixtures", as
     return output;
   }
   try {
+    // The scratch app has no published schema, independent of the enclosing checkout.
+    const init = await new Deno.Command("git", { cwd: app, args: ["init", "-q", "-b", "main"] }).output();
+    assert(init.success, decoder.decode(init.stderr));
     await copyJsfb(app);
     await Deno.mkdir(join(app, "pronto"), { recursive: true });
     await Deno.writeTextFile(

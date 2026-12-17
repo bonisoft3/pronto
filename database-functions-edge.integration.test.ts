@@ -1,7 +1,4 @@
-// Database functions in the edge object: the migration applied to a data
-// directory as an edge release applies it (the plv8 engine fenced away), each
-// call reaching the module edge-functions.ts renders through pgl_step, in a
-// Durable Object under wrangler dev. Needs libraries/mecha/packages/mecha-pglite/dist.
+// Start with the public wrappers from a retained directory, then load the release.
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
 import { compileFunction } from "./database-functions.ts";
 import { renderFunctions } from "./bundle/edge-functions.ts";
@@ -15,7 +12,7 @@ import { PRONTO_RUNTIME_CLOUDFLARE_WORKER_COMPATIBILITY_DATE } from "./bundle/cl
 const root = new URL(ROOT).pathname;
 const mecha = `${root}libraries/mecha`;
 
-Deno.test({ name: "a function runs through pgl_step inside the caller's transaction, and its failure rolls that back", sanitizeOps: false, sanitizeResources: false, fn: async t => {
+Deno.test({ name: "a function runs in pljs inside the caller's transaction, and its failure rolls that back", sanitizeOps: false, sanitizeResources: false, fn: async t => {
   Deno.statSync(`${mecha}/packages/mecha-pglite/dist/pglite.wasm`);
   const tmp = await Deno.makeTempDir({ prefix: "pronto-functions-edge-" });
   const app = await functionApp();
@@ -40,7 +37,7 @@ Deno.test({ name: "a function runs through pgl_step inside the caller's transact
   if (!seeded.ok) throw new Error(seeded.err);
 
   await Deno.mkdir(`${tmp}/worker`);
-  await Deno.writeTextFile(`${tmp}/worker/functions.js`, await renderFunctions("proof", app, `${root}plugins/omnishell`, declared));
+  await Deno.writeTextFile(`${tmp}/worker/functions.js`, await renderFunctions(app, `${root}plugins/omnishell`, declared));
   const edge = `${mecha}/packages/mecha-edge/src`;
   const dist = `${mecha}/packages/mecha-pglite/dist`;
   await Deno.writeTextFile(`${tmp}/worker/worker.ts`, `
@@ -86,7 +83,9 @@ Deno.test({ name: "a function runs through pgl_step inside the caller's transact
       { type: "CompiledWasm", globs: ["**/*.wasm"], fallthrough: false },
       { type: "Data", globs: ["**/*.data", "**/*.tgz"], fallthrough: false },
     ],
+    compatibility_flags: ["nodejs_compat"],
     alias: {
+      typescript: `${edge}/typescript-absent.js`,
       "@electric-sql/pglite": `${dist}/index.js`,
       "@electric-sql/pglite/basefs": `${dist}/fs/base.js`,
       "@mecha/postgrest-js": `${mecha}/packages/postgrest-js/src/index.ts`,
@@ -116,7 +115,7 @@ Deno.test({ name: "a function runs through pgl_step inside the caller's transact
     await load(`${tmp}/pgdata`, (route, init) => fetch(at(`/import/${route}`), { ...init, headers: { authorization: "Bearer test-import" } }), { log: () => {} });
 
     await t.step("the object supplies the engine the migration left to the tier", async () => {
-      assertEquals(await one(`SELECT (SELECT lanname FROM pg_language WHERE oid = prolang) FROM pg_proc WHERE oid = 'pronto_functions.round(jsonb)'::regprocedure;`), "sql");
+      assertEquals(await one(`SELECT (SELECT lanname FROM pg_language WHERE oid = prolang) FROM pg_proc WHERE oid = 'pronto_functions.round(jsonb)'::regprocedure;`), "plv8");
     });
     await t.step("a call reshapes its argument in the commit that stores it", async () => {
       await sql(`BEGIN; SET LOCAL ROLE app_user; INSERT INTO public.observation VALUES (1, public.fn_round(${quote(round)})); COMMIT;`);

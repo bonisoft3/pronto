@@ -269,3 +269,25 @@ export function expandK8sCommand(command: string[]): string[] {
     return out;
   });
 }
+
+export async function payerMigrations(): Promise<{ predicates: string; machines: string }> {
+  const program = paymentProgram({ machine: "pending: {}" })
+    .replace(/\n {4}effects: charge: \{[\s\S]*?\n {4}}\n/, "\n") + `
+app: state: mecha: rows: PaymentRules: {
+  entity: "Payment"
+  guards: payer: {
+    src: "shell/validations/payer.js"
+    note: "a payer sends its own payments; the service sends any"
+    edges: [{table: "member", key: "user_id", from: "$origin"}]
+    module: {
+      statements: ""
+      completion: "({ context, event }) => event._origin === undefined ? context.rows.member.length === 0 : event._origin === 'user:' + event.row.sent_by && context.rows.member.some(m => m.group_id === 'payers')"
+    }
+  }
+  on: insert: guard: "payer"
+}
+`;
+  const emitted = await cue(["export", "-", "-e", '{predicates: out[".pronto/database/migrations/009_validations.sql"].text, machines: out[".pronto/database/migrations/010_machines.sql"].text}', "--out", "json"], program);
+  if (!emitted.success) throw new Error(emitted.stderr);
+  return JSON.parse(emitted.stdout);
+}

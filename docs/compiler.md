@@ -45,7 +45,8 @@ Test fingerprints include `tests/**`, the generated check configuration and
 compiler facts. Installed-runtime tests use the cache; tests against local
 sibling runtimes run each time until those trees have declared dependency
 edges. In CI, before lint checks its cache, an uncached `lint-inputs` target records
-the protobuf comparison ref in `.pronto/proto-baseline.json`. Local runs record
+the protobuf comparison ref in `.pronto/proto-baseline.json`. Checkout must
+make that ref available locally. Lint never fetches it. Local runs record
 `null` and skip historical compatibility checks without accessing Git. That file is part
 of lint's fingerprint and excluded from generation/build/test, so moving the
 ref invalidates lint without forcing every unchanged run to execute its checks.

@@ -8,9 +8,9 @@ itself. Three positions share it:
 
 | Position | Answers | Engine | Built |
 | --- | --- | --- | --- |
-| A [[../../GUIDE#Validations|validation]] | whether a write stands | the `plv8` language at the cluster rungs; the store at every rung | yes |
-| A Mecha reducer's step | the next state of an instance | the `plv8` language on PostgreSQL; `pgl_step` on the edge | yes |
-| A function | a transformed value the commit stores | the `plv8` language on PostgreSQL; `pgl_step` on the edge | yes |
+| A [[../../GUIDE#Validations|validation]] | whether a write stands | pljs as `plv8` in PostgreSQL and Mecha PGlite, plus the store at every rung | yes |
+| A Mecha reducer's step | the next state of an instance | pljs on PostgreSQL and Mecha PGlite | yes |
+| A function | a transformed value the commit stores | pljs on PostgreSQL and Mecha PGlite | yes |
 
 On PostgreSQL the `plv8` language is QuickJS's pljs, built under that name in the
 database image and in `@host`'s Postgres from one pin
@@ -19,9 +19,7 @@ database image and in `@host`'s Postgres from one pin
 stack as the detail. Mecha's PGlite build, which the edge, the page and check-sql
 load, links the same pljs as `plv8`, so check-sql runs an app's plv8 migrations and
 invariants without docker; its interrupt polls `statement_timeout`'s deadline, since
-PGlite's one thread never runs PostgreSQL's timer while a script spins. The edge
-still steps machines and functions through `pgl_step` on the host's V8; moving them
-onto pljs follows a benchmark of QuickJS in Wasm against that path.
+PGlite's one thread never runs PostgreSQL's timer while a script spins.
 
 Each is a module SES confines and omnishell's `instrument.ts` meters with fuel, so
 the battery's executor runs the file production runs. Fuel is deterministic, the same
@@ -57,12 +55,13 @@ stricter is the predicate's polarity: `every` over an empty edge passes where
   COMMITTED snapshot, locks nothing an edge reads, and never re-judges when a
   referenced row changes; a rule that must survive that is a set constraint.
 - **A backward edge costs its fan-in** on every write; a batch pays it once.
-- **One engine per seat.** The database image builds pljs from its pinned tag and
-  commit, so a cluster lacking it fails at the step that creates `plv8`. PGlite
-  carries pljs, but pronto fences validations away from it, so
-  the browser tier runs the store seat alone and `pages`, `deno` and `cloudflare` refuse a validation.
-  The edge's `pgl_step` already runs Mecha reducer steps inside PGlite's transaction;
-  validations do not use it yet.
+- **Use the same predicate on both SQL hosts.** The validation migration
+  installs `plv8` and the predicates on PostgreSQL and Mecha PGlite. A
+  lifecycle trigger can fire on the first seed row, before any tour.
+  Filtering out its predicate would leave a trigger calling a missing function.
+  The [SQL battery](https://github.com/bonisoft3/mecha/blob/v0.65.0/docs/machine-testing.md#pronto-app-tests)
+  exercises the actual predicate without a host callback. Deployment support
+  for `pages`, `deno` and `cloudflare` remains separate.
 
 ## Functions
 
@@ -86,11 +85,10 @@ exhausted fuel raises in the calling transaction. Endowments are refused until a
 function needs one.
 
 [[../../database-functions.ts]] compiles each into `009_functions.sql`: the engine
-`pronto_functions.<name>`, in the `plv8` language at the container tier, and `public.fn_<name>`, a
-`SECURITY DEFINER` wrapper every tier declares, so any caller runs it and only the
-wrapper reaches the engine. The edge object creates the engine over `pgl_step` under
-the step name `fn:<name>`, apart from any machine's
-([[../../bundle/edge-functions.ts]], `mecha-edge/src/machines.ts`). The browser
+`pronto_functions.<name>`, in the `plv8` language, and `public.fn_<name>`, a
+`SECURITY DEFINER` wrapper every tier declares. The edge release also carries
+the engine SQL separately so a retained directory gets the current rules
+without replaying its migrations ([[../../bundle/edge-functions.ts]]). The browser
 tier has no engine, so a call there fails. The same module, with its fuel, is
 emitted into the app as `.pronto/functions.json`, which the app's tests run
 through omnishell's `test/function-local.ts`
@@ -114,17 +112,6 @@ Alternatives not taken:
 
 ## Follow-ups
 
-### `pgl_step` in the page
-
-The page's cluster runs [mecha-pglite](https://github.com/bonisoft3/mecha/blob/v0.65.0/packages/mecha-pglite/README.md)'s
-build, which links `pgl_step`, but no host answers it there yet. Nothing in
-`pgl_step` is workerd's: it hands the call to whatever host sets
-`globalThis.__pgliteStep`, and a page's realm can. A host step in the page's
-cluster would give it the engine every position here uses, so `pages` would
-stop refusing validations and gain functions.
-PGlite lacking an engine of its own is beside the point here: the step calls back into the
-host's engine.
-
 ### Endowments per seat
 
 Each seat should offer every endowment it can, and a function declaring one is
@@ -132,7 +119,7 @@ refused for a target whose seat cannot. Four facts shape how:
 
 - pljs is bare QuickJS: no `TextEncoder`, `URL`, `URLSearchParams`, `Intl`,
   WebCrypto or WebAssembly.
-- WebCrypto is asynchronous and a `pgl_step` call cannot await, so the host's crypto
+- WebCrypto is asynchronous and a SQL function cannot await, so the host's crypto
   cannot back a synchronous `Crypto`.
 - Fuel meters the module's own code, not a host object's: a native parser working on
   a hostile input is unmetered, and only `statement_timeout` stops it.

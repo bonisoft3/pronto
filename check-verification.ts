@@ -1,3 +1,4 @@
+import { testPaths } from "./test-paths.ts";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadOutcomeInputs, evaluateOutcomes, type OutcomeObligation } from "./check-outcomes.ts";
@@ -11,6 +12,7 @@ export type Inventory = {
   counts: Record<Status, number>;
   byProperty: Record<string, Record<Status, number>>;
   byRoute: Record<string, Record<Status, number>>;
+  tests?: Awaited<ReturnType<typeof testPaths>>;
   declarations?: ReturnType<typeof declarationInventory>;
   coverage: { obligations: number; unchecked: number; claim: string };
 };
@@ -119,7 +121,7 @@ export async function checkVerification(appDir: string, omnishellRoot: string): 
     ? { obligations: [] }
     : await presentation.checkApp(app);
   return { ...inventory(ui.obligations, evaluateOutcomes(inputs, { omnishellEngine: engine.machineEngine }).obligations),
-    declarations: declarationInventory(inputs) };
+    declarations: declarationInventory(inputs), tests: await testPaths(appDir, inputs) };
 }
 
 if (import.meta.main) {
@@ -127,6 +129,10 @@ if (import.meta.main) {
     throw new Error("usage: check-verification.ts <appDir> --omnishell <root>");
   }
   const report = await checkVerification(Deno.args[0], Deno.args[2]);
+  const files = report.tests?.unclassified ?? [];
+  if (files.length) {
+    console.warn(`warning: ${files.length} unclassified test module(s) under tests/ (first: ${files[0]}). Prefer generated coverage, then shared scenarios. Standalone tests are allowed. See llms.txt, “Testing machine behavior”.`);
+  }
   console.log(JSON.stringify(report, null, 2));
   Deno.exitCode = report.counts.violation ? 1 : 0;
 }

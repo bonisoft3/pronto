@@ -1,8 +1,4 @@
-// Renders an edge release's src/machines.js: the app's machines by name, each
-// the step its migration declares (mecha-reducer.ts) over the rules the app
-// authored, for the object's host import (mecha-edge's machines.ts). The
-// rules are instrumented as plv8's are, for the same fuel; what plv8 hardens
-// with SES the object freezes, so a rule is handed values it cannot change.
+// Compute coordinators run this machine directly in JavaScript outside SQL.
 import * as path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { declaredMachine, MECHA_NAME } from '../mecha-spec.ts'
@@ -22,7 +18,7 @@ export const HARDEN = `const harden = (value, seen = new WeakSet()) => {
 
 export type Reducers = Record<string, { reducer: Record<string, unknown> & { name: string; version: number; fuel: number }; rules: string }>
 
-export async function renderMachines(app: string, appDir: string, omnishell: string, reducers: Reducers): Promise<string> {
+export async function renderComputeMachines(app: string, appDir: string, omnishell: string, reducers: Reducers): Promise<string> {
   const { instrument } = await import(pathToFileURL(path.join(omnishell, 'instrument.ts')).href) as { instrument: (source: string) => string }
   const runtime = (await Deno.readTextFile(new URL('../mecha-runtime.js', import.meta.url))).trim()
   const machines: string[] = []
@@ -33,13 +29,11 @@ export async function renderMachines(app: string, appDir: string, omnishell: str
     const source = (await Deno.readTextFile(path.join(appDir, rules))).trim()
     machines.push(`  ${name}: machine(${JSON.stringify(declaredMachine(reducer))}, ${reducer.fuel}, ${JSON.stringify(mechaProtocol(reducer))}, (__fuel) => (${instrument(`(() => { ${source}\n })()`)})),`)
   }
-  return `// Written by pronto's edge.ts for ${app}: the machines' steps, for the object's host import (mecha-edge's machines.ts).
+  return `// Compute steps for ${app}.
 ${HARDEN}
 const runtime = ((harden) => (${runtime}))(harden)
 const xstate = (${mechaXStateSource})
-// A step starts with its whole budget: the fuel is the step's, as in plv8. The
-// protocol is what the object holds the machine's schema to before it installs
-// the engine over it (mecha-edge's machines.ts).
+// Each step starts with its whole fuel budget.
 const machine = (spec, fuel, protocol, rules) => {
   harden(spec)
   return { protocol, execute: (input) => {

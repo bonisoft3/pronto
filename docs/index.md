@@ -43,7 +43,7 @@ How pronto works inside, what it decided and what it superseded.
 * [[decisions/2026-10-20-duckstream-backend-contract|Streaming SQL backend contract]] — shared computation semantics, SQL feedback coordination, capability admission and a retained-snapshot DuckDB backend.
 
 * [[decisions/2026-10-19-duckstream-runtime|Duckstream runtime]] — Conduit/Redis retirement design, recovery probes and Golaberto minibatches.
-* [[automatic-verification|Automatic application verification]] — oracle classes, obligation inventory and execution layers.
+* [[automatic-verification|Automatic application verification]] — gate permissions, test paths, oracle classes and obligation inventory.
 
 * [[cortex|Cortex machines]] — the app's screens over its Mecha machines, each a fold that reaches its machine through surface rows or plays it in place.
 

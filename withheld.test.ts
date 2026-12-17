@@ -154,9 +154,7 @@ Deno.test("a buf line that carries no file:line is still reported", () => {
   assertEquals(found[0].severity, "error");
 });
 
-Deno.test("a clone missing the target branch fetches it from origin", async () => {
-  // A PR checkout checks out the merge commit shallowly, so the target branch
-  // has no local ref until fetched; without healing, the run aborts before comparing.
+Deno.test("lint leaves the checkout untouched when the comparison ref exists only on origin", async () => {
   const remote = await Deno.makeTempDir({ prefix: "pronto-remote-" });
   const local = await Deno.makeTempDir({ prefix: "pronto-local-" });
   try {
@@ -179,20 +177,22 @@ Deno.test("a clone missing the target branch fetches it from origin", async () =
     await gitRun(local, "fetch", "--depth=1", "origin", "pr-branch:pr-branch");
     await gitRun(local, "checkout", "-q", "pr-branch");
 
-    await new Deno.Command("deno", {
+    const check = await new Deno.Command("deno", {
       args: ["run", "-A", fileURLToPath(new URL("./check-proto.ts", import.meta.url)), local, "main"],
       env: { CI: "true" },
       stdout: "piped",
       stderr: "piped",
     }).output();
 
+    assertEquals(check.success, false);
+    assertEquals(new TextDecoder().decode(check.stderr).includes("missing local comparison ref"), true);
     const verifyMain = await new Deno.Command("git", {
       args: ["rev-parse", "--verify", "main^{commit}"],
       cwd: local,
       stdout: "null",
       stderr: "null",
     }).output();
-    assertEquals(verifyMain.success, true);
+    assertEquals(verifyMain.success, false);
   } finally {
     await Deno.remove(remote, { recursive: true });
     await Deno.remove(local, { recursive: true });

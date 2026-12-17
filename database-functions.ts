@@ -1,16 +1,13 @@
 // A function the database calls inside a transaction (docs/decisions/
 // 2026-11-05-database-jessie.md): one pure Jessie module whose completion is an
-// arrow from a JSON value to a JSON value, metered by fuel. PostgreSQL runs it in
-// plv8 under SES, as it runs a Mecha reducer's rules; the edge object runs the same
-// instrumented module through pgl_step (mecha-edge's machines.ts).
+// arrow from a JSON value to a JSON value, metered by fuel. PostgreSQL and Mecha
+// PGlite run it in plv8 under SES, as they run a Mecha reducer's rules.
 import { jessieFacts, splitCompletion } from "./jessie.ts";
 import { cachedCompartment, sesLockdownGuard, type Terminal } from "./mecha-reducer.ts";
 
 export const FUNCTION_NAME = /^[a-z][a-z0-9_]{0,30}$/;
 /** The schema holding each tier's engine; `public.fn_<name>` is the name callers use. */
 export const FUNCTION_SCHEMA = "pronto_functions";
-/** The host step a function answers to on the edge, apart from any machine's name. */
-export const functionStep = (name: string) => `fn:${name}`;
 
 export type DatabaseFunction = { name: string; fuel: number; endowments?: string[] };
 
@@ -50,7 +47,7 @@ export function functionScript(spec: DatabaseFunction, source: string, terminal:
   return `${module.statements}\n(${module.completion})`;
 }
 
-export function compileFunction(spec: DatabaseFunction, source: string, terminal: Terminal): string {
+export function compileFunctionEngine(spec: DatabaseFunction, source: string, terminal: Terminal): string {
   const module = functionModule(spec, source, terminal);
   // A factory, so the module's top-level statements run (and are metered) on every call.
   const script = `() => {\n${module.statements}\nreturn (${module.completion});\n}`;
@@ -64,6 +61,12 @@ return plain(fn(harden(JSON.parse(JSON.stringify(input)))));
   let tag = "$function$";
   while (body.includes(tag)) tag = tag.slice(0, -1) + "_$";
   const engine = `${FUNCTION_SCHEMA}.${spec.name}`;
+  return `CREATE OR REPLACE FUNCTION ${engine}(input jsonb) RETURNS jsonb LANGUAGE plv8 AS ${tag}${body}${tag};
+REVOKE ALL ON FUNCTION ${engine}(jsonb) FROM PUBLIC;`;
+}
+
+export function compileFunction(spec: DatabaseFunction, source: string, terminal: Terminal): string {
+  const engine = `${FUNCTION_SCHEMA}.${spec.name}`;
   return `
 -- tier: any
 CREATE SCHEMA IF NOT EXISTS ${FUNCTION_SCHEMA};
@@ -73,8 +76,7 @@ REVOKE ALL ON SCHEMA ${FUNCTION_SCHEMA} FROM PUBLIC;
 -- tier has none, so a call there fails. plpgsql resolves it when called.
 -- tier: container
 CREATE EXTENSION IF NOT EXISTS plv8;
-CREATE OR REPLACE FUNCTION ${engine}(input jsonb) RETURNS jsonb LANGUAGE plv8 AS ${tag}${body}${tag};
-REVOKE ALL ON FUNCTION ${engine}(jsonb) FROM PUBLIC;
+${compileFunctionEngine(spec, source, terminal)}
 -- tier: any
 -- Pure, so any caller may run it; the definer only reaches the engine.
 CREATE OR REPLACE FUNCTION public.fn_${spec.name}(input jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
