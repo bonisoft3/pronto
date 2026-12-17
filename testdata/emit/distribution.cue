@@ -65,9 +65,7 @@ externalLintRefreshesHistory:        _externalBuild.targets["lint-inputs"].taskf
 externalTestIncludesFixtures:        (_externalBuild.targets.test.srcs.defaultExclude["pronto-tests"] == null) & true
 externalTestIncludesFacts:           list.Contains(_externalBuild.targets.test.srcs.globs, ".pronto/facts/*.jsonl") & true
 externalTestLeafDoesNotReenterGate:  strings.Contains(_externalBuild.targets.test.cmd.builtin.do, "task-leaf test") & true
-// Its checkers are the runtime's, outside the app's source view in the
-// monorepo, so a go-task stamp over the app alone would call it fresh.
-externalTestRunsEveryTime:           (_externalBuild.targets.test.taskfile.incremental == false) & true
+externalTestCaches:                  (_externalBuild.targets.test.taskfile.incremental == true) & true
 externalChecksCopyGeneratedConfig:   (_externalBuild.targets.lint.srcs.defaultExclude["pronto-bayt"] == null) & true
 externalImageLintKeepsCompilerCheck: _externalBuild.targets.lint.cmd.builtin.dockerfile.do & "cue vet -c ./..."
 externalImageTestUsesGeneratedInputs: _externalBuild.targets.test.cmd.builtin.dockerfile.do & "deno eval 0"

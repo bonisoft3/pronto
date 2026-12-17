@@ -917,9 +917,6 @@ _toolchainTrees: {
 				cmd: builtin: {do: B._actions.build, shell: "nu"}
 			}
 			"test": sayt.test & mise.exec & {
-				// Its checkers are the runtime's, whose tree in the monorepo sits
-				// outside this project's source view.
-				taskfile: incremental: false
 				srcs: B._program.srcs & {
 					globs:          [".bayt/checks.yaml", ".pronto/facts/*.jsonl"]
 					defaultExclude: {"pronto-tests": null, "pronto-bayt": null}

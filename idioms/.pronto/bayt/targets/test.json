@@ -2,53 +2,6 @@
   "name": "test",
   "project": "idioms",
   "dir": ".",
-  "activate": "mise x --",
-  "cmd": {
-    "builtin": {
-      "name": "builtin",
-      "priority": 0,
-      "do": "^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use task-leaf.nu; task-leaf test'",
-      "shell": "nu",
-      "stop": false,
-      "srcs": {
-        "globs": [],
-        "defaultGlobs": null,
-        "exclude": [],
-        "defaultExclude": null
-      },
-      "dockerfile": {
-        "do": "deno eval 0"
-      }
-    }
-  },
-  "deps": [
-    ":build"
-  ],
-  "dockerfile": {
-    "from": {
-      "ref": ":build",
-      "name": "idioms-build"
-    },
-    "preamble": [],
-    "defaultPreamble": null,
-    "add": [],
-    "mounts": [],
-    "secrets": {},
-    "extra_hosts": [],
-    "epilogue": [],
-    "copy": [],
-    "defaultCopy": null,
-    "healthcheck": null,
-    "expose": [],
-    "entrypoint": null,
-    "incremental": false,
-    "cmd": null
-  },
-  "env": {},
-  "outs": {
-    "globs": [],
-    "exclude": []
-  },
   "srcs": {
     "globs": [
       ".bayt/checks.yaml",
@@ -94,15 +47,62 @@
       }
     }
   },
+  "outs": {
+    "globs": [],
+    "exclude": []
+  },
   "state": {
     "globs": []
   },
+  "visibility": "internal",
+  "activate": "mise x --",
+  "cmd": {
+    "builtin": {
+      "name": "builtin",
+      "priority": 0,
+      "do": "^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use task-leaf.nu; task-leaf test'",
+      "shell": "nu",
+      "stop": false,
+      "srcs": {
+        "globs": [],
+        "defaultGlobs": null,
+        "exclude": [],
+        "defaultExclude": null
+      },
+      "dockerfile": {
+        "do": "deno eval 0"
+      }
+    }
+  },
+  "deps": [
+    ":build"
+  ],
+  "dockerfile": {
+    "from": {
+      "ref": ":build",
+      "name": "idioms-build"
+    },
+    "preamble": [],
+    "defaultPreamble": null,
+    "add": [],
+    "mounts": [],
+    "secrets": {},
+    "extra_hosts": [],
+    "epilogue": [],
+    "copy": [],
+    "defaultCopy": null,
+    "healthcheck": null,
+    "expose": [],
+    "entrypoint": null,
+    "incremental": false,
+    "cmd": null
+  },
+  "env": {},
   "taskfile": {
     "run": "once",
-    "incremental": false,
+    "incremental": true,
     "preconditions": []
   },
-  "visibility": "internal",
   "vscode": {
     "group": {
       "kind": "test",

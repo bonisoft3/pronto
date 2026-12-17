@@ -34,6 +34,13 @@ module: each platform module the app's `module.cue` requires, replaced with
 the checkout's tree. CUE reads the file for the main module only, so the
 app's imports name `github.com/bonisoft3/<x>` in both layouts.
 
+An app without its own module inherits the checkout's CUE overrides.
+For targets with CUE inputs, Bayt fingerprints the nearest module's
+`module.cue`, its `local-module.cue` when present and the local replacement
+trees. A replacement can change what CUE imports while Mise still runs
+the same checker. Tracking both lets Go Task skip an unchanged `test`
+without missing either edit.
+
 Copybara's `installed_app` publishes `apps/<app>/**` at the mirror's root. It
 leaves out `mise.local.toml`, `mise.local.lock`, `cue.mod/local-module.cue`
 and `monorepo/service.yaml`. It edits no file.

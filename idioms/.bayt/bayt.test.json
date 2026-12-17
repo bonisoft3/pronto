@@ -231,7 +231,7 @@
   },
   "taskfile": {
     "run": "once",
-    "incremental": false,
+    "incremental": true,
     "preconditions": []
   },
   "visibility": "internal",
