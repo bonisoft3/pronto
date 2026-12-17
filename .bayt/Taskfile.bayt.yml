@@ -8,6 +8,10 @@ includes:
     taskfile: ./Taskfile.doctor.yaml
     dir: ../
     optional: true
+  test:
+    taskfile: ./Taskfile.test.yaml
+    dir: ../
+    optional: true
   build:
     taskfile: ./Taskfile.build.yaml
     dir: ../

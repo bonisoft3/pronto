@@ -41,6 +41,28 @@ trees. A replacement can change what CUE imports while Mise still runs
 the same checker. Tracking both lets Go Task skip an unchanged `test`
 without missing either edit.
 
+Go Task checks an app's whole-test stamp at `.task/bayt/test.hash`.
+Bayt includes the platform, arguments, effective seed, fuel limits,
+profile and case filter in test reuse. An explicit `BATTERY_SEED` wins
+over `GITHUB_SHA`. With neither set, an unchanged local run can reuse
+the previous success. Set `BAYT_CACHE_ENABLED=false` to force execution
+and produce fresh reports. A forced run clears prior stamps for the
+checks it runs, even if a check fails.
+
+CI saves per-rule success hashes even when a sibling rule fails.
+It restores the hashes from
+`.task/bayt/units`. Sayt checks each hash against the current inputs
+before skipping that rule. Failed rules have no new stamp. A cache hit
+does not restore battery reports, databases, tool installations or the
+whole-test stamp. Integration checks do not consume these hashes.
+
+App rules share the target's inputs by default. Declare `unit.files`
+on a test check only for files read exclusively by that check. A change
+to one of those files reruns its group. Keep shared helpers and fixtures
+in the common inputs. Set `unit.seeded: false` only when the entire
+group is independent of the exploration seed. See Golaberto's
+`machine-coverage.cue` and `program_checks.cue`.
+
 Copybara's `installed_app` publishes `apps/<app>/**` at the mirror's root. It
 leaves out `mise.local.toml`, `mise.local.lock`, `cue.mod/local-module.cue`
 and `monorepo/service.yaml`. It edits no file.

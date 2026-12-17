@@ -32,8 +32,8 @@ that grants a handler a clock or a network ends the argument.
 ```bash
 just build   # deno check over every *.ts
 just lint    # the same check, as sayt's lint rulemap
-just test    # the .say.yaml rulemap: bounds.ts, check-loop.ts --self-test,
-             # cue vet -c ./testdata/emit, and the *_test.ts / *.test.ts suites
+sayt test       # offline compiler, renderer and in-process database suites
+sayt integrate  # loopback services, Docker, migration replay and compiler bake
 deno task test:replay        # bootstrap, retained upgrades and migrator restart; needs Docker
 deno task test:integration   # types through Postgres, PostgREST and Electric, the door over an Electric 5xx, and the external-effect guard; needs Docker
 deno task test:airlock       # the airlock plane bayt lowers for mecha's cluster, booted with a sink and a mail bridge; needs Docker
@@ -43,9 +43,20 @@ From the repository root, `just sayt -d plugins/pronto <verb>` runs the same.
 `testdata/emit` pins `emit.cue`'s output against a small program; it sits
 outside every `./...` pattern, so no app or scan evaluates it.
 
-**Adding a test file**: the `test` rulemap in `.say.yaml` names test files one
-by one, so a suite that is not listed there runs only when someone globs it by
-hand. **Adding a compiler check**: its command goes in `distribution/config.cue`
+Register each test file in the appropriate `.say.yaml` rulemap. Use `test`
+for offline checks. Use `integrate` for local sockets and containers, including
+those opened by subprocesses. Keep offline files in separate commands so
+they can run without Docker. Both verbs run their default platform only.
+The edge job runs `test@edge` and `integrate@edge` after building mecha-pglite.
+The DuckDB job runs `integrate@cloudflare` for the compute workers.
+
+`bayt:test` runs the same rulemap as `sayt test`. Only mark a compiler
+rule `unit` if `unitCache.sources` covers all its inputs and a skipped
+run needs no outputs. Matching test entrypoints belong to their group.
+Keep shared code outside that pattern. Checks that inspect Git or
+undeclared sibling apps must run every time. See [[docs/monorepo|test reuse]].
+
+**Adding a compiler check**: its command goes in `distribution/config.cue`
 under `checks`, and `#DefaultLoop` in `emit.cue` declares it under the verb
 whose layer it needs, which files it into every app's `.say.json`
 ([checks and verbs](docs/component-contracts.md#checks-and-verbs)).

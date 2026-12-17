@@ -30,6 +30,15 @@ _pronto: bayt.#project & {
 		}
 		"doctor": sayt.doctor & mise.doctor
 
+		// The rulemap owns the success stamps. An outer stamp would also
+		// suppress checkout checks and rules that inspect sibling apps.
+		"test": sayt.test & mise.exec & {
+			deps: []
+			taskfile: incremental: false
+			srcs: globs: ["**"]
+			cmd: builtin: {shell: "exec", do: "nu -I ../sayt ../sayt/sayt.nu test"}
+		}
+
 		// Typecheck-only build, no emitted artifact: every consumer runs these
 		// .ts files directly under deno, so the typecheck is what building
 		// them means.
