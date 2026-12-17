@@ -216,12 +216,36 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+async function verifiedBytes(response, digest) {
+  if (!response || response.status !== 200 || response.redirected) return null;
+  const body = await response.clone().arrayBuffer();
+  return await sha256(body) === digest ? body : null;
+}
+
 async function fetchAddressed(req, path, digest) {
   const fresh = await fetch(req, { cache: "no-cache" });
-  if (fresh.ok && (fresh.redirected || await sha256(await fresh.clone().arrayBuffer()) !== digest)) {
-    throw new TypeError("Incorrect immutable asset at " + path);
+  const body = await verifiedBytes(fresh, digest);
+  if (fresh.ok && !body) throw new TypeError("Incorrect immutable asset at " + path);
+  return { fresh, body };
+}
+
+// A range has no digest of its own. Slice the bytes already read for verification.
+function ranged(range, whole, body) {
+  const bytes = /^bytes=(\d*)-(\d*)$/i.exec(range?.trim() ?? "");
+  if (!bytes || bytes[1] + bytes[2] === "") return whole;
+  const size = body.byteLength;
+  const start = bytes[1] === "" ? Math.max(0, size - Number(bytes[2])) : Number(bytes[1]);
+  const end = bytes[1] === "" || bytes[2] === "" ? size - 1 : Math.min(Number(bytes[2]), size - 1);
+  const headers = new Headers(whole.headers);
+  headers.delete("Content-Encoding");
+  if (start >= size || start > end) {
+    headers.delete("Content-Length");
+    headers.set("Content-Range", "bytes */" + size);
+    return new Response(null, { status: 416, headers });
   }
-  return fresh;
+  headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
+  headers.set("Content-Length", String(end - start + 1));
+  return new Response(body.slice(start, end + 1), { status: 206, headers });
 }
 
 self.addEventListener("fetch", (event) => {
@@ -237,11 +261,22 @@ self.addEventListener("fetch", (event) => {
       const cache = await caches.open(ADDRESSED_CACHE);
       const cached = await cache.match(req, { ignoreSearch: true });
       const expected = ADDRESSED.exec(url.pathname)[1];
-      if (cached && await sha256(await cached.clone().arrayBuffer()) === expected) return cached;
+      const range = req.headers.has("If-Range") ? null : req.headers.get("Range");
+      const verified = await verifiedBytes(cached, expected);
+      if (verified) return ranged(range, cached, verified);
       if (cached) await cache.delete(url.pathname);
-      const fresh = await fetchAddressed(req, url.pathname, expected);
-      if (fresh.ok) event.waitUntil(cache.put(url.pathname, fresh.clone()));
-      else if (fresh.status === 404 || fresh.status === 410) {
+      let request = req;
+      if (req.headers.has("Range")) {
+        const headers = new Headers(req.headers);
+        headers.delete("Range");
+        headers.delete("If-Range");
+        request = new Request(req, { headers });
+      }
+      const { fresh, body } = await fetchAddressed(request, url.pathname, expected);
+      if (fresh.ok) {
+        event.waitUntil(cache.put(url.pathname, fresh.clone()));
+        return ranged(range, fresh, body);
+      } else if (fresh.status === 404 || fresh.status === 410) {
         event.waitUntil(purgeEntries(true, url.pathname));
       }
       return fresh;
@@ -289,8 +324,9 @@ async function keepFirstAssets(paths, hints = []) {
     const url = new URL(path, self.location.origin);
     const addressed = ADDRESSED.exec(url.pathname);
     if (url.origin !== self.location.origin || !addressed || BYPASS_PREFIXES.some(p => url.pathname.startsWith(p))) return;
-    if (await cache.match(url.pathname)) return;
-    const fresh = await fetchAddressed(new Request(url, { redirect: "error" }), url.pathname, addressed[1]);
+    // A copy an earlier worker kept unverified is replaced while the network is here.
+    if (await verifiedBytes(await cache.match(url.pathname), addressed[1])) return;
+    const { fresh } = await fetchAddressed(new Request(url, { redirect: "error" }), url.pathname, addressed[1]);
     if (hints.includes(path) && (fresh.status === 404 || fresh.status === 410)) return;
     if (!fresh.ok) throw new Error("Could not retain " + path + ": " + fresh.status);
     await cache.put(url.pathname, fresh);

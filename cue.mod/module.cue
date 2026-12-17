@@ -25,15 +25,15 @@ deps: {
 		default: true
 	}
 	"github.com/bonisoft3/mecha@v0": {
-		v:       "v0.64.0"
+		v:       "v0.65.0"
 		default: true
 	}
 	"github.com/bonisoft3/omnishell@v0": {
-		v:       "v0.64.0"
+		v:       "v0.65.0"
 		default: true
 	}
 	"github.com/bonisoft3/sayt@v0": {
-		v:       "v0.52.2"
+		v:       "v0.52.3"
 		default: true
 	}
 }
