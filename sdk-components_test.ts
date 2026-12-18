@@ -3322,3 +3322,206 @@ Deno.test("standalone page assets select pinned modules without a screen control
 		await Deno.remove(subject.root, { recursive: true });
 	}
 });
+
+Deno.test("headless Vercel screens ship JS hatches and data-slot projection without SDK CSS or style attributes", async () => {
+	const subject = await fixture();
+	try {
+		const file = join(subject.app, "shell/screens/compose.html");
+		const cssFile = join(subject.app, "shell/screens/compose.css");
+		const originalCss = await Deno.readTextFile(cssFile);
+		const markup =
+			'<section class="screen" data-screen="compose"><ui-separator id="line" orientation="vertical"></ui-separator></section>';
+		await Deno.writeTextFile(file, markup);
+		const controls = await exportedSDKComponents({
+			line: {
+				kind: "sdk-control",
+				control: "separator",
+				screen: "compose",
+				element: "line",
+			},
+		});
+		await materializeSDKComponents(subject.app, controls, {}, ["compose"], [], ["compose"]);
+		assert.match(
+			await Deno.readTextFile(join(subject.app, "shell/hatches/interaction_line.js")),
+			/"orientation":"vertical"/,
+		);
+		await assert.rejects(() => Deno.stat(join(subject.app, "shell/shared/ui-sdk.css")), Deno.errors.NotFound);
+		assert.equal(await Deno.readTextFile(cssFile), originalCss);
+		const document = parseHTML(await Deno.readTextFile(file)).document;
+		assert.equal(document.querySelector("[data-ui-sdk-style]"), null);
+		assert.equal(document.querySelector("[data-ui-sdk-style-generated]"), null);
+
+		const { projectRowControls } = await import("./native-component-catalogs.ts");
+		const row = parseHTML(
+			'<section><template data-item><form data-action="create"><ui-button><button type="submit">Approve</button></ui-button><ui-collapsible><ui-collapsible-trigger><button data-text="{title}"></button></ui-collapsible-trigger><ui-collapsible-panel><p data-text="{body}"></p></ui-collapsible-panel></ui-collapsible></form></template></section>',
+		).document.querySelector("section")!;
+		assert.equal(projectRowControls(row, false), true);
+		assert.match(row.outerHTML, /data-slot="button"/);
+		assert.match(row.outerHTML, /data-slot="collapsible-trigger"/);
+		assert.doesNotMatch(row.outerHTML, /data-ui-sdk-style/);
+	} finally {
+		await Deno.remove(subject.root, { recursive: true });
+	}
+});
+
+Deno.test("switching a Vercel screen to headless cleans generated CSS while preserving authored attributes and CSS", async () => {
+	const subject = await fixture();
+	try {
+		const file = join(subject.app, "shell/screens/compose.html");
+		const cssFile = join(subject.app, "shell/screens/compose.css");
+		const sharedCss = join(subject.app, "shell/shared/ui-sdk.css");
+		const originalCss = await Deno.readTextFile(cssFile);
+		const markup =
+			'<section class="screen" data-screen="compose"><div id="authored" data-ui-sdk-style></div><ui-separator id="line" orientation="vertical"></ui-separator></section>';
+		await Deno.writeTextFile(file, markup);
+		const controls = await exportedSDKComponents({
+			line: {
+				kind: "sdk-control",
+				control: "separator",
+				screen: "compose",
+				element: "line",
+			},
+		});
+		await materializeSDKComponents(subject.app, controls, {}, ["compose"]);
+		assert((await Deno.stat(sharedCss)).isFile);
+		assert.match(await Deno.readTextFile(cssFile), /pronto:ui-sdk-style/);
+		assert.match(await Deno.readTextFile(file), /data-ui-sdk-style-generated/);
+
+		// Preserves shared ui-sdk.css when another screen still references it via files.shared.
+		await materializeSDKComponents(subject.app, controls, {}, ["compose"], [], ["compose"], true);
+		assert((await Deno.stat(sharedCss)).isFile);
+		assert.equal(await Deno.readTextFile(cssFile), originalCss);
+
+		await materializeSDKComponents(subject.app, controls, {}, ["compose"], [], ["compose"]);
+		await assert.rejects(() => Deno.stat(sharedCss), Deno.errors.NotFound);
+		assert.equal(await Deno.readTextFile(cssFile), originalCss);
+		const document = parseHTML(await Deno.readTextFile(file)).document;
+		assert.equal(document.querySelector("[data-ui-sdk-style-generated]"), null);
+		assert.deepEqual(
+			[...document.querySelectorAll("[data-ui-sdk-style]")].map((element) => element.id),
+			["authored"],
+		);
+
+		await Deno.mkdir(join(subject.app, "shell/shared"), { recursive: true });
+		await Deno.writeTextFile(sharedCss, "/* hand-authored */\n");
+		await materializeSDKComponents(subject.app, controls, {}, ["compose"], [], ["compose"]);
+		assert.equal(await Deno.readTextFile(sharedCss), "/* hand-authored */\n");
+	} finally {
+		await Deno.remove(subject.root, { recursive: true });
+	}
+});
+
+Deno.test("mixed styled and headless Vercel screens share ui-sdk.css only with styled screens", async () => {
+	const subject = await fixture();
+	try {
+		const styledHtml = join(subject.app, "shell/screens/compose.html");
+		const styledCss = join(subject.app, "shell/screens/compose.css");
+		const plainHtml = join(subject.app, "shell/screens/plain.html");
+		const plainCss = join(subject.app, "shell/screens/plain.css");
+		const originalCss = await Deno.readTextFile(styledCss);
+		await Deno.writeTextFile(
+			styledHtml,
+			'<section class="screen" data-screen="compose"><ui-separator id="styled-line"></ui-separator></section>',
+		);
+		await Deno.writeTextFile(
+			plainHtml,
+			'<section class="screen" data-screen="plain"><ui-separator id="plain-line"></ui-separator></section>',
+		);
+		await Deno.writeTextFile(plainCss, originalCss);
+		const controls = await exportedSDKComponents({
+			styled_line: { kind: "sdk-control", control: "separator", screen: "compose", element: "styled-line" },
+			plain_line: { kind: "sdk-control", control: "separator", screen: "plain", element: "plain-line" },
+		});
+		await materializeSDKComponents(subject.app, controls, {}, ["compose", "plain"], [], ["plain"]);
+		assert((await Deno.stat(join(subject.app, "shell/shared/ui-sdk.css"))).isFile);
+		assert.match(await Deno.readTextFile(styledCss), /pronto:ui-sdk-style/);
+		assert.equal(await Deno.readTextFile(plainCss), originalCss);
+		assert.deepEqual(
+			[...parseHTML(await Deno.readTextFile(styledHtml)).document.querySelectorAll("[data-ui-sdk-style]")].map((e) => e.id),
+			["styled-line"],
+		);
+		assert.equal(parseHTML(await Deno.readTextFile(plainHtml)).document.querySelector("[data-ui-sdk-style]"), null);
+
+		const runCue = async (source: string) => {
+			const child = new Deno.Command("cue", {
+				args: ["export", "-", "-e", "out", "--out", "json"],
+				cwd: fileURLToPath(new URL("../..", import.meta.url)),
+				stdin: "piped",
+				stdout: "piped",
+				stderr: "piped",
+			}).spawn();
+			const writer = child.stdin.getWriter();
+			await writer.write(new TextEncoder().encode(source));
+			await writer.close();
+			const result = await child.output();
+			return {
+				success: result.success,
+				stdout: new TextDecoder().decode(result.stdout),
+				stderr: new TextDecoder().decode(result.stderr),
+			};
+		};
+
+		const exportProgram = async (
+			styledScreenStyle: boolean,
+			includeInteraction = true,
+			extra: { plainShared?: string[]; plainStyle?: boolean } = {},
+		) => {
+			const styleBlock = styledScreenStyle ? "" : ", options: vercel: style: false";
+			const plainStyleOption = extra.plainStyle === undefined
+				? "options: vercel: style: false, "
+				: `options: vercel: style: ${extra.plainStyle}, `;
+			const plainShared = JSON.stringify(extra.plainShared ?? ["shell/shared/theme.css"]);
+			const plainInteractions = includeInteraction
+				? 'plain_line: {kind: "sdk-control", control: "separator", screen: "plain", element: "plain-line", dom: {profile: "ui-sdk/control-separator-v1", opaque: [], effects: {document: ["ui-sdk-shared-styles"], output: []}}}'
+				: "";
+			const source = `package test
+import "github.com/bonisoft3/pronto"
+app: pronto.#App & {
+ meta: {name: "sdk-headless", description: "Headless SDK delivery", ir: sha256: "", targets: [], clocks: [], decisions: {}, tests: {}}
+ state: {entities: {}, pipelines: {}}
+ capabilities: {hatches: {}, vendored: {}}
+ surface: {
+  screens: {
+   styled: {vercel: true${styleBlock}, title: "Styled", route: "/", ssr: "spa", markup: "<main></main>", reads: [], forms: [], states: [], files: shared: ["shell/shared/theme.css"]}
+   plain: {${plainStyleOption}title: "Plain", route: "/plain", ssr: "spa", markup: "<main></main>", reads: [], forms: [], states: [], files: shared: ${plainShared}}
+  }
+  interactions: {${plainInteractions}}
+  handlers: {}, flows: {}
+ }
+}
+terminal: (pronto.#DefaultTerminal & {code: app}).out
+out: {screens: terminal.surface.screens, statics: [for s in terminal.surface.statics if s.file == "shell/shared/ui-sdk.css" {s}]}
+`;
+			const result = await runCue(source);
+			return result;
+		};
+
+		const mixedResult = await exportProgram(true);
+		assert.equal(mixedResult.success, true, mixedResult.stderr);
+		const mixed = JSON.parse(mixedResult.stdout);
+		assert.deepEqual(mixed.screens.find((s: { name: string }) => s.name === "styled").shared, ["shell/shared/theme.css", "shell/shared/ui-sdk.css"]);
+		assert.deepEqual(mixed.screens.find((s: { name: string }) => s.name === "plain").shared, ["shell/shared/theme.css"]);
+		assert.deepEqual(mixed.statics, [{ file: "shell/shared/ui-sdk.css", target: "/srv/shell/shared/ui-sdk.css", watch: true }]);
+
+		const allHeadlessResult = await exportProgram(false);
+		assert.equal(allHeadlessResult.success, true, allHeadlessResult.stderr);
+		const allHeadless = JSON.parse(allHeadlessResult.stdout);
+		assert.deepEqual(allHeadless.screens.find((s: { name: string }) => s.name === "styled").shared, ["shell/shared/theme.css"]);
+		assert.deepEqual(allHeadless.screens.find((s: { name: string }) => s.name === "plain").shared, ["shell/shared/theme.css"]);
+		assert.deepEqual(allHeadless.statics, []);
+
+		const unusedOption = await exportProgram(false, false);
+		assert.equal(unusedOption.success, false);
+		assert.match(unusedOption.stderr, /options\.vercel\.style requires/);
+
+		const unusedTrueOption = await exportProgram(false, false, { plainStyle: true });
+		assert.equal(unusedTrueOption.success, false);
+		assert.match(unusedTrueOption.stderr, /options\.vercel\.style requires/);
+
+		const conflictingShared = await exportProgram(true, true, { plainShared: ["shell/shared/ui-sdk.css"] });
+		assert.equal(conflictingShared.success, false);
+		assert.match(conflictingShared.stderr, /conflicts with explicit shell\/shared\/ui-sdk\.css/);
+	} finally {
+		await Deno.remove(subject.root, { recursive: true });
+	}
+});

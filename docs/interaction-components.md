@@ -164,7 +164,7 @@ bundle does not replace generation, identity and lint gates.
 
 To keep generated IDs, ownership and machine wiring out of your edits, use the existing screen `markup` field with `vercel: true` or `basecoat: true`. With `@extern(embed)` in the CUE file, set for example `markup: _ @embed(file="shell/views/workers.html", type=text)`. Edit that HTML and run generate. Pronto discovers the controls there and writes the compiled screen to `shell/screens/workers.html`. See [eSocial](https://github.com/bonisoft3/pronto/blob/main/apps/esocial2/program.cue).
 
-Enable a library on the screen where you use its markup. A screen can enable both.
+Enable a library on the screen where you use its markup. A screen can enable both. To use Vercel UI headless without its default stylesheet, add `options: vercel: style: false` alongside `vercel: true` (or on a screen with declared SDK interactions); it keeps discovery, validation, JS assets, hatches and repeated-row `data-slot` projection while leaving all styling to the screen CSS.
 
 ```cue
 code: surface: screens: discover: {
@@ -636,6 +636,8 @@ For standalone documents, `code.surface.vercelAssets: ["button", "collapsible"]`
 
 A screen with `vercel: true` receives the pinned SDK stylesheet. For native form controls inside live rows, put `data-ui-sdk-style` on their container and use SDK presentation slots on the HTML elements, such as `<button type="submit" data-slot="button" data-variant="solid">`. The form retains its native submission and validation, and this composition loads only CSS.
 
+Set `options: vercel: style: false` (alongside `vercel: true` or declared SDK interactions) to adopt `@ui-sdk/web` as an unstyled primitive layer over an existing design system; `options.vercel` is rejected if neither is present, and `style: false` is rejected when `files.shared` explicitly includes `shell/shared/ui-sdk.css`. Headless screens omit `shell/shared/ui-sdk.css`, the screen stylesheet `@import` and generated `data-ui-sdk-style` attributes, stripping previously generated ones when switching from default styling (use screen `markup` when toggling repeated-row projection for `ui-button` or `ui-collapsible`, as file-authored screens rewrite those elements in place). Mixed apps can combine styled and unstyled screens; `shell/shared/ui-sdk.css` is emitted only when a styled screen, non-headless SDK interaction or `vercelAssets` requires it, and is deleted when unused only if byte-identical to the current pinned stylesheet (a simultaneous SDK upgrade and switch to headless leaves the older unreferenced file behind). Style `[data-slot]`, `data-*` state attributes and ARIA attributes directly in screen CSS. Because `@ui-sdk/web` sets `hidden` / `hidden="until-found"`, `popover="manual"`, `anchor-name`, `--available-height` and `--available-width` from JS, any app rule setting `display` on `[data-slot]` should preserve `[data-slot][hidden]:not([hidden="until-found"]) { display: none }` alongside its own dialog, backdrop, drawer and slider positioning.
+
 Declared SDK controls also include the stylesheet. Generation marks the
 outer token editor or dialog with `data-ui-sdk-style`, copies the packaged CSS,
 and includes it in the screen's shared assets and stylesheet imports. Do not
@@ -864,7 +866,7 @@ row binding. Leaving the screen closes the popup.
 
 ### Coverage boundary
 
-The maintained catalogs cover all 56 entries in `@ui-sdk/web@0.1.0-beta.25` and all 20 individual JavaScript controllers in Basecoat 1.4.5. A family counts when it has a reviewed authoring path, including the specialized calendar, token editor and combobox integrations. CSS-only Basecoat markup uses the same compiled screen stylesheet. The bundle entry and global Basecoat registry are excluded from the controller count.
+The maintained catalogs cover 56 of 57 entries in `@ui-sdk/web@0.1.0-beta.26` (`stepper` is recognized in the tag catalog so undeclared markup is rejected, and unadopted pending qualification) and all 20 individual JavaScript controllers in Basecoat 1.4.5. A family counts when it has a reviewed authoring path, including the specialized calendar, token editor and combobox integrations. CSS-only Basecoat markup uses the same compiled screen stylesheet. The bundle entry and global Basecoat registry are excluded from the controller count.
 
 For the global Vercel preferences example, keep the native `<ui-preferences>` wrapper and declare the document attribute once in the app. The keys `data-view`, `data-color-scheme` and `data-pref-*` accept values from a seeded string field on a tab row. The shell observes the row even on routes without the wrapper. Updating or restoring the row updates the attribute. Component-local preference stores and pre-paint storage scripts remain outside this contract.
 

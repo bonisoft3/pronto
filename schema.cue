@@ -1758,6 +1758,11 @@ import (
 	daisyui: *false | true
 	commands?: #ComponentCommands
 	vercel: *false | true
+	options?: {
+		vercel?: {
+			style: *true | bool
+		}
+	}
 	hatches: *[] | [...string]
 	name:    string
 	ir:      *name | string
@@ -2366,12 +2371,21 @@ import (
 		]
 	}
 
+	_vercelHeadless: {for name, screen in A.surface.screens if screen.options != _|_ if screen.options.vercel != _|_ if !screen.options.vercel.style {(name): true}}
 	_screenShared: {for name, screen in A.surface.screens {
+		let _hasSdkInteraction = len([for _, c in A.surface.interactions if c.screen == name if c.kind == "token-editor" || c.kind == "sdk-combobox" || c.kind == "sdk-calendar" || c.kind == "sdk-control" {c}]) > 0
 		(name): list.Concat([screen.files.shared, [
 			if screen.daisyui if !list.Contains(screen.files.shared, "shell/shared/daisyui-native.css") {"shell/shared/daisyui-native.css"},
 			if screen.basecoat if !list.Contains(screen.files.shared, "shell/shared/basecoat-native.css") {"shell/shared/basecoat-native.css"},
+			if screen.options != _|_ if screen.options.vercel != _|_ if !screen.vercel && !_hasSdkInteraction {
+				error("options.vercel.style requires vercel: true or a declared SDK interaction on this screen")
+			},
+			if _vercelHeadless[name] != _|_ if list.Contains(screen.files.shared, "shell/shared/ui-sdk.css") {
+				error("options.vercel.style: false conflicts with explicit shell/shared/ui-sdk.css in files.shared")
+			},
 			if !list.Contains(screen.files.shared, "shell/shared/ui-sdk.css")
-			if screen.vercel || len([for _, c in A.surface.interactions if c.screen == name if c.kind == "token-editor" || c.kind == "sdk-combobox" || c.kind == "sdk-calendar" || c.kind == "sdk-control" {c}]) > 0 {"shell/shared/ui-sdk.css"},
+			if _vercelHeadless[name] == _|_
+			if screen.vercel || _hasSdkInteraction {"shell/shared/ui-sdk.css"},
 		]])
 	}}
 

@@ -76,10 +76,12 @@ const styleImport =
 async function clearGeneratedStyles(
 	appDir: string,
 	declarations: Record<string, unknown>,
+	headless: ReadonlySet<string> = new Set(),
 ) {
 	const roots = new Map<string, Set<string>>();
 	for (const value of Object.values(declarations)) {
 		const spec = value as SDKComponent;
+		if (headless.has(spec.screen)) continue;
 		const elements = roots.get(spec.screen) ?? new Set<string>();
 		elements.add(
 			spec.kind === "sdk-combobox" ? spec.dialog.element : spec.element,
@@ -226,13 +228,26 @@ async function copySDKStyles(runtime: string, appDir: string) {
 	);
 }
 
+async function removeGeneratedSDKStyles(runtime: string, appDir: string) {
+	const destination = join(appDir, "shell/shared/ui-sdk.css");
+	const current = await ifMissing(Deno.readFile(destination), null);
+	if (!current) return;
+	const expected = await Deno.readFile(join(runtime, "runtime.css"));
+	if (current.length === expected.length && current.every((byte, i) => byte === expected[i])) {
+		await Deno.remove(destination);
+	}
+}
+
 export async function materializeSDKComponents(
 	appDir: string,
 	declarations: Record<string, unknown>,
 	entities: Record<string, Entity>,
 	nativeScreens: readonly string[] = [],
 	pageControls: readonly string[] = [],
+	headlessScreens: readonly string[] = [],
+	preserveSharedStyles = false,
 ) {
+	const headless = new Set(headlessScreens);
 	const owners = new Map<string, string>();
 	for (const [name, value] of Object.entries(declarations)) {
 		const spec = value as SDKComponent;
@@ -273,7 +288,7 @@ export async function materializeSDKComponents(
 	);
 	if (!Object.keys(declarations).length && !pageControls.length && !nativeScreens.length &&
 		!authoredScreens.some(({ document }) => /<ui-/i.test(document.toString()))) {
-		await clearGeneratedStyles(appDir, declarations);
+		await clearGeneratedStyles(appDir, declarations, headless);
 		return;
 	}
 	const runtime = await terminalPath("components/ui-sdk", appDir);
@@ -299,8 +314,9 @@ export async function materializeSDKComponents(
 		for (const { document } of authoredScreens) {
 			validateSDKMarkupCoverage(document, [], knownTags);
 		}
-		if (nativeScreens.length) await copySDKStyles(runtime, appDir);
-		await clearGeneratedStyles(appDir, declarations);
+		if (nativeScreens.some((screen) => !headless.has(screen))) await copySDKStyles(runtime, appDir);
+		else if (!preserveSharedStyles) await removeGeneratedSDKStyles(runtime, appDir);
+		await clearGeneratedStyles(appDir, declarations, headless);
 		return;
 	}
 	const { validateSlot } = await import(
@@ -401,7 +417,7 @@ export async function materializeSDKComponents(
 		}
 		validateSDKMarkupCoverage(document, roots, knownTags);
 	}
-	await clearGeneratedStyles(appDir, declarations);
+	await clearGeneratedStyles(appDir, declarations, headless);
 	const base = await Deno.realPath(appDir);
 	const entitiesByTable = new Map(
 		Object.values(entities).map((entity) => [entity.table, entity]),
@@ -457,7 +473,11 @@ export async function materializeSDKComponents(
 		await Deno.mkdir(dirname(destination), { recursive: true });
 		await copySDKFile(join(runtime, file), destination);
 	}
-	await copySDKStyles(runtime, appDir);
+	const needsStyles = pageControls.length > 0 ||
+		nativeScreens.some((screen) => !headless.has(screen)) ||
+		Object.values(declarations).some((value) => !headless.has((value as SDKComponent).screen));
+	if (needsStyles) await copySDKStyles(runtime, appDir);
+	else if (!preserveSharedStyles) await removeGeneratedSDKStyles(runtime, appDir);
 	for (
 		const screen of new Set(
 			Object.values(declarations).map((value) =>
@@ -465,6 +485,7 @@ export async function materializeSDKComponents(
 			),
 		)
 	) {
+		if (headless.has(screen)) continue;
 		const file = join(appDir, "shell/screens", `${screen}.css`);
 		const css = (await Deno.readTextFile(file)).replaceAll(styleImport, "");
 		const charset = /^(?:\uFEFF)?@charset\s+"[^"]*";\s*/i.exec(css)?.[0] ?? "";
@@ -880,7 +901,7 @@ export async function materializeSDKComponents(
 				}
 				content.setAttribute("data-host-modal", `interaction_${name}`);
 			}
-			markStyleRoot(root);
+			if (!headless.has(spec.screen)) markStyleRoot(root);
 		} else if (calendar) {
 			const root = one(spec.element, "ui-calendar");
 			if (
@@ -903,10 +924,10 @@ export async function materializeSDKComponents(
 					);
 				}
 			}
-			markStyleRoot(root);
+			if (!headless.has(spec.screen)) markStyleRoot(root);
 		} else if (token) {
 			const editor = one(spec.element, "ui-token-input");
-			markStyleRoot(editor);
+			if (!headless.has(spec.screen)) markStyleRoot(editor);
 			const menu = one(spec.mentions.element, "ui-trigger-menu");
 			if (!editor.querySelector("ui-token-input-editor")) {
 				throw Error(`SDK component ${name} needs ui-token-input-editor`);
@@ -925,7 +946,7 @@ export async function materializeSDKComponents(
 		} else {
 			const combo = one(spec.element, "ui-combobox");
 			const dialog = one(spec.dialog.element, "ui-dialog");
-			markStyleRoot(dialog);
+			if (!headless.has(spec.screen)) markStyleRoot(dialog);
 			if (
 				!dialog.contains(combo) ||
 				!dialog.querySelector("ui-dialog-content")?.contains(combo)

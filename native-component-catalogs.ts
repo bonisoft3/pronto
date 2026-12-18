@@ -48,7 +48,7 @@ export async function authoredCueFiles(app: string) {
 
 // Each stamped row needs a distinct disclosure. Native details keeps its
 // transient open state local, without giving a template a shared machine ID.
-function projectDisclosure(root: Element) {
+function projectDisclosure(root: Element, styled = true) {
 	const [trigger, panel] = root.children;
 	const button = trigger?.firstElementChild;
 	const plain = (node: Element, allowed: string[]) => [...node.attributes].every(a => allowed.includes(a.name));
@@ -63,7 +63,7 @@ function projectDisclosure(root: Element) {
 	const details = root.ownerDocument.createElement("details");
 	const summary = root.ownerDocument.createElement("summary");
 	if (root.hasAttribute("class")) details.className = root.className;
-	if (!root.closest("[data-ui-sdk-style]")) details.setAttribute("data-ui-sdk-style", "");
+	if (styled && !root.closest("[data-ui-sdk-style]")) details.setAttribute("data-ui-sdk-style", "");
 	for (const attr of button.attributes) if (attr.name !== "type") summary.setAttribute(attr.name, attr.value);
 	summary.setAttribute("data-slot", "collapsible-trigger");
 	summary.append(...button.childNodes);
@@ -72,11 +72,11 @@ function projectDisclosure(root: Element) {
 }
 
 // A repeated form owns submission without a screen-wide button controller.
-export function projectRowControls(section: Element) {
+export function projectRowControls(section: Element, styled = true) {
 	let changed = false;
 	for (const template of section.querySelectorAll("template[data-item]")) {
 		for (const root of template.querySelectorAll("ui-collapsible")) {
-			projectDisclosure(root);
+			projectDisclosure(root, styled);
 			changed = true;
 		}
 		for (const root of template.querySelectorAll("ui-button")) {
@@ -88,7 +88,7 @@ export function projectRowControls(section: Element) {
 				throw Error("Repeated ui-button needs a plain submit or reset button in a data-action form");
 			}
 			button.setAttribute("data-slot", "button");
-			if (!button.closest("[data-ui-sdk-style]")) button.setAttribute("data-ui-sdk-style", "");
+			if (styled && !button.closest("[data-ui-sdk-style]")) button.setAttribute("data-ui-sdk-style", "");
 			root.replaceWith(button);
 			changed = true;
 		}
@@ -102,6 +102,7 @@ export async function discoverNativeComponents(
 	vercel: string[],
 	explicit: Record<string, Owner>,
 	hadGenerated: boolean,
+	vercelHeadless: readonly string[] = [],
 ) {
 	const screens = new Set([...basecoat, ...vercel]);
 	if (!screens.size && !hadGenerated) return false;
@@ -186,7 +187,7 @@ export async function discoverNativeComponents(
 				for (const child of root.querySelectorAll(part)) embedded.add(child);
 			}
 		}
-		let changed = vercel.includes(name) && projectRowControls(section);
+		let changed = vercel.includes(name) && projectRowControls(section, !vercelHeadless.includes(name));
 		for (const { kind, control, selector } of controls) {
 			const part = kind === "sdk-control" && profiles[control]?.state?.part;
 			if (!part) continue;
