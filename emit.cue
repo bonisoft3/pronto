@@ -4964,6 +4964,7 @@ _pgrollDir: ".pronto/database/pgroll"
 		capabilities: {
 			if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.guests != _|_ if !D.code.capabilities.auth.guests {accountsOnly: true}
 			if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.admission != _|_ {admission: true}
+			if D.code.capabilities.auth != _|_ if (D.code.capabilities.auth.admission & {guests: true}) != _|_ {admissionGuests: true}
 			if D.code.capabilities.admin != _|_ {admin: (#adminPolicy & {code: D.code}).out}
 			if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.recovery != _|_ {
 				recovery: {
@@ -6712,6 +6713,7 @@ _pgrollDir: ".pronto/database/pgroll"
 			server:  E._serverOn
 			if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.guests != _|_ if !E.code.capabilities.auth.guests {accountsOnly: true}
 			if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.admission != _|_ {admission: true}
+			if E.code.capabilities.auth != _|_ if (E.code.capabilities.auth.admission & {guests: true}) != _|_ {admissionGuests: true}
 			if E.code.capabilities.admin != _|_ {admin: (#adminPolicy & {code: E.code}).out}
 			if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.recovery != _|_ {
 				recovery: {
@@ -8206,7 +8208,15 @@ _pgrollDir: ".pronto/database/pgroll"
 			if _accountsOnly {
 				_blobPrefix: strings.SplitN(_assetsDoor, "  handle /blobs/* {", 2)[0]
 				_blobSuffix: strings.SplitN(_assetsDoor, "  handle /health {", 2)[1]
-				_personDoor: strings.Replace(_blobPrefix, "  handle /auth/* {", "  handle /auth/* {\n    @guestRegistration path /auth/guest\n    respond @guestRegistration 403", 1)
+				// Under admission {guests: true} the auth service mints a guest
+				// only unadmitted, for a client that is no browser (a paired
+				// device); admit_session decides what it reaches, so the door
+				// lets /auth/guest through.
+				_admittedGuests: [if E.code.capabilities.auth.admission != _|_ if (E.code.capabilities.auth.admission & {guests: true}) != _|_ {true}, false][0]
+				_personDoor: [
+					if _admittedGuests {_blobPrefix},
+					strings.Replace(_blobPrefix, "  handle /auth/* {", "  handle /auth/* {\n    @guestRegistration path /auth/guest\n    respond @guestRegistration 403", 1),
+				][0]
 				_crudDoor: strings.Replace(_personDoor, "  handle /crud/* {", "  handle /crud/* {" + _accountCheck, 1)
 				_claimDoor: strings.Replace(_crudDoor, "  handle /blob-claim/* {\n    route {", "  handle /blob-claim/* {\n    route {" + _accountCheck, 1)
 				_door: strings.Replace(_claimDoor, "@withoutAuthCookies not path /auth/*", "@withoutAuthCookies not path /auth/* /blobs/*", 1) + _privateBlobDoor + "  handle /health {" + _blobSuffix

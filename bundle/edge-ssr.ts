@@ -109,6 +109,7 @@ const Base = edgeObject({
   assets: { pgliteWasm, initdbWasm, pgliteData, icu },
   ${cfg.auth?.guests === false ? 'accountsOnly: true,' : ''}
   ${cfg.auth?.admission ? 'admission: true,' : ''}
+  ${typeof cfg.auth?.admission === 'object' && cfg.auth.admission.guests ? 'admissionGuests: true,' : ''}
   tables: ${JSON.stringify(cfg.tables)},
   schema: ${JSON.stringify(cfg.schema ?? {})},
   drains: ${JSON.stringify(drains)},${hasFunctions ? '\n  functions,' : ''}${hasMachines ? '\n  machines,' : ''}${hasEffects ? '\n  effects, bridges,' : ''}

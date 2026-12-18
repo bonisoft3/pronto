@@ -62,7 +62,9 @@ server-side row, file and action permissions.
 ### Server-side session admission
 
 Set `capabilities.auth.admission: true` to let the app decide which sign-ins it
-accepts. This implies `guests: false` and `required: true`. Install
+accepts. This implies `guests: false` and `required: true`; with
+`admission: {guests: true}` it decides guests too
+([below](#guests-under-admission)). Install
 `mecha_auth.admit_session(jsonb) RETURNS boolean` in an app migration. Only
 SQL `true` admits the sign-in. A missing function or database error fails the
 request. The terminal still offers its configured providers and passkeys; with
@@ -125,6 +127,62 @@ The accounts-only check applies to CRUD and to direct and token-based Electric
 requests. Apps with session admission enabled also recheck the decision on
 these paths. PostgREST then applies its grants and row policies. Container Electric
 continues to use its table and shape predicates.
+
+### Guests under admission
+
+`capabilities.auth.admission: {guests: true}` lets admission decide guests as
+well, for a client that is no browser and no person: a paired device, a
+kiosk, a guest an owner invited. Nothing else changes: `guests` stays
+`false`, so the terminal still gives a browser no guest and discards one it
+holds, and without the opt-in a guest is refused at its mint as before, with
+no `app_user` row made.
+
+- **The mint.** `POST /auth/guest {"cookie": false, "refresh": true}` makes
+  the guest and answers `{token, refresh_token, user: {id, handle, guest:
+  true}, admitted}` with no cookie. It needs no browser. The guest is not
+  admitted yet: its token reads and writes nothing (CRUD and Electric answer
+  403, as they do an unadmitted person), and `POST /auth/refresh` is refused
+  (403) without spending the refresh token.
+- **Admission.** `admit_session` receives `{"method": "guest", "account":
+  <id>, "handle": <handle>}` and admits the guest by its account, typically
+  because a row the owner wrote names it; the handle (`mango-capybara-3fa2`)
+  is what the device shows its owner to say which account it is:
+
+  ```sql
+  CREATE OR REPLACE FUNCTION mecha_auth.admit_session(e jsonb) RETURNS boolean
+  LANGUAGE sql STABLE RETURN
+    (e->>'method' = 'provider' AND e->>'issuer' = 'https://accounts.google.com'
+      AND e->>'sub' = '1234567890')
+    OR (e->>'method' = 'guest'
+      AND EXISTS (SELECT 1 FROM public.device WHERE account = (e->>'account')::uuid));
+  ```
+
+  An admitted guest is an account on every path the accounts-only check
+  guards, rechecked on each request and each renewal as any sign-in is:
+  deleting the row that names it refuses its very next request, and its
+  renewal. Its rows' policies see it as `auth_uid()`, like anyone else.
+  Promoting one (a passkey, a provider) is still possible, and makes it a
+  person, which admission then judges as such.
+- **A claim at the mint.** A guest may present a claim the app handed out
+  (an invitation, a pairing the owner started on a page):
+  `POST /auth/guest {"cookie": false, "refresh": true, "claim": "<code>"}`.
+  `admit_session` then sees `{"method": "guest", "account", "handle",
+  "claim"}` once, at the mint, and may recognise the guest there and then,
+  for instance by writing the account into the row the claim names and
+  spending the claim (a `VOLATILE` function). The mint answers `admitted:
+  true` when it did. Later checks carry no claim: the row the app wrote is
+  what admits the guest from then on. A claim is at most 256 characters.
+- **Abuse controls.** A door mints at most ten such guests a minute from one
+  address (`cf-connecting-ip` on the edge, the first `x-forwarded-for`
+  behind the container door), answering 429 past that; the count is the
+  process's (the edge object's, or one auth service's). Each mint first
+  deletes, a few at a time, the guests minted this way that admission never
+  admitted and that are a day old (`mecha_auth.guest_admission`); one an
+  app's rows still hold is kept. Both hold on the edge and the container
+  tier alike, through the same auth core.
+- **Renewal.** A device keeps its refresh token (90 days, rotating, its hash
+  alone stored) and renews with `POST /auth/refresh`; its access token lasts
+  a week. The device-session cookie is a browser's and plays no part.
 
 For a person-only app, the local visual check defaults to calling
 `visualSession(base, post)` from `tests/visual-session.ts`. The fixture registers

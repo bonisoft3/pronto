@@ -154,6 +154,26 @@ Deno.test("session admission configures both the container door and the auth run
   assertEquals(result.value.env.AUTH_ACCOUNTS_ONLY, "true");
   assertEquals(result.value.env.AUTH_ADMISSION, "true");
   assertStringIncludes(result.value.door, "uri /auth/account/verify");
+  assertEquals(result.value.env.AUTH_ADMISSION_GUESTS, undefined);
+});
+
+// Admission may decide guests too: the auth runtime is told so, the terminal
+// still gives a browser no guest, and anything but {guests: true} is refused.
+Deno.test("admission {guests: true} lets the auth runtime admit recognised guests, and nothing else changes", async () => {
+  const program = (admission: string) => paymentProgram() + `\napp: capabilities: auth: {service: "/auth", admission: ${admission}}\n`;
+  const result = await exported(program("{guests: true}"), `{
+    auth: out[".pronto/shell/index.json"].data.auth
+    env: _cluster.surface.targets.auth.compose.environment
+  }`);
+  assert(result.success, result.stderr);
+  assertEquals(result.value.auth.guests, false);
+  assertEquals(result.value.auth.required, true);
+  assertEquals(result.value.auth.admission, { guests: true });
+  assertEquals(result.value.env.AUTH_ACCOUNTS_ONLY, "true");
+  assertEquals(result.value.env.AUTH_ADMISSION, "true");
+  assertEquals(result.value.env.AUTH_ADMISSION_GUESTS, "true");
+  const wrong = await cue(["export", "-", "-e", "out", "--out", "json"], program("{guests: false}"));
+  assert(!wrong.success);
 });
 
 // A passkey only enrolled from an account reaches the shell's catalogue check

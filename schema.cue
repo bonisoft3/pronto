@@ -2708,7 +2708,13 @@ import (
 		// byline. Omitted by an app that has no page for a person — and then
 		// the one identity always on screen leads nowhere.
 		auth?: {
-			admission?: true
+			// Admission (mecha_auth.admit_session) decides every sign-in. With
+			// {guests: true} it decides guests too: a client that is no browser
+			// (a paired device, a kiosk, a guest an owner invited) mints a guest
+			// that is an account wherever admit_session admits it by its account
+			// (docs/identity.md#guests-under-admission). A browser is still given
+			// no guest.
+			admission?: true | {guests: true}
 			// What a passkey may do: make an account and sign into it, or only
 			// sign into one it was enrolled in from the account's ways in, an
 			// app whose accounts come from its providers (omnishell's
