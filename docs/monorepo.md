@@ -113,6 +113,7 @@ loop: surface: checks: "screens": {
 	cmds: ["\(pronto.#Harness.rule); deno test \(pronto.#Harness.flags) --allow-env --allow-read tests/screens.test.ts"]
 }
 build: checks: "ledger": {
+	srcs: ["tests/ledger.ts"]
 	cmds: ["\(pronto.#Harness.check); deno test \(pronto.#Harness.flags) --allow-net --unsafely-ignore-certificate-errors=caddy tests/ledger.ts"]
 }
 ```

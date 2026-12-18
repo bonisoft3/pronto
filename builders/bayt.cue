@@ -243,8 +243,8 @@ _toolchainTrees: {
 		// data, read-only, at LAKE_DATA, where the catalog names its files,
 		// and the writer's DuckDB extensions at LAKE_EXTENSIONS.
 		lake: *false | true
-		// What the commands read beyond tests/**, which every check carries.
-		srcs: *[] | [...string]
+		// Include entrypoints, shared helpers, fixtures and workspace warm inputs.
+		srcs!: [...string]
 		// Frozen Deno dependency sets pre-warmed into DENO_DIR at image build.
 		warm: *[] | [...#DenoWarm]
 		// The loop's rule: the check's bkid runner (omnishell.#BkidCheck).
@@ -1209,7 +1209,7 @@ _toolchainTrees: {
 					// The plane is an image-only dep, as visual lint's is.
 					deps: [base, ":launch:outs"]
 					// The tests grade the cluster .pronto/cluster.json describes.
-					srcs: globs:                 list.Concat([["tests/**", ".pronto/cluster.json"], c.srcs])
+					srcs: globs:                 [".pronto/cluster.json", for s in c.srcs {s}]
 					"process-compose": activate: "mise x --"
 					entrypoint: {
 						shell: "nu"

@@ -98,7 +98,8 @@ installedServedRuntime: [for c in _installedProject.targets["served-source"].doc
 installedServedContext: _installedProject.targets["served-source"].compose.build.additional_contexts["plugins_omnishell-runtime-image"] & _omnishellContext
 installedVisual:       list.Contains(_installedProject.targets.integrate.dockerfile.preamble, "COPY --from=plugins_omnishell-runtime-image / /omnishell") & true
 installedVisualContext: _installedProject.targets.integrate.compose.build.additional_contexts & {"plugins_omnishell-runtime-image": _omnishellContext}
-_installedChecked: (pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _installedCluster, terminal: _installedTerm} & {out: checks: probe: {cmds: ["true"], note: "probe"}}).out.project
+_installedChecked: (pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _installedCluster, terminal: _installedTerm} & {out: checks: probe: {srcs: [], cmds: ["true"], note: "probe"}}).out.project
+installedNoAppInputs: _installedChecked.targets["check-probe"].srcs.globs & [".pronto/cluster.json"]
 installedCheckOmnishell: _installedChecked.targets["check-probe"].dockerfile.copy & [{from: name: "plugins_omnishell-runtime-image", srcs: ["/"], dst: "/omnishell"}]
 installedCheckContext: _installedChecked.targets["check-probe"].compose.build.additional_contexts["plugins_omnishell-runtime-image"] & _omnishellContext
 installedNoCopy: [for k, t in _installedProject.targets if t != null && t.srcs != _|_ for g in t.srcs.globs if g =~ "omnishell" {k}] & []

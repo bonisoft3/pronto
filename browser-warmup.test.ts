@@ -302,7 +302,7 @@ _harnessWarm: {
 }
 _build: checks: compound: {
   browser: true
-  srcs: ["services/media/deno.json", "services/media/deno.lock", "-dash-entry.ts", "dash.lock"]
+  srcs: ["tests/deno.json", "tests/deno.lock", "tests/visual-ready.ts", "tests/media-normalize.ts", "tests/acceptance.ts", "services/media/deno.json", "services/media/deno.lock", "-dash-entry.ts", "dash.lock"]
   warm: [
     {config: "tests/deno.json", lock: "tests/deno.lock", entrypoints: ["tests/visual-ready.ts"]},
     {config: "services/media/deno.json", lock: "services/media/deno.lock", entrypoints: ["tests/media-normalize.ts"]},
@@ -515,7 +515,7 @@ Deno.test("#DenoWarm rejects unsafe paths and flags at CUE compile time and fail
   ];
   for (const spec of invalidSpecs) {
     const prog = paymentProgram() +
-      `\n_build: checks: bad: {warm: [${spec}], cmds: ["echo ok"], note: "bad"}\n`;
+      `\n_build: checks: bad: {srcs: [], warm: [${spec}], cmds: ["echo ok"], note: "bad"}\n`;
     const res = await cue(
       ["export", "-", "-e", '_build.project.targets."check-bad".dockerfile', "--out", "json"],
       prog,
@@ -529,7 +529,7 @@ Deno.test("#DenoWarm rejects unsafe paths and flags at CUE compile time and fail
 
   // Runtime check: missing config, missing entrypoint, or symlinked store subdirectories fail loudly.
   const prog = paymentProgram() +
-    '\n_build: checks: strict: {warm: [{config: "tests/deno.json", lock: "tests/deno.lock", entrypoints: ["tests/a.ts"]}], cmds: ["echo ok"], note: "strict"}\n';
+    '\n_build: checks: strict: {srcs: ["tests/deno.json", "tests/deno.lock", "tests/a.ts"], warm: [{config: "tests/deno.json", lock: "tests/deno.lock", entrypoints: ["tests/a.ts"]}], cmds: ["echo ok"], note: "strict"}\n';
   const script = await exportEpilogue(
     '_build.project.targets."check-strict".dockerfile.epilogue',
     prog,

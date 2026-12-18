@@ -128,6 +128,7 @@ loop: surface: checks: "unit": {
 }
 build:    (pronto.#DefaultBuild & {"code": code, "loop": loop, "cluster": cluster, "terminal": terminal}).out
 build: checks: "acceptance": {
+    srcs: ["tests/acceptance.ts"]
     browser: true
     cmds: ["deno run --no-config --no-lock --allow-all --unsafely-ignore-certificate-errors=caddy,localhost tests/acceptance.ts ."]
     note: "walks the acceptance checklist against the running app via Playwright under `mise x -- ./saytw integrate`"
@@ -746,6 +747,7 @@ A bugfix is Sayt's TDD loop over one defect: a check that fails for it, the smal
 Sayt’s generated gates resolve the component roots internally. The direct commands expose `mise where` only for preflight and focused diagnostics. `./saytw` is the app’s pinned Sayt launcher, so this works even when a source override supplies no standalone `sayt` binary. Never hand-edit `.say.yaml`; the compiler emits it from `loop` and `build`.
 
 #### Containerized `build: checks` (`tests/acceptance.ts`), Custom `verify.ts` Journeys & Runtime Seams:
+- Each `build.checks` entry must list its app inputs in `srcs`, including test files, helpers, fixtures and local Deno config and locks. Use `[]` if none are needed. Include `tests/**` explicitly for whole-tree discovery.
 - **Containerized `build: checks` under `mise x -- ./saytw integrate`:** Inside the acceptance container, the target URL is supplied via `Deno.env.get("APP_URL") ?? "https://caddy:8443"`, and the pre-installed Chromium binary matches `import { chromium } from "npm:playwright@1.65.1"` (pass `args: ["--ignore-certificate-errors"]`).
 - `verify.ts` discovers `tests/verify.ts` and runs exported `journeys` under a zero-tolerance network error trap (`run` must call `page.goto(ctx.targetUrl)`).
 - **Settled, never `networkidle` (`__prontoBusy`):** Electric holds its shape connections open, so `networkidle` never arrives and `load` races the rows' hydration. `globalThis.__prontoBusy()` answers `{ regions, waits, syncing }`: `regions` is refreshes, fold runs, form writes and gesture handlers in flight on the shown screen, `waits` the timers the clock holds (nonzero while an `after` is armed), `syncing` the tables still loading into the tab. After a `goto`, a click or a store write, `await page.waitForFunction(() => (globalThis as any).__prontoBusy().regions === 0)` is the one wait a walker needs; under `?clock=manual` add `waits === 0`.

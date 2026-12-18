@@ -4683,7 +4683,11 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			database: true
 			// What the proof reads: the manifests, and each migration the shell
 			// index names. Globs, so an app that emits no effects still builds.
-			srcs: list.Concat([[".pronto/*.json", ".pronto/shell/index.json", ".pronto/airlock/*.json", ".pronto/database/**"], D.cluster.state.migrations])
+			srcs: list.Concat([
+				[".pronto/*.json", ".pronto/shell/index.json", ".pronto/airlock/*.json", ".pronto/database/**"],
+				["tests/[m]echa-seed.sql", "tests/[m]echa-roots.json", "tests/[m]echa-corpus.json", "tests/[m]achine-scenarios.json"],
+				D.cluster.state.migrations,
+			])
 			cmds: ["\(#Platforms.check); let z3 = (^mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { \(#DenoGate) integrate run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) $'--allow-run=cue,($z3)' ($mecha | path join packages machine-test check-sql.ts) . $pronto $omnishell @report/mecha-native-coverage.json --native }"]
 			note: "Mecha cases through generated SQL on the cluster's PostgreSQL, under the migrations' own engines"
 		}

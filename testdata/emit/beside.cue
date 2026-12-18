@@ -11,9 +11,9 @@ import (
 )
 
 _besideBuild: (pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _cluster, terminal: _terminal}).out & {
-	checks: plain: {priority: 2, cmds: ["deno run tests/plain.ts $HOME"], note: "plain"}
-	checks: painted: {browser: true, srcs: ["fixtures/**"], cmds: ["deno run tests/painted.ts ."], note: "painted"}
-	checks: isolated: {application: false, browser: true, cmds: ["deno run tests/isolated.ts"], note: "isolated"}
+	checks: plain: {priority: 2, srcs: ["tests/plain.ts"], cmds: ["deno run tests/plain.ts $HOME"], note: "plain"}
+	checks: painted: {browser: true, srcs: ["tests/painted.ts", "fixtures/**"], cmds: ["deno run tests/painted.ts ."], note: "painted"}
+	checks: isolated: {application: false, browser: true, srcs: ["tests/isolated.ts"], cmds: ["deno run tests/isolated.ts"], note: "isolated"}
 }
 _besideTargets: _besideBuild.project.targets
 _besideRules: (pronto.#emit & {
@@ -35,7 +35,7 @@ besideIsolatedNoHostRuntime: (_besideTargets["check-isolated"].entrypoint.after.
 besideIsolatedNoHostPeers: (_besideTargets["check-isolated"].entrypoint.env.APP_URL == _|_) & true
 besideIsolatedNoComposeRuntime: (_besideTargets["check-isolated"].compose.depends_on["\(_code.meta.name)-launch"] == _|_) & true
 besideIsolatedNoComposePeers: (_besideTargets["check-isolated"].compose.environment.APP_URL == _|_) & true
-besideDatabaseNeedsApplication: ((pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _cluster, terminal: _terminal, checks: invalid: {application: false, database: true, cmds: ["deno run tests/invalid.ts"], note: "invalid"}}).out == _|_) & true
+besideDatabaseNeedsApplication: ((pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _cluster, terminal: _terminal, checks: invalid: {application: false, database: true, srcs: ["tests/invalid.ts"], cmds: ["deno run tests/invalid.ts"], note: "invalid"}}).out == _|_) & true
 // One shell on both paths, so a command finds the platform the same way
 // beside a launched stack and in its image.
 besideEscaped: _besideTargets["check-plain"].compose.command & ["mise", "x", "--", "nu", "-c", "deno run tests/plain.ts $$HOME"]
@@ -44,7 +44,8 @@ besidePlainBase: _besideTargets["check-plain"].dockerfile.from.ref & ":setup"
 besideBrowser:   _besideTargets["check-painted"].dockerfile.from.ref & ":browser"
 // A check's tests read the cluster they grade (.pronto/cluster.json): golaberto's
 // acceptance imported visual-ready.ts, which reads it, and died in the image.
-besideSources: _besideTargets["check-painted"].srcs.globs & ["tests/**", ".pronto/cluster.json", "fixtures/**"]
+besideSources: _besideTargets["check-painted"].srcs.globs & [".pronto/cluster.json", "tests/painted.ts", "fixtures/**"]
+besidePlainSources: _besideTargets["check-plain"].srcs.globs & [".pronto/cluster.json", "tests/plain.ts"]
 besideNoBrowser: ((pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _cluster, terminal: _terminal}).out.project.targets.browser == _|_) & true
 // The tests import omnishell from /omnishell, its runtime image, whichever
 // repository the app is built in; the browser base installs the toolchain as

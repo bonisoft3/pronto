@@ -86,7 +86,7 @@ eventsLaunchVector: _eventfulTargets.launch.entrypoint.after.vector & "healthy"
 eventsLaunchLake:   _eventfulTargets.launch.entrypoint.after.lake & "healthy"
 // A check that reads the lake: the catalog as the database's own role, and
 // the writer's data, read-only, where its catalog names the files.
-_eventfulBuild: checks: "lake-probe": {cmds: ["true"], note: "reads the lake", lake: true}
+_eventfulBuild: checks: "lake-probe": {srcs: [], cmds: ["true"], note: "reads the lake", lake: true}
 _lakeProbe:                _eventfulTargets["check-lake-probe"]
 eventsCheckVolume:         _lakeProbe.compose.volumes_from & ["emit-lake:ro"]
 eventsCheckCatalog:        _lakeProbe.compose.environment.LAKE_CATALOG & "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@database:5432/lake"

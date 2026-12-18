@@ -27,6 +27,11 @@ Deno.test("a build without its terminal names the missing seat", async () => {
   if (got.ok || !/required field missing: terminal/.test(got.out)) throw new Error(`exported or refused elsewhere: ${got.out}`);
 });
 
+Deno.test("integration checks cannot omit their app inputs silently", async () => {
+  const got = await built('(#installedWithTerminal.out & {checks: legacy: {cmds: ["true"], note: "legacy"}}).project.targets["check-legacy"].srcs.globs');
+  if (got.ok || !/required field missing: srcs/.test(got.out)) throw new Error(`exported or refused elsewhere: ${got.out}`);
+});
+
 Deno.test("a build with its terminal serves the terminal's statics", async () => {
   const got = await withTerminal();
   if (!got.ok || !/"\/omnishell\//.test(got.out)) throw new Error(`refused or no omnishell statics: ${got.out}`);

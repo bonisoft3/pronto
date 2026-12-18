@@ -6,9 +6,9 @@ import (
 
 _batchedBuild: (pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _cluster, terminal: _terminal}).out & {
 	checks: {
-		first: {priority: 1, cmds: ["check-first"], note: "first"}
-		second: {priority: 1, cmds: ["check-second"], note: "second"}
-		last: {priority: 2, cmds: ["check-last"], note: "last"}
+		first: {priority: 1, srcs: [], cmds: ["check-first"], note: "first"}
+		second: {priority: 1, srcs: [], cmds: ["check-second"], note: "second"}
+		last: {priority: 2, srcs: [], cmds: ["check-last"], note: "last"}
 	}
 }
 _batchedRules: (pronto.#emit & {code: _code, loop: _loop, cluster: _cluster, terminal: _terminal, build: _batchedBuild}).files[".say.json"].data.say.integrate.rulemap

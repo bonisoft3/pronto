@@ -137,7 +137,7 @@ checks that need the running local stack. Reserve external probes for
 `verify`. `sayt launch` brings the cluster up,
 minting a local TLS pair on first run. An app adds a check as
 `loop: surface: checks: <name>: {verb, cmds, note}` in its program, and one
-that talks to the running app as `build: checks: <name>: {cmds, note}`, which
+that talks to the running app as `build: checks: <name>: {srcs, cmds, note}`, which
 runs in a container beside the stack
 ([checks and verbs](docs/component-contracts.md#checks-and-verbs)); it never
 invents a verb or a script nobody runs.

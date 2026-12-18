@@ -1236,8 +1236,8 @@ function extractWarmScript(epilogue: unknown[]): string {
 Deno.test("browser and check targets execute exported warm-up shell atomically and freeze lockfiles", async () => {
   const prog = paymentProgram() +
     '\n_build: checks: {\n' +
-    '  plain: {browser: true, cmds: ["deno run --no-lock tests/plain.ts"], note: "plain"}\n' +
-    '  painted: {browser: true, warm: [{config: "tests/deno.json", lock: "tests/deno.lock", entrypoints: ["tests/painted.ts"]}], cmds: ["deno run tests/painted.ts"], note: "painted"}\n' +
+    '  plain: {browser: true, srcs: ["tests/plain.ts"], cmds: ["deno run --no-lock tests/plain.ts"], note: "plain"}\n' +
+    '  painted: {browser: true, srcs: ["tests/painted.ts", "tests/deno.json", "tests/deno.lock"], warm: [{config: "tests/deno.json", lock: "tests/deno.lock", entrypoints: ["tests/painted.ts"]}], cmds: ["deno run tests/painted.ts"], note: "painted"}\n' +
     '}\n';
   const browserRes = await exportJson(
     "_build.project.targets.browser.dockerfile.epilogue",

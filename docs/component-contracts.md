@@ -93,7 +93,7 @@ doctrine: an app cannot be expected to re-derive that a tap target has a
 minimum size, and apps that each did would each do it differently.
 
 An app's own check that talks to the running app is declared on the build
-seat, `build: checks: <name>: {cmds, note}`, because what it needs is a
+seat, `build: checks: <name>: {srcs, cmds, note}`, because what it needs is a
 container: the build graph gives each one a service beside the stack, on the
 runtime's compose network, that waits on the launch aggregate healthy and
 reaches the app at `https://caddy:8443` (`APP_URL`, which omnishell's
@@ -105,17 +105,29 @@ closure, built and brought up inside a build as a stack of its own,
 touches the stack a person launched. The verdict is the container's exit code.
 Each check starts from a fresh database: it seeds what it reads. The image is setup's — the trees and the app's
 pinned toolchain, under `mise x` — or, with `browser: true`, the same toolchain
-on playwright's base (with omnishell's frozen test harness pre-warmed into `DENO_DIR` at build time). It carries `tests/**`, plus whatever `srcs` names; a check that runs locked Deno modules beyond the browser harness declares `warm` (`config`, `lock`, `entrypoints`, or `#Harness.warm`) rather than inferring build inputs from runtime `cmds`.
+on playwright's base (with omnishell's frozen test harness pre-warmed into `DENO_DIR` at build time). Pronto supplies `.pronto/cluster.json`.
+
+Declare the app files each check reads in `srcs`. The same list controls which
+files enter the Docker image and which changes invalidate the check. Include
+entrypoints, imported helpers, fixtures, and any local configuration and lockfiles
+used by `warm`. Use `srcs: []` for a check that needs no app files. For discovery
+across the entire test tree, include `tests/**` explicitly so the container
+discovers the same cases as the host. The host runs in the checkout and tracks
+the whole test tree for its shared integration run.
+
+A check that runs locked Deno modules beyond the browser harness declares
+`warm` (`config`, `lock`, `entrypoints`, or `#Harness.warm`).
 
 ```cue
 build: checks: "favorites": {
+	srcs: ["tests/favorites.ts", "tests/deno.json", "tests/deno.lock"]
 	priority: 1
 	cmds: ["deno run --config tests/deno.json --lock tests/deno.lock --frozen --allow-env --allow-read --allow-net --unsafely-ignore-certificate-errors=caddy tests/favorites.ts ."]
 	note: "a favourite is counted by the pipelines"
 }
 build: checks: "paint": {
 	browser: true
-	srcs: ["fixtures/**"]
+	srcs: ["tests/paint.ts", "fixtures/**"]
 	cmds: ["deno run -A --unsafely-ignore-certificate-errors=caddy tests/paint.ts ."]
 	note: "the painted colours against the ground truth"
 }
