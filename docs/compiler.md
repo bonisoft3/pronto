@@ -56,14 +56,22 @@ Docker lint retains concrete CUE validation. Moving the full native check set
 into those images requires a declared protobuf baseline instead of a live
 Git checkout.
 
-Launch and integration use separate native action targets so their commands do
-not become Docker build steps in the runtime service. Both run generation and the cached build
-first. Launch always executes; integration retains a successful verdict against
-the app, tests, runner source closures, generated runner graphs and invocation
-arguments. An unchanged invocation returns before Docker; `--no-cache` forces it
-to execute. Arguments pass through the gate to the leaf. Integration runners
-invoke Task inside the Docker secret-injection envelope, preserving setup,
-teardown and failure verdicts; the runner action itself is uncached.
+Launch always runs. Both integration modes run generation and check the
+build before consulting their own last successful verdict. Docker
+`integrate` uses `.task/bayt/integrate-action.hash` and `integrate@host`
+uses `.task/bayt/integrate.hash`. Both track tests, the generated graph,
+the build, invocation arguments, battery seed, fuel and filters. Host
+also tracks the process profile and host toolchain. Generated local TLS
+certificates and browser setup files are outside the source fingerprint.
+
+Both modes promote `GITHUB_SHA` to `BATTERY_SEED` when the latter is
+empty. With neither set, a local run reuses the last successful exploration
+until inputs change. Set a new seed to explore again.
+
+Use `--no-cache` or `BAYT_CACHE_ENABLED=false` to force either integration
+gate and discard its stamp. Docker also passes `--no-cache` to the inner
+builds. The integration runners still invoke Task inside the Docker
+secret-injection envelope and run their setup and teardown on a miss.
 
 Build checks at the same priority share one integration invocation. Bake runs
 at most two target envelopes per batch by default (`--jobs` changes the bound),

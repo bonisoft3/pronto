@@ -90,6 +90,10 @@
         "glob": ".task/**",
         "name": "pronto-task"
       },
+      "pronto-certs": {
+        "glob": ".certs/**",
+        "name": "pronto-certs"
+      },
       "pronto-history": null,
       "pronto-live": {
         "glob": ".pronto/live/**",

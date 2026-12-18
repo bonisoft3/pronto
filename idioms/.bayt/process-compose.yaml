@@ -72,8 +72,9 @@ processes:
       --allow-net --unsafely-ignore-certificate-errors=caddy,localhost,127.0.0.1
       tests/visual-fixture.ts }; let omni = (if (($$env.OMNISHELL_DIR? | default '') != '') {
       $$env.OMNISHELL_DIR } else { (^mise where github:bonisoft3/omnishell | str trim)
-      }); ^deno run --node-modules-dir=auto --allow-all
-      --unsafely-ignore-certificate-errors=caddy,localhost,127.0.0.1 ($$omni | path join 'check-visual.ts') .
+      }); ^deno run --lock .task/visual.lock --node-modules-dir=auto --allow-all
+      --unsafely-ignore-certificate-errors=caddy,localhost,127.0.0.1 ($$omni | path join
+      'check-visual.ts') .
     availability:
       exit_on_skipped: true
     environment:

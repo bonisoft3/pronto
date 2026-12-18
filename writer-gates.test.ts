@@ -234,7 +234,9 @@ pronto: say: say: {
     );
     const cachedArgs = ["--progress", "plain"];
     await gate("integrate", true, cachedArgs);
-    assertStringIncludes(await gate("integrate", true, cachedArgs), "task-leaf integrate");
+    const warm = await gate("integrate", true, cachedArgs);
+    assertStringIncludes(warm, "bayt:integrate-action:default");
+    assert(!warm.includes("task-leaf integrate"), warm);
     await Deno.writeTextFile(input, "integration edit");
     assertStringIncludes(await gate("integrate", true, cachedArgs), "task-leaf integrate");
     assertStringIncludes(await gate("integrate", true, integrateArgs), "task-leaf integrate");

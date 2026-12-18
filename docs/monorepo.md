@@ -60,7 +60,18 @@ It restores the hashes from
 `.task/bayt/units`. Sayt checks each hash against the current inputs
 before skipping that rule. Failed rules have no new stamp. A cache hit
 does not restore battery reports, databases, tool installations or the
-whole-test stamp. Integration checks do not consume these hashes.
+whole-test stamp.
+
+For generated web apps, CI restores one integration stamp immediately
+before integration and saves a changed stamp only after success. The host
+and Docker jobs have separate cache keys. Bayt checks the restored hash
+after the build prerequisites run. A match skips the whole integration
+run, including stack startup. A miss runs the full suite.
+
+By default, host runs can reuse stamps across revisions of the same PR.
+Docker runs on main and in the merge queue use the commit as the seed,
+so only reruns of the same commit can reuse their stamp. See
+[[compiler#The ladder]] for the gate order.
 
 App rules share the target's inputs by default. Declare `unit.files`
 on a test check only for files read exclusively by that check. A change

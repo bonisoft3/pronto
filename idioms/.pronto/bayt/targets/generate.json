@@ -69,6 +69,10 @@
         "glob": ".task/**",
         "name": "pronto-task"
       },
+      "pronto-certs": {
+        "glob": ".certs/**",
+        "name": "pronto-certs"
+      },
       "pronto-history": {
         "glob": ".pronto/proto-baseline.json",
         "name": "pronto-history"

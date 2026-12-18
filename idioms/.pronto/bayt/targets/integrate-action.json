@@ -3,7 +3,33 @@
   "project": "idioms",
   "dir": ".",
   "srcs": {
-    "globs": [],
+    "env": [
+      "BATTERY_SEED",
+      "MECHA_GENERATED_FUEL",
+      "CORTEX_FAST_GENERATED_FUEL",
+      "HOST_GENERATED_FUEL",
+      "HOST_BATTERY_PROFILE",
+      "HOST_WORKERS",
+      "CASE_FILTER",
+      "MECHA_Z3_EXECUTABLE",
+      "CORTEX_Z3_EXECUTABLE",
+      "NATIVE_Z3_EXECUTABLE",
+      "HOST_Z3_EXECUTABLE",
+      "DUCKDB_EXTENSIONS_DIR",
+      "MECHA_SQL_SOURCE",
+      "NATIVE_Z3_VERSION",
+      "PRONTO_DIR",
+      "OMNISHELL_DIR",
+      "MECHA_DIR",
+      "MONOREPO_COMPOSE_MODE",
+      "BAYT_IMAGE_TAG",
+      "BAYT_PULL_POLICY"
+    ],
+    "globs": [
+      "[t]ests/**",
+      ".bayt/**",
+      ".pronto/check-inputs.json"
+    ],
     "defaultGlobs": null,
     "exclude": [],
     "defaultExclude": null
@@ -36,7 +62,7 @@
   ],
   "env": {},
   "taskfile": {
-    "incremental": false,
+    "incremental": true,
     "run": "always",
     "preconditions": []
   },

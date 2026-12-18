@@ -170,6 +170,7 @@ _toolchainTrees: {
 				"pronto-bayt":    *{glob: ".bayt/**"} | null
 				"pronto-tests":   *{glob: "tests/**"} | null
 				"pronto-task":    {glob: ".task/**"}
+				"pronto-certs":   {glob: ".certs/**"}
 				"pronto-history": *{glob: ".pronto/proto-baseline.json"} | null
 				"pronto-live":    *{glob: ".pronto/live/**"} | null
 				"pronto-node":    {glob: "**/node_modules/**"}
@@ -187,6 +188,18 @@ _toolchainTrees: {
 	// A line of its own where there is anything to load, in base64 so no
 	// character of a value meets the quoting it is carried in.
 	_loadLocalEnv: [if len(B.meta.localEnv) > 0 {"\nload-env ('\(base64.Encode(null, json.Marshal(B.meta.localEnv)))' | decode base64 | decode utf-8 | from json | items {|k, v| {k: $k, v: ($env | get -o $k | default $v)} } | reduce -f {} {|it, acc| $acc | insert $it.k $it.v })"}, ""][0]
+
+	_integrationSetup: #"if '--no-cache' in $args { $env.BAYT_CACHE_ENABLED = 'false' }; if ($env.BATTERY_SEED? | is-empty) and ($env.GITHUB_SHA? | is-not-empty) { $env.BATTERY_SEED = $env.GITHUB_SHA }; "#
+	_integrationEnv: [
+		"BATTERY_SEED", "MECHA_GENERATED_FUEL", "CORTEX_FAST_GENERATED_FUEL",
+		"HOST_GENERATED_FUEL", "HOST_BATTERY_PROFILE", "HOST_WORKERS", "CASE_FILTER",
+		"MECHA_Z3_EXECUTABLE", "CORTEX_Z3_EXECUTABLE", "NATIVE_Z3_EXECUTABLE", "HOST_Z3_EXECUTABLE",
+		"DUCKDB_EXTENSIONS_DIR", "MECHA_SQL_SOURCE", "NATIVE_Z3_VERSION", "PRONTO_DIR", "OMNISHELL_DIR", "MECHA_DIR",
+	]
+	// An integration verdict includes the fixtures and generated stack that
+	// build excludes. Keep host inputs on the host-only command so they
+	// never become COPY sources for the visual image.
+	_integrationSources: ["[t]ests/**", ".bayt/**", ".pronto/check-inputs.json"]
 
 	_actions: {for verb in ["generate", "build", "lint", "test", "launch", "integrate"] {
 		(verb): [if verb == "lint" {
@@ -262,9 +275,14 @@ _toolchainTrees: {
 		let omnishell = (if (($env.OMNISHELL_DIR? | default "") != "") { $env.OMNISHELL_DIR } else { (^mise where github:bonisoft3/omnishell | str trim) })
 		let check_visual = ($omnishell | path join "check-visual.ts")
 		let nm_marker = ($omnishell | path join "node_modules/.omnishell-visual-nm-v1")
+		# Deno rewrites a shared lock when resolving a single entrypoint.
+		let lock = (".task/visual.lock" | path expand)
+		mkdir .task
+		let source = ($omnishell | path join deno.lock)
+		if ($source | path exists) { cp -f $source $lock }
 		if ($check_visual | path exists) and (not ($nm_marker | path exists)) {
 		  let deno_bin = (which deno | get 0.path)
-		  do { cd $omnishell; ^$deno_bin install --node-modules-dir=auto --entrypoint $check_visual }
+		  do { cd $omnishell; ^$deno_bin install --lock $lock --node-modules-dir=auto --entrypoint $check_visual }
 		  "" | save -f $nm_marker
 		}
 		"""#
@@ -792,12 +810,16 @@ _toolchainTrees: {
 			(verb): rulemap: {
 				builtin: {
 					stop: true
-					cmds: [{use: "./bayt-task.nu", do: "bayt-task \(verb)-action --generate"}]
+					cmds: [{use: "./bayt-task.nu", do: [
+						if verb == "integrate" {#"def --wrapped run-integration [...args] { \#(B._integrationSetup)bayt-task integrate-action --generate ...$args }; run-integration"#},
+						"bayt-task launch-action --generate",
+					][0]}]
 				}
 				host: {
+					let setup = [if verb == "integrate" {B._integrationSetup}, ""][0]
 					platform: "host"
 					stop:     true
-					cmds:     [{use: "./bayt-task.nu", do: "def --wrapped host-verb [...args] { if (\"--watch\" in $args) or (\"-w\" in $args) { error make {msg: \"Native watch is disabled; use sayt launch --watch for Docker\"} }; with-env { MISE_ENV: 'host' } { ^mise install; bayt-task \(verb) --generate ...$args } }; host-verb"}]
+					cmds:     [{use: "./bayt-task.nu", do: "def --wrapped host-verb [...args] { if (\"--watch\" in $args) or (\"-w\" in $args) { error make {msg: \"Native watch is disabled; use sayt launch --watch for Docker\"} }; \(setup)with-env { MISE_ENV: 'host' } { ^mise install; bayt-task \(verb) --generate ...$args } }; host-verb"}]
 				}
 			}
 		}}
@@ -973,7 +995,13 @@ _toolchainTrees: {
 			for verb in ["launch", "integrate"] {
 				"\(verb)-action": {
 					deps:     [":build"]
-					taskfile: {incremental: false, run: "always"}
+					taskfile: {incremental: verb == "integrate", run: "always"}
+					if verb == "integrate" {
+						srcs: {
+							globs: B._integrationSources
+							env: list.Concat([B._integrationEnv, ["MONOREPO_COMPOSE_MODE", "BAYT_IMAGE_TAG", "BAYT_PULL_POLICY"]])
+						}
+					}
 					cmd: builtin: {do: B._actions[verb], shell: "nu"}
 				}
 			}
@@ -995,7 +1023,7 @@ _toolchainTrees: {
 				activate: ""
 				entrypoint: {
 					shell: "nu"
-					do:    "if ('tests/visual-fixture.ts' | path exists) { ^deno run --no-lock --allow-env --allow-net --unsafely-ignore-certificate-errors=caddy,localhost,127.0.0.1 tests/visual-fixture.ts }; let omni = (if (($env.OMNISHELL_DIR? | default '') != '') { $env.OMNISHELL_DIR } else { (^mise where github:bonisoft3/omnishell | str trim) }); ^deno run --node-modules-dir=auto --allow-all --unsafely-ignore-certificate-errors=caddy,localhost,127.0.0.1 ($omni | path join 'check-visual.ts') ."
+					do:    "if ('tests/visual-fixture.ts' | path exists) { ^deno run --no-lock --allow-env --allow-net --unsafely-ignore-certificate-errors=caddy,localhost,127.0.0.1 tests/visual-fixture.ts }; let omni = (if (($env.OMNISHELL_DIR? | default '') != '') { $env.OMNISHELL_DIR } else { (^mise where github:bonisoft3/omnishell | str trim) }); ^deno run --lock .task/visual.lock --node-modules-dir=auto --allow-all --unsafely-ignore-certificate-errors=caddy,localhost,127.0.0.1 ($omni | path join 'check-visual.ts') ."
 					env: {
 						APP_URL: {peer: "caddy", port: "door", host: "localhost", prefix: "https://"}
 						let door = resilience.resilience.timeouts.door
@@ -1013,7 +1041,7 @@ _toolchainTrees: {
 			"integrate": {
 				// Image-only runtime dependencies keep its toolchain out of the visual checker.
 				deps: [":launch:outs"]
-				taskfile: incremental: false
+				taskfile: incremental: true
 				srcs: globs:           list.Concat([[".pronto/shell/**"], [if B.accountsOnly if B.project.targets.integrate.srcs.defaultGlobs["visual-fixtures"] == _|_ {"tests/visual-session.ts"}], B.screenSources])
 				activate: ""
 				dockerfile: {
@@ -1030,7 +1058,10 @@ _toolchainTrees: {
 					"builtin": {
 						shell:      "nu"
 						dockerfile: null
-						srcs: globs: list.Concat([["[t]ests/**"], [for _, c in B.checks for s in c.srcs {s}]])
+						srcs: {
+							globs: list.Concat([B._integrationSources, [".mise.host.toml", "mise.host.lock"], [for _, c in B.checks for s in c.srcs {s}]])
+							env: list.Concat([B._integrationEnv, ["PRONTO_HOST_PROFILE", "BAYT_LOCAL_MOCK_AI", "PLAYWRIGHT_BROWSERS_PATH"]])
+						}
 						do: B._localIntegrateDo
 					}
 					"deno-install": (deno.#containerCmd & {

@@ -45,7 +45,7 @@ externalVisualContext: (_externalBuild.targets.integrate.compose.build.additiona
 // the program the same way.
 // mise.local.lock records the checkout's absolute paths, which a container
 // does not have.
-externalTreeExcludes: [for _, e in _externalBuild.targets.generate.srcs.defaultExclude if e != null {e.glob}] & [".bayt/**", "tests/**", ".task/**", ".pronto/proto-baseline.json", ".pronto/live/**", "**/node_modules/**", "mise.local.lock", ".mise.host.toml", "mise.host.lock"]
+externalTreeExcludes: [for _, e in _externalBuild.targets.generate.srcs.defaultExclude if e != null {e.glob}] & [".bayt/**", "tests/**", ".task/**", ".certs/**", ".pronto/proto-baseline.json", ".pronto/live/**", "**/node_modules/**", "mise.local.lock", ".mise.host.toml", "mise.host.lock"]
 // Installed apps verify releases as the monorepo's do: off, globally and per
 // backend, since mise reads attestations from a rate-limited GitHub API.
 _settings: _project.mise.settings
@@ -77,7 +77,7 @@ externalGenerateKeepsCheckerInputs: list.Contains(_externalBuild.targets.generat
 // builtin: a fresh checkout's integrate@host served a dead terminal and no
 // error, and its launch --watch died copying the file.
 _omnishellBundle: "use tools.nu [run-mise]; def --wrapped omnishell-bundle [...args] { let omnishell = (if ($env.OMNISHELL_DIR? | default '') != '' { $env.OMNISHELL_DIR } else { (run-mise where github:bonisoft3/omnishell | str trim) }); if (run-mise env --json | from json | get -o MONOREPO_COMPOSE_MODE | default '') != '' { run-mise tool-stub ((run-mise where github:bonisoft3/sayt | str trim) | path join task.toml) -t ($omnishell | path join .bayt Taskfile.yml) bayt:bundle } else if not ($omnishell | path join interpreter vendor mecha-client.js | path exists) { error make {msg: $\"($omnishell) carries no interpreter/vendor/mecha-client.js, the terminal's data-plane bundle an omnishell release ships\"} } }"
-_hostVerb: {for verb in ["launch", "integrate"] {(verb): "def --wrapped host-verb [...args] { if (\"--watch\" in $args) or (\"-w\" in $args) { error make {msg: \"Native watch is disabled; use sayt launch --watch for Docker\"} }; with-env { MISE_ENV: 'host' } { ^mise install; bayt-task \(verb) --generate ...$args } }; host-verb"}}
+_hostVerb: {for verb in ["launch", "integrate"] {(verb): "def --wrapped host-verb [...args] { if (\"--watch\" in $args) or (\"-w\" in $args) { error make {msg: \"Native watch is disabled; use sayt launch --watch for Docker\"} }; \([if verb == "integrate" {"if '--no-cache' in $args { $env.BAYT_CACHE_ENABLED = 'false' }; if ($env.BATTERY_SEED? | is-empty) and ($env.GITHUB_SHA? | is-not-empty) { $env.BATTERY_SEED = $env.GITHUB_SHA }; "}, ""][0])with-env { MISE_ENV: 'host' } { ^mise install; bayt-task \(verb) --generate ...$args } }; host-verb"}}
 _bundleGate: {priority: -2, cmds: [{do: "\(_omnishellBundle); omnishell-bundle"}]}
 _bundleGates: {
 	build:     {default: true, platforms: []}
@@ -110,9 +110,15 @@ externalBundleReachesEveryPlatform: {for verb, _ in _bundleGates for name, r in 
 	"\(verb)/\(name)": _releasingBuild.files["say.yaml"].say[verb].rulemap["omnishell-bundle-\(r.platform)"].platform & r.platform
 }}
 externalLaunchHostGate: _externalBuild.files["say.yaml"].say.launch.rulemap.host.cmds & [{use: "./bayt-task.nu", do: _hostVerb.launch}]
-externalIntegrateAction: _externalBuild.files["say.yaml"].say.integrate.rulemap.builtin.cmds & [{use: "./bayt-task.nu", do: "bayt-task integrate-action --generate"}]
+externalIntegrateAction: strings.Contains(_externalBuild.files["say.yaml"].say.integrate.rulemap.builtin.cmds[0].do, "bayt-task integrate-action --generate") & true
 externalIntegrateHostGate: _externalBuild.files["say.yaml"].say.integrate.rulemap.host.cmds & [{use: "./bayt-task.nu", do: _hostVerb.integrate}]
-externalIntegrateAlwaysRuns: _externalBuild.targets["integrate-action"].taskfile.incremental & false
+externalIntegrateCaches:     _externalBuild.targets["integrate-action"].taskfile.incremental & true
+externalHostCaches:          _externalBuild.targets.integrate.taskfile.incremental & true
+externalLaunchAlwaysRuns:    _externalBuild.targets["launch-action"].taskfile.incremental & false
+externalHostProfile: list.Contains(_externalBuild.targets.integrate.cmd.builtin.srcs.env, "PRONTO_HOST_PROFILE") & true
+externalHostSeed: list.Contains(_externalBuild.targets.integrate.cmd.builtin.srcs.env, "BATTERY_SEED") & true
+externalDockerSeed: list.Contains(_externalBuild.targets["integrate-action"].srcs.env, "BATTERY_SEED") & true
+externalDockerIgnoresHostProfile: list.Contains(_externalBuild.targets["integrate-action"].srcs.env, "PRONTO_HOST_PROFILE") & false
 externalVisualRunsTask:       _externalBuild.targets["ci-visual"].dockerfile.incremental & true
 externalVisualKeepsInjection: len(_externalBuild.targets["ci-visual"].cmd.builtin.dockerfile.inject.secrets) > 0 & true
 

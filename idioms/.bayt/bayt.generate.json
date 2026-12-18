@@ -29,6 +29,7 @@
     ],
     "exclude": [
       ".bayt/**",
+      ".certs/**",
       ".pronto/proto-baseline.json",
       "mise.host.lock",
       ".mise.host.toml",
@@ -140,6 +141,7 @@
         ],
         "exclude": [
           ".bayt/**",
+          ".certs/**",
           ".pronto/proto-baseline.json",
           "mise.host.lock",
           ".mise.host.toml",
@@ -225,6 +227,7 @@
         ],
         "exclude": [
           ".bayt/**",
+          ".certs/**",
           ".pronto/proto-baseline.json",
           "mise.host.lock",
           ".mise.host.toml",
