@@ -1360,6 +1360,8 @@ import (
 		note: string & !=""
 		// Thrown errors tolerated before the outcome is unknown.
 		attempts: *5 | int & >=1
+		// Sweep deliveries tolerated after Graphile gives up before the key is parked dead.
+		moves: *10 | int & >=1
 		ensures?: [string]: string
 		examples?: [...{
 			input:    {...}
@@ -1381,6 +1383,7 @@ import (
 		reentry?:  _
 		note?:     _
 		attempts?: _
+		moves?:    _
 
 		// The int32 field of the invoking entity counting the row's entries
 		// into the invoking state, and its uuid field naming the row's
@@ -4040,6 +4043,7 @@ import (
 			reentry:     x.reentry != _|_
 			note:        x.note != _|_
 			attempts:    x.attempts != _|_
+			moves:       x.moves != _|_
 			secrets:     x.secrets != _|_
 			endowments:  x.endowments != _|_
 			contentType: x.sink.contentType != _|_

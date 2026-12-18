@@ -946,8 +946,25 @@ _sqlType: {
 	// to an earlier entry, or to an earlier row under its key, is skipped.
 	_outcomeCheck: [
 		if _invoking if ST.invokes[ST.name].request == _|_ {
-			_key: (#ledgerKeySql & {effect: ST.invokes[ST.name], rec: "OLD"}).out
+			_key:       (#ledgerKeySql & {effect: ST.invokes[ST.name], rec: "OLD"}).out
+			_stateLits: strings.Join([for s in list.SortStrings([for k, _ in ST.states if ST.invokes[k] == _|_ {k}]) {(#sqlLit & {v: s}).out}], ", ")
 			"""
+				      IF coalesce(current_setting('airlock.ending', true), '') <> ''
+				        AND pg_has_role(session_user, (SELECT nspowner FROM pg_namespace WHERE nspname = 'airlock'), 'MEMBER') THEN
+				        IF current_setting('airlock.ending', true) IS DISTINCT FROM jsonb_build_object('key', \(_key), 'target', NEW."\(ST.field)")::text THEN
+				          RAISE EXCEPTION '% leaves \(ST.name) only by the recorded outcome of %', '\(ST.table)', \(_key) USING ERRCODE = 'check_violation';
+				        END IF;
+				        IF NEW."\(ST.field)" IS NULL OR NEW."\(ST.field)" NOT IN (\(_stateLits)) THEN
+				          RAISE EXCEPTION 'invalid transition on % from % to %', '\(ST.table)', OLD."\(ST.field)", NEW."\(ST.field)" USING ERRCODE = 'check_violation';
+				        END IF;
+				        EXECUTE 'SELECT EXISTS (SELECT 1 FROM "airlock"."external_effect_ledger" WHERE "key" = $1 AND "ended"->>''target'' = $2)'
+				          INTO ending_ok USING \(_key), NEW."\(ST.field)";
+				        IF NOT ending_ok THEN
+				          RAISE EXCEPTION '% leaves \(ST.name) only by the recorded outcome of %', '\(ST.table)', \(_key) USING ERRCODE = 'check_violation';
+				        END IF;
+				        PERFORM set_config('airlock.ending', 'ended', true);
+				        RETURN NEW;
+				      END IF;
 				      SELECT l."outcome" INTO outcome FROM "airlock"."external_effect_ledger" l WHERE l."key" = \(_key);
 				      IF outcome IS NULL OR outcome->>'target' IS DISTINCT FROM NEW."\(ST.field)" THEN
 				        RAISE EXCEPTION '% leaves \(ST.name) only by the recorded outcome of %', '\(ST.table)', \(_key) USING ERRCODE = 'check_violation';
@@ -1059,9 +1076,10 @@ _sqlType: {
 		_invokes:       {for sName, sBody in S.machine.states if sBody["invoke"] != _|_ {(sName): S.effects[sBody.invoke.src]}}
 		_signalled:     {for _, sg in S.signals if sg.machine == S.machine.name for _, sBody in S.machine.states if sBody.on != _|_ if sBody.on[sg.event] != _|_ if (sBody.on[sg.event] & string) != _|_ {(sBody.on[sg.event]): true}}
 		_hasInvoke:     len([for _, _ in _invokes {true}]) > 0
+		_hasClaims:     len([for _, x in _invokes if x.request == _|_ {x}]) > 0
 		_hasTimers:     S.machine._timed
 		_cortex:        S.machine.cortex != _|_
-		_declare:       [if _hasInvoke || _hasTimers || _cortex {"DECLARE\n" + strings.Join([if _hasInvoke {"  outcome jsonb;\n"}, if len([for _, x in _invokes if x.request != _|_ {x}]) > 0 {"  read_input jsonb;\n"}, if _hasTimers {"  timer_delay text;\n  timer_branch integer;\n"}, if _cortex {"  cortex_event text;\n  cortex_payload jsonb;\n  cortex_rows integer;\n  cortex_changed integer := 0;\n"}], "")}, ""][0]
+		_declare:       [if _hasInvoke || _hasTimers || _cortex {"DECLARE\n" + strings.Join([if _hasInvoke {"  outcome jsonb;\n"}, if _hasClaims {"  ending_ok boolean;\n"}, if len([for _, x in _invokes if x.request != _|_ {x}]) > 0 {"  read_input jsonb;\n"}, if _hasTimers {"  timer_delay text;\n  timer_branch integer;\n"}, if _cortex {"  cortex_event text;\n  cortex_payload jsonb;\n  cortex_rows integer;\n  cortex_changed integer := 0;\n"}], "")}, ""][0]
 		_timerContext:  [if _hasTimers {"  IF TG_OP = 'UPDATE' THEN\n" + (#TimerContextSql & {machine: S.machine.name, field: _field, pk: _pk, rec: "OLD"}).out + "\n  END IF;\n"}, ""][0]
 		_sameStateGate: [if _hasTimers {" AND timer_delay IS NULL"}, ""][0]
 		_entityName:    [if S.entities[S.machine.entity] != _|_ {S.machine.entity}, for en, e in S.entities if e.table == S.machine.entity {en}][0]
@@ -1640,8 +1658,10 @@ _sqlType: {
 	CREATE TABLE IF NOT EXISTS blob_plane.claim (
 	  key text PRIMARY KEY,
 	  owner uuid NOT NULL,
-	  claimed_at timestamptz NOT NULL DEFAULT now()
+	  claimed_at timestamptz NOT NULL DEFAULT now(),
+	  attached_at timestamptz
 	);
+	ALTER TABLE blob_plane.claim ADD COLUMN IF NOT EXISTS attached_at timestamptz;
 	CREATE INDEX IF NOT EXISTS blob_claim_recent ON blob_plane.claim (claimed_at);
 	CREATE INDEX IF NOT EXISTS blob_claim_owner ON blob_plane.claim (owner, claimed_at);
 	CREATE OR REPLACE FUNCTION blob_plane.claim_key(who uuid, wanted text) RETURNS void
@@ -1650,13 +1670,17 @@ _sqlType: {
 	SET search_path = public, pg_catalog AS $$
 	DECLARE
 	  holder uuid;
+	  attached timestamptz;
 	BEGIN
 	  IF who IS NULL THEN RAISE EXCEPTION 'a claim needs a session' USING ERRCODE = 'PT401'; END IF;
 	  IF wanted IS NULL OR wanted !~ '^[A-Za-z0-9-]{1,128}\\.[a-z0-9]{1,12}$' THEN
 	    RAISE EXCEPTION 'not a blob key' USING ERRCODE = 'PT400';
 	  END IF;
 	  PERFORM pg_advisory_xact_lock(hashtext('blob_plane.claim'));
-	  SELECT owner INTO holder FROM blob_plane.claim WHERE key = wanted;
+	  SELECT owner, attached_at INTO holder, attached FROM blob_plane.claim WHERE key = wanted;
+	  IF holder = who AND attached IS NOT NULL THEN
+	    RAISE EXCEPTION 'claim % is already attached', wanted USING ERRCODE = 'PT409';
+	  END IF;
 	  IF holder = who THEN RETURN; END IF;
 	  IF FOUND THEN RAISE EXCEPTION 'another claim holds %', wanted USING ERRCODE = 'PT409'; END IF;
 	  IF (SELECT count(*) FROM blob_plane.claim WHERE claimed_at > now() - interval '1 day') >= 100000
@@ -1669,9 +1693,29 @@ _sqlType: {
 	LANGUAGE sql STABLE
 	SECURITY DEFINER
 	SET search_path = public, pg_catalog AS $$
-	  SELECT who IS NOT NULL AND EXISTS (SELECT 1 FROM blob_plane.claim WHERE key = wanted AND owner = who)
+	  SELECT who IS NOT NULL AND EXISTS (SELECT 1 FROM blob_plane.claim WHERE key = wanted AND owner = who AND attached_at IS NULL)
 	$$;
-	REVOKE ALL ON FUNCTION blob_plane.claim_key(uuid, text), blob_plane.may_write(uuid, text) FROM PUBLIC;
+	CREATE OR REPLACE FUNCTION blob_plane.is_my_pending(who uuid, wanted text) RETURNS boolean
+	LANGUAGE sql STABLE
+	SECURITY DEFINER
+	SET search_path = public, pg_catalog AS $$
+	  SELECT who IS NOT NULL AND EXISTS (SELECT 1 FROM blob_plane.claim WHERE key = wanted AND owner = who AND attached_at IS NULL)
+	$$;
+	-- rclone serve s3 ignores If-None-Match; overlapping in-flight PUTs wait on Rule 6 (immutable versioned attach).
+	CREATE OR REPLACE FUNCTION blob_plane.attach_key(who uuid, wanted text) RETURNS void
+	LANGUAGE plpgsql
+	SECURITY DEFINER
+	SET search_path = public, pg_catalog AS $$
+	BEGIN
+	  IF who IS NULL THEN RAISE EXCEPTION 'an attach needs a session' USING ERRCODE = 'PT401'; END IF;
+	  UPDATE blob_plane.claim
+	     SET attached_at = now()
+	   WHERE key = wanted AND owner = who AND attached_at IS NULL;
+	  IF NOT FOUND THEN
+	    RAISE EXCEPTION 'blob % is not your pending upload', wanted USING ERRCODE = 'PT403';
+	  END IF;
+	END $$;
+	REVOKE ALL ON FUNCTION blob_plane.claim_key(uuid, text), blob_plane.may_write(uuid, text), blob_plane.is_my_pending(uuid, text), blob_plane.attach_key(uuid, text) FROM PUBLIC;
 	CREATE OR REPLACE FUNCTION public.claim_upload() RETURNS void
 	LANGUAGE plpgsql
 	SECURITY DEFINER
@@ -1688,8 +1732,21 @@ _sqlType: {
 	    RAISE EXCEPTION 'not this session''s claim' USING ERRCODE = 'PT403';
 	  END IF;
 	END $$;
-	REVOKE ALL ON FUNCTION public.claim_upload(), public.upload_allowed(text) FROM PUBLIC;
-	GRANT EXECUTE ON FUNCTION public.claim_upload(), public.upload_allowed(text) TO anon, app_user;
+	CREATE OR REPLACE FUNCTION public.is_my_pending_blob(key text) RETURNS boolean
+	LANGUAGE sql STABLE
+	SECURITY DEFINER
+	SET search_path = public, pg_catalog AS $$
+	  SELECT blob_plane.is_my_pending(auth_uid(), key)
+	$$;
+	CREATE OR REPLACE FUNCTION public.attach_blob(key text) RETURNS void
+	LANGUAGE plpgsql
+	SECURITY DEFINER
+	SET search_path = public, pg_catalog AS $$
+	BEGIN
+	  PERFORM blob_plane.attach_key(auth_uid(), key);
+	END $$;
+	REVOKE ALL ON FUNCTION public.claim_upload(), public.upload_allowed(text), public.is_my_pending_blob(text), public.attach_blob(text) FROM PUBLIC;
+	GRANT EXECUTE ON FUNCTION public.claim_upload(), public.upload_allowed(text), public.is_my_pending_blob(text), public.attach_blob(text) TO anon, app_user;
 	"""
 
 // The reader's consent and the ad click that brought them are rows, written by the
@@ -7657,6 +7714,7 @@ _pgrollDir: ".pronto/database/pgroll"
 							idempotent: i.effect.sink.idempotent
 							if !i.effect.sink.idempotent {reentry: i.effect.reentry}
 							attempts: i.effect.attempts
+							if i.effect.moves != 10 {moves: i.effect.moves}
 							handler:  "effects/\(i.effect.name).js"
 							if len(i.effect._envSecrets) > 0 {secrets: i.effect._envSecrets}
 
@@ -8151,7 +8209,7 @@ _pgrollDir: ".pronto/database/pgroll"
 				_personDoor: strings.Replace(_blobPrefix, "  handle /auth/* {", "  handle /auth/* {\n    @guestRegistration path /auth/guest\n    respond @guestRegistration 403", 1)
 				_crudDoor: strings.Replace(_personDoor, "  handle /crud/* {", "  handle /crud/* {" + _accountCheck, 1)
 				_claimDoor: strings.Replace(_crudDoor, "  handle /blob-claim/* {\n    route {", "  handle /blob-claim/* {\n    route {" + _accountCheck, 1)
-				_door: strings.Replace(_claimDoor, "@withoutAuthCookies not path /auth/*", "@withoutAuthCookies not path /auth/* /blobs/mecha-objects/effects/*.pdf", 1) + _privateBlobDoor + "  handle /health {" + _blobSuffix
+				_door: strings.Replace(_claimDoor, "@withoutAuthCookies not path /auth/*", "@withoutAuthCookies not path /auth/* /blobs/*", 1) + _privateBlobDoor + "  handle /health {" + _blobSuffix
 			}
 			_split: strings.SplitN(_door, _anchor, 2)
 			// A realm's document is its own protection domain behind an opaque

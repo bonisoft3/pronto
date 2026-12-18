@@ -170,6 +170,7 @@ Deno.test("what a GET cannot mean is refused at vet, with the reason", async () 
     [readProgram({ rate: RATE.replace(`path: "/rates/{currency}{?day}"`, `path: "/rates/{currency}{?day}", body: {x: 1}`) }), "effect rate is a GET, which carries no body"],
     [readProgram({ rate: RATE.replace("cacheControl:", `note: "safe"\n      cacheControl:`) }), "effect rate is a read and declares note"],
     [readProgram({ rate: RATE.replace("cacheControl:", `attempts: 3\n      cacheControl:`) }), "effect rate is a read and declares attempts"],
+    [readProgram({ rate: RATE.replace("cacheControl:", `moves: 2\n      cacheControl:`) }), "effect rate is a read and declares moves"],
     [readProgram({ rate: RATE.replace("cacheControl:", `key: ["id"]\n      cacheControl:`) }), "effect rate is a read and declares key"],
     [readProgram({ rate: RATE.replace("cacheControl:", `reentry: "unknown"\n      cacheControl:`) }), "effect rate is a read and declares reentry"],
     [readProgram({ rate: RATE.replace(sink, sink.replace("}}", "}, idempotent: true}")) }), "effect rate is a read and declares idempotent"],

@@ -121,6 +121,15 @@ import (
 		seal: *false | bool
 	}
 
+	blobs: {
+		enabled: *false | bool
+		// Explicit GCS bucket names served via rclone `combine` (never bare `gcs:`).
+		// The first entry also backs `mecha-objects` so default `/blobs/mecha-objects/*`
+		// paths work unchanged; additional entries are mounted under their own names.
+		buckets: *[] | [...=~"^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$"] & list.UniqueItems()
+		imgproxy: *true | bool
+	}
+
 	// The roles the app's schema grants PostgREST's login, as generate wrote them
 	// (.pronto/cluster.json, the k8s release's source too): what the job grants
 	// Cloud SQL's postgres SET on, since which of them exist is the program's.
@@ -205,6 +214,12 @@ import (
 		"tsbifrost:8090": "127.0.0.1:\(#Ports.tsbifrost)"
 		"airlock:9997":   "127.0.0.1:\(#Ports.airlock)"
 		"database:5432":  "127.0.0.1:\(#Ports.database)"
+		if R.blobs.enabled {
+			"rclone-s3:3900": "127.0.0.1:\(#Ports.rclone)"
+		}
+		if R.blobs.enabled && R.blobs.imgproxy {
+			"imgproxy:8081": "127.0.0.1:\(#Ports.imgproxy)"
+		}
 		for n, c in R._inside {"\(n):\(c.port)": "127.0.0.1:\(c.port)"}
 		for n, c in R._inside for p in c.extraPorts {"\(n):\(p)": "127.0.0.1:\(p)"}
 	}
@@ -329,6 +344,8 @@ import (
 	ticker:      9998
 	tsbifrost:   8090
 	airlock:     9997
+	rclone:      3900
+	imgproxy:    8081
 	database:    5432
 	proxyHealth: 9090
 }
@@ -371,6 +388,15 @@ import (
 	let sq = R.names.secrets
 	let bounds = resilience.resilience.timeouts
 	let meshPort = [if R.airlock.tsbifrost {P.tsbifrost}, 3500][0]
+	let _blobAliases = list.SortStrings([for b, _ in {
+		if len(R.blobs.buckets) > 0 {"mecha-objects": true}
+		for b in R.blobs.buckets {(b): true}
+	} {b}])
+	let _blobBucketsRegex = strings.Join([for b in _blobAliases {strings.Replace(b, ".", "\\.", -1)}], "|")
+	let _blobUpstreams = strings.Join(list.Concat([
+		[if len(R.blobs.buckets) > 0 {"mecha-objects=gcs:\(R.blobs.buckets[0])"}],
+		[for b in R.blobs.buckets if b != "mecha-objects" {"\(b)=gcs:\(b)"}],
+	]), " ")
 
 	service: {
 		apiVersion: "serving.knative.dev/v1"
@@ -397,8 +423,9 @@ import (
 				// stream in the background, and throttled there it fell behind (#PreviewSqlFlags).
 				if R.alwaysOn || R.preview != "" {"run.googleapis.com/cpu-throttling": "false"}
 				"run.googleapis.com/container-dependencies": json.Marshal({
-					caddy: list.Concat([["crud", "auth", "electric"], [if R.ticker != _|_ {"ticker"}], [if R.render.enabled {"render"}]])
+					caddy: list.Concat([["crud", "auth", "electric"], [if R.ticker != _|_ {"ticker"}], [if R.render.enabled {"render"}], [if R.blobs.enabled {"rclone-s3"}], [if R.blobs.enabled && R.blobs.imgproxy {"imgproxy"}]])
 					if R.ticker != _|_ {ticker: ["crud"]}
+					if R.blobs.enabled && R.blobs.imgproxy {"imgproxy": ["rclone-s3"]}
 					if len(R._scraped) > 0 {"gmp-collector": R._scraped}
 					crud:     ["cloud-sql-proxy"]
 					auth:     ["cloud-sql-proxy"]
@@ -407,7 +434,7 @@ import (
 						render: ["crud", "auth", "electric"]
 					}
 					if R.airlock.enabled {
-						airlock: list.Concat([["cloud-sql-proxy"], [if R.airlock.tsbifrost {"tsbifrost"}]])
+						airlock: list.Concat([["cloud-sql-proxy"], [if R.airlock.tsbifrost {"tsbifrost"}], [if R.blobs.enabled {"rclone-s3"}]])
 					}
 					for n, c in R._inside if len(c.dependsOn) > 0 {(n): c.dependsOn}
 				})
@@ -434,6 +461,9 @@ import (
 							{name: "PRONTO_UPSTREAM_ELECTRIC", value: "127.0.0.1:\(P.electric)"},
 							if R.render.enabled {{name: "PRONTO_UPSTREAM_RENDER", value: "127.0.0.1:\(P.render)"}},
 							if R.ticker != _|_ {{name: "PRONTO_UPSTREAM_TICKER", value: "127.0.0.1:\(P.ticker)"}},
+							if R.blobs.enabled {{name: "PRONTO_UPSTREAM_RCLONE_S3", value: "127.0.0.1:\(P.rclone)"}},
+							if R.blobs.enabled && len(R.blobs.buckets) > 0 {{name: "PRONTO_BLOB_BUCKETS", value: _blobBucketsRegex}},
+							if R.blobs.enabled && R.blobs.imgproxy {{name: "PRONTO_UPSTREAM_IMGPROXY", value: "127.0.0.1:\(P.imgproxy)"}},
 							(secretOf & {env: "ELECTRIC_SECRET", secret: sq.ELECTRIC_SECRET}).out,
 						], [for n, c in R._inside {name: "PRONTO_UPSTREAM_\(strings.ToUpper(strings.Replace(n, "-", "_", -1)))", value: "127.0.0.1:\(c.port)"}],
 						// One apart is dialed over TLS: the app's route to it sets the
@@ -470,6 +500,7 @@ import (
 						// The service refuses to start without its statement bound: compose's
 						// where it gives one, else resilience's client statement, in ms.
 						[if R.auth.env.AUTH_STATEMENT_TIMEOUT_MS == _|_ {{name: "AUTH_STATEMENT_TIMEOUT_MS", value: "\(bounds.statement.client*1000)"}}],
+						[if R.blobs.enabled && len(R.blobs.buckets) > 0 {{name: "PRONTO_BLOB_BUCKETS", value: _blobBucketsRegex}}],
 						[if R.auth.deployment != _|_ for e in [{name: "PRONTO_CONFIG", value: R.auth.deployment.config}, {name: "PRONTO_DEPLOYMENT", value: R.auth.deployment.name}] {e}],
 						[for k, v in R.auth.env {name: k, value: v}], [for k, v in R.auth.oidc {name: k, value: v}], [for k, v in R.auth.oidcSecrets {(secretOf & {env: k, secret: v}).out}], [for k, v in R.auth.secrets {(secretOf & {env: k, secret: v}).out}]])
 					startupProbe: {tcpSocket: port: P.auth, periodSeconds: 2, failureThreshold: 60}
@@ -522,7 +553,7 @@ import (
 							"run",
 							"--frozen",
 							"--unstable-worker-options",
-							"--allow-net=127.0.0.1:\(P.database),127.0.0.1:\(meshPort),0.0.0.0:\(P.airlock)",
+							"--allow-net=127.0.0.1:\(P.database),127.0.0.1:\(meshPort)\([if R.blobs.enabled {",127.0.0.1:\(P.rclone)"}, ""][0]),0.0.0.0:\(P.airlock)",
 							"--allow-read",
 							"--allow-env",
 							"--allow-sys",
@@ -539,9 +570,42 @@ import (
 							// A release, which takes no development seal key (seal.ts sealLocal).
 							{name: "AIRLOCK_RELEASE", value: "gcp"},
 							if R._origin != "" {{name: "ORIGIN", value: R._origin}},
+							if R.blobs.enabled {{name: "BLOBS_S3_URL", value: "http://127.0.0.1:\(P.rclone)"}},
+							if R.blobs.enabled {{name: "BLOB_URL", value: [if R.blobs.imgproxy {"/img/insecure/plain/s3://mecha-objects/"}, "/blobs/mecha-objects/"][0]}},
 							if R.airlock.seal {(secretOf & {env: "AIRLOCK_SEAL_KEY", secret: sq.AIRLOCK_SEAL_KEY}).out},
 						], [for k, v in R.airlock.secrets {(secretOf & {env: k, secret: v}).out}]])
 						startupProbe: {tcpSocket: port: P.airlock, periodSeconds: 2, failureThreshold: 60}
+					}},
+					if R.blobs.enabled {{
+						name:    "rclone-s3"
+						image:   (imageOf & {svc: "rclone-s3"}).out
+						command: ["rclone"]
+						args:    ["serve", "s3", "--addr=0.0.0.0:\(P.rclone)", "--vfs-cache-mode=off", "blobs:"]
+						env: [
+							{name: "RCLONE_CONFIG_GCS_TYPE", value: "google cloud storage"},
+							{name: "RCLONE_CONFIG_GCS_BUCKET_POLICY_ONLY", value: "true"},
+							{name: "RCLONE_CONFIG_BLOBS_TYPE", value: "combine"},
+							{name: "RCLONE_CONFIG_BLOBS_UPSTREAMS", value: _blobUpstreams},
+						]
+						startupProbe: {tcpSocket: port: P.rclone, periodSeconds: 2, failureThreshold: 60}
+						resources: limits: cpu: "250m"
+					}},
+					if R.blobs.enabled && R.blobs.imgproxy {{
+						name:  "imgproxy"
+						image: (imageOf & {svc: "imgproxy"}).out
+						env: [
+							{name: "IMGPROXY_BIND", value: ":\(P.imgproxy)"},
+							{name: "IMGPROXY_USE_S3", value: "true"},
+							{name: "IMGPROXY_S3_ENDPOINT", value: "http://127.0.0.1:\(P.rclone)"},
+							{name: "AWS_ACCESS_KEY_ID", value: "GK000000000000000000000000"},
+							{name: "AWS_SECRET_ACCESS_KEY", value: "0000000000000000000000000000000000000000000000000000000000000000"},
+							{name: "AWS_REGION", value: "rclone"},
+							{name: "IMGPROXY_MAX_SRC_RESOLUTION", value: "50"},
+							{name: "IMGPROXY_SET_CANONICAL_HEADER", value: "false"},
+							{name: "IMGPROXY_CACHE_CONTROL_PASSTHROUGH", value: "true"},
+						]
+						startupProbe: {httpGet: {path: "/health", port: P.imgproxy}, periodSeconds: 2, failureThreshold: 60}
+						resources: limits: cpu: "250m"
 					}},
 				], [if R.ticker != _|_ {
 					name:  "ticker"
@@ -797,7 +861,12 @@ import (
 		if len(R._aliases) > 0 {aliasTarget: R.domain & !=""}
 		hasRpId:     R._rpId != ""
 		airlockSeal: R.airlock.seal
+		blobBuckets: R.blobs.buckets
+		blobImgproxy: R.blobs.imgproxy
 		iap:         R._iap
+		if R.blobs.enabled && len(R.blobs.buckets) == 0 {
+			blobsBuckets: error("GCP.blobs.buckets must list at least one GCS bucket when blobs are enabled")
+		}
 		serviceYaml: yaml.Marshal(B.service)
 		jobYaml:     yaml.Marshal(B.job)
 		// The ticker's clock, once a minute, the floor (mecha's services/ticker,

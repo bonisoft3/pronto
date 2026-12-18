@@ -312,7 +312,7 @@
       }
       not {
         method GET HEAD
-        path_regexp ^/blobs/[^/]+/.*[^/]$
+        path_regexp ^/blobs/(?:{$PRONTO_BLOB_BUCKETS:mecha-objects})/.*[^/]$
       }
     }
     route {

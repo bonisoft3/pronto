@@ -34,6 +34,11 @@ export interface EdgeHints {
     default?: string;
     locales?: Record<string, unknown>;
   };
+  auth?: {
+    required?: boolean;
+    guests?: boolean;
+    admission?: boolean;
+  };
   [key: string]: unknown;
 }
 

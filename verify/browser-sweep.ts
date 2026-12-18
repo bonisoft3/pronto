@@ -285,6 +285,22 @@ export function attachNetworkTrap(
   };
 }
 
+export type StorageState = {
+  cookies?: Array<Record<string, unknown>>;
+  origins?: Array<{ origin: string; localStorage?: Array<{ name: string; value: string }> }>;
+};
+
+export function hasStorageStateSession(state: string | StorageState | undefined): boolean {
+  if (!state || typeof state === "string") return false;
+  if ((state.cookies?.length ?? 0) > 0) return true;
+  for (const origin of state.origins ?? []) {
+    for (const entry of origin.localStorage ?? []) {
+      if (entry.name === "pronto-token" && isAuthenticatedSession(entry.value)) return true;
+    }
+  }
+  return false;
+}
+
 export interface BrowserSweepOptions {
   targetUrl: string;
   hints?: EdgeHints;
@@ -295,6 +311,7 @@ export interface BrowserSweepOptions {
   ctx?: AirlockContext;
   platform?: string;
   session?: unknown;
+  storageState?: string | StorageState;
   screenTimeoutMs?: number;
 }
 
@@ -441,9 +458,10 @@ export async function verifyBrowser(
       if (!("run" in j && typeof j.run === "function") || replaces) coveredScreens.add(screen);
     }
 
+    const hasStorageSession = hasStorageStateSession(options.storageState);
     const representative = options.hints
       ? buildRepresentativeJourneys(options.hints, options.screenRoutes, unresolved, {
-          hasSession: isAuthenticatedSession(currentProntoToken),
+          hasSession: isAuthenticatedSession(currentProntoToken) || hasStorageSession,
         })
       : (options.journeys && options.journeys.length > 0 ? [] : [{ screen: "root", path: "/" }]);
 
@@ -472,7 +490,11 @@ export async function verifyBrowser(
     const visitedPaths = new Set<string>();
 
     const context = typeof browser.newContext === "function"
-      ? await browser.newContext({ baseURL: appBaseUrl, bypassCSP: true })
+      ? await browser.newContext({
+          baseURL: appBaseUrl,
+          bypassCSP: true,
+          ...(options.storageState ? { storageState: options.storageState } : {}),
+        })
       : null;
     if (context && typeof context.addInitScript === "function") {
       await context.addInitScript(() => {
@@ -562,6 +584,14 @@ export async function verifyBrowser(
             if (typeof page.waitForFunction === "function") {
               await page.waitForFunction(
                 (expectedScreen: string) => {
+                  const shellError = document.querySelector("[data-shell-error]");
+                  if (shellError) {
+                    throw new Error(`Shell reported fatal error: ${(shellError.textContent ?? "").trim() || "unknown"}`);
+                  }
+                  const loginGate = document.querySelector(".shell-login");
+                  if (loginGate) {
+                    throw new Error(loginGate.querySelector(".login-guest") ? "__SHELL_LOGIN_GUEST__" : "__SHELL_LOGIN__");
+                  }
                   const shellScreen = document.querySelector(
                     "#app .shell-screen:not([hidden])"
                   );
@@ -670,7 +700,7 @@ export async function verifyBrowser(
                 );
                 for (const [screen, path] of newScreenRoutes.entries()) {
                   const targetRoute = options.hints.routes.find((r) => extractPrimaryScreen(r) === screen);
-                  if (targetRoute?.access === "private" && !isAuthenticatedSession(currentProntoToken)) {
+                  if (targetRoute?.access === "private" && !isAuthenticatedSession(currentProntoToken) && !hasStorageSession) {
                     continue;
                   }
                   if (!coveredScreens.has(screen) && !visitedPaths.has(path)) {
@@ -687,8 +717,17 @@ export async function verifyBrowser(
           await trap.waitForPendingAssets(options.screenTimeoutMs ?? 45000);
           trap.assertNoErrors();
         } catch (err) {
+          let message = err instanceof Error ? err.message : String(err);
+          const hasAnySession = isAuthenticatedSession(currentProntoToken) || hasStorageSession;
+          if (message.includes("__SHELL_LOGIN_GUEST__")) {
+            message = options.hints?.auth?.guests === false
+              ? "Login gate rendered .login-guest when guests are disabled"
+              : `Blocked by login gate (.shell-login): ${hasAnySession ? "session cookie/token was rejected or expired" : "pass --storage-state (or --session) or supply a custom tests/verify.ts journey"}`;
+          } else if (message.includes("__SHELL_LOGIN__")) {
+            message = `Blocked by login gate (.shell-login): ${hasAnySession ? "session cookie/token was rejected or expired" : "pass --storage-state (or --session) or supply a custom tests/verify.ts journey"}`;
+          }
           errors.push(
-            `Screen '${screenName}'${routePath ? ` (${routePath})` : ""} failed: ${err instanceof Error ? err.message : String(err)}`
+            `Screen '${screenName}'${routePath ? ` (${routePath})` : ""} failed: ${message}`
           );
         } finally {
           trap.detach();

@@ -128,7 +128,55 @@ Deno.test({ name: "a session writes only the keys it claimed, once, and reads ba
     });
     await t.step("a read may name a nested key, as an effect's stowed bytes are", async () => {
       assertEquals(await status("/blobs/mecha-objects/effects/absent.png"), 404);
-      assertEquals(await status("/blobs/other-bucket/absent.pdf"), 404);
+      assertEquals(await status("/blobs/other-bucket/absent.pdf"), 405);
+    });
+    await t.step("Rule 4: only the claimant's pending upload can attach, and attached keys cannot be overwritten or reclaimed", async () => {
+      const pendingKey = `${crypto.randomUUID()}.pdf`;
+      assertEquals((await status(`/blob-claim/${pendingKey}`, { method: "POST", body: "{}", headers: one })) < 300, true);
+      assertEquals(await status(`/blobs/mecha-objects/${pendingKey}`, { method: "PUT", body: bytes, headers: { ...one, "content-type": "application/pdf" } }), 200);
+
+      const pendingOne = await at("/crud/rpc/is_my_pending_blob", {
+        method: "POST",
+        headers: { ...one, "content-type": "application/json" },
+        body: JSON.stringify({ key: pendingKey }),
+      });
+      assertEquals(pendingOne.status, 200);
+      assertEquals(await pendingOne.json(), true);
+
+      const pendingTwo = await at("/crud/rpc/is_my_pending_blob", {
+        method: "POST",
+        headers: { ...two, "content-type": "application/json" },
+        body: JSON.stringify({ key: pendingKey }),
+      });
+      assertEquals(pendingTwo.status, 200);
+      assertEquals(await pendingTwo.json(), false);
+
+      assertEquals(await status("/crud/rpc/attach_blob", {
+        method: "POST",
+        headers: { ...two, "content-type": "application/json" },
+        body: JSON.stringify({ key: pendingKey }),
+      }), 403);
+      assertEquals((await status("/crud/rpc/attach_blob", {
+        method: "POST",
+        headers: { ...one, "content-type": "application/json" },
+        body: JSON.stringify({ key: pendingKey }),
+      })) < 300, true);
+      assertEquals(await status("/crud/rpc/attach_blob", {
+        method: "POST",
+        headers: { ...one, "content-type": "application/json" },
+        body: JSON.stringify({ key: pendingKey }),
+      }), 403);
+
+      const afterAttach = await at("/crud/rpc/is_my_pending_blob", {
+        method: "POST",
+        headers: { ...one, "content-type": "application/json" },
+        body: JSON.stringify({ key: pendingKey }),
+      });
+      assertEquals(afterAttach.status, 200);
+      assertEquals(await afterAttach.json(), false);
+
+      assertEquals(await status(`/blobs/mecha-objects/${pendingKey}`, { method: "PUT", body: new Uint8Array([1]), headers: one }), 403);
+      assertEquals(await status(`/blob-claim/${pendingKey}`, { method: "POST", body: "{}", headers: one }), 409);
     });
     await t.step("a key that is no key is refused, and the budget holds", async () => {
       assertEquals(await status("/blob-claim/no-extension", { method: "POST", body: "{}", headers: one }), 400);

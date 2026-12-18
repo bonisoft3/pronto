@@ -11,7 +11,7 @@ alias release-gke = release
 # Cloud Run has no durable filesystem for the native pipeline services.
 const runtime = ["database" "crud" "electric" "auth" "caddy"]
 # compose's clock is not one of them: Cloud Scheduler is the ticker's clock here.
-const unbuilt = ["risingwave" "redis" "mesh-events" "conduit" "transform" "compute" "rclone-s3" "imgproxy"]
+const unbuilt = ["risingwave" "redis" "mesh-events" "conduit" "transform" "compute"]
 
 def render [cue_path: string, data?: string]: nothing -> record {
 	let inputs = [$cue_path] | append (if ($data | is-not-empty) { [$data] } else { [] })
@@ -174,6 +174,9 @@ def set-up-project [plan: record] {
 		let roles = ["roles/cloudsql.client"] | append (if (scraped $plan) { ["roles/monitoring.metricWriter"] } else { [] })
 		for role in $roles {
 			gc projects add-iam-policy-binding $p --member $"serviceAccount:($n.serviceAccount)" --role $role --condition None --quiet | ignore
+		}
+		for bucket in ($plan.blobBuckets? | default []) {
+			gc storage buckets add-iam-policy-binding $"gs://($bucket)" --member $"serviceAccount:($n.serviceAccount)" --role roles/storage.objectUser --quiet | ignore
 		}
 	}
 
@@ -450,6 +453,11 @@ def deploy [app_info: record, preview: string, dry_run: bool, snapshot: bool, fr
 	let has_render = ("render" in $services)
 	let has_airlock = ("airlock" in $services)
 	let has_bifrost = ("tsbifrost" in $services)
+	let has_blobs = ("rclone-s3" in $services)
+	let has_imgproxy = ("imgproxy" in $services)
+	if $has_blobs and ($plan0.blobBuckets? | default [] | is-empty) {
+		error make {msg: "GCP.blobs.buckets must list at least one GCS bucket when blobs are enabled"}
+	}
 	# The ticker, where the app declares a schedule or a machine's timer.
 	let has_ticker = ("ticker" in $services)
 	# The app's own containers beside them (GCP.sidecars), each one of its compose services.
@@ -457,7 +465,7 @@ def deploy [app_info: record, preview: string, dry_run: bool, snapshot: bool, fr
 	if ($missing | is-not-empty) {
 		error make {msg: $"GCP.sidecars names ($missing | str join ', '), which the app's compose project does not define"}
 	}
-	let images = ($runtime | append (if $has_migrate { ["migrate" "schema"] } else { [] }) | append (if $has_ticker { ["ticker"] } else { [] }) | append (if $has_render { ["render"] } else { [] }) | append (if $has_airlock { ["airlock"] } else { [] }) | append (if $has_bifrost { ["tsbifrost"] } else { [] }) | append $plan0.sidecars | uniq)
+	let images = ($runtime | append (if $has_migrate { ["migrate" "schema"] } else { [] }) | append (if $has_ticker { ["ticker"] } else { [] }) | append (if $has_render { ["render"] } else { [] }) | append (if $has_airlock { ["airlock"] } else { [] }) | append (if $has_bifrost { ["tsbifrost"] } else { [] }) | append (if $has_blobs { ["rclone-s3"] } else { [] }) | append (if ($has_imgproxy and ($plan0.blobImgproxy? | default true)) { ["imgproxy"] } else { [] }) | append $plan0.sidecars | uniq)
 	let pushed = if $snapshot { {} } else {
 		print $"gcp: (stamp) setting up ($plan0.service)'s project"
 		ensure-infrastructure $plan0
@@ -513,6 +521,7 @@ def deploy [app_info: record, preview: string, dry_run: bool, snapshot: bool, fr
 	# compose's airlock holds the seal key where an effect reads a secret field.
 	let has_seal = $has_airlock and ("AIRLOCK_SEAL_KEY" in ($compose.services.airlock.environment? | default {}))
 	let airlock_cfg = if $has_airlock { {airlock: {enabled: true, deployment: $deployment.name, tsbifrost: $has_bifrost, seal: $has_seal}} } else { {} }
+	let blobs_cfg = if $has_blobs { {blobs: ({enabled: true} | merge (if $has_imgproxy { {} } else { {imgproxy: false} }))} } else { {} }
 	let ticker = if $has_ticker { {ticker: {env: ($compose.services.ticker.environment? | default {} | reject -o CRUD_URL SERVICE_JWT PORT)}} } else { {} }
 	# Each sidecar's compose environment, its peers where it finds them: at their
 	# loopback ports in the cluster's instance, through the door and at the
@@ -533,7 +542,7 @@ def deploy [app_info: record, preview: string, dry_run: bool, snapshot: bool, fr
 		$acc | insert $n {env: $compose_env}
 	})
 	let sidecar_env = if ($sidecars | is-empty) { {} } else { {sidecars: $sidecars} }
-	{GCP: ({image: {pushed: $pushed}, auth: {oidc: $oidc, env: $auth_own, deployment: {name: $deployment.name, config: $config_at}, providers: $providers}, runHost: $run_host} | merge $migrate | merge $ticker | merge $sidecar_env | merge $render_cfg | merge $airlock_cfg | merge ($base.GCP? | default {}))} | to json | save -f $data_file
+	{GCP: ({image: {pushed: $pushed}, auth: {oidc: $oidc, env: $auth_own, deployment: {name: $deployment.name, config: $config_at}, providers: $providers}, runHost: $run_host} | merge $migrate | merge $ticker | merge $sidecar_env | merge $render_cfg | merge $airlock_cfg | merge $blobs_cfg | merge ($base.GCP? | default {}))} | to json | save -f $data_file
 	let plan = (render $app_info.cue_path $data_file)
 	rm $data_file
 	mkdir dist/gcp

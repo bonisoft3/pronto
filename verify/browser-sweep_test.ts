@@ -2,6 +2,7 @@ import { assertEquals, assertThrows } from "jsr:@std/assert@1.0.11";
 import {
   attachNetworkTrap,
   buildRepresentativeJourneys,
+  hasStorageStateSession,
   type JourneyItem,
   verifyBrowser,
 } from "./browser-sweep.ts";
@@ -1505,4 +1506,120 @@ Deno.test("attachNetworkTrap drops pending requests from detached child frames w
   await trap.waitForPendingAssets(30);
   trap.assertNoErrors();
   trap.detach();
+});
+
+Deno.test("hasStorageStateSession recognizes authenticated cookies and pronto-token origins", () => {
+  assertEquals(hasStorageStateSession(undefined), false);
+  assertEquals(hasStorageStateSession("state.json"), false);
+  assertEquals(hasStorageStateSession({ cookies: [], origins: [] }), false);
+  assertEquals(hasStorageStateSession({ cookies: [{ name: "mecha_session", value: "jwt" }] }), true);
+  assertEquals(
+    hasStorageStateSession({
+      origins: [{ origin: "https://app.example", localStorage: [{ name: "pronto-token", value: JSON.stringify({ token: "g", user: { guest: true } }) }] }],
+    }),
+    false,
+  );
+  assertEquals(
+    hasStorageStateSession({
+      origins: [{ origin: "https://app.example", localStorage: [{ name: "pronto-token", value: JSON.stringify({ token: "u", user: { id: "u1" } }) }] }],
+    }),
+    true,
+  );
+});
+
+Deno.test("verifyBrowser forwards storageState to browser.newContext and includes private routes", async () => {
+  const seenContextOpts: any[] = [];
+  const visitedUrls: string[] = [];
+  const storageState = { cookies: [{ name: "__Host-mecha_session", value: "signed", domain: "app.example", path: "/" }] };
+  const fakePage = {
+    on: () => {},
+    off: () => {},
+    close: async () => {},
+    goto: async (url: string) => {
+      visitedUrls.push(url);
+      return { status: () => 200 };
+    },
+    evaluate: async () => null,
+    $$eval: async () => [],
+    waitForFunction: async () => true,
+  };
+  const fakeBrowser = {
+    newContext: async (opts: any) => {
+      seenContextOpts.push(opts);
+      return { newPage: async () => fakePage, close: async () => {} };
+    },
+  };
+  const result = await verifyBrowser({
+    targetUrl: "https://app.example",
+    browser: fakeBrowser,
+    storageState,
+    hints: {
+      routes: [
+        { path: "/", screen: "home" },
+        { path: "/payables", screen: "payables", access: "private" },
+      ],
+    },
+  });
+  assertEquals(result.passed, true);
+  assertEquals(seenContextOpts.length, 1);
+  assertEquals(seenContextOpts[0].storageState, storageState);
+  assertEquals(visitedUrls, ["https://app.example/", "https://app.example/payables"]);
+});
+
+Deno.test("verifyBrowser fails fast on login gate and fatal shell errors", async () => {
+  const runWaitFn = async (
+    selectors: Record<string, { textContent?: string; querySelector?: (sel: string) => unknown } | null>,
+    opts: { storageState?: any; guests?: boolean } = {},
+  ) => {
+    const fakePage = {
+      on: () => {},
+      off: () => {},
+      close: async () => {},
+      goto: async () => ({ status: () => 200 }),
+      evaluate: async () => null,
+      waitForFunction: async (fn: (arg: string) => unknown, arg: string) => {
+        const prevDoc = (globalThis as any).document;
+        (globalThis as any).document = { querySelector: (sel: string) => selectors[sel] ?? null };
+        try {
+          return fn(arg);
+        } finally {
+          (globalThis as any).document = prevDoc;
+        }
+      },
+    };
+    const fakeBrowser = {
+      newContext: async () => ({ newPage: async () => fakePage, close: async () => {} }),
+    };
+    return await verifyBrowser({
+      targetUrl: "https://app.example",
+      browser: fakeBrowser,
+      storageState: opts.storageState,
+      hints: {
+        auth: { required: true, guests: opts.guests ?? false, admission: true },
+        routes: [{ path: "/", screen: "home", access: "private" }],
+      },
+    });
+  };
+
+  const unauth = await runWaitFn({ ".shell-login": { querySelector: () => null } });
+  assertEquals(unauth.passed, false);
+  assertEquals(unauth.errors[0].includes("Blocked by login gate (.shell-login): pass --storage-state"), true);
+
+  const expired = await runWaitFn(
+    { ".shell-login": { querySelector: () => null } },
+    { storageState: { cookies: [{ name: "mecha_session", value: "stale" }] } },
+  );
+  assertEquals(expired.passed, false);
+  assertEquals(expired.errors[0].includes("session cookie/token was rejected or expired"), true);
+
+  const leakedGuest = await runWaitFn(
+    { ".shell-login": { querySelector: (sel) => (sel === ".login-guest" ? {} : null) } },
+    { guests: false },
+  );
+  assertEquals(leakedGuest.passed, false);
+  assertEquals(leakedGuest.errors[0].includes("Login gate rendered .login-guest when guests are disabled"), true);
+
+  const shellErr = await runWaitFn({ "[data-shell-error]": { textContent: "config fetch 500" } });
+  assertEquals(shellErr.passed, false);
+  assertEquals(shellErr.errors[0].includes("Shell reported fatal error: config fetch 500"), true);
 });

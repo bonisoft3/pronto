@@ -67,6 +67,7 @@ async function loadHints(appDir: string, platform: string): Promise<EdgeHints> {
     routes?: any[];
     i18n?: { default: string; locales: Record<string, { path: string }> };
     prefix?: string;
+    auth?: { required?: boolean; guests?: boolean; admission?: boolean };
   };
   const routes: EdgeRoute[] = (shell.routes ?? []).map((r: any) => {
     let screen = r.screen;
@@ -95,6 +96,7 @@ async function loadHints(appDir: string, platform: string): Promise<EdgeHints> {
     prefix: shell.prefix,
     readerImages,
     i18n: shell.i18n,
+    ...(shell.auth ? { auth: shell.auth } : {}),
   };
 }
 
@@ -407,7 +409,21 @@ export async function main(argv = Deno.args) {
 
     const headlessFlag = flags.headless ?? Deno.env.get("SAY_VERIFY_ARGS_HEADLESS");
     const rawSession = flags.session ?? Deno.env.get("SAY_VERIFY_ARGS_SESSION");
-    const session = rawSession ? JSON.parse(rawSession) : undefined;
+    const parsedSession = rawSession ? JSON.parse(rawSession) : undefined;
+    const rawStorageState = flags["storage-state"] ?? Deno.env.get("SAY_VERIFY_ARGS_STORAGE_STATE");
+    let storageState = rawStorageState
+      ? JSON.parse(rawStorageState.trimStart().startsWith("{") ? rawStorageState : await Deno.readTextFile(rawStorageState))
+      : undefined;
+    let session = parsedSession;
+    if (
+      storageState === undefined &&
+      parsedSession !== null &&
+      typeof parsedSession === "object" &&
+      (Array.isArray(parsedSession.cookies) || Array.isArray(parsedSession.origins))
+    ) {
+      storageState = parsedSession;
+      session = undefined;
+    }
 
     const screenTimeoutMs = flags.timeout ? Number(flags.timeout) : 45000;
 
@@ -421,6 +437,7 @@ export async function main(argv = Deno.args) {
       headless: headlessFlag !== "false",
       platform,
       session,
+      ...(storageState ? { storageState } : {}),
       screenTimeoutMs,
     });
 

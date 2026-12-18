@@ -621,7 +621,10 @@ Deno.test("entering an invoking state claims the ledger and enqueues in the tran
   // Leaving is admitted only by the ledger's recorded outcome, keyed on the old row.
   assertStringIncludes(sql, `SELECT l."outcome" INTO outcome FROM "airlock"."external_effect_ledger" l WHERE l."key" = 'charge:' || OLD."id"::text;`);
   assertStringIncludes(sql, `NEW."failure" := outcome->>'kind';`);
-  assertStringIncludes(sql, "DECLARE\n  outcome jsonb;");
+  assertStringIncludes(sql, "DECLARE\n  outcome jsonb;\n  ending_ok boolean;");
+  assertStringIncludes(sql, "current_setting('airlock.ending', true)");
+  assertStringIncludes(sql, `IF NEW."status" IS NULL OR NEW."status" NOT IN ('failed', 'pending', 'settled') THEN`);
+  assertEquals(sql.indexOf("current_setting('airlock.ending', true)") < sql.indexOf('SELECT l."outcome" INTO outcome'), true);
 
   // The ledger is mecha's (services/airlock/airlock.sql), placed by the cluster.
   assertEquals(Object.keys(files).filter((f) => f.includes("migrations/015_")), []);
@@ -1735,4 +1738,11 @@ app: state: effects: {
   const entryReject = await cue(["export", "-", "-e", "app"], buildProgram('"settled"', '[{reject: "blocked"}]'));
   assertEquals(entryReject.success, false);
   assertStringIncludes(entryReject.stderr, "outcome's entry or exit actions reject");
+});
+
+Deno.test("moves is optional on write effects, emitted when non-default, and rejected when < 1", async () => {
+  const files = await emitFiles(paymentProgram({ effect: "moves: 3" }));
+  assertEquals(JSON.parse(JSON.stringify(files[".pronto/airlock/effects.json"])).data.effects.charge.moves, 3);
+  const badMoves = await cue(["export", "-", "-e", "app"], paymentProgram({ effect: "moves: 0" }));
+  assertEquals(badMoves.success, false);
 });

@@ -1,19 +1,55 @@
   handle /blobs/* {
-    route {
-      @other not method GET HEAD
-      respond @other 403
-      forward_auth {$PRONTO_UPSTREAM_AUTH:auth:9999} {
-        uri /auth/blob/verify
-        header_up dapr-app-id auth
-        import bounded-auth
+    @read {
+      method GET HEAD
+      path_regexp ^/blobs/(?:{$PRONTO_BLOB_BUCKETS:mecha-objects})/.*[^/]$
+    }
+    @write {
+      method PUT
+      path_regexp ^/blobs/mecha-objects/[^/]+$
+    }
+    @other {
+      not {
+        method GET HEAD
+        path_regexp ^/blobs/(?:{$PRONTO_BLOB_BUCKETS:mecha-objects})/.*[^/]$
       }
-      header {
-        Cache-Control "private, no-store"
-        Content-Type application/pdf
-        Content-Disposition "attachment; filename=documento.pdf"
-        Content-Security-Policy sandbox
-        X-Content-Type-Options nosniff
-        defer
+      not {
+        method PUT
+        path_regexp ^/blobs/mecha-objects/[^/]+$
+      }
+    }
+    route {
+      respond @other 403
+      route @read {
+        forward_auth {$PRONTO_UPSTREAM_AUTH:auth:9999} {
+          uri /auth/blob/verify
+          header_up dapr-app-id auth
+          import bounded-auth
+        }
+        header {
+          Cache-Control "private, no-store"
+          Content-Disposition attachment
+          Content-Security-Policy sandbox
+          X-Content-Type-Options nosniff
+          defer
+        }
+      }
+      route @write {
+        request_body {
+          max_size 16MB
+        }
+        forward_auth {$PRONTO_UPSTREAM_AUTH:auth:9999} {
+          uri /auth/account/verify
+          header_up dapr-app-id auth
+          import bounded-auth
+        }
+        forward_auth {$PRONTO_UPSTREAM_CRUD:crud:3000} {
+          uri /rpc/upload_allowed?key={http.request.uri.path.2}
+          header_up dapr-app-id crud
+          header_up -Cookie
+          header_up -X-Signal-Path
+          header_up -X-Blob-Path
+          import bounded-crud
+        }
       }
       uri strip_prefix /blobs
       reverse_proxy {$PRONTO_UPSTREAM_RCLONE_S3:rclone-s3:3900} {
@@ -27,3 +63,4 @@
   handle /img/* {
     respond 403
   }
+

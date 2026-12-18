@@ -832,3 +832,65 @@ Deno.test("a GKE deployment's browser address is its gateway's host, https only 
   assertEquals(await address("tls"), "https://shop-staging.example.test");
   assertEquals(await address("plain"), "http://shop-staging.example.test");
 });
+
+Deno.test("Cloud Run blobs pin rclone combine to explicit GCS buckets and wire imgproxy and airlock", async () => {
+  const missing = await built(release(`, blobs: {enabled: true}`), "plan");
+  assertEquals(missing.success, false);
+  assertStringIncludes(missing.stderr, "GCP.blobs.buckets must list at least one GCS bucket");
+
+  const withBlobs = `{name: "battlechess", service: "bonk-chess", project: "brawl-chess", domain: "bonkchess.com", image: pushed: ${pushed.slice(0, -1)}, "rclone-s3": {tag: "latest", digest: "${digest("7")}"}, imgproxy: {tag: "latest", digest: "${digest("8")}"}, airlock: {tag: "latest", digest: "${digest("6")}"}}, database: tokenRoles: ["anon", "app_user", "service"], blobs: {enabled: true, buckets: ["app-invoices", "app-archive.v1"]}, airlock: {enabled: true, deployment: "prod"}}`;
+  const plan = await built(withBlobs, "plan");
+  assertEquals(plan.success, true, plan.stderr);
+  assertEquals(plan.value.blobBuckets, ["app-invoices", "app-archive.v1"]);
+  assertEquals(plan.value.blobImgproxy, true);
+  assertEquals(plan.value.loopback["rclone-s3:3900"], "127.0.0.1:3900");
+  assertEquals(plan.value.loopback["imgproxy:8081"], "127.0.0.1:8081");
+
+  const svc = await built(withBlobs, "service");
+  assertEquals(svc.success, true, svc.stderr);
+  const containers = svc.value.spec.template.spec.containers;
+  const byName = Object.fromEntries(containers.map((c: { name: string }) => [c.name, c]));
+  const envMap = (c: { env: Array<{ name: string; value?: string }> }) =>
+    Object.fromEntries(c.env.filter((e) => e.value !== undefined).map((e) => [e.name, e.value!]));
+
+  const caddyEnv = envMap(byName.caddy);
+  assertEquals(caddyEnv.PRONTO_UPSTREAM_RCLONE_S3, "127.0.0.1:3900");
+  assertEquals(caddyEnv.PRONTO_UPSTREAM_IMGPROXY, "127.0.0.1:8081");
+  assertEquals(caddyEnv.PRONTO_BLOB_BUCKETS, "app-archive\\.v1|app-invoices|mecha-objects");
+
+  const authEnv = envMap(byName.auth);
+  assertEquals(authEnv.PRONTO_BLOB_BUCKETS, "app-archive\\.v1|app-invoices|mecha-objects");
+
+  const rcloneEnv = envMap(byName["rclone-s3"]);
+  assertEquals(byName["rclone-s3"].command, ["rclone"]);
+  assertEquals(byName["rclone-s3"].args, ["serve", "s3", "--addr=0.0.0.0:3900", "--vfs-cache-mode=off", "blobs:"]);
+  assertEquals(rcloneEnv.RCLONE_CONFIG_GCS_TYPE, "google cloud storage");
+  assertEquals(rcloneEnv.RCLONE_CONFIG_BLOBS_TYPE, "combine");
+  assertEquals(rcloneEnv.RCLONE_CONFIG_BLOBS_UPSTREAMS, "mecha-objects=gcs:app-invoices app-invoices=gcs:app-invoices app-archive.v1=gcs:app-archive.v1");
+
+  const imgEnv = envMap(byName.imgproxy);
+  assertEquals(imgEnv.IMGPROXY_S3_ENDPOINT, "http://127.0.0.1:3900");
+
+  const airlockEnv = envMap(byName.airlock);
+  assertEquals(airlockEnv.BLOBS_S3_URL, "http://127.0.0.1:3900");
+  assertEquals(airlockEnv.BLOB_URL, "/img/insecure/plain/s3://mecha-objects/");
+  assertStringIncludes(byName.airlock.args[3], "127.0.0.1:3900");
+
+  const deps = JSON.parse(svc.value.spec.template.metadata.annotations["run.googleapis.com/container-dependencies"]);
+  assertEquals(deps.caddy, ["crud", "auth", "electric", "rclone-s3", "imgproxy"]);
+  assertEquals(deps.imgproxy, ["rclone-s3"]);
+  assertEquals(deps.airlock, ["cloud-sql-proxy", "rclone-s3"]);
+
+  const noImg = `{name: "battlechess", service: "bonk-chess", project: "brawl-chess", domain: "bonkchess.com", image: pushed: ${pushed.slice(0, -1)}, "rclone-s3": {tag: "latest", digest: "${digest("7")}"}, airlock: {tag: "latest", digest: "${digest("6")}"}}, database: tokenRoles: ["anon", "app_user", "service"], blobs: {enabled: true, buckets: ["app-invoices"], imgproxy: false}, airlock: {enabled: true, deployment: "prod"}}`;
+  const noImgPlan = await built(noImg, "plan");
+  assertEquals(noImgPlan.success, true, noImgPlan.stderr);
+  assertEquals(noImgPlan.value.blobImgproxy, false);
+  assertEquals(noImgPlan.value.loopback["imgproxy:8081"], undefined);
+  const noImgSvc = await built(noImg, "service");
+  assertEquals(noImgSvc.success, true, noImgSvc.stderr);
+  const noImgByName = Object.fromEntries(noImgSvc.value.spec.template.spec.containers.map((c: { name: string }) => [c.name, c]));
+  const noImgNames = Object.keys(noImgByName);
+  assertEquals(noImgNames.includes("imgproxy"), false);
+  assertEquals(noImgByName.caddy.env.some((e: { name: string }) => e.name === "PRONTO_UPSTREAM_IMGPROXY"), false);
+  assertEquals(envMap(noImgByName.airlock).BLOB_URL, "/blobs/mecha-objects/");
+});
