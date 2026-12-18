@@ -3914,11 +3914,8 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		}
 		floors: S.floors
 		server: S.server
-		// The door of a container serves a page's live polls as one request
-		// (mecha's docs/proxy.md). The page's and the edge's clusters do not,
-		// and no other release hands auth Electric's address, so the one
-		// shell an app's targets share batches only where docker is all of them.
-		if S.server if len(S.code.meta.targets) > 0 if len([for t in S.code.meta.targets if t != "docker" {t}]) == 0 {
+		// Docker, Deno, Pages, and Cloudflare clusters all serve `/electric/v1/live`.
+		if S.server if len(S.code.meta.targets) > 0 if len([for t in S.code.meta.targets if t != "docker" && t != "deno" && t != "pages" && t != "cloudflare" {t}]) == 0 {
 			batchLive: true
 		}
 		if len(S.native) > 0 {
