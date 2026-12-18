@@ -5747,9 +5747,9 @@ _pgrollDir: ".pronto/database/pgroll"
 		("pronto-integrate-\(p)"): {
 			verb:     "integrate"
 			priority: p
-			cmds: [(omnishell.#BkidCheck & {
-				runner: strings.Join([for name in names {"ci-\(name)"}], ",")
-			}).out]
+			let runners = strings.Join([for name in names {"'check-\(name)'"}], " ")
+			let bake = (omnishell.#BkidCheck & {runner: "$targets"}).out
+			cmds: [#"let hits = ($env.PRONTO_CACHED_CHECKS? | default '[]' | from json); let targets = ([\#(runners)] | where {|s| $s not-in $hits } | each {|s| $s | str replace 'check-' 'ci-' } | str join ','); if ($targets | is-empty) { exit 0 }; \#(bake)"#]
 			note: strings.Join([for name in names {E.build.checks[name].note}], "; ")
 		}
 	}}

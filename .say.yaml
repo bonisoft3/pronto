@@ -119,6 +119,11 @@ say:
         cmds:
           - do: "deno test --config deno.json --allow-read cel-cases.test.ts"
           - do: "deno test --config deno.json --allow-read --allow-write --allow-run --allow-env cel-cases-generate.test.ts"
+      integration-cache:
+        unit: {seeded: false}
+        priority: -1
+        cmds:
+          - do: "nu integration-cache_test.nu"
       k8s:
         unit: {seeded: false}
         priority: -1

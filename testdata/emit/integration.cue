@@ -14,7 +14,7 @@ _batchedBuild: (pronto.#DefaultBuild & {code: _code, loop: _loop, cluster: _clus
 _batchedRules: (pronto.#emit & {code: _code, loop: _loop, cluster: _cluster, terminal: _terminal, build: _batchedBuild}).files[".say.json"].data.say.integrate.rulemap
 
 integrationPreservesPriority:  _batchedRules["pronto-integrate-1"].priority & 1
-integrationGroupsSamePriority: _batchedRules["pronto-integrate-1"].cmds[0].do & "use integrate.nu; integrate --bake --no-up --with-buildx --target ci-first,ci-second"
-integrationKeepsLaterPriority: _batchedRules["pronto-integrate-2"].cmds[0].do & "use integrate.nu; integrate --bake --no-up --with-buildx --target ci-last"
+integrationGroupsSamePriority: _batchedRules["pronto-integrate-1"].cmds[0].do & =~"first' 'check-second'.*--target \\$targets$"
+integrationKeepsLaterPriority: _batchedRules["pronto-integrate-2"].cmds[0].do & =~"last'.*--target \\$targets$"
 
 mountedEventsWithoutGuardDeclarations: _loop.surface.checks.screenGuardBoundaries.verb & "test"

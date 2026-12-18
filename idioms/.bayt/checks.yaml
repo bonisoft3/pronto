@@ -207,7 +207,8 @@ say:
             ['--tier', $env.SAY_VERIFY_ARGS_TIER] }) ...(if ($env.SAY_VERIFY_ARGS_HEADLESS? |
             is-empty) { [] } else { ['--headless', $env.SAY_VERIFY_ARGS_HEADLESS] }) ...(if
             ($env.SAY_VERIFY_ARGS_SESSION? | is-empty) { [] } else { ['--session',
-            $env.SAY_VERIFY_ARGS_SESSION] })
+            $env.SAY_VERIFY_ARGS_SESSION] }) ...(if ($env.SAY_VERIFY_ARGS_STORAGE_STATE? | is-empty) { [] }
+            else { ['--storage-state', $env.SAY_VERIFY_ARGS_STORAGE_STATE] })
       deployment-pages:
         platform: pages
         cmds:
@@ -223,6 +224,7 @@ say:
             $env.SAY_VERIFY_ARGS_TIER] }) ...(if ($env.SAY_VERIFY_ARGS_HEADLESS? | is-empty) { []
             } else { ['--headless', $env.SAY_VERIFY_ARGS_HEADLESS] }) ...(if
             ($env.SAY_VERIFY_ARGS_SESSION? | is-empty) { [] } else { ['--session',
-            $env.SAY_VERIFY_ARGS_SESSION] })
+            $env.SAY_VERIFY_ARGS_SESSION] }) ...(if ($env.SAY_VERIFY_ARGS_STORAGE_STATE? | is-empty) { [] } else {
+            ['--storage-state', $env.SAY_VERIFY_ARGS_STORAGE_STATE] })
         priority: -1
         stop: true

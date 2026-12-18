@@ -24,7 +24,7 @@ _besideRules: (pronto.#emit & {
 	build:    _besideBuild
 }).files[".say.json"].data.say.integrate.rulemap
 
-besideRule: _besideRules["pronto-integrate-2"].cmds[0].do & "use integrate.nu; integrate --bake --no-up --with-buildx --target ci-plain"
+besideRule: _besideRules["pronto-integrate-2"].cmds[0].do & =~"plain'.*--target \\$targets$"
 besideRunner: _besideTargets["ci-plain"] & {#closure: "check-plain", #check: "plain"}
 besidePriority: _besideRules["pronto-integrate-2"].priority & 2
 besideWaits:    _besideTargets["check-plain"].compose.depends_on["\(_code.meta.name)-launch"].condition & "service_healthy"

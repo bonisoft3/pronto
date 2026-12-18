@@ -241,3 +241,36 @@ Deno.test("launch@host escapes serving attribute regex/$ metacharacters and glob
     await Deno.remove(root, { recursive: true });
   }
 });
+
+Deno.test("Docker batches preserve priority, skip cached runners and forward flags", async () => {
+  const result = await new Deno.Command("cue", {
+    cwd: dir,
+    args: [
+      "export", "app-user.cue", "optional.cue", "installed-surface.cue", "distribution.cue", "integration.cue",
+      "-e", "[integrationGroupsSamePriority, integrationKeepsLaterPriority]",
+    ],
+  }).output();
+  const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes).trim();
+  if (!result.success) throw new Error(decode(result.stderr));
+  const [batch, later] = JSON.parse(decode(result.stdout));
+  const cwd = await Deno.makeTempDir();
+  try {
+    await Deno.writeTextFile(cwd + "/integrate.nu", 'export def --wrapped main [...args] { print ($args | str join " ") }');
+    for (const [command, hits, expected] of [
+      [batch, [], "ci-first,ci-second"],
+      [batch, ["check-first"], "ci-second"],
+      [batch, ["check-first", "check-second"], ""],
+      [later, ["check-second"], "ci-last"],
+    ] as const) {
+      const run = await new Deno.Command("nu", {
+        cwd,
+        args: ["-I", cwd, "-c", command + " --jobs 3"],
+        env: { PRONTO_CACHED_CHECKS: JSON.stringify(hits) },
+      }).output();
+      const want = expected && "--bake --no-up --with-buildx --target " + expected + " --jobs 3";
+      if (!run.success || decode(run.stdout) !== want) throw new Error(decode(run.stderr) || JSON.stringify({ want, got: decode(run.stdout) }));
+    }
+  } finally {
+    await Deno.remove(cwd, { recursive: true });
+  }
+});

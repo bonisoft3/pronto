@@ -201,10 +201,23 @@ _toolchainTrees: {
 	// never become COPY sources for the visual image.
 	_integrationSources: ["[t]ests/**", ".bayt/**", ".pronto/check-inputs.json"]
 
+	_checkCache: """
+		let runtime = (^mise where github:bonisoft3/bayt | str trim | path join runtime)
+		let cache = (^mise where github:bonisoft3/pronto | str trim | path join integration-cache.nu)
+		"""
+	_recordChecks: #"if ($plan.stamps | is-not-empty) { ^nu -I $runtime $cache record ($plan.stamps | to json -r) }"#
+	_dockerIntegrate: """
+		\(B._checkCache)
+		let plan = (^nu -I $runtime $cache plan integrate-action \(B._checkSuites) | from json)
+		with-env {PRONTO_CACHED_CHECKS: ($plan.hits | to json -r)} {
+		  ^nu -I \(B._sayt) -c 'use task-leaf.nu; task-leaf integrate'
+		}
+		\(B._recordChecks)
+		"""
 	_actions: {for verb in ["generate", "build", "lint", "test", "launch", "integrate"] {
 		(verb): [if verb == "lint" {
 			"^nu -I \(B._sayt) -c 'use task-leaf.nu; with-env {PRONTO_PROTO_BASELINE: (open --raw .pronto/proto-baseline.json)} { task-leaf lint }'"
-		}, "^nu -I \(B._sayt) -c 'use task-leaf.nu; task-leaf \(verb)'"][0]
+		}, if verb == "integrate" && len(B.checks) > 0 {B._dockerIntegrate}, "^nu -I \(B._sayt) -c 'use task-leaf.nu; task-leaf \(verb)'"][0]
 	}}
 
 	_ciTask: {
@@ -290,6 +303,7 @@ _toolchainTrees: {
 		name: n
 		p:    [if c.priority != _|_ {c.priority}, 0][0]
 	}], {x: _, y: _, less: (x.p < y.p) || (x.p == y.p && x.name < y.name)}) {item.name}]
+	_checkSuites: strings.Join([for name, _ in B.checks {"'check-\(name)'"}], " ")
 	_localSuites: strings.Join([for s in list.Concat([
 		[if B.cluster.capabilities.server {"replay"}],
 		[for _, name in B._checkOrder {"check-\(name)"}],
@@ -560,7 +574,22 @@ _toolchainTrees: {
 	}], "")
 
 	_localIntegrateDo: """
-		\(B._installBrowser)\(B._loadLocalEnv)
+		\(B._loadLocalEnv)
+		let profile = ($env.PRONTO_HOST_PROFILE? | default "default")
+		if $profile not-in ["default" "isolated"] { error make {msg: $"Unknown PRONTO_HOST_PROFILE: ($profile)"} }
+		let original_suites = [\(B._localSuites)]
+		let shared_suites = [\(B._sharedSuites)]
+		let shared = ($profile == "default" and ($shared_suites | is-not-empty))
+		if ($shared_suites | uniq | length) != ($shared_suites | length) or ($shared_suites | any {|s| $s not-in $original_suites }) {
+		  error make {msg: "Host integration must name distinct generated suites"}
+		}
+		\(B._checkCache)
+		let selected = (if $shared { $shared_suites } else { $original_suites })
+		let plan = (^nu -I $runtime $cache plan integrate ...$selected | from json)
+		let pending = ($selected | where {|s| $s not-in $plan.hits })
+		if ($pending | is-empty) { exit 0 }
+		let shared_suites = (if $shared { $pending } else { [] })
+		\(B._installBrowser)
 		let base_tmp = (if (($env.RUNNER_TEMP? | default "") != "") { $env.RUNNER_TEMP } else { $nu.temp-dir })
 		let work = ($base_tmp | path join $"bayt-host-\(B.meta.app)-($nu.pid)-(random int 100000..999999)")
 		let wbin = ($work | path join "bin")
@@ -589,19 +618,11 @@ _toolchainTrees: {
 		  DENO_CERT: $cert_p
 		}
 		let pc_bin = (^mise which process-compose | str trim)
-		let profile = ($env.PRONTO_HOST_PROFILE? | default "default")
-		if $profile not-in ["default" "isolated"] { error make {msg: $"Unknown PRONTO_HOST_PROFILE: ($profile)"} }
-		let original_suites = [\(B._localSuites)]
-		let shared_suites = [\(B._sharedSuites)]
-		let shared = ($profile == "default" and ($shared_suites | is-not-empty))
-		if ($shared_suites | uniq | length) != ($shared_suites | length) or ($shared_suites | any {|s| $s not-in $original_suites }) {
-		  error make {msg: "Host integration must name distinct generated suites"}
-		}
 		let chain = (if $shared {
 		  $shared_suites | enumerate | skip 1 | each {|s| {($s.item): {depends_on: {($shared_suites | get ($s.index - 1)): {condition: "process_completed_successfully"}}}} } | reduce -f {} {|item, acc| $acc | merge $item }
 		} else { {} })
 		let group = (if $shared { {"host-cycle": {entrypoint: ["nu" "-c" "exit"], depends_on: {($shared_suites | last): {condition: "process_completed_successfully"}}, availability: {exit_on_skipped: true}}} } else { {} })
-		let suites = (if $shared { ["host-cycle"] } else { $original_suites })
+		let suites = (if $shared { ["host-cycle"] } else { $pending })
 		# Host integration polls promptly without shortening the startup failure window.
 		let probes = (open .bayt/process-compose.yaml | get processes | transpose name spec
 		  | where {|p| \(B._hostProbeFilter)(($p.spec.readiness_probe?.period_seconds? | default 1) > 1) and ($p.spec.readiness_probe?.failure_threshold? != null) }
@@ -656,6 +677,7 @@ _toolchainTrees: {
 		})
 		try { rm -rf $work } catch { }
 		if (not $ok) { exit 1 }
+		\(B._recordChecks)
 		"""
 
 	_switch: #Switch

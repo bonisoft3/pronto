@@ -62,11 +62,20 @@ before skipping that rule. Failed rules have no new stamp. A cache hit
 does not restore battery reports, databases, tool installations or the
 whole-test stamp.
 
-For generated web apps, CI restores one integration stamp immediately
-before integration and saves a changed stamp only after success. The host
-and Docker jobs have separate cache keys. Bayt checks the restored hash
-after the build prerequisites run. A match skips the whole integration
-run, including stack startup. A miss runs the full suite.
+For generated web apps, CI restores the integration target stamp and its
+per-check stamps from `.task/bayt/<target>.checks/`. Host and Docker use
+separate keys. CI saves the stamps after a successful run when the target or
+check stamps change. A target hit skips stack startup.
+
+On a target miss, Pronto uses Bayt to fingerprint the shared stack and
+environment once, then combines that fingerprint with each selected
+`build.checks` runner's declared sources. List every test helper and fixture
+a runner reads in its `srcs`. A change under `tests/` reruns the checks that
+declare it. Replay and visual still run on every target miss. Docker batches
+the remaining runners by priority. Host preserves the selected roster's
+order, so a shared check must be able to run without any earlier check
+setting up its fixtures. Passing arguments bypasses per-check reuse.
+`--no-cache` or `BAYT_CACHE_ENABLED=false` clears selected stamps.
 
 By default, host runs can reuse stamps across revisions of the same PR.
 Docker runs on main and in the merge queue use the commit as the seed,
