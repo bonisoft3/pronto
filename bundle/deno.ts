@@ -129,8 +129,8 @@ export function dockerfile(flags = false): string {
     'COPY public/ public/',
     'ENV PORT=8080',
     'EXPOSE 8080',
-    // A certificate mounted at /tls makes the door HTTP/2 (serve.ts).
-    'CMD ["run", "--allow-net", "--allow-env=PORT,HOST,TLS_CERT_FILE,TLS_KEY_FILE,PRONTO_DEPLOYMENT", "--allow-read=/app,/tls", "/app/server.js"]',
+    // A certificate mounted at /tls makes the door HTTP/2 (serve.ts), and /ledger holds opt-in file sinks.
+    'CMD ["run", "--allow-net", "--allow-env=PORT,HOST,TLS_CERT_FILE,TLS_KEY_FILE,PRONTO_DEPLOYMENT,OTEL_EXPORTER_OTLP_ENDPOINT,OTEL_SERVICE_NAME,PRONTO_WAL,PRONTO_CLOCK_HELD,PRONTO_SEED", "--allow-read=/app,/tls", "--allow-write=/ledger", "/app/server.js"]',
     '',
   ].join('\n')
 }

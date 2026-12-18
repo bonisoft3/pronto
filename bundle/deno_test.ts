@@ -116,6 +116,61 @@ Deno.test({ name: 'a deno release serves its cluster and its page from one datab
     const alternate = await fetch(`https://127.0.0.1:${tlsPort}/crud/flag_read?select=value`, { ...flagRequest, client })
     assert.deepEqual(await alternate.json(), [{ id: 'check', scope_id: 'public:', value: false }])
     client.close()
+
+    // Enriched OTLP JSONL + PGlite WAL file sinks join cleanly on txid under the generated image CMD.
+    const telemetryDir = path.join(app, 'ledger')
+    await Deno.mkdir(telemetryDir, { recursive: true })
+    const otlpFile = path.join(telemetryDir, 'traces.otlp.jsonl')
+    const walFile = path.join(telemetryDir, 'wal.ndjson')
+    const otlpPort = 18000 + Math.floor(Math.random() * 2000)
+    const cmd = (JSON.parse(/^CMD (.+)$/m.exec(dockerfile(true))![1]) as string[]).map((a) =>
+      a.replaceAll('/app', out).replaceAll('/tls', path.join(here, 'testdata')).replaceAll('/ledger', telemetryDir),
+    )
+    const traced = new Deno.Command(Deno.execPath(), {
+      args: cmd,
+      env: {
+        PORT: String(otlpPort),
+        HOST: '127.0.0.1',
+        PRONTO_DEPLOYMENT: 'demo',
+        OTEL_EXPORTER_OTLP_ENDPOINT: new URL(`file://${otlpFile}`).href,
+        PRONTO_WAL: walFile,
+        PRONTO_CLOCK_HELD: '1700000000000',
+        PRONTO_SEED: 'deno-test-seed',
+      },
+      stdout: 'null',
+      stderr: 'piped',
+    }).spawn()
+    servers.push(traced)
+    const rdr = traced.stderr.pipeThrough(new TextDecoderStream()).getReader()
+    let tlog = ''
+    while (!/serve: https?:\/\/127\.0\.0\.1:\d+/.test(tlog)) {
+      const { value, done } = await rdr.read()
+      if (done) assert.fail(`traced server exited before listening:\n${tlog}`)
+      tlog += value
+    }
+    rdr.releaseLock()
+    const tp = '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01'
+    const postRes = await fetch(`http://127.0.0.1:${otlpPort}/crud/tally`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', prefer: 'return=representation', traceparent: tp },
+      body: JSON.stringify({ id: 'traced', n: 9 }),
+    })
+    assert.equal(postRes.status, 201)
+    const postTxid = Number(postRes.headers.get('x-txid'))
+    await postRes.body?.cancel()
+    traced.kill('SIGTERM')
+    servers.pop()
+    await traced.status
+
+    const walTxs = (await Deno.readTextFile(walFile)).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { txid: number; txid8: string; source: string; clock_ms: number })
+    const otlpLines = (await Deno.readTextFile(otlpFile)).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as { resourceSpans: Array<{ scopeSpans: Array<{ spans: Array<{ traceId: string; attributes: Array<{ key: string; value: { stringValue?: string; intValue?: string } }> }> }> }> })
+    const otlpSpans = otlpLines.flatMap((l) => l.resourceSpans.flatMap((rs) => rs.scopeSpans.flatMap((ss) => ss.spans)))
+    const walPost = walTxs.find((w) => w.txid === postTxid)
+    assert.ok(walPost, 'expected WAL transaction matching x-txid')
+    assert.equal(walPost.clock_ms, 1700000000000)
+    const otlpCommit = otlpSpans.find((s) => s.attributes.some((a) => a.key === 'pronto.kind' && a.value.stringValue === 'tx.commit') && s.attributes.some((a) => a.key === 'pronto.txid8' && a.value.stringValue === walPost.txid8))
+    assert.ok(otlpCommit, 'expected OTLP tx.commit span matching WAL txid8')
+    assert.equal(otlpCommit.traceId, '0af7651916cd43dd8448eb211c80319c')
   } finally {
     for (const server of servers) {
       server.kill('SIGTERM')
