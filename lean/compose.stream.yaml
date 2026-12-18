@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:18-trixie@sha256:073e7c8b84e2197f94c8083634640ab37105effe1bc853ca4d5fbece3219b0e8
+    environment:
+      POSTGRES_PASSWORD: ledger
+    command: [postgres, -c, wal_level=logical]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
+      interval: 1s
+      timeout: 2s
+      retries: 60
+  electric:
+    image: docker.io/electricsql/electric:1.8.1@sha256:efb6fa43859d67cb8c73439e0c8bc0f7a3daa467500fb06f2a924bcb2070c139
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres:ledger@db/postgres?sslmode=disable
+      ELECTRIC_INSECURE: 'true'
+    ports: ['127.0.0.1::3000']

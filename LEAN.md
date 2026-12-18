@@ -171,13 +171,20 @@ right, it gets its own ledger and the same theorems.
 The file checks, with no `sorry` and no axiom beyond Lean's three standard
 ones. Run `lean Pronto.lean` beside it, under the toolchain pinned there.
 
-The proof describes Pronto as it is designed, and a differential test holds
-the Pronto you can download to it. Recorded ledgers, chart traces and effects
-from several apps, deployed to Pages and to Cloudflare, replay through the
-proof's reference engine and through production, and the two agree. The test
-has already caught bugs that were then fixed. Part of what the proof takes as
-given is still being built, and
-[the record](docs/decisions/2026-11-21-proven-cortex.md) lists it.
+The CLI differential test replays chart traces and recorded effects against
+the reference engine. The generic ledger verifier also accepts four recordings
+from a driver: OTLP spans, committed row changes, transaction markers and
+client observations. Its strict verdict requires all six checks to pass.
+
+For the Docker sync path, run `deno task test:lean-diff:docker` from
+`plugins/pronto` with the pinned Lean on `PATH` (or set `LEAN_BIN`). The test
+compares PostgreSQL logical decoding with Electric deliveries by transaction,
+operation and primary key. It checks order across commits and within a commit,
+including a rolled-back write, and exercises the verifier with a dropped delivery.
+The full `test:lean-diff:appliance` task builds the Yogurt release fixture and
+compares an inserted row's PostgreSQL transaction ID with the live shape the
+appliance serves. The [[docs/decisions/2026-11-21-proven-cortex|decision record]]
+lists the proof's assumptions.
 
 The proof has already paid for itself in the design. Violations indexed by
 position, the chart as rows under one query, effects read from the ledger and

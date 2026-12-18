@@ -76,3 +76,4 @@ code: state: drains: "ping-count": {on: ["ping"], call: "count_pings"}
 code: meta: clocks: ["docker", "cloudflare"]
 // A database function, so the appliance shows it runs Jessie as `plv8`.
 code: state: functions: echo: {rules: "rules/echo.js", fuel: 1000, note: "the appliance's plv8 runs it"}
+code: state: steps: {functions: "017", note: "Release flags occupy step 009."}

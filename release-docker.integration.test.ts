@@ -6,6 +6,7 @@
 // the change feed. Building it needs Docker and the monorepo.
 import { assert, assertStringIncludes, assertEquals } from "jsr:@std/assert@1.0.11";
 import { fromFileUrl, join } from "jsr:@std/path@1.0.8";
+import { withStreamVerifier } from "./lean/stream-verifier.ts";
 
 const ROOT = fromFileUrl(new URL("../../", import.meta.url));
 const FIXTURE = fromFileUrl(new URL("testdata/appliance/", import.meta.url));
@@ -61,6 +62,8 @@ Deno.test({ name: "the docker appliance migrates, runs effects through an embedd
     let text = await Deno.readTextFile(program);
     text = text.replace('meta: name:        "yogurt"', `meta: name:        "${name}"`);
     text = text.replace(/(state: entityOrder: \[[^\]]*)\]/, '$1, "Ping"]');
+    // The copy has a new CDC publication name and adds Ping to the sync tables.
+    text = text.replace(/^\s*\{name: "008_publication.sql", src: "services\/database\/baseline\/008_publication.sql"\},$/m, "");
     await Deno.writeTextFile(program, text);
 
     await must(join(ROOT, "plugins/sayt/sayt.sh"), ["generate"], { cwd: app });
@@ -104,9 +107,17 @@ Deno.test({ name: "the docker appliance migrates, runs effects through an embedd
       const offset = snapshot.match(/^electric-offset:\s*(.+)\r?$/im)?.[1].trim();
       if (!handle || !offset) throw new Error("Electric snapshot omitted its handle or offset");
       shapeHandle = handle;
-      await psql(`INSERT INTO ping (id, status) VALUES ('${id(7)}', 'pending')`);
+      const xid = await psql(`INSERT INTO ping (id, status) VALUES ('${id(7)}', 'pending') RETURNING xmin::text`);
       const updates = () => must("docker", ["exec", container, "curl", "-fsS", `${url}&handle=${encodeURIComponent(handle)}&offset=${encodeURIComponent(offset)}`]);
-      await until("Electric update", updates, (v) => v.includes(id(7)), 60);
+      const log = await until("Electric update", updates, (v) => v.includes(id(7)), 60);
+      const messages: { headers: { operation?: string; txids?: number[] }; value?: { id: string } }[] = JSON.parse(log);
+      const deliveries = messages.filter((message) => message.headers.operation).map(({ headers, value }) => {
+        assert(value && headers.operation && headers.txids?.length === 1);
+        return { op: headers.operation, txid: headers.txids[0], pk: value.id };
+      });
+      await withStreamVerifier(async (verify) => {
+        await verify([{ txid: Number(xid), op: "insert", pk: id(7) }], deliveries);
+      });
     });
     await t.step("a replacement container keeps Electric's shapes on the volume", async () => {
       await must("docker", ["rm", "-f", container]);

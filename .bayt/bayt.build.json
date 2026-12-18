@@ -34,6 +34,7 @@
       "testdata/native-catalog/*.ts",
       "bundle/held-clock.ts",
       "drive/compile.ts",
+      "lean/stream-verifier.ts",
       "deno.json",
       "deno.lock"
     ],
@@ -141,6 +142,7 @@
           "testdata/native-catalog/*.ts",
           "bundle/held-clock.ts",
           "drive/compile.ts",
+          "lean/stream-verifier.ts",
           "deno.json",
           "deno.lock",
           "effects/*.js",
@@ -395,6 +397,7 @@
           "testdata/native-catalog/*.ts",
           "bundle/held-clock.ts",
           "drive/compile.ts",
+          "lean/stream-verifier.ts",
           "deno.json",
           "deno.lock"
         ],
