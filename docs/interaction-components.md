@@ -206,7 +206,7 @@ This accordion opens one panel at a time. Add Basecoat’s native `data-multiple
 </div>
 ```
 
-With Vercel, use the pinned UI SDK’s custom elements. The compiler recognizes reviewed stateless controls that require no external target, including button, avatar, separator and toolbar. Text controls, choice controls, tabs, accordions, sliders, ratings, progress indicators, trees, hex color pickers, and reviewed overlays can keep their native state on the screen. The [local control list](https://github.com/bonisoft3/omnishell/blob/v0.67.0/components/ui-sdk/src/native-controls.js) gives every family. A native input group can clear its text control and return focus to it. An explicit component declaration supplies a row binding when the app needs to store the value. Put reviewed static attributes on the root, such as `orientation` on the separator. Declare each static option once. Components with stored values still take their row bindings from `surface.interactions`. References to controls outside a composition still require a declared target.
+With Vercel, use the pinned UI SDK’s custom elements. The compiler recognizes reviewed stateless controls that require no external target, including button, avatar, separator and toolbar. Text controls, choice controls, tabs, accordions, sliders, ratings, progress indicators, trees, hex color pickers, and reviewed overlays can keep their native state on the screen. The [local control list](https://github.com/bonisoft3/omnishell/blob/v0.69.0/components/ui-sdk/src/native-controls.js) gives every family. A native input group can clear its text control and return focus to it. An explicit component declaration supplies a row binding when the app needs to store the value. Put reviewed static attributes on the root, such as `orientation` on the separator. Declare each static option once. Components with stored values still take their row bindings from `surface.interactions`. References to controls outside a composition still require a declared target.
 
 ```html
 <ui-separator orientation="vertical"></ui-separator>
@@ -351,7 +351,7 @@ remains visible while the selection changes.
 
 This exact documentation example runs against the
 packaged hotel's ordinary tab-local store in the
-[component browser checks](https://github.com/bonisoft3/omnishell/blob/v0.67.0/spikes/interaction-sessions/templates/README.md).
+[component browser checks](https://github.com/bonisoft3/omnishell/blob/v0.69.0/spikes/interaction-sessions/templates/README.md).
 It shows the selected stay, not an all-hotels listing for an empty selection.
 Use `data-text` for row text; a bare `{name}` text node is not a binding. No
 selection callback, DOM listener, mirror boolean or application query factory
@@ -414,7 +414,7 @@ components with no template retain their original generated markup.
 The template customizes the option interior, not the component anatomy. CSS
 can still make a label invisible or create poor contrast; this contract does
 not replace visual or assistive-technology testing. See
-[template evidence and limits](https://github.com/bonisoft3/omnishell/blob/v0.67.0/spikes/interaction-sessions/templates/README.md).
+[template evidence and limits](https://github.com/bonisoft3/omnishell/blob/v0.69.0/spikes/interaction-sessions/templates/README.md).
 
 ## Build and verify
 
@@ -696,7 +696,7 @@ the packaged compiler refuses those overrides rather than silently extending
 the declared boundary.
 
 The renderer's obligations and the trusted-code limitation are specified in
-[the terminal contract](https://github.com/bonisoft3/omnishell/blob/v0.67.0/docs/terminal.md#declared-host-dom-ownership).
+[the terminal contract](https://github.com/bonisoft3/omnishell/blob/v0.69.0/docs/terminal.md#declared-host-dom-ownership).
 
 ## Calendar and date ranges
 
@@ -885,7 +885,7 @@ In a Vercel OTP input, place `ui-otp-input-separator` between runs of `ui-otp-in
 
 A static Vercel tree accepts nested groups, keyboard expansion and single selection. A bound tree stores a JSON string item key or `null`. A color picker with one authored text input accepts the native area, hue slider, swatch and channel inputs. Its bound row stores a JSON string containing a lowercase hex color. A navigation menu can keep its popup next to its trigger and render native links. A shared navigation viewport moves panels to a different subtree and needs a separate ownership contract.
 
-The [[../maintenance/audit-native-guide-markup.ts|guide audit]] runs the HTML fences in every pinned Vercel component guide through native discovery and generation. Run `deno run --no-lock -A maintenance/audit-native-guide-markup.ts` from `plugins/pronto` after installing the pinned UI SDK dependencies. The [[../testdata/native-catalog/guide-coverage.json|pinned guide results]] include each heading, line number and actual diagnostic. Of the 202 HTML fences, 78 compile as pasted and 82 return a diagnostic. Another 26 include imperative scripts and 16 contain custom parts or fragments without a registered root. The audit excludes TypeScript and CSS fences. Pass `--check` to verify the saved results. A passing snippet has compiled. The [[../basecoat-components_test.ts|packaged browser suite]] exercises behavior, row restore and route disposal for its fixtures. The [API inventory](https://github.com/bonisoft3/omnishell/blob/v0.67.0/components/ui-sdk/src/parity-catalog.js) separately classifies the pinned attributes, members and events.
+The [[../maintenance/audit-native-guide-markup.ts|guide audit]] runs the HTML fences in every pinned Vercel component guide through native discovery and generation. Run `deno run --no-lock -A maintenance/audit-native-guide-markup.ts` from `plugins/pronto` after installing the pinned UI SDK dependencies. The [[../testdata/native-catalog/guide-coverage.json|pinned guide results]] include each heading, line number and actual diagnostic. Of the 202 HTML fences, 78 compile as pasted and 82 return a diagnostic. Another 26 include imperative scripts and 16 contain custom parts or fragments without a registered root. The audit excludes TypeScript and CSS fences. Pass `--check` to verify the saved results. A passing snippet has compiled. The [[../basecoat-components_test.ts|packaged browser suite]] exercises behavior, row restore and route disposal for its fixtures. The [API inventory](https://github.com/bonisoft3/omnishell/blob/v0.69.0/components/ui-sdk/src/parity-catalog.js) separately classifies the pinned attributes, members and events.
 
 The following native compositions complete the component roster.
 
@@ -1018,7 +1018,7 @@ native form submission, and native form reset are outside these profiles.
 
 ## Shared control adapter
 
-The Basecoat and Vercel catalogs use [the terminal’s control adapter](https://github.com/bonisoft3/omnishell/blob/v0.67.0/components/interaction-adapter.js) for scoped mounting, disposal and bound values. A profile resolves its native parts under a single declared root and registers cleanup as it acquires listeners or subscriptions. Stopping a mount invalidates its signal and releases its resources in reverse order. Profiles retain their own markup, codecs and declared DOM effects.
+The Basecoat and Vercel catalogs use [the terminal’s control adapter](https://github.com/bonisoft3/omnishell/blob/v0.69.0/components/interaction-adapter.js) for scoped mounting, disposal and bound values. A profile resolves its native parts under a single declared root and registers cleanup as it acquires listeners or subscriptions. Stopping a mount invalidates its signal and releases its resources in reverse order. Profiles retain their own markup, codecs and declared DOM effects.
 
 For a bound control, the adapter reads and subscribes to the declared row. The profile decodes a user event and presents an admitted row value to the widget. A valid user edit commits through the generated machine bridge. Presenting a different admitted value invalidates older queued edits. Synchronous vendor events during that presentation produce no commit. Hover, focus and selection ranges stay with the mounted widget unless the component has an explicit state binding for the interaction.
 
