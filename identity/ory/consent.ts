@@ -18,7 +18,7 @@
 import { tenantOf } from "../broker/core.ts";
 import { esc, hmacKey, page, seal, tenantVerifier, unseal } from "../broker/main.ts";
 import { sanitizeBrand } from "../brand.ts";
-import { randomToken, sha256url } from "../oidc.ts";
+import { fromBase64url, randomToken, sha256url } from "../oidc.ts";
 import { pgClient } from "./pg.ts";
 import { start } from "./start.ts";
 
@@ -211,6 +211,8 @@ async function readBoundedBytes(res: Response, limit: number): Promise<Uint8Arra
   return out;
 }
 type ConsentRequest = {
+  amr?: string[];
+  request_url?: string;
   subject: string;
   requested_scope: string[];
   requested_access_token_audience: string[];
@@ -229,6 +231,7 @@ type Identity = {
 };
 type KratosSession = {
   active?: boolean;
+  authentication_methods?: { method: string; provider?: string }[];
   authenticated_at?: string;
   identity?: Identity & { id?: string };
 };
@@ -374,6 +377,25 @@ export function claimsOf(identity: Identity, scopes: string[]): Record<string, u
     ...(scopes.includes("email") && email !== undefined ? { email, email_verified: verified } : {}),
     ...(scopes.includes("profile") && identity.traits.name ? { name: identity.traits.name } : {}),
   };
+}
+
+type OidcBinding = { provider: string; subject: string; initial_id_token?: string };
+type LinkedIdentity = Identity & { credentials?: { oidc?: { config?: { providers?: OidcBinding[] } } } };
+
+// Kratos validates the ID token at linking and retains it in its private
+// credential record. It dates that mailbox proof, never the current login.
+function googleVerification(identity: LinkedIdentity, email: string) {
+  const google = identity.credentials?.oidc?.config?.providers?.filter((p) => p.provider === "google");
+  if (google?.length !== 1 || !google[0].subject || !google[0].initial_id_token) return;
+  const parts = google[0].initial_id_token.split(".");
+  if (parts.length !== 3) return;
+  const c = JSON.parse(new TextDecoder().decode(fromBase64url(parts[1])));
+  if (c.iss !== "https://accounts.google.com" || c.sub !== google[0].subject ||
+    c.email_verified !== true || typeof c.email !== "string" || c.email.toLowerCase() !== email ||
+    !Number.isSafeInteger(c.iat) || c.iat <= 0 || c.iat > Date.now() / 1000) return;
+  if (!email.endsWith("@gmail.com") && !email.endsWith("@googlemail.com") &&
+    !(typeof c.hd === "string" && c.hd.trim())) return;
+  return { provider: "google", verified_at: c.iat };
 }
 
 /** The one origin every callback of a client is on, or null. */
@@ -918,7 +940,7 @@ export function consent(admin: Admin): (req: Request) => Promise<Response> {
       : (origin ? { name: new URL(origin).host } : null);
     return { badOrigin: false as const, challengeParam, origin, trusted, brand };
   };
-  const sessionOf = async (req: Request) => {
+  const activeSession = async (req: Request) => {
     if (!admin.kratosPublic) return { error: jsonNoStore(503, { error: "session_lookup_not_configured" }) };
     const cookie = req.headers.get("cookie");
     const res = await fetcher(`${admin.kratosPublic}/sessions/whoami`, {
@@ -937,6 +959,23 @@ export function consent(admin: Admin): (req: Request) => Promise<Response> {
     if (!session?.active || typeof id !== "string" || !id) {
       return { error: jsonNoStore(401, { error: "not_signed_in" }) };
     }
+    return { session, id };
+  };
+  const googleProof = async (req: Request, asked: ConsentRequest, path: string, email: string) => {
+    if (!asked.amr?.includes("oidc") || !asked.request_url ||
+      new URL(asked.request_url).searchParams.get("provider") !== "google") return;
+    const active = await activeSession(req);
+    const methods = active.session?.authentication_methods;
+    if (active.id !== asked.subject || methods?.length !== 1 ||
+      methods[0].method !== "oidc" || methods[0].provider !== "google") return;
+    const linked = await json(path + "?include_credential=oidc") as LinkedIdentity;
+    if (linked.id !== asked.subject || linked.traits.email?.toLowerCase() !== email) return;
+    return googleVerification(linked, email);
+  };
+  const sessionOf = async (req: Request) => {
+    const active = await activeSession(req);
+    if (!active.session) return { error: active.error };
+    const { session, id } = active;
     const authenticatedAt = typeof session.authenticated_at === "string" ? session.authenticated_at : null;
     const authMs = authenticatedAt ? Date.parse(authenticatedAt) : NaN;
     const privileged = Number.isFinite(authMs) && (Date.now() - authMs) <= maxPrivilegedAgeS * 1000;
@@ -1417,13 +1456,19 @@ export function consent(admin: Admin): (req: Request) => Promise<Response> {
     if (verdict === "0") return put("reject", { error: "access_denied", error_description: "the person declined" });
     const settingsHint = handoffKeyPromise ? await mintSettingsHint(asked.subject) : null;
     if (asked.client.skip_consent === true || (hasOnlyAppCallbacks(asked.client.redirect_uris) && await admin.trusted(origin))) {
-      const identity = await json(`${admin.kratos}/admin/identities/${encodeURIComponent(asked.subject)}`) as Identity;
+      const path = `${admin.kratos}/admin/identities/${encodeURIComponent(asked.subject)}`;
+      const identity = await json(path) as Identity;
+      const claims = claimsOf(identity, asked.requested_scope);
+      if (claims.email_verified === true && typeof claims.email === "string") {
+        const verification = await googleProof(req, asked, path, claims.email.toLowerCase());
+        if (verification) claims.email_verification = verification;
+      }
       return put("accept", {
         grant_scope: asked.requested_scope,
         grant_access_token_audience: asked.requested_access_token_audience,
         session: {
           id_token: {
-            ...claimsOf(identity, asked.requested_scope),
+            ...claims,
             ...(settingsHint ? { settings_hint: settingsHint } : {}),
           },
         },

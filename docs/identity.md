@@ -93,16 +93,22 @@ LANGUAGE sql IMMUTABLE RETURN
 ```
 
 A provider sign-in supplies `issuer` and `sub`. Direct sign-ins include the
-configured `provider` and any signed `hd`. Brokered sign-ins include only
-`requested_provider` for the route. An existing broker session can satisfy
-any route, so never authorize by that hint. Policies requiring a specific
-upstream must use a direct issuer. Both paths include `email` only when
-verified. The broker shares it only with origins trusted by the
-`_pronto-identity` record.
+configured `provider` and any signed `hd`. Both paths include `email` only
+when verified. The broker shares it only with trusted clients. Never
+authorize by `requested_provider`. A broker session can satisfy any route.
+
+For the Google route, the broker can also sign `email_verification` with
+`provider` set to `google` and `verified_at` in Unix seconds. This requires a
+Google session for the same subject and a Google credential whose verified
+Gmail or Workspace address matches the broker address. The timestamp dates
+the Google ID token Kratos validated when linking the credential. It does
+not measure session freshness. Check the broker issuer and exact email
+alongside the verification.
 
 Passkey and recovery sign-ins supply their method, the `account` and its
 `links`. Each link includes the issuer, subject and last verified email if
-available. Only links matching a configured direct issuer carry `provider`.
+available. A matching configured broker link can also carry the saved
+`email_verification` from that sign-in. Only links matching a configured direct issuer carry `provider`.
 An app admitting a provider's identity admits the passkeys its owner enrolled
 by the link:
 

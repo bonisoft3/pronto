@@ -257,6 +257,13 @@ Deno.test({
     const { session } = await res.json();
     assertEquals(session.identity.traits.email, `${subject}@example.test`);
     assertEquals(session.identity.verifiable_addresses[0].verified, true);
+    const active = await (await go(`${KRATOS}/sessions/whoami`)).json();
+    assertEquals(active.authentication_methods.map((m: { method: string; provider: string }) => [m.method, m.provider]), [["oidc", "mockgoogle"]]);
+    const linked = await (await fetch(`${KRATOS_ADMIN}/admin/identities/${session.identity.id}?include_credential=oidc`)).json();
+    const [credential] = linked.credentials.oidc.config.providers;
+    assertEquals(credential.subject, subject);
+    const claims = JSON.parse(atob(credential.initial_id_token.split(".")[1].replaceAll("-", "+").replaceAll("_", "/")));
+    assertEquals([claims.sub, claims.email, claims.email_verified, claims.hd], [subject, session.identity.traits.email, true, "example.test"]);
   },
 });
 

@@ -1375,3 +1375,44 @@ Deno.test("untrusted consent mints settings_hint and broker verifies account_hin
   }));
   assertEquals(goodStart.status, 200);
 });
+
+Deno.test("Google email proof binds the active session, Hydra subject and Kratos-verified Google credential", async () => {
+  const email = "ada@example.test";
+  const link = { iss: "https://accounts.google.com", sub: "google-sub", email, hd: "example.test", email_verified: true, iat: 1700000000 };
+  const method = { method: "oidc", provider: "google" };
+  const identity = { id: "ada", traits: { email }, verifiable_addresses: [{ value: email, verified: true }] };
+  const challenge = {
+    subject: "ada", requested_scope: ["openid", "email"], request_url: "https://id.test/oauth2/auth?provider=google", amr: ["oidc"],
+    client: { subject_type: "pairwise", redirect_uris: ["https://app.test/auth/oidc/google/callback"] },
+  };
+  async function issued(opts: { id?: string; methods?: typeof method[]; token?: Partial<typeof link>; amr?: string[]; trusted?: boolean; verified?: boolean } = {}) {
+    let token: Record<string, unknown> = {};
+    const fetcher = (async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/admin/oauth2/auth/requests/consent") return Response.json({ ...challenge, amr: opts.amr ?? challenge.amr });
+      if (url.pathname === "/sessions/whoami") return Response.json({ active: true, identity: { id: opts.id ?? "ada" }, authentication_methods: opts.methods ?? [method] });
+      if (url.pathname === "/admin/identities/ada") {
+        if (!url.search) return Response.json({ ...identity, verifiable_addresses: [{ value: email, verified: opts.verified ?? true }] });
+        assertEquals(url.search, "?include_credential=oidc");
+        const initial_id_token = "header." + btoa(JSON.stringify({ ...link, ...opts.token })) + ".signature";
+        const providers = [{ provider: "google", subject: link.sub, initial_id_token }];
+        return Response.json({ ...identity, credentials: { oidc: { config: { providers } } } });
+      }
+      if (url.pathname.endsWith("/accept")) {
+        token = JSON.parse(String(init?.body)).session.id_token;
+        return Response.json({ redirect_to: "https://id.test/return" });
+      }
+      throw new Error(url.pathname);
+    }) as typeof fetch;
+    const serve = consent({ hydra: "http://hydra", kratos: "http://kratos", kratosPublic: "http://public", fetcher, trusted: () => Promise.resolve(opts.trusted ?? true) });
+    const r = await serve(new Request("https://id.test/consent?consent_challenge=c"));
+    await r.body?.cancel();
+    return token;
+  }
+  assertEquals(await issued(), { email, email_verified: true, email_verification: { provider: "google", verified_at: link.iat } });
+  for (const opts of [
+    { id: "eve" }, { methods: [{ method: "code", provider: "" }] }, { methods: [{ ...method, provider: "github" }] },
+    { amr: ["code"] }, { trusted: false }, { verified: false }, { token: { email: "other@example.test" } },
+    { token: { sub: "other" } }, { token: { email_verified: false } }, { token: { hd: "" } }, { token: { iss: "https://other.test" } },
+  ]) assertEquals((await issued(opts)).email_verification, undefined);
+});
