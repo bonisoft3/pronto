@@ -49,6 +49,12 @@ the previous success. Set `BAYT_CACHE_ENABLED=false` to force execution
 and produce fresh reports. A forced run clears prior stamps for the
 checks it runs, even if a check fails.
 
+The monorepo CI workflow sets `BATTERY_SEED` to
+`repo-<repository ID>-pr-<PR number>` for every revision of a pull request.
+This keeps exploration reproducible and lets unchanged seeded rules reuse
+a previous success. Main and merge groups use the commit SHA. The Actions
+variable `BATTERY_SEED` overrides either default.
+
 CI saves per-rule success hashes even when a sibling rule fails.
 It restores the hashes from
 `.task/bayt/units`. Sayt checks each hash against the current inputs

@@ -49,7 +49,7 @@ services:
         idioms-caddy_srcs: service:idioms-caddy_srcs
         idioms-served-source_srcs: service:idioms-served-source_srcs
         bayt: >-
-          ${BAYT_RUNTIME:-docker-image://bonitao/bayt-runtime:1.9.0@sha256:138fe5cdde4cdde80bfe0425c02e8eece3f6b94783f3310c5cb612814dc62c0d}
+          ${BAYT_RUNTIME:-docker-image://bonitao/bayt-runtime:1.10.0@sha256:b2844bbee76ff4f00cd1986a79912cc876860f491d0716e0f182813778bc6f51}
         workspaceroot-pronto-sources_srcs: >-
           ${MONOREPO_COMPOSE_MODE:-docker-image://busybox:musl@sha256:03db190ed4c1ceb1c55d179a0940e2d71d42130636a780272629735893292223}${MONOREPO_COMPOSE_MODE:+:workspaceroot-pronto-sources_srcs}
         libraries_mecha-database-image_bayt: >-
