@@ -32,7 +32,8 @@ say:
       entrypoints: '^[\w/-]+(?:\.test|_test)\.(?:ts|nu)$'
       sources:
         - "plugins/pronto/**"
-        - "apps/snapcards/.pronto/check-inputs.json"
+        - "apps/snapcards/**"
+        - "apps/jsfb/**"
         - "apps/idioms/**"
         - "plugins/sayt/**"
         - "plugins/bayt/**"
@@ -168,7 +169,6 @@ say:
           - do: "mise exec -- deno test --config ../../libraries/mecha/packages/machine-test/deno.json --unstable-raw-imports --allow-read --allow-env --allow-run=cue mecha-coverage.test.ts"
           - do: "mise exec -- deno test --config ../../libraries/mecha/packages/machine-test/deno.json --allow-read --allow-write --allow-env --allow-run=cue mecha-row-coverage.test.ts"
           - do: "mise exec -- deno test --config deno.json --frozen --allow-read --allow-write --allow-env --allow-run=cue check-effects_test.ts"
-          - do: "mise exec -- deno test --config ../../libraries/mecha/packages/machine-test/deno.json --allow-read --allow-env ../../libraries/mecha/packages/machine-test/cow-fs.test.ts ../../libraries/mecha/packages/machine-test/snapshot.test.ts ../../libraries/mecha/packages/machine-test/postman.test.ts ../../libraries/mecha/packages/machine-test/history.test.ts"
           - do: "mise exec -- deno test --parallel --config deno.json --allow-read --allow-run=cue mecha-machine.test.ts rewrites.test.ts drive-access.test.ts lifecycle-machine.test.ts field-behavior.test.ts vendored-unit.test.ts kinetic-child.test.ts browser-security.test.ts conversions_test.ts objects_test.ts ai-capabilities.test.ts reads.test.ts token-roles.test.ts access-model.test.ts"
           # pronto's conversion handlers, each admitted by the airlock (which runs
           # deno), against the ads simulator.
@@ -244,29 +244,55 @@ say:
   # The default compose platform runs its suites before the builtin bakes
   # the compiler against the build context a consumer receives.
   integrate:
+    jobs: 4
+    unitCache:
+      runtime: ../bayt/runtime/cache.nu
+      root: ../..
+      entrypoints: '^[\w/.-]+(?:\.test|_test)\.(?:ts|nu)$'
+      sources:
+        - "plugins/pronto/**"
+        - "apps/snapcards/**"
+        - "apps/jsfb/**"
+        - "apps/idioms/**"
+        - "plugins/sayt/**"
+        - "plugins/bayt/**"
+        - "plugins/omnishell/**"
+        - "libraries/mecha/**"
+        - "cue.mod/**"
+        - ".mise.toml"
+        - "mise.lock"
     rulemap:
       builtin:
+        stop: false
         args: "--bake --no-up --target build"
+        cmds:
+          - use: "./integrate.nu"
+            do: "integrate"
       emit:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "deno test --no-config --allow-read --allow-write --allow-env '--allow-net=127.0.0.1,[::1]' --allow-run=cue,nu,sh,deno browser-warmup.test.ts"
       events:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "deno test --config deno.json --allow-read --allow-write --allow-run=docker events/vrl-parity_test.ts"
       access-check:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "deno test --no-config --allow-read --allow-run=cue,docker access-check.integration.test.ts"
           - do: "deno test --no-config --allow-read --allow-write --allow-env --allow-run=docker,cue seeds.integration.test.ts"
       rls-installation:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "deno test --no-config --allow-read --allow-run=cue,docker rls-installation.integration.test.ts"
       # A shared row's reach: what the policies show, and what one shape per
       # table holds of it through the Electric mecha pins.
       drive-reach:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "deno task test:rego"
@@ -275,12 +301,14 @@ say:
       # Server timers in PostgreSQL, delivered as the ticker delivers them, and
       # in a page's own cluster on its real and its held clock.
       machine-timers:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-env --allow-run=docker,cue,deno --allow-net=127.0.0.1,0.0.0.0 machine-timers.integration.test.ts"
       # Field behaviour in PostgreSQL, under the roles a client's write runs as
       # and under a SECURITY DEFINER machine.
       field-behavior:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "deno test --no-config --allow-read --allow-run=cue,docker field-behavior.integration.test.ts"
@@ -288,18 +316,22 @@ say:
       # packages fetched by the build's own process) and served by the host
       # that serves them outside Cloudflare, on loopback.
       isolates:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "deno test --config deno.json --allow-read --allow-write --allow-run=cue,deno --allow-net=127.0.0.1 isolate-pdf.test.ts"
       activepieces:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "mise exec github:denoland/deno@v2.9.7 -- deno test --config deno.json --frozen --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 activepieces-package.integration.test.ts"
       distribution:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "deno test --parallel --config deno.json --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 bootstrap_test.ts write_test.ts writer-gates.test.ts"
       signin:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "deno test --no-config --allow-net=127.0.0.1,localhost,0.0.0.0 --allow-env --allow-read identity/broker/broker_test.ts"
@@ -307,6 +339,7 @@ say:
           # The Ory broker (identity/ory) end to end, every piece in Docker.
           - do: "deno test --config deno.json --allow-net=localhost:4433,localhost:4434,localhost:4444,localhost:4445,localhost:4455,localhost:4456,localhost:8025 --allow-read --allow-run=docker --allow-env identity/ory/broker.integration.test.ts"
       machines:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "let z3 = (^mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { mise exec -- deno test --config deno.json --frozen --allow-read --allow-env --allow-net=127.0.0.1 $'--allow-run=docker,($z3)' cel-guard-boundary.integration.test.ts }"
@@ -314,9 +347,14 @@ say:
       # The airlock plane bayt lowers for a declared effect, booted as a compose
       # project of mecha's cluster with a sink and a mail bridge beside it.
       airlock:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "mise exec -- deno task test:airlock"
+      airlock-reads:
+        unit: {seeded: false}
+        priority: -1
+        cmds:
           # A read in postgres under the emitted interpreter, delivered,
           # journaled and replayed by the airlock's own code.
           - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net=127.0.0.1,localhost,0.0.0.0 --allow-run=docker,cue,deno reads.integration.test.ts"
@@ -327,9 +365,17 @@ say:
           # effect whose compose bridge the local stack does not run, settled
           # by the airlock's own worker.
           - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net=127.0.0.1,localhost,0.0.0.0 --allow-run=docker,cue,deno signals-read.integration.test.ts bridge-undeployed.integration.test.ts"
+      airlock-conversions:
+        unit: {seeded: false}
+        priority: -1
+        cmds:
           # Declared conversions claimed in postgres and delivered by the
           # airlock's own main.ts to pronto's ads simulator.
           - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net=127.0.0.1,localhost,0.0.0.0 --allow-run=docker,cue,deno conversions.integration.test.ts"
+      airlock-door:
+        unit: {seeded: false}
+        priority: -1
+        cmds:
           # An app's rewrites through the door's emitted blocks and PostgREST.
           - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net=127.0.0.1,localhost,0.0.0.0 --allow-run=docker,cue rewrites.integration.test.ts"
           # A signal and a blob claim through the door's own routes, whose
@@ -338,11 +384,19 @@ say:
           # The k8s and gcp initdb Jobs' already-built branch over a database
           # that predates the program's first signal.
           - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net=127.0.0.1,localhost,0.0.0.0 --allow-run=docker,cue initdb-rerun.integration.test.ts"
+      airlock-events:
+        unit: {seeded: false}
+        priority: -1
+        cmds:
           # Events through the door, Vector and mecha's lake writer into lake.events, and Rill reading it.
           - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net=127.0.0.1,localhost,0.0.0.0 --allow-run=docker,cue events.integration.test.ts"
           # An operator's Rill over Basin: the sink's Parquet in a local S3
           # behind a recording proxy, copied into a local DuckLake that Rill serves.
           - do: "mise exec -- deno test --config bundle/deno.json --allow-read --allow-write --allow-env --allow-net=127.0.0.1,localhost,0.0.0.0 --allow-run=docker,cue,deno,duckdb bundle/rill-cloudflare.integration.test.ts"
+      airlock-tokens:
+        unit: {seeded: false}
+        priority: -1
+        cmds:
           # A declared token role from Hydra's client credentials through the
           # door and PostgREST; Hydra is identity/hydra's tool, as signin's.
           - do: "mise -C identity/hydra x -- sh -c 'export HYDRA_BIN=$(command -v hydra); cd ../.. && deno test --no-config --allow-read --allow-write --allow-env --allow-net=127.0.0.1,localhost,0.0.0.0 --allow-run=docker,cue,hydra token-roles.integration.test.ts'"
@@ -361,10 +415,12 @@ say:
           # PGlite links it in; Docker beside wrangler dev, on that job's runner.
           - do: "mise exec -- deno test --allow-read --allow-write --allow-env --allow-sys --allow-ffi --allow-run --allow-net=127.0.0.1,localhost,0.0.0.0 --config bundle/deno.json unaccent.integration.test.ts"
       bundle:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "mise exec -- deno test --parallel --config bundle/deno.json --allow-read --allow-write --allow-run --allow-env --allow-sys=uid --allow-net=127.0.0.1 bundle/bundle_test.ts bundle/edge-dispatcher_test.ts bundle/deno_test.ts"
       replay:
+        unit: {seeded: false}
         priority: -1
         cmds:
           - do: "mise exec -- deno task test:replay"

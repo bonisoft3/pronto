@@ -1,6 +1,6 @@
 import { parseCel } from "./cel.ts";
 import { evaluateRowGuard } from "./cel-cases.ts";
-import { guardBoundary, solveAdjacent } from "./cel-guard-boundary.ts";
+import { guardBoundary } from "./cel-guard-boundary.ts";
 
 type Guard = {
 	cel: string;
@@ -42,16 +42,13 @@ export async function generateGuard(
 	}
 	let pair = recorded;
 	if (!pair && values) {
-		const terms = values.flatMap((v, i) => test(v) ? [`(= x ${i})`] : []);
-		const indices = await solveAdjacent(
-			terms.length ? `(or ${terms.join(" ")})` : "false",
-			guard.direction,
-			0,
-			values.length - 1,
-			solve,
-		);
-		if (!indices) return null;
-		pair = { accepted: values[indices.accepted], rejected: values[indices.rejected] };
+		const verdicts = values.map((v) => test(v));
+		const idx = verdicts.findIndex((ok, i) => {
+			const adj = i + guard.direction;
+			return ok && adj >= 0 && adj < values.length && !verdicts[adj];
+		});
+		if (idx < 0) return null;
+		pair = { accepted: values[idx], rejected: values[idx + guard.direction] };
 	} else if (!pair) {
 		const ints = Object.fromEntries(
 			Object.entries(row).filter((entry): entry is [string, number] => typeof entry[1] === "number"),

@@ -4604,7 +4604,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 
 				// A computation's tests run it as mecha's compute service does.
 				if len(D.code.state.computations) > 0 {
-					computations: {verb: "test", cmds: [_distribution.checks.computations], note: "Pronto computations"}
+					computations: {verb: "test", unit: {files: [], seeded: false}, cmds: [_distribution.checks.computations], note: "Pronto computations"}
 					admit: {
 						verb: "lint"
 						cmds: [strings.Join([_distribution.checks.admit, for _, c in D.code.state.computations {

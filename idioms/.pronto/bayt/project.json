@@ -237,21 +237,33 @@
                 {
                   "do": "use tools.nu [run-mise]; run-mise exec -- omnishell check i18n ."
                 }
-              ]
+              ],
+              "unit": {
+                "files": [],
+                "seeded": false
+              }
             },
             "machines": {
               "cmds": [
                 {
                   "do": "use tools.nu [run-mise]; run-mise exec -- omnishell check machines ."
                 }
-              ]
+              ],
+              "unit": {
+                "files": [],
+                "seeded": false
+              }
             },
             "battery": {
               "cmds": [
                 {
                   "do": "use tools.nu [run-mise]; run-mise exec -- omnishell check battery ."
                 }
-              ]
+              ],
+              "unit": {
+                "files": [],
+                "seeded": false
+              }
             }
           }
         },

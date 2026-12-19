@@ -66,6 +66,18 @@ def main [] {
         do $record (do $plan $target)
         with-env {BATTERY_SEED: '17'} { assert equal (do $plan $target).hits [] }
         do $record (do $plan $target)
+        # Unseeded suites ignore BATTERY_SEED while keeping other ambient env vars in their key.
+        {"check-first": {seeded: true}, "check-second": {seeded: false}} | to json | save -f .bayt/integration-checks.json
+        do $record (do $plan $target)
+        assert equal (do $plan $target).hits [check-first check-second]
+        with-env {BATTERY_SEED: '99'} {
+            let unseeded = (do $plan $target)
+            assert equal $unseeded.hits [check-second]
+            do $record $unseeded
+        }
+        with-env {PRONTO_HOST_PROFILE: 'isolated'} { assert equal (do $plan $target).hits [] }
+        rm -f .bayt/integration-checks.json
+        do $record (do $plan $target)
         with-env {PRONTO_HOST_PROFILE: 'isolated'} { assert equal (do $plan $target).hits [] }
         do $record (do $plan $target)
         'changed' | save -f stack

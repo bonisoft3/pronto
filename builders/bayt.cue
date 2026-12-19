@@ -242,6 +242,8 @@ _toolchainTrees: {
 		cmds:      [string, ...string]
 		note:      string
 		priority?: int
+		// Whether BATTERY_SEED enters this check's integration-cache key.
+		seeded: *true | bool
 		// Playwright's base, with its browsers; without, setup's image.
 		browser: *false | true
 		// Disable only when the check owns its servers and needs no app peers.
@@ -809,6 +811,9 @@ _toolchainTrees: {
 	}
 
 	project: core.#project & sayt.gate & {
+		if len(B.checks) > 0 {
+			files: "integration-checks.json": {for name, c in B.checks {"check-\(name)": {seeded: c.seeded}}}
+		}
 		if B.cluster.meta.served != _|_ {
 			files: "serving.json": {version: 1, inputs: B.cluster.meta.served.inputs, attributes: B.cluster.meta.served.attributes, frames: B.cluster.meta.served.frames}
 		}
