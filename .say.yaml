@@ -26,6 +26,7 @@ say:
         cmds:
           - do: "mise tool-stub ../sayt/task.toml -t ../omnishell/.bayt/Taskfile.yml bayt:bundle"
   test:
+    jobs: 4
     unitCache:
       runtime: ../bayt/runtime/cache.nu
       root: ../..
@@ -42,11 +43,14 @@ say:
         - "cue.mod/**"
         - ".mise.toml"
         - "mise.lock"
-    # The shorthand replaces the builtin's command; the rule below sorts ahead of
-    # it on priority, because the builtin carries stop:true and a rule sorted
-    # after it is emitted and never runs.
-    do: "deno run --allow-read=. bounds.ts"
     rulemap:
+      # Overridden with stop: false so parallel rules run at priority -1 after
+      # omnishell-bundle prepares the client bundle.
+      builtin:
+        unit: {seeded: false}
+        stop: false
+        cmds:
+          - do: "deno run --allow-read=. bounds.ts"
       omnishell-bundle:
         priority: -2
         cmds:
