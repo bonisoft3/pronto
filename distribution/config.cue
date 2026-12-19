@@ -262,6 +262,7 @@ import (
 		// Each effect's handler admitted as the airlock admits it at startup,
 		// against the manifest write emits beside it.
 		admitEffects: (_run & {args: "run-mise exec -- deno run \(#LintFlags) --config (\(P._mecha) | path join services airlock deno.json) --unstable-worker-options --allow-read --allow-env (\(P._mecha) | path join services airlock admit.ts) .pronto/airlock/effects.json ."}).out
+		effects:      (_run & {args: "run-mise exec -- deno run \(#LintFlags) --config ($pronto | path join deno.json) --allow-read --allow-env ($pronto | path join check-effects.ts) . --mecha \(P._mecha)"}).out
 	}
 	say: say: {
 		...

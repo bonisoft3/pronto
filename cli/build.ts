@@ -169,21 +169,56 @@ async function resolveCargoWorkspace(appDir: string): Promise<{ root: string; ab
   };
 }
 
+const inflight = new Map<string, Promise<unknown>>();
+function memo<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const existing = inflight.get(key) as Promise<T> | undefined;
+  if (existing) return existing;
+  const promise = fn().catch((err) => {
+    inflight.delete(key);
+    throw err;
+  });
+  inflight.set(key, promise);
+  return promise;
+}
+
+export async function mapBounded<T, R>(items: readonly T[], concurrency: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1) fail(`invalid concurrency: ${concurrency}`);
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(items.length, concurrency) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await fn(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 /** libuv for a platform, compiled once into the cache by zig: the sources its
  * CMakeLists.txt names for the system, without CMake. */
+async function ensureLibuvSource(): Promise<{ source: string; include: string }> {
+  const cache = cacheDir();
+  const source = path.join(cache, `libuv-${LIBUV.version}`);
+  return await memo(`libuv-src:${source}`, async () => {
+    if (!(await exists(source))) {
+      await Deno.mkdir(cache, { recursive: true });
+      const bytes = await fetchVerified(LIBUV.url, LIBUV.sha256, `libuv ${LIBUV.version}'s tarball`);
+      const tarball = `${source}.tar.gz`;
+      await Deno.writeFile(tarball, bytes);
+      await run("tar", ["xzf", tarball, "-C", cache]);
+    }
+    return { source, include: path.join(source, "include") };
+  });
+}
+
 async function libuv(platform: Platform): Promise<{ archive: string; include: string }> {
   const cache = cacheDir();
   const source = path.join(cache, `libuv-${LIBUV.version}`);
   const include = path.join(source, "include");
   const archive = path.join(cache, `libuv-${LIBUV.version}-${platform.zig}.a`);
   if (await exists(archive)) return { archive, include };
-  if (!(await exists(source))) {
-    await Deno.mkdir(cache, { recursive: true });
-    const bytes = await fetchVerified(LIBUV.url, LIBUV.sha256, `libuv ${LIBUV.version}'s tarball`);
-    const tarball = `${source}.tar.gz`;
-    await Deno.writeFile(tarball, bytes);
-    await run("tar", ["xzf", tarball, "-C", cache]);
-  }
+  await ensureLibuvSource();
   const common = ["fs-poll", "idna", "inet", "random", "strscpy", "strtok", "thread-common", "threadpool", "timer", "uv-common", "uv-data-getter-setters", "version"].map((f) => `src/${f}.c`);
   const osSetup = platform.os === "windows"
     ? {
@@ -225,6 +260,24 @@ async function libuv(platform: Platform): Promise<{ archive: string; include: st
 
 /** SQLite for a platform, compiled once into the cache: one object, without
  * the features a CLI's in-memory state has no use for. */
+async function ensureSqliteSource(): Promise<string> {
+  const cache = cacheDir();
+  const source = path.join(cache, "sqlite-autoconf-3550000");
+  return await memo(`sqlite-src:${source}`, async () => {
+    if (!(await exists(source))) {
+      await Deno.mkdir(cache, { recursive: true });
+      const tarball = `${source}.tar.gz`;
+      await Deno.writeFile(tarball, await fetchVerified(SQLITE.url, SQLITE.sha256, `SQLite ${SQLITE.version}'s tarball`));
+      await run("tar", ["xzf", tarball, "-C", cache]);
+    }
+    const regexpSource = path.join(source, "regexp.c");
+    if (!(await exists(regexpSource))) {
+      await Deno.writeFile(regexpSource, await fetchVerified(SQLITE_REGEXP.url, SQLITE_REGEXP.sha256, `SQLite ${SQLITE.version}'s regexp.c`));
+    }
+    return source;
+  });
+}
+
 async function sqlite(platform: Platform): Promise<{ objects: string[]; include: string }> {
   const cache = cacheDir();
   const source = path.join(cache, "sqlite-autoconf-3550000");
@@ -232,16 +285,8 @@ async function sqlite(platform: Platform): Promise<{ objects: string[]; include:
   const regexp = path.join(cache, `sqlite-regexp-${SQLITE.version}-${platform.zig}.o`);
   const objects = [object, regexp];
   if (await exists(object) && await exists(regexp)) return { objects, include: source };
-  if (!(await exists(source))) {
-    await Deno.mkdir(cache, { recursive: true });
-    const tarball = `${source}.tar.gz`;
-    await Deno.writeFile(tarball, await fetchVerified(SQLITE.url, SQLITE.sha256, `SQLite ${SQLITE.version}'s tarball`));
-    await run("tar", ["xzf", tarball, "-C", cache]);
-  }
+  await ensureSqliteSource();
   const regexpSource = path.join(source, "regexp.c");
-  if (!(await exists(regexpSource))) {
-    await Deno.writeFile(regexpSource, await fetchVerified(SQLITE_REGEXP.url, SQLITE_REGEXP.sha256, `SQLite ${SQLITE.version}'s regexp.c`));
-  }
   const defines = [
     "SQLITE_THREADSAFE=0", "SQLITE_OMIT_LOAD_EXTENSION", "SQLITE_DEFAULT_MEMSTATUS=0", "SQLITE_OMIT_DEPRECATED",
     "SQLITE_OMIT_SHARED_CACHE", "SQLITE_OMIT_PROGRESS_CALLBACK", "SQLITE_DQS=0", "SQLITE_OMIT_JSON",
@@ -256,87 +301,94 @@ async function sqlite(platform: Platform): Promise<{ objects: string[]; include:
 async function wabt(): Promise<{ wasm2c: string; include: string; runtimeDir: string }> {
   const host = nativePlatform();
   const assetKey = host === "windows-arm64" ? "windows-x64" : host;
-  const sha256 = WABT.assets[assetKey];
-  if (!sha256 && host !== "macos-x64") {
-    fail(`no pinned wabt ${WABT.version} asset for host ${host}`);
-  }
-  const cache = cacheDir();
-  const root = path.join(cache, `wabt-${WABT.version}-${assetKey}`);
-  const wasm2c = path.join(root, Deno.build.os === "windows" ? "bin/wasm2c.exe" : "bin/wasm2c");
-  const include = path.join(root, "include");
-  const runtimeDir = path.join(root, "share/wabt/wasm2c");
-  if (!(await exists(wasm2c))) {
-    const tmp = path.join(cache, `wabt-${WABT.version}-${assetKey}-tmp`);
-    await Deno.remove(tmp, { recursive: true }).catch(() => {});
-    await Deno.mkdir(tmp, { recursive: true });
-    if (sha256) {
-      const name = `wabt-${WABT.version}-${assetKey}.tar.gz`;
-      const url = `https://github.com/WebAssembly/wabt/releases/download/${WABT.version}/${name}`;
-      const bytes = await fetchVerified(url, sha256, `wabt ${WABT.version} (${assetKey})`);
-      const tarball = path.join(tmp, name);
-      await Deno.writeFile(tarball, bytes);
-      await run("tar", ["xzf", tarball, "-C", tmp]);
-      await Deno.remove(root, { recursive: true }).catch(() => {});
-      await Deno.rename(path.join(tmp, `wabt-${WABT.version}`), root);
-    } else {
-      // macos-x64 has no upstream binary tarball in 1.0.42: build wasm2c from the pinned source archive.
-      const name = `wabt-${WABT.version}.tar.xz`;
-      const url = `https://github.com/WebAssembly/wabt/releases/download/${WABT.version}/${name}`;
-      const bytes = await fetchVerified(url, WABT.sourceSha256, `wabt ${WABT.version} source`);
-      const tarball = path.join(tmp, name);
-      await Deno.writeFile(tarball, bytes);
-      await run("tar", ["xJf", tarball, "-C", tmp]);
-      const srcDir = path.join(tmp, `wabt-${WABT.version}`);
-      const buildDir = path.join(tmp, "build");
-      const stageDir = path.join(tmp, "stage");
-      await run("cmake", ["-S", srcDir, "-B", buildDir, "-DBUILD_TESTS=OFF", "-DBUILD_LIBWASM=OFF", "-DCMAKE_BUILD_TYPE=Release"]);
-      await run("cmake", ["--build", buildDir, "--target", "wasm2c", "--parallel"]);
-      await Deno.mkdir(path.join(stageDir, "bin"), { recursive: true });
-      await Deno.mkdir(path.join(stageDir, "include"), { recursive: true });
-      await Deno.mkdir(path.join(stageDir, "share/wabt/wasm2c"), { recursive: true });
-      await Deno.copyFile(path.join(buildDir, "wasm2c"), path.join(stageDir, "bin/wasm2c"));
-      for (const h of ["wasm-rt.h", "wasm-rt-exceptions.h"]) {
-        await Deno.copyFile(path.join(srcDir, "wasm2c", h), path.join(stageDir, "include", h));
-      }
-      for (const f of ["wasm-rt-impl.c", "wasm-rt-impl.h", "wasm-rt-exceptions-impl.c", "wasm-rt-mem-impl.c", "wasm-rt-mem-impl-helper.inc", "wasm-rt-impl-tableops.inc"]) {
-        await Deno.copyFile(path.join(srcDir, "wasm2c", f), path.join(stageDir, "share/wabt/wasm2c", f));
-      }
-      await Deno.remove(root, { recursive: true }).catch(() => {});
-      await Deno.rename(stageDir, root);
+  return await memo(`wabt:${WABT.version}:${assetKey}`, async () => {
+    const sha256 = WABT.assets[assetKey];
+    if (!sha256 && host !== "macos-x64") {
+      fail(`no pinned wabt ${WABT.version} asset for host ${host}`);
     }
-    await Deno.remove(tmp, { recursive: true }).catch(() => {});
-  }
-  return { wasm2c, include, runtimeDir };
+    const cache = cacheDir();
+    const root = path.join(cache, `wabt-${WABT.version}-${assetKey}`);
+    const wasm2c = path.join(root, Deno.build.os === "windows" ? "bin/wasm2c.exe" : "bin/wasm2c");
+    const include = path.join(root, "include");
+    const runtimeDir = path.join(root, "share/wabt/wasm2c");
+    if (!(await exists(wasm2c))) {
+      const tmp = path.join(cache, `wabt-${WABT.version}-${assetKey}-tmp`);
+      await Deno.remove(tmp, { recursive: true }).catch(() => {});
+      await Deno.mkdir(tmp, { recursive: true });
+      if (sha256) {
+        const name = `wabt-${WABT.version}-${assetKey}.tar.gz`;
+        const url = `https://github.com/WebAssembly/wabt/releases/download/${WABT.version}/${name}`;
+        const bytes = await fetchVerified(url, sha256, `wabt ${WABT.version} (${assetKey})`);
+        const tarball = path.join(tmp, name);
+        await Deno.writeFile(tarball, bytes);
+        await run("tar", ["xzf", tarball, "-C", tmp]);
+        await Deno.remove(root, { recursive: true }).catch(() => {});
+        await Deno.rename(path.join(tmp, `wabt-${WABT.version}`), root);
+      } else {
+        // macos-x64 has no upstream binary tarball in 1.0.42: build wasm2c from the pinned source archive.
+        const name = `wabt-${WABT.version}.tar.xz`;
+        const url = `https://github.com/WebAssembly/wabt/releases/download/${WABT.version}/${name}`;
+        const bytes = await fetchVerified(url, WABT.sourceSha256, `wabt ${WABT.version} source`);
+        const tarball = path.join(tmp, name);
+        await Deno.writeFile(tarball, bytes);
+        await run("tar", ["xJf", tarball, "-C", tmp]);
+        const srcDir = path.join(tmp, `wabt-${WABT.version}`);
+        const buildDir = path.join(tmp, "build");
+        const stageDir = path.join(tmp, "stage");
+        await run("cmake", ["-S", srcDir, "-B", buildDir, "-DBUILD_TESTS=OFF", "-DBUILD_LIBWASM=OFF", "-DCMAKE_BUILD_TYPE=Release"]);
+        await run("cmake", ["--build", buildDir, "--target", "wasm2c", "--parallel"]);
+        await Deno.mkdir(path.join(stageDir, "bin"), { recursive: true });
+        await Deno.mkdir(path.join(stageDir, "include"), { recursive: true });
+        await Deno.mkdir(path.join(stageDir, "share/wabt/wasm2c"), { recursive: true });
+        await Deno.copyFile(path.join(buildDir, "wasm2c"), path.join(stageDir, "bin/wasm2c"));
+        for (const h of ["wasm-rt.h", "wasm-rt-exceptions.h"]) {
+          await Deno.copyFile(path.join(srcDir, "wasm2c", h), path.join(stageDir, "include", h));
+        }
+        for (const f of ["wasm-rt-impl.c", "wasm-rt-impl.h", "wasm-rt-exceptions-impl.c", "wasm-rt-mem-impl.c", "wasm-rt-mem-impl-helper.inc", "wasm-rt-impl-tableops.inc"]) {
+          await Deno.copyFile(path.join(srcDir, "wasm2c", f), path.join(stageDir, "share/wabt/wasm2c", f));
+        }
+        await Deno.remove(root, { recursive: true }).catch(() => {});
+        await Deno.rename(stageDir, root);
+      }
+      await Deno.remove(tmp, { recursive: true }).catch(() => {});
+    }
+    return { wasm2c, include, runtimeDir };
+  });
 }
 
 async function zigCcWrapper(): Promise<string> {
-  const cache = cacheDir();
-  await Deno.mkdir(cache, { recursive: true });
-  if (Deno.build.os === "windows") {
-    const zigBin = (await run("where", ["zig"])).trim().split(/\r?\n/)[0].trim();
-    const wrapper = path.join(cache, "zig-cc.cmd");
-    await Deno.writeTextFile(wrapper, `@echo off\r\n"${zigBin}" cc %*\r\n`);
+  return await memo("zig-cc-wrapper", async () => {
+    const cache = cacheDir();
+    await Deno.mkdir(cache, { recursive: true });
+    if (Deno.build.os === "windows") {
+      const zigBin = (await run("where", ["zig"])).trim().split(/\r?\n/)[0].trim();
+      const wrapper = path.join(cache, "zig-cc.cmd");
+      await Deno.writeTextFile(wrapper, `@echo off\r\n"${zigBin}" cc %*\r\n`);
+      return wrapper;
+    }
+    const zigBin = (await run("which", ["zig"])).trim();
+    const wrapper = path.join(cache, "zig-cc");
+    await Deno.writeTextFile(wrapper, `#!/bin/sh\nexec "${zigBin}" cc "$@"\n`);
+    await Deno.chmod(wrapper, 0o755);
     return wrapper;
-  }
-  const zigBin = (await run("which", ["zig"])).trim();
-  const wrapper = path.join(cache, "zig-cc");
-  await Deno.writeTextFile(wrapper, `#!/bin/sh\nexec "${zigBin}" cc "$@"\n`);
-  await Deno.chmod(wrapper, 0o755);
-  return wrapper;
+  });
 }
 
 async function cargoTool(): Promise<{ bin: string; env: Record<string, string> }> {
-  const [bin, rustc] = await Promise.all([
-    run("rustup", ["which", "cargo"]).then((s) => s.trim()),
-    run("rustup", ["which", "rustc"]).then((s) => s.trim()),
-  ]);
-  return { bin, env: { RUSTC: rustc } };
+  return await memo("cargo-tool", async () => {
+    const [bin, rustc] = await Promise.all([
+      run("rustup", ["which", "cargo"]).then((s) => s.trim()),
+      run("rustup", ["which", "rustc"]).then((s) => s.trim()),
+    ]);
+    return { bin, env: { RUSTC: rustc } };
+  });
 }
 
-async function compileGuest(appDir: string, workspaceRoot: string, guestEnv: Record<string, string>, app: string, platform: Platform, work: string): Promise<string[]> {
+type GuestWasm = { distWasm: string; wasmDigest: string };
+
+async function compileGuestWasm(appDir: string, workspaceRoot: string, guestEnv: Record<string, string>, app: string): Promise<GuestWasm> {
   const manifest = path.join(workspaceRoot, "guest/Cargo.toml");
   const crate = /^name\s*=\s*"([^"]+)"/m.exec(await Deno.readTextFile(manifest))?.[1] ?? fail("guest/Cargo.toml names no package");
-  await run("rustup", ["target", "add", "wasm32-unknown-unknown"]);
   const cargo = await cargoTool();
   const hostCc = await zigCcWrapper();
   const hostPlatform = PLATFORMS[nativePlatform()];
@@ -356,6 +408,11 @@ async function compileGuest(appDir: string, workspaceRoot: string, guestEnv: Rec
   await Deno.mkdir(wasmDir, { recursive: true });
   const distWasm = path.join(wasmDir, `${app}.wasm`);
   await Deno.writeFile(distWasm, wasmBytes);
+  const wasmDigest = await sha256Hex(wasmBytes);
+  return { distWasm, wasmDigest };
+}
+
+async function compileGuestObjects({ distWasm, wasmDigest }: GuestWasm, platform: Platform, work: string): Promise<string[]> {
 
   const tools = await wabt();
   const guestC = path.join(work, "guest.c");
@@ -367,9 +424,8 @@ async function compileGuest(appDir: string, workspaceRoot: string, guestEnv: Rec
     [path.join(here, "host/guest.c"), path.join(work, "guest_host.o"), ["-Wall", "-Wextra", "-Werror"]],
   ];
   const objs = cUnits.map(([, dst]) => dst);
-  const wasmDigest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", wasmBytes)), (b) => b.toString(16).padStart(2, "0")).join("");
   const hostBytes = await Deno.readFile(path.join(here, "host/guest.c"));
-  const hostDigest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", hostBytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const hostDigest = await sha256Hex(hostBytes);
   const stamp = `${wasmDigest}:${hostDigest}\n`;
   const stampPath = path.join(work, "guest.sha256");
   const allExist = (await Promise.all(objs.map(exists))).every(Boolean);
@@ -483,18 +539,35 @@ async function writeZip(dir: string, outFile: string): Promise<void> {
   await Deno.writeFile(outFile, concatBytes([...localParts, cd, eocd]));
 }
 
-export async function build(appDir: string, name: string): Promise<{ binary: string; utilities: string[] }> {
-  const platform = PLATFORMS[name] ?? fail(`no platform ${name}; one of ${Object.keys(PLATFORMS).join(", ")}`);
+type BuildContext = {
+  appDir: string;
+  emitted: { name?: string; watches: boolean; state?: unknown; charts: Record<string, unknown> };
+  workspace: { root: string; abiEnv: Record<string, string>; guestEnv: Record<string, string> };
+  abiManifest: string;
+  crate: string;
+  app: string;
+  hasGuest: boolean;
+  cargo: { bin: string; env: Record<string, string> };
+};
+
+async function prepareContext(appDir: string): Promise<BuildContext> {
   const emitted = JSON.parse(await Deno.readTextFile(path.join(appDir, ".pronto/charts.json"))) as { name?: string; watches: boolean; state?: unknown; charts: Record<string, unknown> };
   const workspace = await resolveCargoWorkspace(appDir);
   const abiManifest = path.join(workspace.root, "abi/Cargo.toml");
   const crate = /^name\s*=\s*"([^"]+)"/m.exec(await Deno.readTextFile(abiManifest))?.[1] ?? fail("abi/Cargo.toml names no package");
   const app = emitted.name ?? path.basename(path.resolve(appDir));
+  const [hasGuest, cargo] = await Promise.all([
+    exists(path.join(workspace.root, "guest/Cargo.toml")),
+    cargoTool(),
+  ]);
+  return { appDir, emitted, workspace, abiManifest, crate, app, hasGuest, cargo };
+}
+
+async function buildTarget(ctx: BuildContext, guestWasm: GuestWasm | undefined, name: string): Promise<{ binary: string; utilities: string[] }> {
+  const platform = PLATFORMS[name] ?? fail(`no platform ${name}; one of ${Object.keys(PLATFORMS).join(", ")}`);
+  const { appDir, emitted, workspace, abiManifest, crate, app, hasGuest, cargo } = ctx;
 
   const uv = await libuv(platform);
-  // A release asset's standard library, fetched as libuv's sources are.
-  await run("rustup", ["target", "add", platform.rust]);
-  const cargo = await cargoTool();
   const abiEnv = { ...cargo.env, ...workspace.abiEnv };
   await run(cargo.bin, ["build", "--release", "--locked", "--target", platform.rust, "--manifest-path", abiManifest], undefined, abiEnv);
   const metadata = JSON.parse(await run(cargo.bin, ["metadata", "--format-version", "1", "--no-deps", "--manifest-path", abiManifest], undefined, abiEnv)) as { target_directory: string };
@@ -528,8 +601,7 @@ export async function build(appDir: string, name: string): Promise<{ binary: str
     stateObjs.push(glue, ...db.objects);
   }
 
-  const hasGuest = await exists(path.join(workspace.root, "guest/Cargo.toml"));
-  const guestObjs = hasGuest ? await compileGuest(appDir, workspace.root, workspace.guestEnv, app, platform, work) : [];
+  const guestObjs = guestWasm ? await compileGuestObjects(guestWasm, platform, work) : [];
 
   const out = path.join(appDir, "dist", name);
   await Deno.mkdir(out, { recursive: true });
@@ -546,6 +618,28 @@ export async function build(appDir: string, name: string): Promise<{ binary: str
     }
   }
   return { binary, utilities };
+}
+
+export async function build(appDir: string, name: string): Promise<{ binary: string; utilities: string[] }> {
+  const [result] = await buildAll(appDir, [name], 1);
+  return result;
+}
+
+export async function buildAll(
+  appDir: string,
+  targets: string[],
+  concurrency = Math.max(1, Math.min(targets.length, navigator.hardwareConcurrency || 4)),
+): Promise<{ binary: string; utilities: string[] }[]> {
+  if (!targets.length) return [];
+  const ctx = await prepareContext(appDir);
+  const rustTargets = targets.map((name) => {
+    const platform = PLATFORMS[name] ?? fail(`no platform ${name}; one of ${Object.keys(PLATFORMS).join(", ")}`);
+    return platform.rust;
+  });
+  if (ctx.hasGuest) rustTargets.push("wasm32-unknown-unknown");
+  await run("rustup", ["target", "add", ...new Set(rustTargets)]);
+  const guestWasm = ctx.hasGuest ? await compileGuestWasm(ctx.appDir, ctx.workspace.root, ctx.workspace.guestEnv, ctx.app) : undefined;
+  return await mapBounded(targets, concurrency, (target) => buildTarget(ctx, guestWasm, target));
 }
 
 export async function packageRelease(appDir: string, targets: string[]): Promise<string[]> {
@@ -591,8 +685,8 @@ if (import.meta.main) {
     else if (flag === "--package") pack = true;
     else fail(`unknown flag ${flag}`);
   }
-  for (const target of targets) {
-    const { binary, utilities } = await build(appDir, target);
+  const built = await buildAll(appDir, targets);
+  for (const { binary, utilities } of built) {
     console.error(`build: ${binary}, ${(await Deno.stat(binary)).size} bytes: ${utilities.join(", ")}`);
   }
   if (pack) {

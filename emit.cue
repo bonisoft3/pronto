@@ -4616,6 +4616,14 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				if D.code.state.effects != _|_ if len(D.code.state.effects) > 0 {
 					admitEffects: {verb: "lint", cmds: [_distribution.checks.admitEffects], note: "Pronto effect handlers admitted"}
 				}
+				let _effectContracts = list.Concat([
+					[if D.code.state.effects != _|_ for _, e in D.code.state.effects if e.request == _|_ if e.ensures != _|_ {true}],
+					[if D.code.state.effects != _|_ for _, e in D.code.state.effects if e.request == _|_ if e.examples != _|_ if len(e.examples) > 0 {true}],
+					[if D.code.state.effectScenarios != _|_ if len(D.code.state.effectScenarios) > 0 {true}],
+				])
+				if len(_effectContracts) > 0 {
+					effects: {verb: "test", cmds: [_distribution.checks.effects], note: "every declared Airlock effect contract and bridge simulator scenario holds under deterministic examples and fault fuzzing"}
+				}
 			}
 			// A deploy, not a published version: its rule is the release
 			// engine alone, so it carries none of release.nu's versioning
