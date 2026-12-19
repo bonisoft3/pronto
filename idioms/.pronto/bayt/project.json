@@ -10,7 +10,7 @@
             "visual": {
               "cmds": [
                 {
-                  "do": "use integrate.nu; integrate --bake --no-up --with-buildx --target ci-visual"
+                  "do": "if 'visual' in ($env.PRONTO_CACHED_CHECKS? | default '[]' | from json) { exit 0 }; use integrate.nu; integrate --bake --no-up --with-buildx --target ci-visual"
                 }
               ]
             }
@@ -1176,6 +1176,18 @@
   "dir": ".",
   "name": "idioms",
   "imageDir": "${MONOREPO_COMPOSE_MODE:+apps/idioms}",
+  "bake": {
+    "platforms": [],
+    "tags": [],
+    "args": {},
+    "cache": {
+      "type": "registry",
+      "registry": "registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}",
+      "scope": "idioms-bake-cache-v1",
+      "from": [],
+      "to": []
+    }
+  },
   "compose": {
     "includes": [
       "monorepo/${MONOREPO_COMPOSE_MODE:-docker-image}.yaml"

@@ -205,9 +205,18 @@ _toolchainTrees: {
 		let cache = (^mise where github:bonisoft3/pronto | str trim | path join integration-cache.nu)
 		"""
 	_recordChecks: #"if ($plan.stamps | is-not-empty) { ^nu -I $runtime $cache record ($plan.stamps | to json -r) }"#
+	_ensureLocalCoverage: {for verb, cond in {docker: "not-in $plan.hits", host: "in $pending"} {
+		(verb): [if B.checks["mecha-native"] != _|_ {
+			"\n" + """
+				if ('check-mecha-native' \(cond)) and (($env.MECHA_GENERATED_FUEL? | default '') != 'max') {
+				  ^nu -I $runtime $cache ensure-local-coverage \(B._sayt)
+				}
+				"""
+		}, ""][0]
+	}}
 	_dockerIntegrate: """
 		\(B._checkCache)
-		let plan = (^nu -I $runtime $cache plan integrate-action \(B._checkSuites) | from json)
+		let plan = (^nu -I $runtime $cache plan integrate-action \(B._dockerSuites) | from json)\(B._ensureLocalCoverage.docker)
 		with-env {PRONTO_CACHED_CHECKS: ($plan.hits | to json -r)} {
 		  ^nu -I \(B._sayt) -c 'use task-leaf.nu; task-leaf integrate'
 		}
@@ -216,7 +225,7 @@ _toolchainTrees: {
 	_actions: {for verb in ["generate", "build", "lint", "test", "launch", "integrate"] {
 		(verb): [if verb == "lint" {
 			"^nu -I \(B._sayt) -c 'use task-leaf.nu; with-env {PRONTO_PROTO_BASELINE: (open --raw .pronto/proto-baseline.json)} { task-leaf lint }'"
-		}, if verb == "integrate" && len(B.checks) > 0 {B._dockerIntegrate}, "^nu -I \(B._sayt) -c 'use task-leaf.nu; task-leaf \(verb)'"][0]
+		}, if verb == "integrate" {B._dockerIntegrate}, "^nu -I \(B._sayt) -c 'use task-leaf.nu; task-leaf \(verb)'"][0]
 	}}
 
 	_ciTask: {
@@ -261,6 +270,8 @@ _toolchainTrees: {
 		srcs!: [...string]
 		// Frozen Deno dependency sets pre-warmed into DENO_DIR at image build.
 		warm: *[] | [...#DenoWarm]
+		// Runtime env forwarded into check-\(Name) compose service and ci-\(Name) runner.
+		env: *{} | {[string]: string}
 		// The loop's rule: the check's bkid runner (omnishell.#BkidCheck).
 		rule: {
 			verb: "integrate"
@@ -304,7 +315,11 @@ _toolchainTrees: {
 		name: n
 		p:    [if c.priority != _|_ {c.priority}, 0][0]
 	}], {x: _, y: _, less: (x.p < y.p) || (x.p == y.p && x.name < y.name)}) {item.name}]
-	_checkSuites: strings.Join([for name, _ in B.checks {"'check-\(name)'"}], " ")
+	_dockerSuites: strings.Join([for s in list.Concat([
+		[if B.cluster.capabilities.server {"replay"}],
+		[for name, _ in B.checks {"check-\(name)"}],
+		["visual"],
+	]) {"'\(s)'"}], " ")
 	_localSuites: strings.Join([for s in list.Concat([
 		[if B.cluster.capabilities.server {"replay"}],
 		[for _, name in B._checkOrder {"check-\(name)"}],
@@ -588,7 +603,7 @@ _toolchainTrees: {
 		let selected = (if $shared { $shared_suites } else { $original_suites })
 		let plan = (^nu -I $runtime $cache plan integrate ...$selected | from json)
 		let pending = ($selected | where {|s| $s not-in $plan.hits })
-		if ($pending | is-empty) { exit 0 }
+		if ($pending | is-empty) { exit 0 }\(B._ensureLocalCoverage.host)
 		let shared_suites = (if $shared { $pending } else { [] })
 		\(B._installBrowser)
 		let base_tmp = (if (($env.RUNNER_TEMP? | default "") != "") { $env.RUNNER_TEMP } else { $nu.temp-dir })
@@ -739,21 +754,26 @@ _toolchainTrees: {
 	// siblings' views, and every mode's file, since the views carry only the
 	// one the outer build's mode named.
 	_runner: (_views & {#views: list.Concat([_toolchainViews, _imageViews])}) & {
+		_env: *{} | {[string]: string}
 		dockerfile: {
-			preamble: [
-				if B.accountsOnly {
+			preamble: list.Concat([
+				[if B.accountsOnly {
 					"ENV WEBAUTHN_RP_ID=caddy WEBAUTHN_ORIGIN=https://caddy:8443"
-				},
-				"ARG MONOREPO_COMPOSE_MODE",
-				"ENV MONOREPO_COMPOSE_MODE=$MONOREPO_COMPOSE_MODE",
-				"ARG BAYT_RUNTIME",
-				"ENV BAYT_RUNTIME=$BAYT_RUNTIME",
-			]
+				}],
+				[
+					"ARG MONOREPO_COMPOSE_MODE",
+					"ENV MONOREPO_COMPOSE_MODE=$MONOREPO_COMPOSE_MODE",
+					"ARG BAYT_RUNTIME",
+					"ENV BAYT_RUNTIME=$BAYT_RUNTIME",
+				],
+				[for k in list.SortStrings([for k, _ in _env {k}]) for line in ["ARG \(k)", "ENV \(k)=$\(k)"] {line}],
+			])
 			copy: [{srcs: ["monorepo/*.yaml"], dst: "./", parents: true}]
 		}
 		compose: build: args: {
 			MONOREPO_COMPOSE_MODE: "${MONOREPO_COMPOSE_MODE:-}"
 			BAYT_RUNTIME:          "${BAYT_RUNTIME:-}"
+			for k, v in _env {(k): v}
 		}
 	}
 
@@ -933,6 +953,11 @@ _toolchainTrees: {
 		dir:      "."
 		name:     B.meta.app
 		imageDir: "${MONOREPO_COMPOSE_MODE:+\(B.meta.dir)}"
+		bake: cache: {
+			type:     "registry"
+			registry: "registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}"
+			scope:    "\(B.meta.app)-bake-cache-v1"
+		}
 
 		// Cluster targets built from or copying omnishell's tree or mecha's
 		// images resolve them through the monorepo switch.
@@ -1356,6 +1381,7 @@ _toolchainTrees: {
 								// loads and never fetches.
 								LAKE_EXTENSIONS: mecha.#LakeExtensions
 							}
+							for k, v in c.env {(k): v}
 						}
 						if c.lake {volumes_from: ["\(B.meta.app)-lake:ro"]}
 						if c.application {depends_on: "\(project.name)-launch": condition: "service_healthy"}
@@ -1365,6 +1391,7 @@ _toolchainTrees: {
 				}
 				// The check's bkid runner (omnishell.#BkidCheck).
 				"ci-\(name)": sayt.ci & B._ciTask & B._runner & {
+					_env:     c.env
 					#closure: "check-\(name)"
 					#check:   name
 					deps:     list.Concat([[":check-\(name):srcs", ":check-\(name):bayt"], B._stackSrcs])
@@ -2221,6 +2248,11 @@ _toolchainTrees: {
 		dir:      "."
 		name:     B.meta.app
 		imageDir: "${MONOREPO_COMPOSE_MODE:+\(B.meta.dir)}"
+		bake: cache: {
+			type:     "registry"
+			registry: "registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}"
+			scope:    "\(B.meta.app)-bake-cache-v1"
+		}
 		// The switch's file (cli-tier.cue writes both): in the monorepo, the service
 		// pronto's trees are copied from.
 		compose: includes: ["monorepo/${MONOREPO_COMPOSE_MODE:-docker-image}.yaml"]
@@ -2337,7 +2369,7 @@ _toolchainTrees: {
 			}
 			"integrate": sayt.integrate & mise.exec & {
 				deps: [":build"]
-				taskfile: incremental: false
+				taskfile: incremental: true
 				srcs: B._program.srcs & {globs: [".bayt/checks.yaml"], defaultExclude: "pronto-bayt": null}
 				cmd: builtin: {do: B.meta.integrateCmd, shell: "nu"}
 				dockerfile: from: ref: ":build"

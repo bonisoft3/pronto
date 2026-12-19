@@ -15,6 +15,17 @@ services:
         BAYT_DIR: ${MONOREPO_COMPOSE_MODE:+apps/idioms}
         BUILDKIT_SYNTAX: >-
           docker/dockerfile:1.27@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
+      x-bake:
+        cache-from:
+        - >-
+          type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE:-unscoped}-served-source
+        - >-
+          type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE_FALLBACK:-unscoped}-served-source
+        cache-to:
+        - >-
+          type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE:-unscoped}-served-source,mode=min,image-manifest=true,oci-mediatypes=true,compression=zstd,compression-level=3
+        output:
+        - type=${BAYT_COMPOSE_OUTPUT:-docker}
     image: bayt-idioms-served-source:${BAYT_IMAGE_TAG:-${COMPOSE_PROJECT_NAME}}
     networks:
       default:
@@ -30,6 +41,15 @@ services:
         BAYT_DIR: ${MONOREPO_COMPOSE_MODE:+apps/idioms}
         BUILDKIT_SYNTAX: >-
           docker/dockerfile:1.27@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
+      x-bake:
+        cache-from:
+        - >-
+          type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE:-unscoped}-idioms-served-source_srcs
+        - >-
+          type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE_FALLBACK:-unscoped}-idioms-served-source_srcs
+        cache-to:
+        - >-
+          type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE:-unscoped}-idioms-served-source_srcs,mode=max,image-manifest=true,oci-mediatypes=true,compression=zstd,compression-level=3
     image: bayt-idioms-served-source_srcs:latest
     scale: 0
   idioms-served-source_bayt:
@@ -41,5 +61,14 @@ services:
         BAYT_DIR: ${MONOREPO_COMPOSE_MODE:+apps/idioms}
         BUILDKIT_SYNTAX: >-
           docker/dockerfile:1.27@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
+      x-bake:
+        cache-from:
+        - >-
+          type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE:-unscoped}-idioms-served-source_bayt
+        - >-
+          type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE_FALLBACK:-unscoped}-idioms-served-source_bayt
+        cache-to:
+        - >-
+          type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE:-unscoped}-idioms-served-source_bayt,mode=max,image-manifest=true,oci-mediatypes=true,compression=zstd,compression-level=3
     image: bayt-idioms-served-source_bayt:latest
     scale: 0

@@ -1,4 +1,4 @@
-use fingerprint.nu [resolve-manifest manifest-fingerprint masks-dep-input write-stamp]
+use fingerprint.nu [resolve-manifest manifest-fingerprint masks-dep-input write-stamp test-inputs]
 
 def main [] { help main }
 
@@ -20,12 +20,49 @@ def unseeded-invocation [resolved: record]: nothing -> list<string> {
     $base ++ [({env: $pairs} | to json -r | hash sha256)]
 }
 
+def suite-inputs [target: string, suite: string, stack_hash: string, seeded: bool]: nothing -> record {
+    let manifest = (match $suite {
+        'replay' => {
+            if $target == 'integrate-action' and ('.bayt/bayt.ci-replay.json' | path exists) {
+                '.bayt/bayt.ci-replay.json'
+            } else { '.bayt/bayt.replay.json' }
+        }
+        'visual' => {
+            if $target == 'integrate-action' and ('.bayt/bayt.ci-visual.json' | path exists) {
+                '.bayt/bayt.ci-visual.json'
+            } else { '.bayt/bayt.visual.json' }
+        }
+        _ => $".bayt/bayt.($suite).json"
+    })
+    let companion = (match [$target $suite] {
+        ['integrate' 'replay'] => '.bayt/bayt.ci-replay.json'
+        ['integrate-action' 'replay'] => '.bayt/bayt.replay.json'
+        ['integrate' 'visual'] => '.bayt/bayt.ci-visual.json'
+        ['integrate-action' 'visual'] => '.bayt/bayt.visual.json'
+        _ => ''
+    })
+    let extra = if ($companion | is-not-empty) and ($companion != $manifest) and ($companion | path exists) {
+        let comp = (resolve-manifest $companion)
+        let comp = if $seeded { $comp } else { $comp | update invocation (unseeded-invocation $comp) }
+        [(manifest-fingerprint $comp).hash]
+    } else { [] }
+    let runner = (resolve-manifest $manifest)
+    let runner = if $suite == 'visual' {
+        let extra_group = {paths: ['tests/visual*' 'tests/visual*/**'], excludes: []}
+        ($runner
+            | update src_groups ($runner.src_groups | append $extra_group)
+            | update paths ($runner.paths | append $extra_group.paths | uniq))
+    } else { $runner }
+    let inv = if $seeded { $runner.invocation } else { unseeded-invocation $runner }
+    $runner | update invocation ($inv | append $stack_hash | append $extra)
+}
+
 # Keep the stack, environment and invocation in one Bayt fingerprint. Only
 # test-tree inputs narrow from the aggregate sweep to the runner's sources.
 def "main plan" [target: string, ...suites: string] {
     let manifest = $".bayt/bayt.($target).json"
     let call = ($env.BAYT_INVOCATION? | default '{}' | from json)
-    let checks = ($suites | where {|s| $s | str starts-with 'check-' })
+    let checks = ($suites | where {|s| ($s in ['replay' 'visual']) or ($s | str starts-with 'check-') })
     let empty = {hits: [], stamps: []}
     if ($checks | is-empty) or $call.manifest? != ($manifest | path expand) {
         return ($empty | to json -r)
@@ -50,12 +87,9 @@ def "main plan" [target: string, ...suites: string] {
         open --raw .bayt/integration-checks.json | from json
     } else { {} }
     let results = ($checks | each {|suite|
-        let runner = (resolve-manifest $".bayt/bayt.($suite).json")
         let seeded = ($meta | get -o $suite | get -o seeded | default true)
         let stack_hash = if $seeded { $stack_seeded } else { $stack_unseeded }
-        let runner_inv = if $seeded { $runner.invocation } else { unseeded-invocation $runner }
-        let inputs = ($runner | update invocation ($runner_inv | append $stack_hash))
-        let key = (manifest-fingerprint $inputs).hash
+        let key = (manifest-fingerprint (suite-inputs $target $suite $stack_hash $seeded)).hash
         let stamp = ($directory | path join $"($suite).hash")
         let hit = (($stamp | path exists) and (open --raw $stamp | str trim) == $key)
         if not $hit { rm -f $stamp }
@@ -68,4 +102,63 @@ def "main plan" [target: string, ...suites: string] {
 
 def "main record" [stamps: string] {
     for entry in ($stamps | from json) { write-stamp $entry.stamp $entry.hash }
+}
+
+# Produce/validate .pronto/development/mecha-local-coverage.json before replay-mode
+# check-mecha-native runs, reusing sayt test's .task/bayt/units stamps when fresh.
+def "main ensure-local-coverage" [sayt_dir: string] {
+    if ($env.MECHA_GENERATED_FUEL? | default '') == 'max' { return }
+    let cfg = (^$nu.current-exe --no-config-file -I $sayt_dir -c 'use config.nu [load-config]; load-config --config .bayt/checks.yaml | to json -r' | from json)
+    let verb_config = ($cfg.say? | default {} | get -o test | default {})
+    let rules = ($verb_config.rules? | default [])
+    let platform = ($verb_config.platform? | default "host")
+    let groups = ($rules | where {|r| $r.cmds? | is-not-empty })
+    let targets = ($groups | where {|r| $r.name in [mechaCoverage mechaLocalCoverage] } | sort-by {|r| $r.priority? | default 0 })
+    if ($targets | is-empty) { return }
+    let manifest = ".bayt/bayt.test.json"
+    let outer = (resolve-manifest $manifest)
+    let cache_ok = ($env.BAYT_CACHE_ENABLED? != "false") and (not (masks-dep-input $outer))
+    let roots = if $cache_ok {
+        let fp = (manifest-fingerprint $outer)
+        let request = ($groups | each {|r|
+            {name: $r.name, seeded: ($r.unit?.seeded? | default true), files: ($r.unit?.files? | default [])}
+        })
+        let private = ($request | each {|g| $g.files } | flatten)
+        let shared = ($fp.inputs | transpose path digest | where {|row| $row.path not-in $private } | to json -r | hash sha256)
+        let settings = (test-inputs)
+        $request | each {|g|
+            let own = ($g.files | each {|path| [$path ($fp.inputs | get ([$path] | into cell-path))] })
+            let inputs = if $g.seeded { $settings } else { $settings.options }
+            {$g.name: ([$shared $fp.hash_context $inputs $own] | to json -r | hash sha256)}
+        } | into record
+    } else { {} }
+    let unit_dir = ($env.PWD | path join .task bayt units)
+    for rule in $targets {
+        let out_file = if $rule.name == "mechaCoverage" {
+            ".pronto/development/mecha-coverage.json"
+        } else {
+            ".pronto/development/mecha-local-coverage.json"
+        }
+        let stamp = ($unit_dir | path join ($rule.name | hash sha256))
+        let key = if $cache_ok and ($rule.name in $roots) {
+            [($roots | get $rule.name) $platform [] $verb_config.args? $rule] | to json -r | hash sha256
+        } else { "" }
+        if $env.BAYT_CACHE_ENABLED? == "false" { rm -f $stamp }
+        if ($key | is-not-empty) and ($stamp | path exists) and ((open --raw $stamp) == $key) and ($out_file | path exists) {
+            print -e $"BAYT_CACHE HIT test/($rule.name)"
+            continue
+        }
+        for cmd in $rule.cmds {
+            ^$nu.current-exe --no-config-file -I $sayt_dir -c $"hide-env -i MISE_LOCKED SAYT_PLATFORM; ($cmd.do)"
+        }
+        if not ($out_file | path exists) {
+            error make { msg: $"ensure-local-coverage: ($rule.name) did not produce ($out_file)" }
+        }
+        if ($key | is-not-empty) {
+            mkdir $unit_dir
+            let tmp = (mktemp --tmpdir-path $unit_dir "unit.XXXXXX")
+            $key | save -f $tmp
+            mv -f $tmp $stamp
+        }
+    }
 }

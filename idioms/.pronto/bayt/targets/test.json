@@ -113,6 +113,20 @@
       "isDefault": true
     }
   },
+  "bake": {
+    "platforms": [],
+    "tags": [],
+    "args": {},
+    "cache": {
+      "from": [
+        "type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE:-unscoped}-test",
+        "type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE_FALLBACK:-unscoped}-test"
+      ],
+      "to": [
+        "type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE:-unscoped}-test,mode=min,image-manifest=true,oci-mediatypes=true,compression=zstd,compression-level=3"
+      ]
+    }
+  },
   "cmds": [
     {
       "name": "builtin",

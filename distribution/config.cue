@@ -184,6 +184,7 @@ import (
 	compiler: "^\((#Writer & {root: "(^mise where \(#Runtimes.pronto) | str trim)"}).out)"
 	write:    (_run & {args: "run-mise exec -- \((#Writer & {root: "$pronto"}).out)"}).out
 	launch:   (_run & {args: "run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read --allow-write=. --allow-run --allow-env ($pronto | path join launch-watch.ts)"}).out
+	hasReducers: *false | bool
 	// The live tables a pages release fills from the settled container
 	// cluster, and the streams that cluster runs; none where the app runs no
 	// stream and no computation.
@@ -252,7 +253,10 @@ import (
 		mecha:    (_run & {args: "run-mise exec -- deno run \(#LintFlags) --config ($pronto | path join deno.json) --allow-read ($pronto | path join check-mecha.ts) ."}).out
 		mechaCoverage: (_run & {args: "let mecha = \(P._mecha); let omnishell = \(P._omnishell); let z3 = (run-mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { run-mise exec -- \(#DenoGate) test run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) $'--allow-run=($z3)' ($mecha | path join packages machine-test check.ts) . $omnishell @report/mecha-coverage.json }"}).out
 		screenGuardBoundaries: (_run & {args: "let mecha = \(P._mecha); let omnishell = \(P._omnishell); let z3 = (run-mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { run-mise exec -- \(#DenoGate) test run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) $'--allow-run=($z3)' ($mecha | path join packages machine-test app-guards.ts) . $pronto $omnishell @report/screen-guard-boundaries.json }"}).out
-		mechaLocalCoverage: (_run & {args: "let mecha = \(P._mecha); let omnishell = \(P._omnishell); let z3 = (run-mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { run-mise exec -- \(#DenoGate) test run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) $'--allow-run=cue,($z3)' ($mecha | path join packages machine-test check-sql.ts) . $pronto $omnishell @report/mecha-local-coverage.json --offline }"}).out
+		let _reducerReport = [if P.hasReducers {
+			"let reducer_report = (if ($env.MECHA_GENERATED_FUEL? | default '') == 'max' { [] } else { ['--reducer-report', '.pronto/development/mecha-coverage.json'] }); "
+		}, "let reducer_report = []; "][0]
+		mechaLocalCoverage: (_run & {args: "let mecha = \(P._mecha); let omnishell = \(P._omnishell); let z3 = (run-mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); \(_reducerReport)with-env {MECHA_Z3_EXECUTABLE: $z3} { run-mise exec -- \(#DenoGate) test run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) $'--allow-run=cue,($z3)' ($mecha | path join packages machine-test check-sql.ts) . $pronto $omnishell @report/mecha-local-coverage.json --offline ...$reducer_report }"}).out
 		// Under the compute service's own pins, as it runs them: queries over
 		// DuckDB, the cage's workers, the wasm.
 		computations: (_run & {args: "if ('computations' | path exists) { run-mise exec -- \(#DenoGate) test test --config (\(P._mecha) | path join services compute deno.json) --permit-no-files --unstable-worker-options --allow-ffi --allow-sys=homedir computations }"}).out

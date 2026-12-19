@@ -3,6 +3,20 @@
   "project": "idioms",
   "dir": ".",
   "activate": "mise x --",
+  "bake": {
+    "platforms": [],
+    "tags": [],
+    "args": {},
+    "cache": {
+      "from": [
+        "type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE:-unscoped}-lint",
+        "type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE_FALLBACK:-unscoped}-lint"
+      ],
+      "to": [
+        "type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE:-unscoped}-lint,mode=min,image-manifest=true,oci-mediatypes=true,compression=zstd,compression-level=3"
+      ]
+    }
+  },
   "cache": {
     "full": false,
     "similar": false

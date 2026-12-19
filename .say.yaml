@@ -200,6 +200,7 @@ say:
           - do: "mise exec -- deno test --config deno.json --allow-read --allow-run --allow-env duckstream.test.ts duckstream-columns_test.ts"
           - do: "mise exec -- deno test --config deno.json --allow-read --allow-write --allow-run --allow-env duckstream/compiler_test.ts"
       edge-object:
+        unit: {seeded: false}
         platform: edge
         priority: -1
         cmds:

@@ -149,6 +149,20 @@
       }
     }
   },
+  "bake": {
+    "platforms": [],
+    "tags": [],
+    "args": {},
+    "cache": {
+      "from": [
+        "type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE:-unscoped}-served-source",
+        "type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE_FALLBACK:-unscoped}-served-source"
+      ],
+      "to": [
+        "type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE:-unscoped}-served-source,mode=min,image-manifest=true,oci-mediatypes=true,compression=zstd,compression-level=3"
+      ]
+    }
+  },
   "cmds": [],
   "cache": {
     "full": false,

@@ -31,30 +31,43 @@ def main [] {
     for target in [integrate integrate-action] {
         fixture $target ['.bayt/**' stack]
         fixture browser [binary]
+        fixture replay []
+        fixture ci-replay ['tests/[r]eplay.json' 'tests/[r]eplay/**']
+        fixture visual []
+        fixture ci-visual []
         'v1' | save -f binary
+        '{"cases": []}' | save -f tests/replay.json
         $target | save -f stack
         $env.BAYT_INVOCATION = ({manifest: ($".bayt/bayt.($target).json" | path expand), value: {args: []}} | to json -r)
         $env.BAYT_CACHE_ENABLED = 'true'
         $env.BATTERY_SEED = '42'
         $env.PRONTO_HOST_PROFILE = 'default'
         let cold = (do $plan $target)
-        assert equal ($cold.stamps | length) 2
+        assert equal ($cold.stamps | length) 4
         assert equal (do $plan $target) $cold
         do $record $cold
-        assert equal (do $plan $target).hits [check-first check-second]
+        assert equal (do $plan $target).hits [replay check-first check-second visual]
         let narrowed = ($env.BAYT_INVOCATION | from json | update value.args ['--target' 'ci-first'] | to json -r)
         with-env {BAYT_INVOCATION: $narrowed} { assert equal (do $plan $target) {hits: [], stamps: []} }
         with-env {BAYT_INVOCATION: '{}'} { assert equal (do $plan $target) {hits: [], stamps: []} }
+        # Visual test edits invalidate visual only, never replay or check-* checks.
         $target | save -f tests/visual.ts
-        assert equal (do $plan $target).hits [check-first check-second]
+        let visual_miss = (do $plan $target)
+        assert equal $visual_miss.hits [replay check-first check-second]
+        do $record $visual_miss
+        # Replay test edits invalidate replay only.
+        $"{\"cases\": [\"($target)\"]}" | save -f tests/replay.json
+        let replay_miss = (do $plan $target)
+        assert equal $replay_miss.hits [check-first check-second visual]
+        do $record $replay_miss
         'v2' | save -f binary
         let changed = (do $plan $target)
-        assert equal $changed.hits [check-second]
+        assert equal $changed.hits [replay check-second visual]
         assert not ($changed.stamps.0.stamp | path exists)
         do $record $changed
         $target | save -f tests/first.ts
         let partial = (do $plan $target)
-        assert equal $partial.hits [check-second]
+        assert equal $partial.hits [replay check-second visual]
         assert equal (do $plan $target) $partial
         do $record $partial
         with-env {BAYT_CACHE_ENABLED: 'false'} { assert equal (do $plan $target) {hits: [], stamps: []} }
@@ -69,7 +82,7 @@ def main [] {
         # Unseeded suites ignore BATTERY_SEED while keeping other ambient env vars in their key.
         {"check-first": {seeded: true}, "check-second": {seeded: false}} | to json | save -f .bayt/integration-checks.json
         do $record (do $plan $target)
-        assert equal (do $plan $target).hits [check-first check-second]
+        assert equal (do $plan $target).hits [replay check-first check-second visual]
         with-env {BATTERY_SEED: '99'} {
             let unseeded = (do $plan $target)
             assert equal $unseeded.hits [check-second]
@@ -84,8 +97,57 @@ def main [] {
         assert equal (do $plan $target).hits []
         do $record (do $plan $target)
         $target | save -f tests/seed.sql
-        assert equal (do $plan $target).hits []
+        assert equal (do $plan $target).hits [replay visual]
     }
+    cd ..
+    rm -r $work
+    test-ensure-local-coverage
+}
+
+const _here = (path self | path dirname)
+
+def test-ensure-local-coverage [] {
+    let runtime = ($_here | path join ../bayt/runtime | path expand)
+    let sayt = ($_here | path join ../sayt | path expand)
+    let script = ($_here | path join integration-cache.nu | path expand)
+    let work = (mktemp -d)
+    cd $work
+    mkdir .bayt .pronto/development
+    "init" | save -f input.txt
+    {
+        name: test, project: app, dir: ".", srcs: {globs: ["input.txt" ".bayt/checks.yaml"], exclude: []}
+        outs: {globs: [], exclude: []}, state: {globs: []}, chainedDeps: [], cmds: []
+    } | to json | save -f .bayt/bayt.test.json
+    let rules = {
+        builtin: {stop: false, cmds: []}
+        mechaCoverage: {priority: -2, cmds: [{do: "'reducer' | save -f .pronto/development/mecha-coverage.json; \"ran\\n\" | save --append runs.log"}]}
+        mechaLocalCoverage: {priority: -1, cmds: [{do: "'local' | save -f .pronto/development/mecha-local-coverage.json; \"local\\n\" | save --append runs.log"}]}
+    }
+    {say: {test: {platform: host, rulemap: $rules}}} | to yaml | save -f .bayt/checks.yaml
+    $env.BAYT_CACHE_ENABLED = 'true'
+    $env.BATTERY_SEED = '42'
+    # MECHA_GENERATED_FUEL=max skips local coverage prerequisites cleanly.
+    with-env {MECHA_GENERATED_FUEL: 'max'} {
+        ^nu -I $runtime $script ensure-local-coverage $sayt
+    }
+    assert (not ('.pronto/development/mecha-local-coverage.json' | path exists))
+    # Cold run produces both reports and writes unit stamps.
+    ^nu -I $runtime $script ensure-local-coverage $sayt
+    assert equal (open --raw .pronto/development/mecha-coverage.json) "reducer"
+    assert equal (open --raw .pronto/development/mecha-local-coverage.json) "local"
+    assert equal (open --raw runs.log | lines | length) 2
+    # Warm run hits stamps and does not re-execute commands.
+    ^nu -I $runtime $script ensure-local-coverage $sayt
+    assert equal (open --raw runs.log | lines | length) 2
+    # Deleting the local coverage report forces re-execution despite warm stamp.
+    rm -f .pronto/development/mecha-local-coverage.json
+    ^nu -I $runtime $script ensure-local-coverage $sayt
+    assert equal (open --raw runs.log | lines | length) 3
+    assert ('.pronto/development/mecha-local-coverage.json' | path exists)
+    # Changing an input invalidates both rules cleanly.
+    "changed" | save -f input.txt
+    ^nu -I $runtime $script ensure-local-coverage $sayt
+    assert equal (open --raw runs.log | lines | length) 5
     cd ..
     rm -r $work
 }

@@ -18,6 +18,11 @@ import (
 _pronto: bayt.#project & {
 	dir:      "plugins/pronto"
 	activate: "mise x --"
+	bake: cache: {
+		type:     "registry"
+		registry: "registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}"
+		scope:    "pronto-bake-cache-v1"
+	}
 
 	targets: {
 		// Public so a project that emits an app can COPY the compiler beside

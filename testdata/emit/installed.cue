@@ -106,7 +106,7 @@ installedNoCopy: [for k, t in _installedProject.targets if t != null && t.srcs !
 
 // Every app with a server replays its migrations inside ci-replay's RUN layer:
 // process-compose brings the database up and runs replay against it.
-installedReplayRule:   _loop.surface.checks.replay.cmds[0] & "use integrate.nu; integrate --bake --no-up --with-buildx --target ci-replay"
+installedReplayRule:   _loop.surface.checks.replay.cmds[0] & "if 'replay' in ($env.PRONTO_CACHED_CHECKS? | default '[]' | from json) { exit 0 }; use integrate.nu; integrate --bake --no-up --with-buildx --target ci-replay"
 installedReplayAfter:  _installedProject.targets.replay.entrypoint.after.database & "healthy"
 installedReplayRunner: _installedProject.targets["ci-replay"] & {
 	dockerfile: from: ref: ":database"

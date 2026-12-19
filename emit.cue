@@ -4489,6 +4489,9 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				if D.code.meta.ssrOrigin != _|_ {
 					ssrOrigin: D.code.meta.ssrOrigin
 				}
+				if len(D.code.state.mecha.reducers) > 0 {
+					hasReducers: true
+				}
 
 				// Portable inputs and results share a snapshot; private and internal rows never ship in a release.
 				if len(D.code.state.pipelines)+len(D.code.state.drains)+len(D.code.state.computations) > 0 {
@@ -4560,9 +4563,21 @@ _traceHeader: include_patterns: ["^traceparent$"]
 					}
 				}
 			}
+			let _cachedCheck = {
+				name: string
+				cmd:  string
+				out:  #"if '\#(name)' in ($env.PRONTO_CACHED_CHECKS? | default '[]' | from json) { exit 0 }; \#(cmd)"#
+			}
 			checks: {
 				for name, c in D.cluster.surface.checks {(name): c}
-				for name, c in D.terminal.surface.checks {(name): c}
+				for name, c in D.terminal.surface.checks {
+					(name): [if name == "visual" {
+						verb: c.verb
+						note: c.note
+						if c.priority != _|_ {priority: c.priority}
+						cmds: [(_cachedCheck & {name: "visual", cmd: c.cmds[0]}).out]
+					}, c][0]
+				}
 				for name in ["derive", "types", "proto"] {
 					(name): {verb: "lint", cmds: [_distribution.checks[name]], note: "Pronto compiler \(name)"}
 				}
@@ -4574,7 +4589,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 					sql: {verb: "lint", cmds: [_distribution.checks.sql], note: "Pronto compiler sql"}
 					replay: {
 						verb: "integrate"
-						cmds: [(omnishell.#BkidCheck & {runner: "ci-replay"}).out]
+						cmds: [(_cachedCheck & {name: "replay", cmd: (omnishell.#BkidCheck & {runner: "ci-replay"}).out}).out]
 						note: "Pronto compiler replay"
 					}
 				}
@@ -4593,13 +4608,13 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				// What a Mecha machine can do, over its declarations.
 				if len(D.code.state.mecha.reducers) > 0 {
 					mecha: {verb: "lint", cmds: [_distribution.checks.mecha], note: "Pronto Mecha machines"}
-					mechaCoverage: {verb: "test", cmds: [_distribution.checks.mechaCoverage, ...string], note: *"chart-derived Mecha transition cases" | string}
+					mechaCoverage: {verb: "test", priority: -2, cmds: [_distribution.checks.mechaCoverage, ...string], note: *"chart-derived Mecha transition cases" | string}
 				}
 
 				let sqlGuardCases = [if D.code.state.guardBoundaries != _|_ for g in D.code.state.guardBoundaries if g.screen == _|_ {g.id}]
 				let rowMachines = [if D.code.state.mecha.rows != _|_ for n, _ in D.code.state.mecha.rows {n}]
 				if len(D.code.state.mecha.reducers) + len(rowMachines) + len(sqlGuardCases) > 0 {
-					mechaLocalCoverage: {verb: "test", cmds: [_distribution.checks.mechaLocalCoverage, ...string], note: "chart edges on the in-process SQL host"}
+					mechaLocalCoverage: {verb: "test", priority: -1, cmds: [_distribution.checks.mechaLocalCoverage, ...string], note: "chart edges on the in-process SQL host"}
 				}
 
 				// A computation's tests run it as mecha's compute service does.
@@ -4735,7 +4750,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		accountsOnly: [if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.guests != _|_ if !D.code.capabilities.auth.guests {true}, false][0]
 		screenSources:   [for _, s in D.code.surface.screens for path in [s.files.html, s.files.css] {path}]
 		project: files: "checks.yaml": D.loop.surface.sayYaml
-		// Both cluster routes run independently of the local PGlite report.
+		// Native SQL replays the local PGlite histories (ensured fresh by integrate) unless MECHA_GENERATED_FUEL=max asks for full discovery.
 		let _mechaNative = {
 			warm: [
 				{tree: "mecha", treeEntrypoints: true, config: "packages/machine-test/deno.json", lock: "packages/machine-test/deno.lock", entrypoints: ["packages/machine-test/check-sql.ts"]},
@@ -4743,14 +4758,19 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				{tree: "pronto", treeEntrypoints: true, config: "deno.json", lock: "deno.lock", entrypoints: ["bundle/edge-scripts.ts", "cortex-coverage.ts", "app-guard-generator.ts"]},
 			]
 			database: true
-			// What the proof reads: the manifests, and each migration the shell
-			// index names. Globs, so an app that emits no effects still builds.
+			env: {
+				BATTERY_SEED:         "${BATTERY_SEED:-}"
+				MECHA_GENERATED_FUEL: "${MECHA_GENERATED_FUEL:-}"
+			}
+			// What the proof reads: the manifests, the local coverage report for
+			// replay, and each migration the shell index names. Globs, so an app
+			// that emits no effects or skips replay still builds.
 			srcs: list.Concat([
-				[".pronto/*.json", ".pronto/shell/index.json", ".pronto/airlock/*.json", ".pronto/database/**"],
+				[".pronto/*.json", ".pronto/shell/index.json", ".pronto/airlock/*.json", ".pronto/database/**", ".pronto/development/[m]echa-local-coverage.json"],
 				["tests/[m]echa-seed.sql", "tests/[m]echa-roots.json", "tests/[m]echa-corpus.json", "tests/[m]achine-scenarios.json"],
 				D.cluster.state.migrations,
 			])
-			cmds: ["\(#Platforms.check); let z3 = (^mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { \(#DenoGate) integrate run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) $'--allow-run=cue,($z3)' ($mecha | path join packages machine-test check-sql.ts) . $pronto $omnishell @report/mecha-native-coverage.json --native }"]
+			cmds: ["\(#Platforms.check); let z3 = (^mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); let replay = (if ($env.MECHA_GENERATED_FUEL? | default '') == 'max' { [] } else { ['--replay', '.pronto/development/mecha-local-coverage.json'] }); with-env {MECHA_Z3_EXECUTABLE: $z3} { \(#DenoGate) integrate run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) $'--allow-run=cue,($z3)' ($mecha | path join packages machine-test check-sql.ts) . $pronto $omnishell @report/mecha-native-coverage.json --native ...$replay }"]
 			note: "Mecha cases through generated SQL on the cluster's PostgreSQL, under the migrations' own engines"
 		}
 		if len(D.code.state.mecha.reducers) > 0 {
