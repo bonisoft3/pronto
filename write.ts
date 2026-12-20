@@ -1,3 +1,4 @@
+import { type Compiled, verificationFiles } from "./verification-files.ts";
 import { materializeInteractions } from "./interaction-components.ts";
 // pronto writer: materializes a program's emission onto disk.
 //
@@ -25,7 +26,7 @@ import { stringify } from "jsr:@std/yaml@1.0.5";
 import { derive, GENERATED_HTML_HEADER, terminalPath } from "./derive.ts";
 import { mint } from "./identity.ts";
 import { jessieFacts } from "./jessie.ts";
-import { entries, exists, ifMissing } from "./missing.ts";
+import { entries, ifMissing } from "./missing.ts";
 import { checkout, RUNTIME_TOOLS, writeMiseLocal } from "./mise-local.ts";
 import { projectSay, projectGates } from "./project-config.ts";
 import { generateTypeAggregatesSQL, generateTypeSQL } from "./type-sql.ts";
@@ -230,10 +231,12 @@ async function recorded(manifestPath: string): Promise<string[]> {
  * emission the writer refuses. Documents and the release digest wait for their inputs on disk. */
 async function rendered(emission: Emission, cueReads: (rel: string) => boolean): Promise<Map<string, string | Uint8Array>> {
   const contents = new Map<string, string | Uint8Array>();
+  const compiled: Record<string, Compiled> = Object.create(null);
+  const checkerPath = ".pronto/check-inputs.json";
   for (const rel of [...emission.manifest].sort()) {
     if (unsafe(rel)) fail(`unsafe path: ${rel}`);
     const f = emission.files[rel];
-    if (f.format === "document" || f.format === "flag-release") continue;
+    if (rel === checkerPath || f.format === "document" || f.format === "flag-release") continue;
     if (f.format === "local-handler") {
       // The app's module ({context, event}, {machine, machines}) over the machine
       // its Cortex state reaches. A local child runs the machine's own
@@ -287,19 +290,6 @@ async function rendered(emission: Emission, cueReads: (rel: string) => boolean):
       contents.set(rel, JSON.stringify(compiled, null, 2) + "\n");
       continue;
     }
-    if (f.format === "mecha-reducer-local") {
-      const { reducers } = f.data as { reducers: Record<string, { machine: MechaReducerMachine; rules: string }> };
-      const terminalOf = await terminal();
-      const compiled: Record<string, { source: string; engine: { sha256: string; sql: string } }> = {};
-      for (const name of Object.keys(reducers).sort()) {
-        const mecha = reducers[name];
-        if (unsafe(mecha.rules)) fail(`${rel}: unsafe mecha rules path`);
-        const { source, engine } = await compileMechaReducer(mecha.machine, await Deno.readTextFile(`${appDir}/${mecha.rules}`), terminalOf);
-        compiled[name] = { source, engine: { sha256: await sha256Hex(new TextEncoder().encode(engine)), sql: engine } };
-      }
-      contents.set(rel, JSON.stringify(compiled, null, 2) + "\n");
-      continue;
-    }
     if (f.format === "mecha-engine-sql") {
       const { reducers } = f.data as { reducers: Record<string, { machine: MechaReducerMachine; rules: string }> };
       const terminalOf = await terminal();
@@ -314,7 +304,10 @@ async function rendered(emission: Emission, cueReads: (rel: string) => boolean):
       for (const name of Object.keys(reducers).sort()) {
         const mecha = reducers[name];
         if (unsafe(mecha.rules)) fail(`${rel}: unsafe mecha rules path`);
-        statements.push((await compileMechaReducer(mecha.machine, await Deno.readTextFile(`${appDir}/${mecha.rules}`), terminalOf)).upgrade);
+        const { source, engine, upgrade } = await compileMechaReducer(mecha.machine, await Deno.readTextFile(`${appDir}/${mecha.rules}`), terminalOf);
+        const bytes = new TextEncoder().encode(engine);
+        compiled[name] = { source, engine: { sha256: await sha256Hex(bytes), bytes: bytes.length } };
+        statements.push(upgrade);
       }
       contents.set(rel, sqlFile(rel, statements.join("\n") + "\n"));
       continue;
@@ -358,6 +351,17 @@ async function rendered(emission: Emission, cueReads: (rel: string) => boolean):
     const existingText = await Deno.readTextFile(`${appDir}/${rel}`);
     if (HEADER[f.format] && LEGACY_HEADER_PATTERN.test(existingText)) {
       fail(`${rel}: is a pronto emission, not an authored file: delete it and author it`);
+    }
+  }
+  const inputs = emission.files[checkerPath];
+  if (inputs) {
+    const screens = emission.manifest.filter(p => p.startsWith(".pronto/shell/routes/") && p.endsWith(".json"))
+      .map(p => (emission.files[p].data as { screen: string }).screen);
+    const { shared, files } = verificationFiles(inputs.data as Parameters<typeof verificationFiles>[0], compiled, screens);
+    contents.set(checkerPath, render(checkerPath, { format: "json", data: shared }));
+    for (const [file, data] of files) {
+      if (emission.files[file] || contents.has(file)) fail("conflicting verification output " + file);
+      contents.set(file, data);
     }
   }
   return contents;

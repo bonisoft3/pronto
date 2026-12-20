@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { dirname } from "node:path";
+import { declarations, engineSql, verification, verificationFiles } from "./verification-files.ts";
 import { strict as assert } from "node:assert";
 import { fileURLToPath } from "node:url";
 import { readCheckInputs } from "./check-inputs.ts";
@@ -310,5 +313,64 @@ app: state: effectScenarios: "pay-flow": {
     assert.equal(serialized.includes("valid envelope"), false, `${path} leaked ensures`);
     assert.equal(serialized.includes("pay-flow"), false, `${path} leaked effectScenarios`);
     assert.equal(serialized.includes("simulatorSrc"), false, `${path} leaked simulatorSrc`);
+  }
+});
+
+Deno.test("verification files isolate edits, preserve SQL order and reject incomplete generations", async () => {
+  const app = await Deno.makeTempDir();
+  try {
+    const source = "CREATE OR REPLACE FUNCTION hybrid_play.engine_text(input text) AS $$ 'ação' $$;";
+    const engine = { bytes: new TextEncoder().encode(source).length, sha256: createHash("sha256").update(source).digest("hex") };
+    const script = "SET lock_timeout = '5s';\n" + source + "\nREVOKE ALL;";
+    assert.throws(() => engineSql(script, "play", { ...engine, bytes: 0 }), /invalid engine metadata/);
+    assert.equal(engineSql(script, "play", engine), source);
+    assert.throws(() => engineSql(script + script, "play", engine), /ambiguous/);
+    assert.throws(() => engineSql(script.replace("ação", "açao"), "play", engine), /digest mismatch/);
+    assert.throws(() => engineSql(script, "missing", engine), /missing/);
+
+    const compiled = { play: { source: "first", engine } };
+    const data = {
+      ...inputs, reducers: { play: { name: "play" } }, reducerCases: { play: { move: [{}] } },
+      machines: { play: { name: "play" }, Play: { name: "Play" }, "../outside": { name: "../outside" } },
+      cortex: { second: { id: "second" }, first: { id: "first" } },
+      cortexImplementations: { second: {}, first: {} },
+    };
+    const { shared, files } = verificationFiles(data, compiled, ["board"]);
+    assert.equal(shared.version, 2);
+    for (const key of ["reducers", "reducerCases", "machines", "cortex", "cortexImplementations"]) assert(!(key in shared));
+    const next = verificationFiles(data, { play: { source: "edited", engine } }, ["board"]);
+    assert.deepEqual([...files.keys()].filter(path => files.get(path) !== next.files.get(path)), [".pronto/verification/reducer/play.json"]);
+    assert.equal(new Set([...files.keys()].map(p => p.toLowerCase())).size, files.size);
+    for (const [path, body] of files) {
+      assert(!path.includes(".."));
+      await Deno.mkdir(dirname(app + "/" + path), { recursive: true });
+      await Deno.writeTextFile(app + "/" + path, body);
+    }
+    for (const key of ["reducers", "machines", "reducerCases", "cortex", "cortexImplementations"]) {
+      await Deno.writeTextFile(app + "/.pronto/check-inputs.json", JSON.stringify({ ...shared, [key]: {} }));
+      await assert.rejects(() => readCheckInputs(app), /invalid checker inputs/);
+      await assert.rejects(() => declarations(app), /invalid checker inputs/);
+    }
+    await Deno.writeTextFile(app + "/.pronto/check-inputs.json", JSON.stringify(shared));
+    const catalog = await verification(app);
+    assert.deepEqual((await catalog.reducer("play")).cases, data.reducerCases.play);
+    const joined = await declarations(app);
+    assert.deepEqual(joined.machines, data.machines);
+    assert.deepEqual(Object.keys(joined.cortex), ["second", "first"]);
+    const path = app + "/.pronto/verification/reducer/play.json";
+    await Deno.remove(path);
+    assert.deepEqual(await readCheckInputs(app), shared);
+    assert.deepEqual(await catalog.rows(), data.machines);
+    await assert.rejects(() => declarations(app), Deno.errors.NotFound);
+    await Deno.writeTextFile(path, JSON.stringify({ version: 1, kind: "row", name: "play" }));
+    await assert.rejects(() => catalog.reducer("play"), /invalid verification file/);
+    const alias = ".pronto/verification/screen/~" + createHash("sha256").update("board").digest("hex") + ".json";
+    for (const manifest of [null, { version: 1, entries: [null] },
+      { version: 1, entries: [{ kind: "screen", name: "board", path: alias }] }]) {
+      await Deno.writeTextFile(app + "/.pronto/verification/index.json", JSON.stringify(manifest));
+      await assert.rejects(() => verification(app), /invalid/);
+    }
+  } finally {
+    await Deno.remove(app, { recursive: true });
   }
 });

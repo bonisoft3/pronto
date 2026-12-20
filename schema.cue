@@ -2501,8 +2501,7 @@ import (
 			rules:   string
 			reducer: (#Reducer & {machine: H.machine}).out
 			// Payloads the coverage tour tries before any it generates, by
-			// event: the `events` option of xstate/graph. Emitted only into
-			// .pronto/check-inputs.json.
+			// event: the `events` option of xstate/graph. Stored with the reducer.
 			cases?: close({for e, _ in H.machine.setup.types.events {(e)?: [...{...}]}})
 		}
 		// Pure Jessie the database calls inside a transaction, compiled to

@@ -1,3 +1,4 @@
+import { declarations } from "./verification-files.ts";
 import { assert, assertEquals } from "jsr:@std/assert@1.0.13";
 import { createActor, createMachine } from "../omnishell/interpreter/vendor/xstate.js";
 import { analyzeWorkflow } from "./check-workflows.ts";
@@ -116,7 +117,7 @@ Deno.test("emitted Mecha final control and effects retain their boundary", () =>
 Deno.test("real application workflow inventory keeps opaque semantics unchecked", async () => {
   const summaries: Record<string, { applicable: number; unchecked: number; violations: number }> = {};
   for (const app of ["snapcards", "truco", "apexrun", "golaberto"]) {
-    const input = JSON.parse(await Deno.readTextFile(new URL(`../../apps/${app}/.pronto/check-inputs.json`, import.meta.url)));
+    const input = await declarations(new URL(`../../apps/${app}/`, import.meta.url));
     const charts = { ...input.cortex, ...Object.fromEntries(Object.entries(input.reducers ?? {}).map(([name, spec]) => [name, reducerChart(spec)])) };
     const report = Object.entries(charts).flatMap(([name, chart]) => analyzeWorkflow(chart, name, { entry: "persisted" }));
     summaries[app] = {
@@ -161,7 +162,7 @@ Deno.test("terminal operations cannot be mistaken for an effect-free workflow", 
 });
 
 Deno.test("removing the real deck operation's completion edge exposes a dead declared final", async () => {
-  const input = JSON.parse(await Deno.readTextFile(new URL("../../apps/snapcards/.pronto/check-inputs.json", import.meta.url)));
+  const input = await declarations(new URL("../../apps/snapcards/", import.meta.url));
   const chart = input.reducers.deck_press;
   assertEquals(check(chart).filter((o) => o.status === "violation").length, 0);
   delete chart.states.active.on.finish_deck;

@@ -24,7 +24,8 @@
     "globs": [
       "[t]ests/**",
       ".bayt/**",
-      ".pronto/check-inputs.json"
+      ".pronto/check-inputs.json",
+      ".pronto/verification/**"
     ],
     "defaultGlobs": null,
     "exclude": [],

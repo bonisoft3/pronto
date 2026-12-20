@@ -38,7 +38,7 @@ import (
 )
 
 #File: {
-	format: "flag-release" | "sql" | "cortex-sql" | "local-handler" | "mecha-reducer-sql" | "mecha-engine-sql" | "mecha-reducer-local" | "function-sql" | "function-local" | "type-sql" | "type-aggregates-sql" | "carrier-sql" | "seed-sql" | "proto" | "yaml" | "json" | "jsonl" | "caddyfile" | "html" | "css" | "cue" | "bloblang" | "jessie" | "js" | "text" | "toml" | "document"
+	format: "flag-release" | "sql" | "cortex-sql" | "local-handler" | "mecha-reducer-sql" | "mecha-engine-sql" | "function-sql" | "function-local" | "type-sql" | "type-aggregates-sql" | "carrier-sql" | "seed-sql" | "proto" | "yaml" | "json" | "jsonl" | "caddyfile" | "html" | "css" | "cue" | "bloblang" | "jessie" | "js" | "text" | "toml" | "document"
 	text?:  string // raw formats, writer-materialized
 	data?:  _      // structured formats, writer-serialized
 	src?:   string // assembly file authored in place; writer verifies presence
@@ -4766,7 +4766,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			// replay, and each migration the shell index names. Globs, so an app
 			// that emits no effects or skips replay still builds.
 			srcs: list.Concat([
-				[".pronto/*.json", ".pronto/shell/index.json", ".pronto/airlock/*.json", ".pronto/database/**", ".pronto/development/[m]echa-local-coverage.json"],
+				[".pronto/*.json", ".pronto/verification/**", ".pronto/shell/index.json", ".pronto/airlock/*.json", ".pronto/database/**", ".pronto/development/[m]echa-local-coverage.json"],
 				["tests/[m]echa-seed.sql", "tests/[m]echa-roots.json", "tests/[m]echa-corpus.json", "tests/[m]achine-scenarios.json"],
 				D.cluster.state.migrations,
 			])
@@ -7645,13 +7645,6 @@ _pgrollDir: ".pronto/database/pgroll"
 				// for the app's tests to run in omnishell's executor
 				// (test/function-local.ts).
 				".pronto/functions.json": {format: "function-local", data: functions: E.code.state.functions}
-			}
-			if len(E.code.state.mecha.reducers) > 0 {
-				// Each machine compiled bare, without its surface: the step as
-				// PostgreSQL runs it, for the app's tests to step in omnishell's
-				// executor (test/mecha-local.ts), and its engine statement with its
-				// digest, the code identity histories replay under.
-				".pronto/mecha-reducers.json": {format: "mecha-reducer-local", data: reducers: {for n, h in E.code.state.mecha.reducers {(n): {machine: h.reducer, rules: h.rules}}}}
 			}
 			if len(E.code.state.mecha.reducers) > 0 {
 				// Each machine's engine as the program compiles it now, which the

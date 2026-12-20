@@ -1,14 +1,27 @@
+import { declarations } from "./verification-files.ts";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { emitCortexCoverageSql } from "./cortex-coverage.ts";
 
-Deno.test("Cortex coverage rejects generated inputs missing effects", async () => {
+Deno.test("Cortex coverage requires versioned inputs and effects", async () => {
 	const app = await Deno.makeTempDir();
 	try {
 		await Deno.mkdir(`${app}/.pronto`);
+		for (const input of [
+			{ version: 1, machines: [] },
+			{ version: 2, machines: {} },
+			{ version: 2, reducerCases: {} },
+			{ version: 3, machines: {} },
+		]) {
+			await Deno.writeTextFile(
+				`${app}/.pronto/check-inputs.json`,
+				JSON.stringify({ ...input, effects: {}, entities: {} }),
+			);
+			await assert.rejects(() => emitCortexCoverageSql(app, app), /invalid checker inputs/);
+		}
 		await Deno.writeTextFile(
 			`${app}/.pronto/check-inputs.json`,
-			JSON.stringify({ machines: {}, entities: {} }),
+			JSON.stringify({ version: 1, machines: {}, entities: {} }),
 		);
 		await assert.rejects(
 			() => emitCortexCoverageSql(app, app),
@@ -16,7 +29,7 @@ Deno.test("Cortex coverage rejects generated inputs missing effects", async () =
 		);
 		await Deno.writeTextFile(
 			`${app}/.pronto/check-inputs.json`,
-			JSON.stringify({ machines: {}, entities: {}, effects: {} }),
+			JSON.stringify({ version: 1, machines: {}, entities: {}, effects: {} }),
 		);
 		assert.deepEqual(await emitCortexCoverageSql(app, app), {
 			sql: "",
@@ -36,9 +49,7 @@ Deno.test("Cortex coverage emission preserves production SQL and exports exact a
 		`${root}/apps/snapcards`,
 		fileURLToPath(new URL("./", import.meta.url)),
 	);
-	const input = JSON.parse(
-		await Deno.readTextFile(`${root}/apps/snapcards/.pronto/check-inputs.json`),
-	);
+	const input = await declarations(`${root}/apps/snapcards`);
 	const machines = Object.values(
 		input.machines as Record<string, {
 			name: string;

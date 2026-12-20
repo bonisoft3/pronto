@@ -198,7 +198,7 @@ _toolchainTrees: {
 	// An integration verdict includes the fixtures and generated stack that
 	// build excludes. Keep host inputs on the host-only command so they
 	// never become COPY sources for the visual image.
-	_integrationSources: ["[t]ests/**", ".bayt/**", ".pronto/check-inputs.json"]
+	_integrationSources: ["[t]ests/**", ".bayt/**", ".pronto/check-inputs.json", ".pronto/verification/**"]
 
 	_checkCache: """
 		let runtime = (^mise where github:bonisoft3/bayt | str trim | path join runtime)
@@ -1025,7 +1025,7 @@ _toolchainTrees: {
 				cmd: builtin: {do: B._actions.lint, shell: "nu", dockerfile: do: "cue vet -c ./..."}
 			}
 			"generate": sayt.generate & mise.exec & B._program & {
-				state: globs: [".bayt/checks.yaml", ".bayt/say.yaml", ".bayt/Taskfile.yml", ".bayt/Taskfile.bayt.yml", ".pronto/check-inputs.json"]
+				state: globs: [".bayt/checks.yaml", ".bayt/say.yaml", ".bayt/Taskfile.yml", ".bayt/Taskfile.bayt.yml", ".pronto/check-inputs.json", ".pronto/verification/**"]
 				dockerfile: {}
 				cmd: builtin: {do: B._actions.generate, shell: "nu", dockerfile: do: B.meta.generateCmd}
 			}
@@ -1110,7 +1110,7 @@ _toolchainTrees: {
 						shell:      "nu"
 						dockerfile: null
 						srcs: {
-							globs: list.Concat([B._integrationSources, [".mise.host.toml", "mise.host.lock"], [for _, c in B.checks for s in c.srcs {s}]])
+							globs: list.Concat([B._integrationSources, [".mise.host.toml", "mise.host.lock"], [for _, c in B.checks for s in c.srcs if !list.Contains(B._integrationSources, s) {s}]])
 							env: list.Concat([B._integrationEnv, ["PRONTO_HOST_PROFILE", "BAYT_LOCAL_MOCK_AI", "PLAYWRIGHT_BROWSERS_PATH"]])
 						}
 						do: B._localIntegrateDo

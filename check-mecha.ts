@@ -14,6 +14,7 @@
 // Findings print as {severity, path, message} JSON (SPEC.md lint format);
 // exit 1 when any error is reported.
 
+import { verification } from "./verification-files.ts";
 import { readCheckInputs } from "./check-inputs.ts";
 import { carries, moving } from "./mecha-contracts.ts";
 import type { MechaReducerMachine } from "./mecha-reducer.ts";
@@ -35,7 +36,9 @@ if (import.meta.main) {
   const appDir = Deno.args[0];
   if (appDir === undefined) throw new Error("usage: check-mecha.ts <appDir>");
   const inputs = await readCheckInputs<SurfaceEntity, unknown, unknown, MechaReducerMachine>(appDir);
-  const found = machineFindings(inputs.reducers, inputs.entities);
+  const reducers = inputs.version === 1 ? inputs.reducers! :
+    await (await verification(appDir)).reducerDeclarations<MechaReducerMachine>();
+  const found = machineFindings(reducers, inputs.entities);
   console.log(JSON.stringify(found, null, 2));
   if (found.some((f) => f.severity === "error")) Deno.exit(1);
 }

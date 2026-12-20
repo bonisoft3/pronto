@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
+import { declarations } from "./verification-files.ts";
 import { parse as parseCel } from "npm:@bufbuild/cel@0.5.0";
 import { parseHTML } from "npm:linkedom@0.18.4";
 import { resolve } from "node:path";
@@ -460,7 +461,7 @@ export type MarkupTools = {
 };
 
 export async function loadOutcomeInputs(appDir: string, terminal: MarkupTools): Promise<OutcomeInputs> {
-  const inputs = await readCheckInputs(appDir) as unknown as OutcomeInputs;
+  const inputs = await declarations(appDir, await readCheckInputs(appDir)) as OutcomeInputs;
   const hasSplit = await Deno.stat(`${appDir}/.pronto/shell/index.json`).then(() => true, (e) => e instanceof Deno.errors.NotFound ? false : Promise.reject(e));
   const hasLegacy = hasSplit ? false : await Deno.stat(`${appDir}/shell/shell.json`).then(() => true, (e) => e instanceof Deno.errors.NotFound ? false : Promise.reject(e));
   if (!hasSplit && !hasLegacy) {

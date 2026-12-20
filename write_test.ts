@@ -98,11 +98,13 @@ Deno.test("a settled build preserves outputs and still follows new template read
     const warm = await gate();
     assertStringIncludes(warm, 'Task "bayt:generate:default" is up to date');
     assert(!warm.includes("pronto write:"), warm);
-    const checkerInputs = join(app, ".pronto/check-inputs.json");
-    const checkerSnapshot = await Deno.readTextFile(checkerInputs);
-    await Deno.remove(checkerInputs);
-    assertStringIncludes(await gate(), "pronto write:");
-    assertEquals(await Deno.readTextFile(checkerInputs), checkerSnapshot);
+    for (const path of [".pronto/check-inputs.json", ".pronto/verification/index.json"]) {
+      const file = join(app, path);
+      const snapshot = await Deno.readTextFile(file);
+      await Deno.remove(file);
+      assertStringIncludes(await gate(), "pronto write:");
+      assertEquals(await Deno.readTextFile(file), snapshot);
+    }
     const removed = join(app, "shell/screens/main.html");
     await Deno.remove(removed);
     assertStringIncludes(await gate(), "pronto write:");

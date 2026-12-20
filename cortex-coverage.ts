@@ -1,3 +1,4 @@
+import { isSharedInputs, verification } from "./verification-files.ts";
 import {
 	compileCortexInputSql,
 	compileCortexSql,
@@ -106,7 +107,12 @@ function traceIdentity(
 async function cortexSources(app: string, pronto: string) {
 	const input = JSON.parse(
 		await Deno.readTextFile(`${app}/.pronto/check-inputs.json`),
-	) as CheckInputs;
+	) as CheckInputs & { version?: number };
+	if (isSharedInputs(input)) {
+		input.machines = await (await verification(app)).rows();
+	} else if (input?.version !== 1 || !input.machines || typeof input.machines !== "object" || Array.isArray(input.machines)) {
+		throw Error("invalid checker inputs; regenerate the application");
+	}
 	if (!Object.hasOwn(input, "effects")) {
 		throw Error(
 			"Cortex coverage requires effects in .pronto/check-inputs.json",

@@ -1,3 +1,4 @@
+import { declarations } from "./verification-files.ts";
 import { assert, assertEquals } from "jsr:@std/assert@1.0.13";
 import { analyzeWorkflow } from "./check-workflows.ts";
 
@@ -20,7 +21,7 @@ Deno.test("finite navigation belongs to its invoking state without making the sh
 });
 
 Deno.test("Snapcards generation effects have finite outcome producers within persistent row machines", async () => {
-  const input = JSON.parse(await Deno.readTextFile(new URL("../../apps/snapcards/.pronto/check-inputs.json", import.meta.url)));
+  const input = await declarations(new URL("../../apps/snapcards/", import.meta.url));
   const chart = input.cortex.GenerationMachine;
   const options = { actors: input.cortexImplementations.GenerationMachine.actors, effects: input.effects, entry: "persisted" as const };
   const result = analyzeWorkflow(chart, "GenerationMachine", options);

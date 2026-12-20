@@ -29,7 +29,7 @@ existing sources and sinks. Persisted SQL naming is covered by
 
 An app's tests step a compiled machine through omnishell's test harness
 (`test/mecha-local.ts`) and walk it with `test/mecha-battery.ts`, from the
-step pronto emitted in `.pronto/mecha-reducers.json`; neither introduces a
+step pronto emitted in [[compiler#Machine verification files|the reducer file]]; neither introduces a
 separate machine kind or authoring grammar.
 
 ## The parent
@@ -50,7 +50,7 @@ child whose screen's route does not carry its `instance`.
 
 A signal names where a Mecha machine went: `signal:<table>.<state>` is a state
 of the machine on that table's entity, and `#App` refuses one naming no such
-state, an arrow nothing would ever fire. `.pronto/check-inputs.json` carries
+state, an arrow nothing would ever fire. The [[compiler#Machine verification files|verification index]] locates
 each chart and the machines, so a test can replay a machine's paths as the
 signals they send and hold the chart to hearing each one.
 

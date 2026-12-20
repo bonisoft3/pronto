@@ -146,8 +146,8 @@ platform runs under the app's own `tests/deno.json` and `tests/deno.lock`,
 frozen.
 
 What an app's tests take from pronto is what pronto emitted: the compilers'
-inputs in `.pronto/check-inputs.json`, each Mecha machine's step compiled as
-PostgreSQL runs it in `.pronto/mecha-reducers.json`, stepped through
+shared inputs in `.pronto/check-inputs.json`, each Mecha reducer compiled as
+PostgreSQL runs it in [[compiler#Machine verification files|its own file]], stepped through
 omnishell's `test/mecha-local.ts` and walked by `test/mecha-battery.ts`, each
 database function's module with its fuel in `.pronto/functions.json`, run
 through `test/function-local.ts`, and the cluster's database image in

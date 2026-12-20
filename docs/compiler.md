@@ -160,6 +160,46 @@ two sets, over the kinds and by the rule [SPEC](../SPEC.md#programcue) states.
   never a script nobody runs. Pronto's own: `derive`, `types`, `facts`,
   `proto`, `identity` and `sql` at `lint`, `replay` at `integrate`.
 
+### Machine verification files
+
+Generation writes shared metadata to `.pronto/check-inputs.json` version 2.
+The writer divides the evaluated machine maps into these authoritative files.
+
+| App-relative path | Contents |
+| --- | --- |
+| `.pronto/verification/index.json` | Version and ordered list of `{kind, name, path}` entries |
+| `.pronto/verification/reducer/<name>.json` | Resolved `declaration`, optional event `cases`, and `compiled` with source, engine byte length and SHA-256 digest |
+| `.pronto/verification/row/<name>.json` | Resolved row `declaration`, including any Cortex binding or lifecycle handlers |
+| `.pronto/verification/cortex/<name>.json` | Evaluated `config` and corresponding `setup` from the Cortex implementation |
+| `.pronto/shell/routes/<screen>.json` | Existing route and file references, indexed as `screen` without copying or changing its schema |
+
+The index and new declaration files have version 1. A declaration also
+records its kind and original name. Read the index instead of constructing
+paths from names. The writer escapes reserved, unsafe and colliding names.
+The index preserves declaration order within each family because Cortex
+source SQL depends on that order. A body-only edit leaves the index alone.
+Generation reconciles removed files through the normal writer manifest.
+
+Use `verification(app)` from `@bonisoft3/pronto/verification-files.ts` to
+open the index, then `reducer(name)`, `reducers()`, `rows()` or `cortex()`.
+Only cross-chart checks need `declarations(app)`, which joins the declarations
+in memory. Use `readCheckInputs` for shared inputs alone. The logical paths
+in outcome reports remain stable across the move.
+
+The SQL host locates the unique named engine statement in
+`.pronto/database/pgroll/engines.sql` and verifies its exact UTF-8 bytes
+against the compiler's recorded digest. No sibling depends on the statement's
+offset. Installed function signatures and bodies are checked separately.
+Historical migrations remain untouched.
+
+Upgrade Mecha's machine-test runner and Pronto together before regenerating.
+The framework reads legacy v1 applications by version. A missing v2 file
+fails the reader that needs it. Old binaries and tests reading
+`.pronto/mecha-reducers.json` directly require migration. The generated
+Pronto command passes the reader's location to Mecha with `--pronto`.
+See [[decisions/2026-12-19-machine-verification|shared verification]] for the
+proposed reuse model.
+
 ## The constraint cascade
 
 The smaller the surface a model writes, the more often it is right; the layers

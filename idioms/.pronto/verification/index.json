@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "kind": "screen",
+      "name": "cascade",
+      "path": ".pronto/shell/routes/cascade.json"
+    },
+    {
+      "kind": "screen",
+      "name": "counter",
+      "path": ".pronto/shell/routes/counter.json"
+    },
+    {
+      "kind": "screen",
+      "name": "difficulty",
+      "path": ".pronto/shell/routes/difficulty.json"
+    },
+    {
+      "kind": "screen",
+      "name": "grid",
+      "path": ".pronto/shell/routes/grid.json"
+    },
+    {
+      "kind": "screen",
+      "name": "timer",
+      "path": ".pronto/shell/routes/timer.json"
+    },
+    {
+      "kind": "screen",
+      "name": "todo",
+      "path": ".pronto/shell/routes/todo.json"
+    }
+  ]
+}

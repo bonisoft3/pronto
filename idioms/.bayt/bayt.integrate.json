@@ -310,6 +310,7 @@
           "[t]ests/**",
           ".bayt/**",
           ".pronto/check-inputs.json",
+          ".pronto/verification/**",
           ".mise.host.toml",
           "mise.host.lock"
         ],

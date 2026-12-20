@@ -285,6 +285,8 @@ explicit `hatches` to their reasons.
 Paths are relative to `tests/`. Lint checks declared entries for duplicates,
 stale paths and empty reasons. Execution reports establish which cases passed.
 
+See [[decisions/2026-12-19-machine-verification|generated machine files and shared verification]] for the separation of declarations, execution hosts and evidence.
+
 ### Follow-up on machine ownership
 
 Explore requiring every state change to belong to a machine. Give the

@@ -1,3 +1,4 @@
+import { isSharedInputs } from "./verification-files.ts";
 import type { TypeTable } from "./portable-types.ts";
 
 export type HandlerExample = {
@@ -100,7 +101,7 @@ export type EffectScenario = {
 };
 
 export type CheckInputs<Entity = unknown, Hatch = unknown, DuckStream = unknown, Machine = unknown> = {
-  version: 1;
+  version: 1 | 2;
   terminal?: boolean;
   flags?: string[];
   effects?: Record<string, EffectDecl>;
@@ -112,8 +113,7 @@ export type CheckInputs<Entity = unknown, Hatch = unknown, DuckStream = unknown,
   handlers?: Record<string, HandlerContract>;
   types: TypeTable;
   entities: Record<string, Entity>;
-  // The Mecha machines, as the compilers read them.
-  reducers: Record<string, Machine>;
+  reducers?: Record<string, Machine>;
   hatches: Record<string, Hatch>;
   rawMigrations: { name: string; src: string }[];
   duckstreams: Record<string, DuckStream>;
@@ -135,7 +135,8 @@ export async function readCheckInputs<Entity = unknown, Hatch = unknown, DuckStr
       ((item as Record<string, unknown>).note as string).length > 0
     )
   );
-  if (!record(value) || value.version !== 1 || (value.terminal !== undefined && typeof value.terminal !== "boolean") || !record(value.entities) || !record(value.hatches) || !record(value.reducers) ||
+  if (!record(value) || (value.terminal !== undefined && typeof value.terminal !== "boolean") || !record(value.entities) || !record(value.hatches) ||
+    (value.version === 1 ? !record(value.reducers) : !isSharedInputs(value)) ||
     !Array.isArray(value.rawMigrations) || !record(value.duckstreams) ||
     !record(value.types) || !record(value.types.types) || !record(value.types.aliases) || !validInvariants) {
     throw new Error(`${path}: invalid checker inputs; regenerate the application`);
