@@ -379,7 +379,7 @@
       respond @refused 405
       route @write {
         request_body {
-          max_size 16MB
+          max_size 32MiB
         }
         forward_auth {$PRONTO_UPSTREAM_CRUD:crud:3000} {
           uri /rpc/upload_allowed?key={http.request.uri.path.2}

@@ -210,6 +210,7 @@ session, so both read the rows under the same access policies.
 | **Passkey** | mecha's auth service, the passkey bound to the app's own domain | every mode on a secure origin |
 | **Identity providers** (Google, Apple, GitHub and Facebook where configured) | the identity broker, or the app's own client, through mecha's auth service as an OpenID Connect provider | edge, container and cloud tiers; refused on `pages` |
 | **Bluesky** | mecha's auth service, by AT Protocol's OAuth, the app's origin its client | edge, container and cloud tiers, on a public origin; refused on `pages` |
+| **[Token exchange](#token-exchange)** (another service's token, held by the page) | mecha's auth service, by the deployment's keys and the app's mapping | edge, container and cloud tiers; refused on `pages` |
 
 **The account is a row of `app_user`**, which the program declares whenever it
 declares `capabilities.auth`: every guest, passkey and link the auth service
@@ -407,6 +408,70 @@ proves current control of a mailbox. A new social account has no email
 or email recovery until the reader proves an address in settings. A
 provider-supplied address cannot grant Admin access or join two accounts.
 To keep an existing account, link the provider from its signed-in settings.
+
+### Token exchange
+
+An app embedded in another service's product signs that service's person in
+by the token the service already gave the page: no consent screen, no
+client, no redirect. The page posts it, RFC 8693's form, to its own origin:
+
+```
+POST /auth/exchange/<name>
+content-type: application/x-www-form-urlencoded
+
+subject_token=<jwt>&subject_token_type=urn:ietf:params:oauth:token-type:jwt
+```
+
+and is answered as every sign-in is: the device's session cookies and
+`{token, user}`, the way `{kind: "provider", provider: <name>, issuer, sub}`.
+A session already on the device, another person's included, is replaced.
+
+The program names each service in `capabilities.auth.exchange` (never a
+provider's name) and defines its mapping; each deployment names the keys:
+
+```cue
+capabilities: auth: exchange: ["onfly"]
+meta: tiers: production: identity: exchange: onfly: keys: [{alg: "EdDSA", key: "<base64 of the 32-byte public key>"}]
+meta: tiers: dev: identity: exchange: onfly: keys: [{alg: "HS256", key: "${ONFLY_SIMULATOR_SECRET:-a-local-stand-in}"}]
+```
+
+- **Keys** are static and several, so a rotation lists the old and the new.
+  Each pins its algorithm: a token is tried under its key's, never its own
+  header's. A shared secret (`HS256`) signs test tokens only, in the `dev`
+  deployment, the one stack whose auth service is given a deployment's
+  variables, and is named by its variable, never stated; a released
+  deployment, sandbox included, takes an Ed25519 key, which a simulator signs
+  with as well (at generate, and again when the auth service starts).
+  `issuer` and `audience` are stated, never a variable.
+- **Claims**: `exp` is required; `exp` and `nbf` are read with 60 s of skew.
+  `iss` and `aud` are checked only where the deployment names `issuer` and
+  `audience`. Links are recorded under `issuer`, or `urn:pronto:exchange:<name>`
+  where it names none.
+- **The mapping** is the app's `public.auth_exchange_account(issuer text, claims
+  jsonb) RETURNS TABLE (account uuid, subject text)`, called on every exchange
+  in the transaction that signs in, so it may refresh what it binds to the
+  account. It answers the `app_user` (creating it where it may) and the
+  service's stable subject for that person; no row refuses the sign-in (403).
+  It trusts the claims it is handed, which only the auth service has
+  verified: revoke `EXECUTE` on it from `PUBLIC`, so no reader's role calls it.
+  It needs no grant: the auth service calls it as the database's admin role,
+  the one the migrations that define it run as (on the edge, PGlite's
+  superuser). A permission error on it is never fixed by granting it to
+  `PUBLIC`, `anon` or `app_user`.
+- **The link**: the first exchange links `(issuer, subject)` to the account in
+  `mecha_auth.identity_link`. A subject already another account's, or an
+  account holding another subject of the issuer, is refused (409) and the
+  mapping's writes are undone; nothing relinks. Removing the link ends the
+  sessions it admitted, as a provider's does.
+- **The token** is checked and dropped: the auth service keeps no copy and
+  no `jti`; the page holds it for its own calls to the service.
+- **Assurance**: the session claims no `acr`, `amr` or `auth_time` of the
+  token's. A token the page holds is a bearer's, not proof of how or when its
+  person authenticated, so it satisfies no [step-up](#step-up).
+
+Guests stay as the app declares them: an exchange-signed session is a
+person's, so [private blob reads](access.md#private-blob-reads) open to it
+while a guest's token still reads nothing.
 
 ## What a session says
 

@@ -494,6 +494,31 @@ logical replication publishes tables only; a per-reader view would not sync.
 When testing optimistic UI, the converged database is the oracle, not the
 frames on screen.
 
+## Private blob reads
+
+A stored object is read by whoever holds its key unless the app decides each
+read: under `auth.guests: false`, or with `capabilities.privateBlobs: true`
+while guests stay allowed. Then the door asks the auth service for every
+`GET`/`HEAD` on `/blobs/*`, which reads the session from the `Authorization`
+header (or, with none, the device cookie), and allows the read only for a
+person's session from this stack: `role` `app_user`, a `sub`, an `exp` not yet
+passed, no `guest` claim and an `acr` other than `"0"`. It then runs the app's
+
+```sql
+public.blob_read_allowed(object_path text) RETURNS boolean
+```
+
+as `app_user` with the reader's claims in `request.jwt.claims`, where
+`object_path` is the path as requested, `/blobs/<bucket>/<key>` with no query.
+A missing function, or anything but `true`, refuses. `/img` is closed,
+since it transforms the bucket's objects past that decision.
+
+`privateBlobs` changes only reads: `/crud`, `/auth` and uploads stay as they
+are, and an upload is still `upload_allowed`'s to decide. Under `guests:
+false` a read also needs an account (a passkey or a linked identity), as
+`/crud` does. The edge decides reads only without guests, so `privateBlobs`
+is refused on `cloudflare`.
+
 ## Rejected
 
 - **A grant that carries the owner's power**: a grantee set the owner to

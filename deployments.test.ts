@@ -56,7 +56,7 @@ app: meta: deployments: {
 // #Deployments alone, over a program of no effects, with pronto's tier
 // policies as #App gives them.
 const evaluated = async (fields: string) => {
-  const code = `package test\nimport "github.com/bonisoft3/pronto"\n_d: pronto.#Deployments & {effects: {}, bridges: {}, ai: false, aiTiers: {}, aiModels: {}, passkeys: *"signup" | "enrolled", ${fields}}\n_d: meta: name: "app"\n_d: meta: tiers: (pronto.#TierDefaults & {signIn: len(_d.providers) > 0, enrolled: _d.passkeys == "enrolled", conversions: _d.conversions}).out\nout: _d\n`;
+  const code = `package test\nimport "github.com/bonisoft3/pronto"\n_d: pronto.#Deployments & {effects: {}, bridges: {}, ai: false, aiTiers: {}, aiModels: {}, passkeys: *"signup" | "enrolled", exchanges: *[] | [...string], ${fields}}\n_d: meta: name: "app"\n_d: meta: tiers: (pronto.#TierDefaults & {signIn: len(_d.providers) > 0, enrolled: _d.passkeys == "enrolled", conversions: _d.conversions}).out\nout: _d\n`;
   const res = await cue(["export", "-", "-e", "out", "--out", "json"], code);
   assert(res.success, res.stderr);
   return JSON.parse(res.stdout) as { config: Config; violations: string[]; deployments: Record<string, { name?: string }> };
@@ -302,6 +302,56 @@ Deno.test("a deployment on a target running no sign-in service carries no identi
 // the program's providers from the environment. Every auth service reads its
 // section now (mecha's services/auth/deployment.ts), k8s's and gcp's among
 // them, whose stage-3 refusal of the layer is lifted.
+// Onfly's people sign in by its token alone: an app declaring an exchange and
+// no provider still has an identity to carry the exchange's keys.
+Deno.test("a deployment's exchange keys reach its section, a shared secret only in the dev one", async () => {
+  const key = "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=";
+  const exchanged = await evaluated(`providers: [], exchanges: ["onfly"], conversions: false, meta: {targets: ["k8s"], deployments: {
+    k8s: {target: "k8s", tier: "production", domain: "app.example", with: identity: exchange: onfly: keys: [{alg: "EdDSA", key: "${key}"}]}
+    staging: {target: "k8s", tier: "sandbox", domain: "staging.example", with: identity: exchange: onfly: {keys: [{alg: "EdDSA", key: "${key}"}], audience: "pronto"}}
+  }}`);
+  assertEquals(exchanged.violations, []);
+  assertEquals(exchanged.config.deployments.k8s.identity, { providers: [], exchange: { onfly: { keys: [{ alg: "EdDSA", key }] } } });
+  assertEquals(exchanged.config.deployments.staging.identity, { providers: [], exchange: { onfly: { keys: [{ alg: "EdDSA", key }], audience: "pronto" } } });
+  // Regression: a released auth service is given its client secrets alone
+  // (k8s/release.nu auth-provider-environment, gcp's GCP.auth.secrets), so a
+  // sandbox's shared secret, or its `:-` stand-in, reached it unset or stated.
+  for (const secret of ["\${ONFLY_SECRET}", "\${ONFLY_SECRET:-a-stated-secret}"]) {
+    const sandbox = await evaluated(`providers: [], exchanges: ["onfly"], conversions: false, meta: {targets: ["k8s"], deployments: staging: {target: "k8s", tier: "sandbox", domain: "staging.example", with: identity: exchange: onfly: keys: [{alg: "HS256", key: "${secret}"}]}}`);
+    assert(sandbox.violations.includes("deployment staging verifies exchange onfly with a shared secret, which only the dev deployment takes: name its Ed25519 key"), JSON.stringify(sandbox.violations));
+  }
+  // Regression: identityOf expands `audience` and `issuer` too, and only the
+  // keys were inventoried; they are stated, never a variable.
+  const audience = `package test\nimport "github.com/bonisoft3/pronto"\nout: pronto.#DeploymentLayer & {identity: exchange: onfly: {keys: [{alg: "EdDSA", key: "${key}"}], audience: "\${AUD}"}}\n`;
+  assert(!(await cue(["export", "-", "-e", "out"], audience)).success);
+  const dev = (key: string) => evaluated(`providers: [], exchanges: ["onfly"], conversions: false, meta: {targets: ["docker"], tiers: dev: identity: exchange: onfly: keys: [{alg: "HS256", key: "${key}"}]}`);
+  const local = await dev("${ONFLY_SECRET:-a-local-simulator-secret}");
+  assertEquals(local.violations, []);
+  assertEquals((local as unknown as { identityReferences: Record<string, string[]> }).identityReferences.dev, ["ONFLY_SECRET"]);
+  assertEquals((await dev("${ONFLY_SECRET}")).violations, [
+    "deployments.dev.identity.exchange.onfly.keys[0].key names ONFLY_SECRET with no default, and a dev-tier deployment needs no variable set: write ${ONFLY_SECRET:-<stand-in>}",
+  ]);
+
+  const shared = await evaluated(`providers: [], exchanges: ["onfly"], conversions: false, meta: {targets: ["k8s"], deployments: k8s: {target: "k8s", tier: "production", domain: "app.example", with: identity: exchange: onfly: keys: [{alg: "HS256", key: "\${ONFLY_SECRET}"}]}}`);
+  assertEquals(shared.violations, ["deployment k8s verifies exchange onfly with a shared secret, which only the dev deployment takes: name its Ed25519 key"]);
+  const undeclared = await evaluated(`providers: [], exchanges: ["onfly"], conversions: false, meta: {targets: ["k8s"], deployments: k8s: {target: "k8s", tier: "production", domain: "app.example", with: identity: exchange: other: keys: [{alg: "EdDSA", key: "${key}"}]}}`);
+  assertEquals(undeclared.violations, ["deployments.k8s.with names exchange other, which capabilities.auth.exchange does not declare"]);
+  // A secret stated in place would sit in config.json: only its variable is taken.
+  const literal = `package test\nimport "github.com/bonisoft3/pronto"\nout: pronto.#DeploymentLayer & {identity: exchange: onfly: keys: [{alg: "HS256", key: "a-literal-secret"}]}\n`;
+  assert(!(await cue(["export", "-", "-e", "out"], literal)).success);
+});
+
+Deno.test("capabilities.auth.exchange names the exchanges a deployment keys, none a provider's", async () => {
+  const key = "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=";
+  const program = (auth: string) => paymentProgram().replace("targets: []", `targets: ["docker"]`) + `
+app: capabilities: auth: {required: false, service: "/auth", ${auth}}
+app: meta: tiers: production: identity: exchange: onfly: keys: [{alg: "EdDSA", key: "${key}"}]
+`;
+  const emitted = await config(program(`exchange: ["onfly"]`));
+  assertEquals(emitted.deployments.docker.identity, { providers: [], exchange: { onfly: { keys: [{ alg: "EdDSA", key }] } } });
+  await refused(program(`exchange: ["google"], providers: ["google"]`), "_exchangeNoProvider");
+});
+
 Deno.test("a deployment's identity layer reaches its section on every target running sign-in", async () => {
   const layered = (target: string, tier: string) =>
     `providers: ["google", "apple"], conversions: false, meta: {targets: ["${target}"], deployments: live: {target: "${target}", tier: "${tier}", ${target === "k8s" ? `domain: "live.example", ` : ""}with: identity: providers: ["apple"]}}`;

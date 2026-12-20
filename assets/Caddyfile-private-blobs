@@ -35,7 +35,7 @@
       }
       route @write {
         request_body {
-          max_size 16MB
+          max_size 32MiB
         }
         forward_auth {$PRONTO_UPSTREAM_AUTH:auth:9999} {
           uri /auth/account/verify

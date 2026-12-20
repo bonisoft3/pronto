@@ -67,6 +67,13 @@ function loadMechaTools(mechaDir: string): Promise<MechaTools> {
   return cached;
 }
 
+
+// A blob the check stores for the run, as the airlock's plane gives it back.
+const stored = (blobs: Map<string, { bytes: Uint8Array<ArrayBuffer> }>, k: string) => {
+  const entry = blobs.get(k);
+  return entry ? Promise.resolve(entry.bytes) : Promise.reject(new Error(`no blob ${k}`));
+};
+
 export type Finding = { severity: "error" | "advisory"; path: string; message: string };
 export type ExercisedEffect = { path: string; name: string; runs: number; error?: string };
 export type ExercisedScenario = { path: string; name: string; steps: number; error?: string };
@@ -323,18 +330,14 @@ function makeScriptedSink(
     key,
     origin,
     at,
-    blob: (k: string) => {
-      const entry = blobs.get(k);
-      if (!entry) return Promise.reject(new Error(`no blob ${k}`));
-      return Promise.resolve(entry.bytes);
-    },
+    blob: async (k: string) => new Blob([await stored(blobs, k)]),
     async fetch(path: string, init: SinkInit = {}) {
       const req = await validateSinkRequest(
         path,
         init,
         declaredContentType,
         hostHeaders,
-        (k) => sink.blob(k),
+        (k) => stored(blobs, k),
         mecha,
       );
       if (idx >= answers.length && !repeatLast) {
@@ -384,18 +387,14 @@ function makeSimulatorSink(
     key,
     origin,
     at,
-    blob: (k: string) => {
-      const entry = blobs.get(k);
-      if (!entry) return Promise.reject(new Error(`no blob ${k}`));
-      return Promise.resolve(entry.bytes);
-    },
+    blob: async (k: string) => new Blob([await stored(blobs, k)]),
     async fetch(path: string, init: SinkInit = {}) {
       const req = await validateSinkRequest(
         path,
         init,
         declaredContentType,
         hostHeaders,
-        (k) => sink.blob(k),
+        (k) => stored(blobs, k),
         mecha,
       );
       const reqHeaders: Record<string, string> = {

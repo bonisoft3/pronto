@@ -1656,8 +1656,8 @@ import (
 #FormField: {
 	name: string
 	// "file" (blobs on): the shell PUTs the picked file to
-	// /blobs/mecha-objects/<uuid><ext> and submits the field's name with the
-	// resulting key string.
+	// /blobs/mecha-objects/<sha256 of its bytes>-<id><ext>, a content key an
+	// effect may send on, and submits the field's name with the key string.
 	// "date" submits day precision: empty → JSON null, else the picked day
 	// pinned to 00:00:00Z — the one-clock day convention.
 	control:         "text" | "checkbox" | "textarea" | "select" | "hidden" | "datetime" | "date" | "file"
@@ -2749,6 +2749,15 @@ import (
 			// among the nav's, run by the cluster's auth service. A provider's
 			// person and a passkey's are two.
 			providers?: [string, ...string] & list.UniqueItems()
+			// The other services whose tokens sign their person in here
+			// (docs/identity.md#token-exchange): POST /auth/exchange/<name>
+			// takes one, and the app's public.auth_exchange_account(issuer,
+			// claims) names the account. Each deployment's identity names the
+			// keys; one naming none takes no token. A name is no provider's.
+			exchange?: [=~"^[a-z][a-z0-9]*$", ...=~"^[a-z][a-z0-9]*$"] & list.UniqueItems()
+			if exchange != _|_ if providers != _|_ {
+				_exchangeNoProvider: true & len([for x in exchange if list.Contains(providers, x) {x}]) == 0
+			}
 			// Opts in to the provider's automatic FedCM One Tap prompt after
 			// the first interaction; off by default so sign-in opens only when
 			// asked.
@@ -2784,6 +2793,13 @@ import (
 		// Switches the cluster's blob plane on (#emit): rclone-s3 object store
 		// and imgproxy behind the caddy /blobs and /img routes.
 		blobs: *false | bool
+		// Each blob read is the app's to decide, with guests still allowed: the
+		// door asks the auth service, which runs public.blob_read_allowed(path)
+		// as app_user with the reader's claims, and closes /img. A token with no
+		// person behind it (a guest's, or none) reads nothing. `auth.guests:
+		// false` decides reads this way without it.
+		privateBlobs: *false | bool
+		if privateBlobs {blobs: true}
 		// Switches the cluster's raster terminal on (#emit): omnishell's
 		// server/raster.ts in Playwright Chromium for single-seat frame capture.
 		raster: *false | bool
@@ -4365,6 +4381,7 @@ import (
 		if A.flagDefinitions != _|_ {flags: A.flagDefinitions.flags}
 		bridges:     _declaredBridges
 		providers:   [if A.capabilities.auth != _|_ if A.capabilities.auth.providers != _|_ for p in A.capabilities.auth.providers {p}]
+		exchanges:   [if A.capabilities.auth != _|_ if A.capabilities.auth.exchange != _|_ for x in A.capabilities.auth.exchange {x}]
 		passkeys:    [if A.capabilities.auth != _|_ if A.capabilities.auth.passkeys != _|_ {A.capabilities.auth.passkeys}, "signup"][0]
 		ai:          A.capabilities.ai != _|_
 		aiTiers: {if A.capabilities.ai != _|_ for m in ["text", "image"] if A.capabilities.ai[m] != _|_ {(m): A.capabilities.ai[m]}}
@@ -4455,6 +4472,18 @@ import (
 		},
 	]
 	_containerEdgeRefusal: [if len(_containerEdgeViolations) == 0 {true}, _containerEdgeViolations[0]][0] & true
+
+	_privateBlobViolations: [
+		if A.capabilities.privateBlobs && A.capabilities.auth == _|_ {
+			"capabilities.privateBlobs requires capabilities.auth: the auth service decides each read"
+		},
+		// The edge decides blob reads only for an app without guests
+		// (mecha-edge accountResources); with guests it would serve them openly.
+		if A.capabilities.privateBlobs && A._targetSet["cloudflare"] != _|_ {
+			"capabilities.privateBlobs is not available on cloudflare, which keeps blobs private only under auth.guests: false"
+		},
+	]
+	_privateBlobRefusal: [if len(_privateBlobViolations) == 0 {true}, _privateBlobViolations[0]][0] & true
 }
 
 #faviconMime: {

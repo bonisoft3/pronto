@@ -64,6 +64,15 @@ import (
 		// What a passkey may do here (capabilities.auth.passkeys), which
 		// enrolls only where the program does.
 		passkeys?: "signup" | "enrolled"
+		// The keys each of capabilities.auth.exchange signs with
+		// (docs/identity.md#token-exchange): an Ed25519 public key, or a
+		// shared secret's variable in the dev deployment, whose tokens a
+		// simulator signs; `iss` and `aud` checked where named, as stated.
+		exchange?: [=~"^[a-z][a-z0-9]*$"]: {
+			keys: [#ExchangeKey, ...#ExchangeKey]
+			issuer?:   string & !="" & !~"\\$"
+			audience?: string & !="" & !~"\\$"
+		}
 	}
 	// Whether the conversions meta.ads.buy declares are sent (#TierDefaults).
 	conversions?: bool
@@ -109,6 +118,10 @@ import (
 		production: {if conversions {conversions: *true | bool}}
 	}
 }
+
+// An Ed25519 key is its 32 raw bytes in base64, public and so stated in
+// place; a shared secret is never stated, only the variable holding it.
+#ExchangeKey: {alg: "EdDSA", key: =~"^[A-Za-z0-9+/_-]{43}=?$"} | {alg: "HS256", key: #EnvReference}
 
 // A layer's facts by path, so two layers are compared fact by fact.
 #LayerLeaves: {
@@ -182,6 +195,8 @@ import (
 	flags?: [string]: _
 	// capabilities.auth.providers.
 	providers: [...string]
+	// capabilities.auth.exchange.
+	exchanges: [...string]
 	// capabilities.auth.passkeys.
 	passkeys: "signup" | "enrolled"
 	// Whether capabilities.ai is declared.
@@ -267,6 +282,7 @@ import (
 				if leaves["identity.broker"] != _|_ {broker: leaves["identity.broker"]}
 				let mode = [if leaves["identity.passkeys"] != _|_ {leaves["identity.passkeys"]}, C.passkeys][0]
 				if mode == "enrolled" {passkeys: "enrolled"}
+				if leaves["identity.exchange"] != _|_ {exchange: leaves["identity.exchange"]}
 			}
 			if C.conversions {conversions: leaves.conversions}
 			ai: {for m in ["text", "image"] {
@@ -303,7 +319,7 @@ import (
 					if v == _|_ {(k): f.defaultVariant}
 				}}}
 				if len(sinks) > 0 {effects: sinks}
-				if len(C.providers) > 0 if !list.Contains(C._authless, c.target) {identity: r.identity}
+				if len(C.providers)+len(C.exchanges) > 0 if !list.Contains(C._authless, c.target) {identity: r.identity}
 				if C.conversions {conversions: r.conversions}
 				// Its models: the tiers capabilities.ai declares, and the
 				// program's and its layers' overrides of its defaults.
@@ -334,6 +350,14 @@ import (
 		} {v}])
 	}}
 
+	// The variables each deployment's identity references, which its auth
+	// service expands.
+	identityReferences: {for cn, _ in C.config.deployments {
+		(cn): list.SortStrings([for v, _ in {
+			for x in C._strings if strings.HasPrefix(x.at, "deployments.\(cn).identity.") for r in (#References & {s: x.value}).out {(r): true}
+		} {v}])
+	}}
+
 	// What each deployment's runtime requires of its environment: the keys of
 	// the effects it reaches (mecha's config.ts reaches), handlers' and
 	// credentials', which its airlock reads; and the references without a
@@ -359,6 +383,7 @@ import (
 		[for cn, s in C.config.deployments for f in ["domain", "ssrOrigin", "secrets"] if s[f] != _|_ {deployment: cn, at: "deployments.\(cn).\(f)", value: s[f]}],
 		[for cn, s in C.config.deployments if s.effects != _|_ for n, e in s.effects if e != null for f, v in e if (v & string) != _|_ {deployment: cn, at: "deployments.\(cn).effects.\(n).\(f)", value: v}],
 		[for cn, s in C.config.deployments if s.identity.broker != _|_ {deployment: cn, at: "deployments.\(cn).identity.broker", value: s.identity.broker}],
+		[for cn, s in C.config.deployments if s.identity.exchange != _|_ for x, e in s.identity.exchange for i, k in e.keys {deployment: cn, at: "deployments.\(cn).identity.exchange.\(x).keys[\(i)].key", value: k.key}],
 		[for cn, s in C.config.deployments if s.ai.models != _|_ for m, ts in s.ai.models for t, v in ts
 		for f, x in {if (v & string) != _|_ {model: v}, if (v & string) == _|_ for k, y in v if (y & string) != _|_ {(k): y}} {
 			deployment: cn, at: "deployments.\(cn).ai.models.\(m).\(t).\(f)", value: x
@@ -436,8 +461,17 @@ import (
 		[for w, l in C._layers if l.effects != _|_ for n, _ in l.effects if C.effects[n] == _|_ {
 			"\(w) names effect \(n), which the program does not declare"
 		}],
-		[for w, l in C._layers if l.identity != _|_ if len(C.providers) == 0 {
-			"\(w) names identity, but capabilities.auth declares no providers"
+		[for w, l in C._layers if l.identity != _|_ if len(C.providers)+len(C.exchanges) == 0 {
+			"\(w) names identity, but capabilities.auth declares no providers or exchange"
+		}],
+		[for w, l in C._layers if l.identity.exchange != _|_ for x, _ in l.identity.exchange if !list.Contains(C.exchanges, x) {
+			"\(w) names exchange \(x), which capabilities.auth.exchange does not declare"
+		}],
+		// A shared secret is anyone's who reads it, and only the local stack's
+		// auth service is given a deployment's variables: a released
+		// deployment takes an asymmetric key alone.
+		[for cn, s in C.config.deployments if s.identity.exchange != _|_ if s.tier != "dev" for x, e in s.identity.exchange for k in e.keys if k.alg == "HS256" {
+			"deployment \(cn) verifies exchange \(x) with a shared secret, which only the dev deployment takes: name its Ed25519 key"
 		}],
 		[for w, l in C._layers if l.identity.passkeys != _|_ if l.identity.passkeys == "enrolled" if C.passkeys != "enrolled" {
 			"\(w) enrolls passkeys, which capabilities.auth.passkeys does not: a deployment enrolls only where the program does"

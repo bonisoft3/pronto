@@ -4974,8 +4974,7 @@ _pgrollDir: ".pronto/database/pgroll"
 			}
 			configEnv: D.code._deployments.references.dev
 			aiEnv:     D.code._deployments.aiReferences.dev
-			let broker = D.code._deployments.config.deployments.dev.identity.broker
-			identityEnv: [if broker != _|_ for r in (#References & {s: broker}).out {r}]
+			identityEnv: D.code._deployments.identityReferences.dev
 			// The deployments' config.json, whose running section gives the
 			// airlock its effects and auth its providers.
 			config: "config.json"
@@ -8228,9 +8227,10 @@ _pgrollDir: ".pronto/database/pgroll"
 			][0]
 			_accountsOnly: [if E.code.capabilities.auth != _|_ if E.code.capabilities.auth.guests != _|_ if !E.code.capabilities.auth.guests {true}, false][0]
 			_accountCheck: "\n    forward_auth {$PRONTO_UPSTREAM_AUTH:auth:9999} {\n      uri /auth/account/verify\n      header_up dapr-app-id auth\n      import bounded-auth\n    }"
+			_privateBlobs: _accountsOnly || E.code.capabilities.privateBlobs
 			_door: string
-			if !_accountsOnly {_door: _assetsDoor}
-			if _accountsOnly {
+			if !_privateBlobs {_door: _assetsDoor}
+			if _privateBlobs {
 				_blobPrefix: strings.SplitN(_assetsDoor, "  handle /blobs/* {", 2)[0]
 				_blobSuffix: strings.SplitN(_assetsDoor, "  handle /health {", 2)[1]
 				// Under admission {guests: true} the auth service mints a guest
@@ -8244,7 +8244,12 @@ _pgrollDir: ".pronto/database/pgroll"
 				][0]
 				_crudDoor: strings.Replace(_personDoor, "  handle /crud/* {", "  handle /crud/* {" + _accountCheck, 1)
 				_claimDoor: strings.Replace(_crudDoor, "  handle /blob-claim/* {\n    route {", "  handle /blob-claim/* {\n    route {" + _accountCheck, 1)
-				_door: strings.Replace(_claimDoor, "@withoutAuthCookies not path /auth/*", "@withoutAuthCookies not path /auth/* /blobs/*", 1) + _privateBlobDoor + "  handle /health {" + _blobSuffix
+				// With guests, only reads change: /crud, /auth and uploads stay open.
+				_gated: [if _accountsOnly {_claimDoor}, _blobPrefix][0]
+				_uploadAccount: "        forward_auth {$PRONTO_UPSTREAM_AUTH:auth:9999} {\n          uri /auth/account/verify\n          header_up dapr-app-id auth\n          import bounded-auth\n        }\n"
+				_uploadAnchored: true & strings.Contains(_privateBlobDoor, _uploadAccount)
+				_readDoor: [if _accountsOnly {_privateBlobDoor}, strings.Replace(_privateBlobDoor, _uploadAccount, "", 1)][0]
+				_door: strings.Replace(_gated, "@withoutAuthCookies not path /auth/*", "@withoutAuthCookies not path /auth/* /blobs/*", 1) + _readDoor + "  handle /health {" + _blobSuffix
 			}
 			_split: strings.SplitN(_door, _anchor, 2)
 			// A realm's document is its own protection domain behind an opaque
