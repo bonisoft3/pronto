@@ -26,7 +26,8 @@ say:
         cmds:
           - do: "mise tool-stub ../sayt/task.toml -t ../omnishell/.bayt/Taskfile.yml bayt:bundle"
   test:
-    jobs: 4
+    # Each rule can launch parallel Deno workers and CUE evaluations.
+    jobs: 2
     unitCache:
       runtime: ../bayt/runtime/cache.nu
       root: ../..
@@ -63,12 +64,13 @@ say:
           - do: "deno test --config deno.json --allow-read workflow_test.ts"
       # emit.cue's output pinned against a small program; testdata/ is outside
       # every `./...` pattern, so no app or scan evaluates it.
+      # Keep the compiler probes apart from project-config.test.ts.
       emit:
         unit: {seeded: false}
-        priority: -1
+        priority: 1
         cmds:
-          - do: "cue vet -c ./testdata/emit"
-          - do: "deno test --parallel --no-config --allow-read --allow-write --allow-run=cue,nu,sh read.test.ts ssr.test.ts builder-inputs.test.ts release-gcp.test.ts release-docker.test.ts host-postgres.test.ts check-application.test.ts cortex-coverage.test.ts"
+          - do: "sh testdata/vet-emit.sh"
+          - do: "deno test --no-config --allow-read --allow-write --allow-run=cue,nu,sh read.test.ts ssr.test.ts builder-inputs.test.ts release-gcp.test.ts release-docker.test.ts host-postgres.test.ts check-application.test.ts cortex-coverage.test.ts"
           - do: "deno test --config deno.json --allow-read --allow-write --allow-run=cue,nu,sh bridge-targets.test.ts isolate-hatches.test.ts deployments.test.ts"
           - do: "deno test --config deno.json --unstable-raw-imports --allow-read --allow-env effect-machine.test.ts"
           - do: "deno test --no-config --allow-read --allow-write --allow-env --allow-run=git,nu,tar,sh gcp-build.test.ts"
@@ -330,9 +332,11 @@ say:
         priority: -1
         cmds:
           - do: "mise exec github:denoland/deno@v2.9.7 -- deno test --config deno.json --frozen --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 activepieces-package.integration.test.ts"
+      # The warm-build probe fingerprints the local platform trees. Keep
+      # other integration fixtures from changing them between builds.
       distribution:
         unit: {seeded: false}
-        priority: -1
+        priority: -3
         cmds:
           - do: "deno test --parallel --config deno.json --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 bootstrap_test.ts write_test.ts writer-gates.test.ts"
       signin:
@@ -389,9 +393,10 @@ say:
           # The k8s and gcp initdb Jobs' already-built branch over a database
           # that predates the program's first signal.
           - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net=127.0.0.1,localhost,0.0.0.0 --allow-run=docker,cue initdb-rerun.integration.test.ts"
+      # Run the lake, Rill and MinIO stack before the other container suites.
       airlock-events:
         unit: {seeded: false}
-        priority: -1
+        priority: -2
         cmds:
           # Events through the door, Vector and mecha's lake writer into lake.events, and Rill reading it.
           - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net=127.0.0.1,localhost,0.0.0.0 --allow-run=docker,cue events.integration.test.ts"

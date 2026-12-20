@@ -1,4 +1,4 @@
-// The funnel models testdata/emit/funnels.cue pins, run in the DuckDB the lake
+// The funnel models testdata/emit/events/funnels.cue pins, run in the DuckDB the lake
 // writer pins over a fixture lake.events, and the refusal of funnels where no
 // events land.
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
@@ -14,7 +14,7 @@ const model = (name: string) => models.get(name) ?? models.set(name, exported(na
 
 async function exported(name: string): Promise<string> {
   const out = await new Deno.Command("cue", {
-    args: ["export", "./testdata/emit", "-e", `_funnelFiles[".pronto/rill/models/${name}.sql"].text`, "--out", "text"],
+    args: ["export", "./testdata/emit/events", "-e", `_funnelFiles[".pronto/rill/models/${name}.sql"].text`, "--out", "text"],
     cwd: here,
     stdout: "piped",
     stderr: "piped",

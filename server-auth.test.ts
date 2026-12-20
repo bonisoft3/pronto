@@ -7,14 +7,14 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
-const dir = fileURLToPath(new URL("./testdata/emit", import.meta.url));
+const dir = fileURLToPath(new URL("./testdata/emit/access", import.meta.url));
 
 type Planes = { auth: boolean; server: boolean; authTarget: boolean; shell: { server: boolean; chrome: boolean } };
 
 async function planes(): Promise<Record<"plain" | "accessed" | "local", Planes>> {
   const out = await new Deno.Command("cue", {
     args: [
-      "export", "optional.cue", "server-auth.cue", "app-user.cue", "-e",
+      "export", ".", "-e",
       "{for k, v in serverAuth {(k): {auth: v.auth, server: v.server, authTarget: v.authTarget, shell: v.shell}}}",
     ],
     cwd: dir, stdout: "piped", stderr: "piped",

@@ -1,6 +1,3 @@
-// builder-inputs.test.ts asks cue for #DefaultBuild with and without its
-// terminal. Seated from optional.cue's _code as definitions so file-mode
-// `cue export` need not evaluate installed.cue or distribution.cue.
 package emit
 
 import pronto "github.com/bonisoft3/pronto"

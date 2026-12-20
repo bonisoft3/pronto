@@ -1,5 +1,3 @@
-// #readCase and #view, kept apart from read.cue's concrete assertions so
-// file-mode `cue export` callers do not evaluate every assertion in read.cue.
 package emit
 
 import pronto "github.com/bonisoft3/pronto"

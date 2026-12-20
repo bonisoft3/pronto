@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 import { get as httpGet } from "node:http";
 import { created } from "./docker-copy.ts";
 
-const dir = fileURLToPath(new URL("./testdata/emit", import.meta.url));
+const dir = fileURLToPath(new URL("./testdata/emit/render", import.meta.url));
 
 function fail(message: string): never {
   throw new Error(message);

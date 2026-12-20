@@ -8,10 +8,6 @@ import (
 	terminalProject "github.com/bonisoft3/pronto/terminals:omnishell"
 )
 
-_terminal: (pronto.#DefaultTerminal & {code: _code}).out
-_cluster: (pronto.#DefaultCluster & {code: _code, statics: []}).out
-_loop: (pronto.#DefaultLoop & {code: _code, terminal: _terminal, cluster: _cluster}).out
-
 compilerChecks: [for name in ["derive", "types", "facts"] {_loop.surface.checks[name].verb & "lint"}]
 factsPriority:    _loop.surface.sayYaml.say.lint.rulemap.facts.priority & 1
 // Every command finds pronto where mise puts it, never by a path into the

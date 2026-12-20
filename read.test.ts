@@ -1,12 +1,12 @@
 // #App.#read is the entity's mode, so an author cannot state another: asked
-// of cue over testdata/emit's #readCase, because a value that fails to unify
+// of cue over testdata/emit/read's #readCase, because a value that fails to unify
 // cannot sit in the package `cue vet` holds.
 
-const dir = new URL("./testdata/emit", import.meta.url);
+const dir = new URL("./testdata/emit/read", import.meta.url);
 
 async function goal(goal: string, field = "Goal"): Promise<{ ok: boolean; out: string }> {
   const expr = `(#readCase & {reads: [_view], goal: ${goal}}).app.state.entities.${field}.read`;
-  const out = await new Deno.Command("cue", { args: ["export", "read-case.cue", "app-user.cue", "-e", expr], cwd: dir, stdout: "piped", stderr: "piped" }).output();
+  const out = await new Deno.Command("cue", { args: ["export", ".", "-e", expr], cwd: dir, stdout: "piped", stderr: "piped" }).output();
   return { ok: out.success, out: new TextDecoder().decode(out.success ? out.stdout : out.stderr).trim() };
 }
 
@@ -50,7 +50,7 @@ Deno.test("a restricted table is read by its views, as a public one is", async (
     for (const authored of [false, true]) {
       const entity = `{table: "goal", durability: "live", access: {scope: "private", owner: "player_id"}${authored ? ', read: "lazy"' : ""}}`;
       const expr = `{let c = (#readCase & {reads: [${read}], goal: ${entity}}), mode: c.app.state.entities.Goal.read}`;
-      const result = await new Deno.Command("cue", { args: ["export", "read-case.cue", "app-user.cue", "-e", expr], cwd: dir, stdout: "piped", stderr: "piped" }).output();
+      const result = await new Deno.Command("cue", { args: ["export", ".", "-e", expr], cwd: dir, stdout: "piped", stderr: "piped" }).output();
       expect(`private ${read}`, { ok: result.success, out: new TextDecoder().decode(result.success ? result.stdout : result.stderr) }, true, /"lazy"/);
     }
   }

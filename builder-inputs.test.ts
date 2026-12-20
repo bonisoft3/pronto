@@ -1,14 +1,14 @@
 // The default builders take their inputs as `_`, so a seat a builder reads is
 // required by name. The build serves its terminal's statics, and without the
 // terminal it once failed deep inside the bayt builder on a non-concrete path.
-// Asked of cue over testdata/emit, because a value that fails to unify cannot
+// Asked of cue over testdata/emit/builders, because a value that fails to unify cannot
 // sit in the package `cue vet` holds.
 
-const dir = new URL("./testdata/emit", import.meta.url);
+const dir = new URL("./testdata/emit/builders", import.meta.url);
 
 async function built(expr: string): Promise<{ ok: boolean; out: string }> {
   const out = await new Deno.Command("cue", {
-    args: ["export", "app-user.cue", "builder.cue", "installed-surface.cue", "optional.cue", "-e", expr],
+    args: ["export", ".", "-e", expr],
     cwd: dir,
     stdout: "piped",
     stderr: "piped",
@@ -246,7 +246,7 @@ Deno.test("Docker batches preserve priority, skip cached runners and forward fla
   const result = await new Deno.Command("cue", {
     cwd: dir,
     args: [
-      "export", "app-user.cue", "optional.cue", "installed-surface.cue", "distribution.cue", "integration.cue",
+      "export", ".",
       "-e", "[integrationGroupsSamePriority, integrationKeepsLaterPriority]",
     ],
   }).output();

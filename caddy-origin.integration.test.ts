@@ -13,7 +13,7 @@
 import { fileURLToPath } from "node:url";
 import { created } from "./docker-copy.ts";
 
-const dir = fileURLToPath(new URL("./testdata/emit", import.meta.url));
+const dir = fileURLToPath(new URL("./testdata/emit/render", import.meta.url));
 
 function fail(message: string): never {
   throw new Error(message);

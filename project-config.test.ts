@@ -11,7 +11,7 @@ const repo = fileURLToPath(new URL("../../", import.meta.url));
 async function exported(): Promise<unknown> {
   const result = await new Deno.Command("cue", {
     args: ["export", ".", "-e", "configSeats", "--out", "json"],
-    cwd: fileURLToPath(new URL("./testdata/emit", import.meta.url)),
+    cwd: fileURLToPath(new URL("./testdata/emit/checks", import.meta.url)),
     stdout: "piped",
     stderr: "piped",
   }).output();

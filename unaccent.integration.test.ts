@@ -1,5 +1,5 @@
 // A generated search column over immutable_unaccent, as pronto emits it
-// (testdata/emit/unaccent.cue), finds accented titles from unaccented words in
+// (testdata/emit/read/unaccent.cue), finds accented titles from unaccented words in
 // each database a release runs: the cluster's PostgreSQL image, the PGlite a
 // page or pgdata.ts boots (mecha-browser's createDatabase), and the edge
 // object's PGlite built for workerd, which links unaccent in rather than
@@ -14,7 +14,7 @@ const root = new URL(ROOT).pathname;
 const mecha = `${root}libraries/mecha`;
 
 async function schema(): Promise<string> {
-  const out = await run("cue", ["export", "github.com/bonisoft3/pronto/testdata/emit:emit", "-e", "unaccentSchema", "--out", "text"]);
+  const out = await run("cue", ["export", "github.com/bonisoft3/pronto/testdata/emit/read:emit", "-e", "unaccentSchema", "--out", "text"]);
   if (!out.ok) throw new Error(out.err);
   return out.out;
 }

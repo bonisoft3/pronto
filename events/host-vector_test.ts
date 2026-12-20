@@ -8,7 +8,7 @@ const here = import.meta.dirname!;
 
 async function hostDo(): Promise<string> {
   const out = await new Deno.Command("cue", {
-    args: ["export", "./testdata/emit", "-e", "_eventfulTargets.vector.entrypoint.do", "--out", "text"],
+    args: ["export", "./testdata/emit/events", "-e", "_eventfulTargets.vector.entrypoint.do", "--out", "text"],
     cwd: join(here, ".."),
     stdout: "piped",
     stderr: "piped",

@@ -279,7 +279,7 @@ cadence finer than the resolution of the clock at a declared target keeps pace
 on a laptop and never where that clock runs, and nothing compares them, since
 `meta.clocks` names targets and no clock declares a resolution.
 
-**The schedule refusals go untested.** `testdata/emit/schedule.cue` pins the
+**The schedule refusals go untested.** `testdata/emit/cluster/schedule.cue` pins the
 seed and where the table comes from, but `_scheduleShape`, `_clockDeclared` and
 `_pagesBundle` are hidden fields of `#emit` it never references, so `cue vet`
 does not evaluate them: its program still passes with the schedule emitting

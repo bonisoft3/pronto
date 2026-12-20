@@ -1,4 +1,4 @@
-// A route rendered on request (#Screen.ssr), asked of cue over testdata/emit's
+// A route rendered on request (#Screen.ssr), asked of cue over testdata/emit/render's
 // #ssrCase: the door sends its addresses to the terminal's renderer, the
 // renderer reads the app through the door, and a route whose top-level reads
 // are anyone's but everyone's is refused, because its document would be
@@ -8,7 +8,7 @@
 
 import { fileURLToPath } from "node:url";
 
-const dir = fileURLToPath(new URL("./testdata/emit", import.meta.url));
+const dir = fileURLToPath(new URL("./testdata/emit/render", import.meta.url));
 const cache = new Map<string, Promise<{ ok: boolean; out: string }>>();
 
 function exported(expr: string, text: boolean): Promise<{ ok: boolean; out: string }> {
@@ -16,7 +16,7 @@ function exported(expr: string, text: boolean): Promise<{ ok: boolean; out: stri
   let pending = cache.get(key);
   if (!pending) {
     pending = new Deno.Command("cue", {
-      args: ["export", "read-case.cue", "ssr.cue", "installed-surface.cue", "app-user.cue", "-e", expr, ...(text ? ["--out", "text"] : [])],
+      args: ["export", ".", "-e", expr, ...(text ? ["--out", "text"] : [])],
       cwd: dir,
       stdout: "piped",
       stderr: "piped",
@@ -238,15 +238,8 @@ Deno.test("the deployed review pages carry the brief, its page, and the IR's rel
 });
 
 Deno.test("a screen's access and ssr derive from its top-level regions and govern rendering and crawlability", async () => {
-  const [open, mixed, priv, overridden, pubOverPriv, ssrOverPriv] = await Promise.all([
-    exported("(#accessCase & {reads: [_view]}).out", false),
-    exported(`(#accessCase & {reads: [_view, ${note()}]}).out`, false),
-    exported(`(#accessCase & {reads: [${note()}]}).out`, false),
-    exported('(#accessCase & {reads: [_view], extra: {access: "private"}}).out', false),
-    exported(`(#accessCase & {reads: [${note()}], extra: {access: "public"}}).out.caddyfile`, true),
-    exported('(#accessCase & {reads: [_view], extra: {access: "private", ssr: "ssr"}}).out.caddyfile', true),
-  ]);
   // Open + public server read -> access: "public", ssr: "ssr", in sitemap and @rendered.
+  const open = await exported("(#accessCase & {reads: [_view]}).out", false);
   if (!open.ok) throw new Error(open.out);
   const openData = JSON.parse(open.out);
   if (openData.screen.access !== "public" || openData.screen.ssr !== "ssr") throw new Error(open.out);
@@ -255,6 +248,7 @@ Deno.test("a screen's access and ssr derive from its top-level regions and gover
   if (!openData.sitemap.includes("/jogos</loc>")) throw new Error(openData.sitemap);
 
   // Mixed top-level reads (public + private) -> access: "public", ssr: "ssr" (renders public regions, leaves private to data-empty).
+  const mixed = await exported(`(#accessCase & {reads: [_view, ${note()}]}).out`, false);
   if (!mixed.ok) throw new Error(mixed.out);
   const mixedData = JSON.parse(mixed.out);
   if (mixedData.screen.access !== "public" || mixedData.screen.ssr !== "ssr") throw new Error(mixed.out);
@@ -262,6 +256,7 @@ Deno.test("a screen's access and ssr derive from its top-level regions and gover
   if (!mixedData.sitemap.includes("/jogos</loc>")) throw new Error(mixedData.sitemap);
 
   // Purely restricted top-level reads -> access: "private", ssr: "spa", omitted from @rendered and sitemap.xml.
+  const priv = await exported(`(#accessCase & {reads: [${note()}]}).out`, false);
   if (!priv.ok) throw new Error(priv.out);
   const privData = JSON.parse(priv.out);
   if (privData.screen.access !== "private" || privData.screen.ssr !== "spa") throw new Error(priv.out);
@@ -270,6 +265,7 @@ Deno.test("a screen's access and ssr derive from its top-level regions and gover
   if (privData.sitemap.includes("/jogos</loc>")) throw new Error(privData.sitemap);
 
   // Explicit access: "private" override on an open or mixed screen -> derives ssr: "spa" and omits from sitemap.xml.
+  const overridden = await exported('(#accessCase & {reads: [_view], extra: {access: "private"}}).out', false);
   if (!overridden.ok) throw new Error(overridden.out);
   const overData = JSON.parse(overridden.out);
   if (overData.screen.access !== "private" || overData.screen.ssr !== "spa") throw new Error(overridden.out);
@@ -278,9 +274,11 @@ Deno.test("a screen's access and ssr derive from its top-level regions and gover
   if (overData.sitemap.includes("/jogos</loc>")) throw new Error(overData.sitemap);
 
   // Inconsistent overrides are refused.
+  const pubOverPriv = await exported(`(#accessCase & {reads: [${note()}], extra: {access: "public"}}).out.caddyfile`, true);
   if (pubOverPriv.ok || !/screen jogo declares access: "public" over Note \(private\)/.test(pubOverPriv.out)) {
     throw new Error(pubOverPriv.out);
   }
+  const ssrOverPriv = await exported('(#accessCase & {reads: [_view], extra: {access: "private", ssr: "ssr"}}).out.caddyfile', true);
   if (ssrOverPriv.ok || !/screen jogo is private and declares ssr: "ssr"/.test(ssrOverPriv.out)) {
     throw new Error(ssrOverPriv.out);
   }

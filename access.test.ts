@@ -19,8 +19,8 @@ Deno.test("public access rejects unsupported write operations", async () => {
 
 Deno.test("update-only access occupies a unique ordered migration slot in the cluster", async () => {
   const out = await new Deno.Command("cue", {
-    args: ["export", "optional.cue", "access.cue", "app-user.cue", "-e", "updateAccessMigrations"],
-    cwd: new URL("./testdata/emit", import.meta.url), stdout: "piped", stderr: "piped",
+    args: ["export", ".", "-e", "updateAccessMigrations"],
+    cwd: new URL("./testdata/emit/access", import.meta.url), stdout: "piped", stderr: "piped",
   }).output();
   assert(out.success, new TextDecoder().decode(out.stderr));
   const migrations = JSON.parse(new TextDecoder().decode(out.stdout)) as string[];
@@ -33,8 +33,8 @@ Deno.test("update-only access occupies a unique ordered migration slot in the cl
 
 Deno.test("update-only permissions are reconciled by the migrate runner before native readers start", async () => {
   const out = await new Deno.Command("cue", {
-    args: ["export", "optional.cue", "access.cue", "app-user.cue", "-e", "updateAccessCluster.surface"],
-    cwd: new URL("./testdata/emit", import.meta.url), stdout: "piped", stderr: "piped",
+    args: ["export", ".", "-e", "updateAccessCluster.surface"],
+    cwd: new URL("./testdata/emit/access", import.meta.url), stdout: "piped", stderr: "piped",
   }).output();
   assert(out.success, new TextDecoder().decode(out.stderr));
   const surface = JSON.parse(new TextDecoder().decode(out.stdout));
@@ -49,8 +49,8 @@ Deno.test("update-only permissions are reconciled by the migrate runner before n
 
 Deno.test("public read-only entities keep their authored policies and need no reconciliation runner", async () => {
   const out = await new Deno.Command("cue", {
-    args: ["export", "optional.cue", "access.cue", "app-user.cue", "-e", "readOnlyAccessNoRunner"],
-    cwd: new URL("./testdata/emit", import.meta.url), stdout: "piped", stderr: "piped",
+    args: ["export", ".", "-e", "readOnlyAccessNoRunner"],
+    cwd: new URL("./testdata/emit/access", import.meta.url), stdout: "piped", stderr: "piped",
   }).output();
   assert(out.success, new TextDecoder().decode(out.stderr));
   assert.equal(JSON.parse(new TextDecoder().decode(out.stdout)), true);
@@ -58,8 +58,8 @@ Deno.test("public read-only entities keep their authored policies and need no re
 
 Deno.test("an existing pgroll runner exports through the build without depending on empty reconciliation", async () => {
   const out = await new Deno.Command("cue", {
-    args: ["export", "optional.cue", "access.cue", "app-user.cue", "-e", "accessMigrationSchema"],
-    cwd: new URL("./testdata/emit", import.meta.url), stdout: "piped", stderr: "piped",
+    args: ["export", ".", "-e", "accessMigrationSchema"],
+    cwd: new URL("./testdata/emit/access", import.meta.url), stdout: "piped", stderr: "piped",
   }).output();
   assert(out.success, new TextDecoder().decode(out.stderr));
   assert.deepEqual(JSON.parse(new TextDecoder().decode(out.stdout)), { target: "migrate", dir: "/pgroll", baseline: "00_initdb" });

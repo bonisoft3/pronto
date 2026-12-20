@@ -804,7 +804,7 @@ One PR. These are its commits, in order, each green:
 3. **The cluster** (built). The airlock and its daprd placed only where a program
    declares an effect, with Graphile's schema and the ledger as initdb steps 011 and 012,
    and the ledger in a schema only its owner may use. `cluster_test.ts` covers placement
-   and every refusal, `testdata/emit/effect.cue` pronto's wiring, and
+   and every refusal, `testdata/emit/effects/effect.cue` pronto's wiring, and
    `mecha-airlock.integration.test.ts` the plane bayt lowers, end to end.
 4. **Bridges, Crypto and the bindings wall** (built). `state.bridges` in pronto and the
    cluster through declared container hatches, and mecha's

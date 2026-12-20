@@ -20,7 +20,7 @@ import pronto "github.com/bonisoft3/pronto"
 }
 
 serverAuth: {
-	// optional.cue's board: a server Profile beside local tables, no access.
+	// The shared board: a server Profile beside local tables, no access.
 	plain: #serverAuthCase & {app: _code}
 	// The guestbook shape: a public entity and no capabilities.auth.
 	accessed: #serverAuthCase & {app: _code & {state: entities: Profile: access: {scope: "public"}}}

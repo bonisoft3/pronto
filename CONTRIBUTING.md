@@ -40,8 +40,12 @@ deno task test:airlock       # the airlock plane bayt lowers for mecha's cluster
 ```
 
 From the repository root, `just sayt -d plugins/pronto <verb>` runs the same.
-`testdata/emit` pins `emit.cue`'s output against a small program; it sits
-outside every `./...` pattern, so no app or scan evaluates it.
+Each directory under `testdata/emit` is a complete CUE package instance.
+CUE includes the ancestor files named `package emit` in every child.
+Keep common definitions there and put all constraints on a fixture in
+the same child. Probe the directory with `cue export` so adding a
+constraint cannot leave it out of the test. Run `sh testdata/vet-emit.sh`
+to vet every package in a separate process.
 
 Register each test file in the appropriate `.say.yaml` rulemap. Use `test`
 for offline checks. Use `integrate` for local sockets and containers, including

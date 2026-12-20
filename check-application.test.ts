@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-const dir = new URL("./testdata/emit", import.meta.url);
+const dir = new URL("./testdata/emit/checks", import.meta.url);
 
 async function graph(expr: string) {
 	const out = await new Deno.Command("cue", {
