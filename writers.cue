@@ -38,6 +38,29 @@ import "list"
 	}]
 	_chartNames: _distinct & {of: [for c in A._charts {c.name}]}
 
+	// Every write as one list per kind, writer by writer, read once: the
+	// entities each filter it, where a comprehension per (entity, writer) pair
+	// cost their product (an app of 154 entities spent 83 s and 9.5 GB here).
+	_tableOf: {for n, e in A.state.entities {(n): e.table}}
+	_chartWrites: [for cn in A._chartNames.out for c in A._charts if c.name == cn for w in c.writes {table: w.table, by: cn, op: w.op}]
+	_machineWrites: [for mn, m in [if A.state.mecha.rows != _|_ {A.state.mecha.rows}, {}][0]
+		for w in list.Concat([
+			// `entity` names an entity or a table: its row is each entity it names.
+			[if m.field != _|_ for t, _ in {
+				if A._tableOf[m.entity] != _|_ {(A._tableOf[m.entity]): true}
+				if A._entityByTable[m.entity] != _|_ {(m.entity): true}
+			} {table: t, op: "update"}],
+			A._machineEffects[mn],
+		]) {table: w.table, by: mn, op: w.op}]
+	// A writer's consecutive writes as one entry, its distinct ops in order.
+	_byWriter: {
+		of: [...{by: string, op: string, ...}]
+		kind: string
+		out: [for i, w in of if i == 0 || of[[if i > 0 {i - 1}, 0][0]].by != w.by {
+			by: w.by, "kind": kind, ops: [for o, _ in {for x in of if x.by == w.by {(x.op): true}} {o}]
+		}]
+	}
+
 	// One entry per declaration naming the entity, kinds in the order above.
 	#writers: {for n, e in A.state.entities {
 		(n): list.Concat([
@@ -53,9 +76,7 @@ import "list"
 			}
 			let markupOps = _distinct & {of: [for w in s.writes if w.table == e.table if w.op != "navigate" if said[w.op] == _|_ {w.op}]}
 			if len(markupOps.out) > 0 {by: sn, kind: "screen", ops: markupOps.out}],
-			[for cn in A._chartNames.out
-			let chartOps = _distinct & {of: [for c in A._charts if c.name == cn for w in c.writes if w.table == e.table {w.op}]}
-			if len(chartOps.out) > 0 {by: cn, kind: "chart", ops: chartOps.out}],
+			(_byWriter & {kind: "chart", of: [for w in A._chartWrites if w.table == e.table {w}]}).out,
 			// A sink is upserted on its key; a scheduled pipeline's action is its own.
 			[for pn, p in A.state.pipelines if p.to == n {
 				by: pn
@@ -66,14 +87,7 @@ import "list"
 			[for cn, c in A.state.computations if list.Contains(c.to, n) {by: cn, kind: "computation", ops: ["upsert"]}],
 			// Its own row's field, moved in the write, and every relational effect
 			// landing on this table.
-			[for mn, m in [if A.state.mecha.rows != _|_ {A.state.mecha.rows}, {}][0]
-			let machineOps = _distinct & {
-				of: list.Concat([
-					[if m.entity == n || m.entity == e.table if m.field != _|_ {"update"}],
-					[for w in _machineEffects[mn] if w.table == e.table {w.op}],
-				])
-			}
-			if len(machineOps.out) > 0 {by: mn, kind: "machine", ops: machineOps.out}],
+			(_byWriter & {kind: "machine", of: [for w in A._machineWrites if w.table == e.table {w}]}).out,
 			// A memo: the terminal upserts the agent's answer on the key.
 			[for un, u in A.capabilities.vendored if u.memo != _|_ if u.memo.entity == n {by: un, kind: "unit", ops: ["upsert"]}],
 		])
