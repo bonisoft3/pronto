@@ -59,3 +59,69 @@ Deno.test("isolated checks keep their build assets without a live application", 
 	assert.equal(result.generationTestBase, ":generate");
 	assert.deepEqual(result.generationTestDeps, [":generate"]);
 });
+
+Deno.test("test leaves fingerprint their own inputs without build edges or Docker stages", async () => {
+	const { checks, targets, docker } = await graph(`{
+		checks: _leaves.checks
+		targets: _leaves.targets
+		docker: [for k, _ in _leafRender.docker.dockerfiles {k}]
+	}`);
+	assert.deepEqual(docker, []);
+	assert.deepEqual(checks.reducer.unit, {
+		files: ["tests/reducer.ts"],
+		seeded: true,
+	});
+	assert.deepEqual(targets.test.srcs.env, [
+		"BATTERY_REPORT_DIR",
+		"MISE_ENV",
+	]);
+	const dir = await Deno.makeTempDir();
+	try {
+		await Deno.writeTextFile(
+			`${dir}/bayt-task.nu`,
+			"export def --wrapped main [target, --generate, ...args] { [$target $generate $args $env.GITHUB_SHA?] | to json -r }",
+		);
+		for (const name of ["reducer", "sql"]) {
+			const selectors = ["--filter", "a b", "--generate", "--help"];
+			const result = await new Deno.Command("nu", {
+				args: [
+					"--no-config-file",
+					"-c",
+					`${checks[name].cmds[0]} --filter 'a b' --generate --help`,
+				],
+				cwd: dir,
+				env: { BATTERY_SEED: "pr-1", GITHUB_SHA: "revision" },
+			}).output();
+			assert(result.success, new TextDecoder().decode(result.stderr));
+			assert.deepEqual(JSON.parse(new TextDecoder().decode(result.stdout)), [
+				`test-${name}`,
+				false,
+				name === "sql" ? [] : selectors,
+				name === "sql" ? "revision" : null,
+			]);
+		}
+	} finally {
+		await Deno.remove(dir, { recursive: true });
+	}
+	const reducer = targets["test-reducer"];
+	assert.deepEqual(reducer.deps, []);
+	assert.deepEqual(reducer.taskfile, {});
+	assert.deepEqual(reducer.srcs.globs, [
+		".mise.toml",
+		"mise.lock",
+		"[m]ise.local.toml",
+		"tests/reducer.ts",
+		"tests/shared.ts",
+		".pronto/verification/reducer/**",
+	]);
+	assert.deepEqual(reducer.srcs.env, [
+		"BATTERY_SEED",
+		"GITHUB_SHA",
+		"BATTERY_REPORT_DIR",
+	]);
+	assert.match(reducer.cmd.builtin.do, /SAYT_TASK_ARGS/);
+	const sql = targets["test-sql"];
+	assert.equal(checks.sql.unit.seeded, false);
+	assert.deepEqual(sql.srcs.env, ["MISE_ENV", "BATTERY_REPORT_DIR"]);
+	assert.equal(sql.cmd.builtin.do, "nu probe.nu sql");
+});

@@ -1,6 +1,7 @@
 package pronto
 
 import (
+	"list"
 	"strings"
 
 	"github.com/bonisoft3/pronto/distribution"
@@ -55,5 +56,69 @@ import (
 		let _maps = strings.Join([for c in configs {"([\(c)] | \(_ext))"}], " ")
 		imports: "([\(_maps) {'@bonisoft3/pronto/': ($pronto | \(_url) '/' | str join) '@bonisoft3/omnishell/': ($omnishell | \(_url) '/' | str join) '@bonisoft3/mecha/': ($mecha | \(_url) '/' | str join) '@mecha/compute/': ($mecha | \(_url) '/services/compute/' | str join) '@mecha/client/types': ($mecha | \(_url) '/services/compute/portable-contract.ts' | str join) '@mecha/incremental-views': ($mecha | \(_url) '/packages/incremental-views/runtime.ts' | str join) '@mecha/postgrest-js': ($mecha | \(_url) '/packages/postgrest-js/src/index.ts' | str join)}] | into record | {imports: $in} | to json --raw | url encode | prepend 'data:application/json,' | str join)"
 		flags:   "--no-config --import-map \(imports) --lock tests/deno.lock --frozen"
+	}
+}
+
+// The outer test gate orders generation. A dependency on :generate here
+// would fold the entire program back into each leaf's fingerprint.
+#TestLeaves: {
+	let L = self
+	checks:  {...}
+	targets: {...}
+	tests: [=~"^[a-z][a-z0-9-]*$"]: {
+		files:  *[] | [...string]
+		srcs!:  [...string]
+		env:    *[] | [...string]
+		args:   *true | bool
+		seeded: *true | bool
+		do!:    string
+		note!:  string
+	}
+	// The gate can skip before any leaf runs. Its unit keys inherit this context.
+	let inputs = {for _, t in L.tests for key in t.env {(key): true}}
+	if len(inputs) > 0 {
+		targets: test: {
+			srcs: {env: list.SortStrings([for key, _ in inputs {key}]), ...}
+			...
+		}
+	}
+	for name, t in L.tests {
+		let leaf = "test-\(name)"
+
+		// An explicit seed takes precedence over the per-commit CI fallback.
+		let seed = [if t.seeded {"if ($env.BATTERY_SEED? | default '') != '' { hide-env -i GITHUB_SHA }; "}, ""][0]
+
+		// Nu keeps -- in a wrapped command. Consume it before spreading
+		// selectors as values so they cannot trigger the adapter's flags.
+		let forward = [if t.args {" ...$args"}, ""][0]
+		checks: (name): {
+			verb: "test"
+			unit: {files: t.files, seeded: t.seeded}
+			cmds: ["use bayt-task.nu; def --wrapped run-leaf [delimiter, ...args] { \(seed)bayt-task \(leaf)\(forward) }; run-leaf --"]
+			note: t.note
+			...
+		}
+		targets: (leaf): {
+			taskfile: {}
+			deps:     []
+			srcs: {
+				globs: [".mise.toml", "mise.lock", "[m]ise.local.toml", for f in t.files {f}, for f in t.srcs {f}]
+				env: [
+					if t.seeded {"BATTERY_SEED"},
+					if t.seeded {"GITHUB_SHA"},
+					for key in t.env {key},
+				]
+				...
+			}
+			cmd: builtin: {
+				shell: "nu"
+				if t.args {
+					do: "\(t.do) ...($env.SAYT_TASK_ARGS? | default '[]' | from json)"
+				}
+				if !t.args {do: t.do}
+				...
+			}
+			...
+		}
 	}
 }

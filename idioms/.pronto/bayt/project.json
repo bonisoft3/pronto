@@ -218,19 +218,25 @@
                 }
               ]
             },
-            "unit": {
-              "cmds": [
-                {
-                  "do": "deno test --allow-read tests/handlers.test.ts"
-                }
-              ]
-            },
             "screenGuardBoundaries": {
               "cmds": [
                 {
                   "do": "use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); let mecha = (run-mise where github:bonisoft3/mecha | str trim); let omnishell = (run-mise where github:bonisoft3/omnishell | str trim); let z3 = (run-mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); with-env {MECHA_Z3_EXECUTABLE: $z3} { run-mise exec -- deno run --no-config --cached-only --no-prompt --deny-net --allow-env --allow-read --allow-write --allow-run=deno ($pronto | path join deno-gate.ts) test run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) $'--allow-run=($z3)' ($mecha | path join packages machine-test app-guards.ts) . $pronto $omnishell @report/screen-guard-boundaries.json }"
                 }
               ]
+            },
+            "unit": {
+              "cmds": [
+                {
+                  "do": "use bayt-task.nu; def --wrapped run-leaf [delimiter, ...args] { bayt-task test-unit ...$args }; run-leaf --"
+                }
+              ],
+              "unit": {
+                "files": [
+                  "tests/handlers.test.ts"
+                ],
+                "seeded": false
+              }
             },
             "i18n": {
               "cmds": [

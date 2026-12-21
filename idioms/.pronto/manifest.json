@@ -18,6 +18,7 @@
     ".pronto/bayt/targets/served-source.json",
     ".pronto/bayt/targets/served.json",
     ".pronto/bayt/targets/setup.json",
+    ".pronto/bayt/targets/test-unit.json",
     ".pronto/bayt/targets/test.json",
     ".pronto/bayt/targets/visual.json",
     ".pronto/check-inputs.json",

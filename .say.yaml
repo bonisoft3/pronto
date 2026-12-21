@@ -131,6 +131,7 @@ say:
         priority: -1
         cmds:
           - do: "nu integration-cache_test.nu"
+          - do: "nu test-leaves_test.nu"
       k8s:
         unit: {seeded: false}
         priority: -1

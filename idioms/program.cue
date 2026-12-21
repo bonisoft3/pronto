@@ -167,11 +167,15 @@ cluster:  (pronto.#DefaultCluster & {"code": code, statics: terminal.surface.sta
 terminal: (pronto.#DefaultTerminal & {"code": code}).out
 loop:     (pronto.#DefaultLoop & {"code": code, "cluster": cluster, "terminal": terminal}).out
 
-loop: surface: checks: "unit": {
-	verb: "test"
-	cmds: ["deno test --allow-read tests/handlers.test.ts"]
+loop: surface: checks: _leaves.checks
+build: project: targets: _leaves.targets
+_leaves: pronto.#TestLeaves & {tests: unit: {
+	files: ["tests/handlers.test.ts"]
+	srcs: ["shell/handlers/**"]
+	seeded: false
+	do: "deno test --no-config --no-lock --allow-read tests/handlers.test.ts"
 	note: "each handler file is a value: evaluated, called with rows and an event, and its updates compared"
-}
+}}
 
 build: (pronto.#DefaultBuild & {"code": code, "loop": loop, "cluster": cluster, "terminal": terminal}).out
 out:   pronto.#emit & {"code": code, "cluster": cluster, "terminal": terminal, "loop": loop, "build": build}
