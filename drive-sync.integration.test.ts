@@ -8,7 +8,7 @@ import { driveProgram } from "./drive-access-fixture.ts";
 // them, as grants, groups and owners change under shapes that stay open: one
 // shape per table, its predicate mecha.reach_where's, synced by the Electric
 // mecha pins through the collection its client ships.
-const DATABASE = "bonitao/mecha-database:0.72.0@sha256:63241f7b6fabfe5fafbf4157ac9d8c00ca590e2391f0f5fac1cd5215a7bedaec";
+const DATABASE = "bonitao/mecha-database:0.74.0@sha256:50f84041c3a6cd9e939e6df496307bf6a40cbf1f7bc73b581b01f2717babd9a8";
 const ELECTRIC = "docker.io/electricsql/electric:1.8.1@sha256:efb6fa43859d67cb8c73439e0c8bc0f7a3daa467500fb06f2a924bcb2070c139";
 const TABLES = ["company", "expense_type", "company_grant", "advance", "advance_grant"];
 
