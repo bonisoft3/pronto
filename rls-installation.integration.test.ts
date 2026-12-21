@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { emitFiles, paymentProgram } from "./effects-fixtures.ts";
+import { generateTypeSQL } from "./type-sql.ts";
 
 const POSTGRES = "postgres:18-trixie@sha256:073e7c8b84e2197f94c8083634640ab37105effe1bc853ca4d5fbece3219b0e8";
 const text = new TextDecoder();
@@ -68,6 +69,44 @@ Deno.test("table creation fails closed before policies and rolls back if enablin
     await must(reader + insert);
     await must(sql("005_create_tables") + sql("006_policies"));
     assert.equal(await must(reader + "SELECT count(*),sum(total) FROM payment;"), "2|3");
+  } finally {
+    const removed = await docker(["rm", "-f", name]);
+    assert(removed.ok, removed.err);
+  }
+});
+
+// A default naming the machine's clock or id generator runs as the role
+// inserting, which the functions' REVOKE FROM PUBLIC would refuse, and is
+// resolved when 005 creates the table, before 010 defines the functions.
+Deno.test("a default reads the machine's clock and mints its id as the inserting role", async () => {
+  const program = paymentProgram()
+    .replace('table: "payment"', 'table: "payment"\naccess: {scope: "public", write: true}')
+    .replace('{name: "id", type: "uuid", pk: true}', '{name: "id", type: "uuid", pk: true, default: "machine_uuid()"}, {name: "noted_at", type: "timestamp", default: "machine_clock()"}')
+    .replace('{name: "total", type: "decimal", precision: 12, scale: 2}', '{name: "total", type: "int32"}')
+    .replace('capabilities: {hatches:', 'capabilities: {auth: {required: false, service: "/auth"}, hatches:');
+  const files = await emitFiles(program);
+  const sql = (name: string) => files[`.pronto/database/migrations/${name}.sql`].text;
+  assert.match(sql("010_machines"), /GRANT EXECUTE ON FUNCTION machine_clock\(\), machine_uuid\(\) TO anon, app_user, service;/);
+  const floor = await Deno.readTextFile(new URL("../../libraries/mecha/services/database/rls/rls.sql", import.meta.url));
+  const name = `rls-defaults-${crypto.randomUUID().slice(0, 8)}`;
+  const started = await docker(["run", "--rm", "-d", "--name", name, "-e", "POSTGRES_PASSWORD=test", POSTGRES]);
+  assert(started.ok, started.err);
+  const execute = (source: string) => docker(["exec", "-i", name, "psql", "-h", "127.0.0.1", "-U", "postgres", "-XqtA", "-v", "ON_ERROR_STOP=1"], source);
+  const must = async (source: string) => {
+    const result = await execute(source);
+    assert(result.ok, result.err);
+    return result.out;
+  };
+  try {
+    let ready = false;
+    for (let i = 0; i < 100; i++) {
+      if ((await docker(["exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"])).ok) { ready = true; break; }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert(ready, "PostgreSQL did not become ready");
+    await must(sql("001_roles") + sql("002_grants") + floor + generateTypeSQL(files[".pronto/database/migrations/004_types.sql"].data) + sql("005_create_tables") + sql("006_policies"));
+    await must("SET ROLE app_user; SET app.scopes = 'public:'; INSERT INTO payment (status,total,failure) VALUES ('pending',1,'');");
+    assert.equal(await must("SELECT count(*) FROM payment WHERE id IS NOT NULL AND noted_at IS NOT NULL;"), "1");
   } finally {
     const removed = await docker(["rm", "-f", name]);
     assert(removed.ok, removed.err);

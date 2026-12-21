@@ -129,3 +129,15 @@ Deno.test("a later entity added after later migrations arrives under its own dat
     paymentProgram({ entity: receipt }) + `\napp: state: baseline: {entities: ["Payment", "AppUser"], after: "20261106", arrived: Payment: "20261127"}\n`);
   assertEquals(notLater.success, false, "an arrival for an entity the baseline holds");
 });
+
+// A held baseline emits no machines step, so a later entity whose default
+// mints a machine id would name a function nothing had defined.
+Deno.test("a later entity whose default reads the machine defines and grants it before its table", async () => {
+  const minted = receipt.replace('{name: "id", type: "uuid", pk: true}', '{name: "id", type: "uuid", pk: true, default: "machine_uuid()"}');
+  const program = paymentProgram({ entity: minted }) + `\napp: state: baseline: {entities: ["Payment", "AppUser"], after: "20261106"}\n`;
+  const up = await cue(["export", "-", "-e", `_cluster.state.pgroll["20261106_receipt"].operations[0].sql.up`, "--out", "text"], program);
+  assert(up.success, up.stderr);
+  const grant = up.stdout.indexOf("GRANT EXECUTE ON FUNCTION machine_clock(), machine_uuid() TO anon, app_user, service;");
+  assert(up.stdout.indexOf("CREATE OR REPLACE FUNCTION machine_uuid()") >= 0 && grant >= 0);
+  assert(grant < up.stdout.indexOf("CREATE TABLE IF NOT EXISTS receipt ("));
+});

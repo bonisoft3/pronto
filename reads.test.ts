@@ -53,7 +53,7 @@ Deno.test("entering a read's state counts the entry and enqueues the request wit
   assertStringIncludes(sql, "BEFORE INSERT OR UPDATE OR DELETE");
   // The count and the incarnation are the machine's: a row starts at zero
   // under a new incarnation, and no write sets either.
-  assertStringIncludes(sql, `  IF TG_OP = 'INSERT' THEN\n    NEW."lineage" := gen_random_uuid();\n  ELSIF NEW."lineage" IS DISTINCT FROM OLD."lineage" THEN`);
+  assertStringIncludes(sql, `  IF TG_OP = 'INSERT' THEN\n    NEW."lineage" := machine_uuid();\n  ELSIF NEW."lineage" IS DISTINCT FROM OLD."lineage" THEN`);
   assertStringIncludes(sql, `  IF TG_OP = 'INSERT' THEN\n    NEW."pricings" := 0;\n  ELSIF NEW."pricings" IS DISTINCT FROM OLD."pricings" THEN`);
 });
 

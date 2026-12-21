@@ -84,16 +84,30 @@ import (
 		"""
 }
 
-// A row machine's time: the transaction's, the same on every read in it, so
-// an entry, its actions and the timers it arms agree on it. It is the one
-// place a machine reads the clock; a test database replaces it to move time.
-#machineClockSql: """
-	CREATE OR REPLACE FUNCTION machine_clock() RETURNS timestamptz
-	LANGUAGE sql STABLE SET search_path = pg_catalog AS $clock$
-	SELECT transaction_timestamp();
-	$clock$;
-	REVOKE ALL ON FUNCTION machine_clock() FROM PUBLIC;
-	"""
+// A row machine's time and the ids it mints. Its time is the transaction's,
+// the same on every read in it, so an entry, its actions and the timers it
+// arms agree on it; its ids are random. They are the one place a step reads
+// either, so a test database replaces both and a replay reproduces the rows a
+// step wrote. A column default that calls them runs as the role inserting.
+#machineClockSql: {
+	defaults: *false | bool
+	out: """
+		CREATE OR REPLACE FUNCTION machine_clock() RETURNS timestamptz
+		LANGUAGE sql STABLE SET search_path = pg_catalog AS $clock$
+		SELECT transaction_timestamp();
+		$clock$;
+		REVOKE ALL ON FUNCTION machine_clock() FROM PUBLIC;
+
+		CREATE OR REPLACE FUNCTION machine_uuid() RETURNS uuid
+		LANGUAGE sql VOLATILE SET search_path = pg_catalog AS $uuid$
+		SELECT gen_random_uuid();
+		$uuid$;
+		REVOKE ALL ON FUNCTION machine_uuid() FROM PUBLIC;
+		""" + [if defaults {"""
+
+		GRANT EXECUTE ON FUNCTION machine_clock(), machine_uuid() TO anon, app_user, service;
+		"""}, ""][0]
+}
 
 // The instant a delay entered at `entered_at` is due: milliseconds, or the
 // duration the entered row holds, read once as XState reads a delay.
@@ -142,7 +156,7 @@ import (
 				"""
 					\(due.guard)
 					    INSERT INTO public.schedule (name, due_at, max_lateness_seconds, emits_entity, emits_values)
-					      VALUES ('machine:' || gen_random_uuid()::text, \(due.out),
+					      VALUES ('machine:' || machine_uuid()::text, \(due.out),
 					        2147483647, 'machine_timer_tick', jsonb_build_object('machine', \(_name), 'row', \(_newKey), 'state', '\(state)', 'delay', '\(delay)'));
 					"""
 			}], "\n"))

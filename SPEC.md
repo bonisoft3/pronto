@@ -519,6 +519,14 @@ test database replaces to move time. `pronto check replay` refuses a guard, a
 `raw` expression, a `rawWhere` or a lock's `when` that reads the clock any other
 way (`now()`, `CURRENT_TIMESTAMP`, `clock_timestamp()`, a cast of `'now'`), as
 it refuses a reducer's step reading time outside its `clock()`.
+
+**A row machine mints ids through `machine_uuid()`.** It is random in
+production; a test database replaces it with a counter that restarts on every
+branch, so a replay inserts the ids its recording did. Pronto keys a machine's
+timers and incarnations with it. An entity default or a `raw` value that should
+replay calls `machine_uuid()` and `machine_clock()` instead of
+`gen_random_uuid()` and `now()`; a default naming either makes
+`005_create_tables.sql` define them and grant them to the roles that insert.
 A timed self-transition creates another visit. An earlier `AFTER` trigger
 that rewrites or recreates the owner during the same row event is refused;
 it cannot silently replace the visit being armed. A false or null guard consumes

@@ -1142,7 +1142,7 @@ _sqlType: {
 		}], [for c, _ in {for _, x in _invokes if x.request != _|_ {(x.incarnation): true}} {
 			"""
 				  IF TG_OP = 'INSERT' THEN
-				    NEW."\(c)" := gen_random_uuid();
+				    NEW."\(c)" := machine_uuid();
 				  ELSIF NEW."\(c)" IS DISTINCT FROM OLD."\(c)" THEN
 				    RAISE EXCEPTION '% names its incarnation in \(c), which only its machine writes', '\(_table)' USING ERRCODE = 'check_violation';
 				  END IF;
@@ -4440,6 +4440,9 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		let marked = [if L.capture {true}, if L._declared[x.name] != _|_ {strings.Contains(L._declared[x.name].operations[0].sql.up, marker)}, false][0]
 		(e.name): strings.Join(list.Concat([
 			["SET LOCAL lock_timeout = '5s';\nSET LOCAL statement_timeout = '30s';"],
+			// A held baseline emits no machines step to define what a default
+			// reads, so the entity's own migration does, before its table.
+			[if len([for f in e.fields if f.default != _|_ if f.default =~ "machine_(clock|uuid)\\(\\)" {f}]) > 0 {strings.TrimSuffix((#machineClockSql & {defaults: true}).out, "\n")}],
 			[if (#unaccented & {"e": e}).out {strings.TrimSuffix(mecha.#UnaccentSql, "\n")}],
 			[(#tableSql & {"e": e, columns: L.code._machineColumns, entities: L.code.state.entities}).out],
 			[if e.indexes != _|_ {strings.Join((#indexSql & {"e": e}).out, "\n")}],
@@ -5648,6 +5651,9 @@ _pgrollDir: ".pronto/database/pgroll"
 	// What the baseline scripts hold: every server entity, or those an app's
 	// applied baseline already has (#appMigrations.held).
 	_baseServer: [for e in E._serverEntities if E._appMigrations.held[e.name] != _|_ {e}]
+	// Whether a server entity's default reads the machine's clock or mints
+	// its id, which the roles inserting then run.
+	_machineDefaults: len([for e in E._serverEntities for f in e.fields if f.default != _|_ if f.default =~ "machine_(clock|uuid)\\(\\)" {f}]) > 0
 	_baseTables: [for e in E._baseServer {e.table}]
 	// Server entities with validations, projected to a list for concrete len()
 	// (see #shellConfig's guard note).
@@ -7580,7 +7586,11 @@ _pgrollDir: ".pronto/database/pgroll"
                     _tables: [if E.code.capabilities.admin != _|_ if E.code.capabilities.admin.membership == "AdminMember" {
                         list.Concat([[for ent in E._baseServer if ent.name != "AdminMember" {ent}], [for ent in E._baseServer if ent.name == "AdminMember" {ent}]])
                     }, E._baseServer][0]
+					// A default that reads the machine's clock or mints its id
+					// needs the functions before the table names them.
+					_tableDefaults: len([for ent in _tables for f in ent.fields if f.default != _|_ if f.default =~ "machine_(clock|uuid)\\(\\)" {f}]) > 0
 					text: strings.Join(list.Concat([
+						[if _tableDefaults {(#machineClockSql & {defaults: true}).out}],
 						[for ent in _tables {(#tableSql & {e: ent, columns: E.code._machineColumns, entities: E.code.state.entities, added: true, if ent.access != _|_ {rls: true}}).out}],
 						[if len(_indexLines) > 0 {strings.Join(_indexLines, "\n")}],
 						[if len(E._uniqueLines) > 0 {strings.Join(E._uniqueLines, "\n")}],
@@ -7672,7 +7682,7 @@ _pgrollDir: ".pronto/database/pgroll"
 			if len(_machines) > 0 if len([for r in E._raw if r.name == E._steps.machines {r}]) == 0 {
 				".pronto/database/migrations/\(E._steps.machines)": {
 					format: "sql"
-					text:   #machineClockSql + "\n\n" + [if len(E._timedMachines) > 0 {mecha.#MachineTimersSql + "\n\n"}, ""][0] + [if len([for m in _machines if m.cortex != _|_ {m}]) > 0 {#cortexRuntimeSql + "\n\n" + #cortexRuntimeExemptSql + "\n\n"}, ""][0] + strings.Join([for m in _machines {(#mechaMachineSql & {machine: m, entities: E.code.state.entities, effects: [if E.code.state.effects != _|_ {E.code.state.effects}, {}][0], signals: [if E.code.state.signals != _|_ {E.code.state.signals}, {}][0], runtime: false, step: E._steps.machines}).out}], "\n\n") + "\n"
+					text:   (#machineClockSql & {defaults: E._machineDefaults}).out + "\n\n" + [if len(E._timedMachines) > 0 {mecha.#MachineTimersSql + "\n\n"}, ""][0] + [if len([for m in _machines if m.cortex != _|_ {m}]) > 0 {#cortexRuntimeSql + "\n\n" + #cortexRuntimeExemptSql + "\n\n"}, ""][0] + strings.Join([for m in _machines {(#mechaMachineSql & {machine: m, entities: E.code.state.entities, effects: [if E.code.state.effects != _|_ {E.code.state.effects}, {}][0], signals: [if E.code.state.signals != _|_ {E.code.state.signals}, {}][0], runtime: false, step: E._steps.machines}).out}], "\n\n") + "\n"
 				}
 			}
 
