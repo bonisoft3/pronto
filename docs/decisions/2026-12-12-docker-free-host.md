@@ -26,7 +26,7 @@ order.
   rebuilds on every host.
 - **PGlite**, as the pinned `mecha-pglite` build, for the browser and edge
   tiers' machinery and for the SQL proof
-  ([machine testing](https://github.com/bonisoft3/mecha/blob/v0.71.0/docs/machine-testing.md)).
+  ([machine testing](https://github.com/bonisoft3/mecha/blob/v0.72.0/docs/machine-testing.md)).
 
 ## Where Docker still comes in
 

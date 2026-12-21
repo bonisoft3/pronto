@@ -14,7 +14,7 @@ Pronto compiles the declaration into what mecha's tenancy floor needs, a
 `scope_id` per row and one call, and into the permissive policies that decide
 who inside the floor may do what. An app can replace those permissive policies
 with [[#App-authored Rego policies|a versioned Rego policy]]. The floor, its audit and its tests are
-[mecha's](https://github.com/bonisoft3/mecha/blob/v0.71.0/services/database/rls/README.md); the
+[mecha's](https://github.com/bonisoft3/mecha/blob/v0.72.0/services/database/rls/README.md); the
 author's examples are [the guide's](../GUIDE.md#access).
 
 ## The modes
@@ -442,7 +442,7 @@ it takes the function, the index and the new read policy through a versioned
 migration, as any change to an installed policy does.
 
 The gate serves a key's whole shape, `"<key>" = '<value>'`, to a subject the
-rule admits ([mecha's auth](https://github.com/bonisoft3/mecha/blob/v0.71.0/services/auth/whole.ts)),
+rule admits ([mecha's auth](https://github.com/bonisoft3/mecha/blob/v0.72.0/services/auth/whole.ts)),
 and asks the rule again on every poll, so a revoked admission ends the
 stream at its next renewal: the shape is authorized whole or not at all
 ([[decisions/2026-12-09-opa-authorization#Electric renews authority per whole shape|whole-shape sync]]).

@@ -14,7 +14,7 @@ itself. Three positions share it:
 
 On PostgreSQL the `plv8` language is QuickJS's pljs, built under that name in the
 database image and in `@host`'s Postgres from one pin
-([libraries/mecha/services/database/pljs/pins.cue](https://github.com/bonisoft3/mecha/blob/v0.71.0/services/database/pljs/pins.cue)). It defines the
+([libraries/mecha/services/database/pljs/pins.cue](https://github.com/bonisoft3/mecha/blob/v0.72.0/services/database/pljs/pins.cue)). It defines the
 `plv8` global, and raises a JavaScript error's first line as the error, its text and
 stack as the detail. Mecha's PGlite build, which the edge, the page and check-sql
 load, links the same pljs as `plv8`, so check-sql runs an app's plv8 migrations and
@@ -59,7 +59,7 @@ stricter is the predicate's polarity: `every` over an empty edge passes where
   installs `plv8` and the predicates on PostgreSQL and Mecha PGlite. A
   lifecycle trigger can fire on the first seed row, before any tour.
   Filtering out its predicate would leave a trigger calling a missing function.
-  The [SQL battery](https://github.com/bonisoft3/mecha/blob/v0.71.0/docs/machine-testing.md#pronto-app-tests)
+  The [SQL battery](https://github.com/bonisoft3/mecha/blob/v0.72.0/docs/machine-testing.md#pronto-app-tests)
   exercises the actual predicate without a host callback. Deployment support
   for `pages`, `deno` and `cloudflare` remains separate.
 
