@@ -54,16 +54,24 @@
     "secrets": {},
     "extra_hosts": [],
     "epilogue": [],
-    "copy": [],
-    "healthcheck": null,
-    "expose": [],
-    "entrypoint": null,
-    "incremental": false,
     "cmd": [
       "tail",
       "-f",
       "/dev/null"
-    ]
+    ],
+    "copy": [],
+    "entrypoint": null,
+    "expose": [],
+    "healthcheck": null,
+    "incremental": false,
+    "user": {
+      "name": "nobody",
+      "uid": 65534,
+      "gid": 65534,
+      "group": "nobody",
+      "chown": "65534:65534",
+      "user": "65534:65534"
+    }
   },
   "entrypoint": {
     "do": "loop { sleep 1hr }",

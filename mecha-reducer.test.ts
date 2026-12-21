@@ -174,3 +174,23 @@ Deno.test("a compartment build that throws caches nothing and the next call buil
   assertEquals(call(shim("script")), "ok");
   assertEquals([cage.constructed, evaluations], [2, 2]);
 });
+
+Deno.test("reducer setup.guards accepts guard names containing limit", async () => {
+  const { spec, rules } = await fixture();
+  const bodies: Record<string, string> = {};
+  const names = ["limit", "withinLimit", "over_limit"];
+  for (const name of names) {
+    const s2 = structuredClone(spec);
+    s2.contracts = { ...s2.contracts, [name]: { reads: [], reason: name } };
+    const prev = s2.states.playing.on.play.guard ?? [];
+    s2.states.playing.on.play = { ...s2.states.playing.on.play, guard: [...prev, name] };
+    const rules2 = rules.replace("return {", `return {\n  ${JSON.stringify(name)}: () => true,`);
+    const compiled = await compileMechaReducer(s2, rules2, terminal);
+    bodies[name] = engineBody(compiled.sql);
+  }
+  const answer = await runEngines(bodies, `
+    const input = ${playInput};
+    console.log(JSON.stringify(Object.keys(engines).map((k) => engines[k](input).kind)));
+  `);
+  assertEquals(answer, ["accepted", "accepted", "accepted"]);
+});

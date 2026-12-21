@@ -6,16 +6,18 @@ WORKDIR ./${BAYT_DIR}
 COPY --from=bonitao/lazybox:0.8.7@sha256:8d791aa3c9b6ee912aac18af698703a899dc007d677fa193489959c55c592bf4 /lazybox/share/ca-certificates/ca-certificates.crt /usr/local/lib/bayt/http200/ca.pem
 COPY --chmod=755 --from=bonitao/lazybox:0.8.7@sha256:8d791aa3c9b6ee912aac18af698703a899dc007d677fa193489959c55c592bf4 /lazybox/libexec/static-curl /usr/local/lib/bayt/http200/curl
 COPY --chmod=755 --from=busybox:musl@sha256:03db190ed4c1ceb1c55d179a0940e2d71d42130636a780272629735893292223 /bin/busybox /usr/local/lib/bayt/http200/busybox
-COPY .pronto/docker/Caddyfile /etc/caddy/Caddyfile
-COPY .cert[s] /certs/
-COPY --from=idioms-served /served/omnishell/ /omnishell/
-COPY --from=idioms-served /served/ /srv/
-COPY --from=idioms-served /served.scripts /etc/caddy/release-scripts
+COPY --chown=65534:65534 .pronto/docker/Caddyfile /etc/caddy/Caddyfile
+COPY --chown=65534:65534 .cert[s] /certs/
+COPY --chown=65534:65534 --from=idioms-served /served/omnishell/ /omnishell/
+COPY --chown=65534:65534 --from=idioms-served /served/ /srv/
+COPY --chown=65534:65534 --from=idioms-served /served.scripts /etc/caddy/release-scripts
 COPY --parents .pronto/docker/Caddyfile ./
 COPY .bayt/Taskfile.yml .bayt/Taskfile.bayt.yml .bayt/bayt.caddy.json ./.bayt/
 EXPOSE 8080
 EXPOSE 8443
 ENTRYPOINT ["sh","-c","case \"${ORIGIN#http://}\" in \"$ORIGIN\") h=${ORIGIN#https://};; *) h=${ORIGIN#http://};; esac; case \"$h\" in \"$ORIGIN\"|\"\"|*[!A-Za-z0-9.:-]*) echo \"ORIGIN '$ORIGIN' is no origin: set it to the scheme and host readers reach the door at, as https://app.example\" >&2; exit 1;; esac; : > /etc/caddy/env; case \"$h\" in *:*) _p=${h##*:};; *) _p=8443;; esac; export CADDY_TLS_HOST_PORT=\"${CADDY_TLS_HOST_PORT:-$_p}\"; printf 'CADDY_TLS_HOST_PORT=%s\\n' \"$CADDY_TLS_HOST_PORT\" >> /etc/caddy/env; if [ -f /certs/localhost.pem ]; then export CADDY_TLS='/certs/localhost.pem /certs/localhost-key.pem'; printf 'CADDY_TLS=%s\\n' \"$CADDY_TLS\" >> /etc/caddy/env; fi; PRONTO_RELEASE_SCRIPTS=$(cat /etc/caddy/release-scripts); export PRONTO_RELEASE_SCRIPTS; printf 'PRONTO_RELEASE_SCRIPTS=%s\\n' \"$PRONTO_RELEASE_SCRIPTS\" >> /etc/caddy/env; set -e -o pipefail; roots=$(caddy adapt --envfile /etc/caddy/env --config /etc/caddy/Caddyfile --adapter caddyfile | awk '{ while (match($0, /\"root\":\"[^\"]*\"/)) { print substr($0, RSTART + 8, RLENGTH - 9); $0 = substr($0, RSTART + RLENGTH) } }' | sort -u); if [ -n \"$roots\" ]; then find $roots -type f ! -name '*.etag' -exec sh -c 'set -e; q=$1; shift; for f do h=$(sha256sum < \"$f\"); printf \"$q%s$q\" \"${h%% *}\" > \"$f.etag\"; done' sh '\"' {} +; fi; exec caddy run --envfile /etc/caddy/env --config /etc/caddy/Caddyfile --adapter caddyfile"]
+RUN mkdir -p /etc/caddy /data /config /srv /omnishell /certs && find /etc/caddy /data /config /srv /omnishell /certs -type d -exec chown 65534:65534 {} +
+USER 65534:65534
 HEALTHCHECK --interval=5s --timeout=5s --retries=30 --start-period=10s CMD ["/usr/local/lib/bayt/http200/busybox","sh","-ec","export CURL_CA_BUNDLE=\"${SSL_CERT_FILE:-/usr/local/lib/bayt/http200/ca.pem}\"; status=$(\"$@\"); [ \"$status\" = 200 ] || { printf 'HTTP status %s, expected 200\\n' \"$status\" >&2; exit 1; }","http200","/usr/local/lib/bayt/http200/curl","--disable","--silent","--show-error","--head","--request","GET","--location","--max-redirs","9","--max-time","5","--proto","=http,https","--proto-redir","=http,https","--output","/dev/null","--write-out","%{http_code}","http://127.0.0.1:8080/health"]
 
 FROM busybox:musl@sha256:03db190ed4c1ceb1c55d179a0940e2d71d42130636a780272629735893292223 AS caddy_ctxs
@@ -26,8 +28,10 @@ COPY --parents .pronto/docker/Caddyfile ./
 ARG SOURCE_DATE_EPOCH
 ARG BAYT_CLAMP=1
 RUN if [ "${BAYT_CLAMP:-1}" != 0 ]; then { w=$(pwd); mkdir -p /.bayt-clamp && find "$w" -exec getfattr -dh {} + > /.bayt-clamp/x && if [ ! -s /.bayt-clamp/x ]; then cd / && cp -a "$w" /.bayt-clamp/w && rm -rf "$w" && mv /.bayt-clamp/w "$w"; fi && rm -rf /.bayt-clamp; } && find /monorepo/${BAYT_DIR} -exec touch -hd @${SOURCE_DATE_EPOCH:-0} {} + && { d=$(dirname /monorepo/${BAYT_DIR}); while [ "$d" != / ]; do touch -hd @${SOURCE_DATE_EPOCH:-0} "$d" || exit; d=$(dirname "$d"); done; }; fi
+USER 65534:65534
 FROM scratch AS caddy_srcs
 COPY --from=caddy_ctxs /monorepo /monorepo
+USER 65534:65534
 
 FROM busybox:musl@sha256:03db190ed4c1ceb1c55d179a0940e2d71d42130636a780272629735893292223 AS caddy_bayt_ctxs
 ARG BAYT_DIR
@@ -37,6 +41,8 @@ COPY --parents .bayt/compose.caddy.yaml .bayt/Dockerfile.caddy .bayt/bayt.caddy.
 ARG SOURCE_DATE_EPOCH
 ARG BAYT_CLAMP=1
 RUN if [ "${BAYT_CLAMP:-1}" != 0 ]; then { w=$(pwd); mkdir -p /.bayt-clamp && find "$w" -exec getfattr -dh {} + > /.bayt-clamp/x && if [ ! -s /.bayt-clamp/x ]; then cd / && cp -a "$w" /.bayt-clamp/w && rm -rf "$w" && mv /.bayt-clamp/w "$w"; fi && rm -rf /.bayt-clamp; } && find /monorepo/${BAYT_DIR} -exec touch -hd @${SOURCE_DATE_EPOCH:-0} {} + && { d=$(dirname /monorepo/${BAYT_DIR}); while [ "$d" != / ]; do touch -hd @${SOURCE_DATE_EPOCH:-0} "$d" || exit; d=$(dirname "$d"); done; }; fi
+USER 65534:65534
 FROM scratch AS caddy_bayt
 COPY --from=caddy_bayt_ctxs /monorepo /monorepo
 COPY --from=idioms-served_bayt /monorepo /monorepo
+USER 65534:65534

@@ -189,3 +189,49 @@ Deno.test("an app's own raw migration that merely ends in a step's suffix is its
   const out = await cue(["export", "-", "-e", "out", "--out", "json"], paymentProgram() + lifecycle + `\napp: state: rawMigrations: [{name: "015_util_functions.sql", src: "sql/015_util_functions.sql"}]\n`);
   assertEquals(out.success, true, out.stderr);
 });
+
+Deno.test("a create effect honors rawWhere when present and omits WHERE otherwise", async () => {
+  const audit = 'Audit: {table: "audit", durability: "server", fields: [{name: "id", type: "uuid", pk: true}, {name: "note", type: "string"}]}';
+  const program = paymentProgram({ entity: audit }) + `
+app: state: mecha: rows: PaymentRules: {
+  entity: "Payment"
+  on: insert: actions: [
+    {effect: {op: "create", table: "audit", rawWhere: "NEW.total > 10", values: {id: {raw: "gen_random_uuid()"}, note: "large"}}}
+    {effect: {op: "create", table: "audit", values: {id: {raw: "gen_random_uuid()"}, note: "always"}}}
+  ]
+}
+`;
+  const files = await emitFiles(program);
+  const sql = files[".pronto/database/migrations/010_machines.sql"].text;
+  assertStringIncludes(sql, `INSERT INTO "audit" ("id", "note") SELECT gen_random_uuid(), 'large' WHERE NEW.total > 10;`);
+  assertStringIncludes(sql, `INSERT INTO "audit" ("id", "note") VALUES (gen_random_uuid(), 'always');`);
+});
+
+Deno.test("lifecycle guards accept kebab-case names containing limit", async () => {
+  const program = paymentProgram() + `
+app: state: mecha: rows: PaymentRules: {
+  entity: "Payment"
+  guards: {
+    limit: {
+      src: "shell/validations/limit.js"
+      note: "positive"
+      edges: []
+      module: {statements: "", completion: "({ event }) => event.row.total > 0"}
+    }
+    "within-limit": {
+      src: "shell/validations/within-limit.js"
+      note: "below ceiling"
+      edges: []
+      module: {statements: "", completion: "({ event }) => event.row.total < 100"}
+    }
+  }
+  on: insert: guard: ["limit", "within-limit"]
+}
+`;
+  const files = await emitFiles(program);
+  assertStringIncludes(files[".pronto/database/migrations/009_validations.sql"].text, "CREATE OR REPLACE FUNCTION payment_validation_limit(");
+  assertStringIncludes(files[".pronto/database/migrations/009_validations.sql"].text, "CREATE OR REPLACE FUNCTION payment_validation_within_limit(");
+  assertStringIncludes(files[".pronto/database/migrations/010_machines.sql"].text, "payment_validation_limit(");
+  assertStringIncludes(files[".pronto/database/migrations/010_machines.sql"].text, "payment_validation_within_limit(");
+  assertEquals((await cluster(program)).success, true);
+});

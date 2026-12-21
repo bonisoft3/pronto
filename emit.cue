@@ -634,7 +634,14 @@ _sqlType: {
 	_preds:         [{[if len(_explicitPreds) > 0 {_explicitPreds}, _keyPreds][0]}, []][0]
 
 	_relBranches: [
-		if _rel["op"] != _|_ if _rel.op == "create" {"        INSERT INTO \(_table) (\(strings.Join(_cols, ", "))) VALUES (\(strings.Join(_vals, ", ")));"},
+		if _rel["op"] != _|_ if _rel.op == "create" {
+			// A create's rawWhere decides whether the row is proposed at all.
+			[if len(_rawWherePred) > 0 {
+				"        INSERT INTO \(_table) (\(strings.Join(_cols, ", "))) SELECT \(strings.Join(_vals, ", ")) WHERE \(_rawWherePred[0]);"
+			}, {
+				"        INSERT INTO \(_table) (\(strings.Join(_cols, ", "))) VALUES (\(strings.Join(_vals, ", ")));"
+			}][0]
+		},
 		if _rel["op"] != _|_ if _rel.op == "ensure" {
 			// An ensure's rawWhere decides whether the row is proposed at all;
 			// its lock, taken first, is released at the commit.

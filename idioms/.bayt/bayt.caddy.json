@@ -424,7 +424,6 @@
     "mounts": [],
     "secrets": {},
     "extra_hosts": [],
-    "epilogue": [],
     "copy": [
       {
         "from": {
@@ -470,6 +469,14 @@
           ".pronto/docker/Caddyfile"
         ],
         "dst": "/etc/caddy/Caddyfile",
+        "chown": {
+          "name": "nobody",
+          "uid": 65534,
+          "gid": 65534,
+          "group": "nobody",
+          "chown": "65534:65534",
+          "user": "65534:65534"
+        },
         "link": true,
         "parents": false,
         "exclude": []
@@ -480,6 +487,14 @@
           ".cert[s]"
         ],
         "dst": "/certs/",
+        "chown": {
+          "name": "nobody",
+          "uid": 65534,
+          "gid": 65534,
+          "group": "nobody",
+          "chown": "65534:65534",
+          "user": "65534:65534"
+        },
         "link": true,
         "parents": false,
         "exclude": []
@@ -493,6 +508,14 @@
           "/served/omnishell/"
         ],
         "dst": "/omnishell/",
+        "chown": {
+          "name": "nobody",
+          "uid": 65534,
+          "gid": 65534,
+          "group": "nobody",
+          "chown": "65534:65534",
+          "user": "65534:65534"
+        },
         "link": true,
         "parents": false,
         "exclude": []
@@ -506,6 +529,14 @@
           "/served/"
         ],
         "dst": "/srv/",
+        "chown": {
+          "name": "nobody",
+          "uid": 65534,
+          "gid": 65534,
+          "group": "nobody",
+          "chown": "65534:65534",
+          "user": "65534:65534"
+        },
         "link": true,
         "parents": false,
         "exclude": []
@@ -519,11 +550,30 @@
           "/served.scripts"
         ],
         "dst": "/etc/caddy/release-scripts",
+        "chown": {
+          "name": "nobody",
+          "uid": 65534,
+          "gid": 65534,
+          "group": "nobody",
+          "chown": "65534:65534",
+          "user": "65534:65534"
+        },
         "link": true,
         "parents": false,
         "exclude": []
       }
     ],
+    "epilogue": [
+      "RUN mkdir -p /etc/caddy /data /config /srv /omnishell /certs && find /etc/caddy /data /config /srv /omnishell /certs -type d -exec chown 65534:65534 {} +"
+    ],
+    "user": {
+      "name": "nobody",
+      "uid": 65534,
+      "gid": 65534,
+      "group": "nobody",
+      "chown": "65534:65534",
+      "user": "65534:65534"
+    },
     "healthcheck": {
       "test": [
         "CMD",

@@ -162,8 +162,10 @@ COPY --parents .bayt/compose.ci-visual.yaml .bayt/Dockerfile.ci-visual .bayt/bay
 ARG SOURCE_DATE_EPOCH
 ARG BAYT_CLAMP=1
 RUN if [ "${BAYT_CLAMP:-1}" != 0 ]; then { w=$(pwd); mkdir -p /.bayt-clamp && find "$w" -exec getfattr -dh {} + > /.bayt-clamp/x && if [ ! -s /.bayt-clamp/x ]; then cd / && cp -a "$w" /.bayt-clamp/w && rm -rf "$w" && mv /.bayt-clamp/w "$w"; fi && rm -rf /.bayt-clamp; } && find /monorepo/${BAYT_DIR} -exec touch -hd @${SOURCE_DATE_EPOCH:-0} {} + && { d=$(dirname /monorepo/${BAYT_DIR}); while [ "$d" != / ]; do touch -hd @${SOURCE_DATE_EPOCH:-0} "$d" || exit; d=$(dirname "$d"); done; }; fi
+USER 65534:65534
 FROM scratch AS ci-visual_bayt
 COPY --from=ci-visual_bayt_ctxs /monorepo /monorepo
 COPY --from=idioms-integrate_bayt /monorepo /monorepo
 COPY --from=idioms-caddy_bayt /monorepo /monorepo
 COPY --from=idioms-served-source_bayt /monorepo /monorepo
+USER 65534:65534

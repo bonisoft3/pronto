@@ -2,7 +2,7 @@ import { assertEquals, assertRejects } from "@std/assert";
 import { browserTier } from "../../libraries/mecha/packages/mecha-browser/fence.ts";
 import { ForkableDatabase } from "../../libraries/mecha/packages/machine-test/snapshot.ts";
 import { workerdFactory } from "../../libraries/mecha/packages/machine-test/workerd.ts";
-import { payerMigrations } from "./effects-fixtures.ts";
+import { cue, payerMigrations, paymentProgram } from "./effects-fixtures.ts";
 
 Deno.test("PGlite validates seed writes and retains lifecycle predicates on a fork", async () => {
   const { predicates, machines } = await payerMigrations();
@@ -35,6 +35,34 @@ Deno.test("PGlite validates seed writes and retains lifecycle predicates on a fo
     } finally {
       await fork.close();
     }
+  } finally {
+    await db.close();
+  }
+});
+
+Deno.test("PGlite conditionally executes create effects with rawWhere", async () => {
+  const audit = 'Audit: {table: "audit", durability: "server", fields: [{name: "id", type: "uuid", pk: true}, {name: "note", type: "string"}]}';
+  const program = paymentProgram({ entity: audit }) + `
+app: state: mecha: rows: PaymentRules: {
+  entity: "Payment"
+  on: insert: actions: [
+    {effect: {op: "create", table: "audit", rawWhere: "NEW.total > 10", values: {id: {raw: "gen_random_uuid()"}, note: "large"}}}
+  ]
+}
+`;
+  const emitted = await cue(["export", "-", "-e", 'out[".pronto/database/migrations/010_machines.sql"].text', "--out", "json"], program);
+  assertEquals(emitted.success, true, emitted.stderr);
+  const machines = JSON.parse(emitted.stdout) as string;
+  const factory = await workerdFactory(new URL("../../libraries/mecha/packages/mecha-pglite/dist/", import.meta.url));
+  const db = await ForkableDatabase.create({}, factory);
+  try {
+    await db.use(d => d.exec(`
+      CREATE TABLE payment (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), status text DEFAULT 'pending', total numeric NOT NULL, failure text);
+      CREATE TABLE audit (id uuid PRIMARY KEY, note text NOT NULL);
+      ${browserTier(machines)}
+      INSERT INTO payment (total) VALUES (5), (25);
+    `));
+    assertEquals((await db.use(d => d.query("SELECT note FROM audit ORDER BY note"))).rows, [{ note: "large" }]);
   } finally {
     await db.close();
   }

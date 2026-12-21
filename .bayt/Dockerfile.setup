@@ -17,8 +17,10 @@ COPY --parents *.ts opa.toml mecha*.js effects/*.js scales/*.ts deno.json deno.l
 ARG SOURCE_DATE_EPOCH
 ARG BAYT_CLAMP=1
 RUN if [ "${BAYT_CLAMP:-1}" != 0 ]; then mkdir -p /.bayt-clamp && find /monorepo/plugins/pronto -exec getfattr -dh {} + > /.bayt-clamp/x && if [ ! -s /.bayt-clamp/x ]; then cd / && cp -a /monorepo/plugins/pronto /.bayt-clamp/w && rm -rf /monorepo/plugins/pronto && mv /.bayt-clamp/w /monorepo/plugins/pronto; fi && rm -rf /.bayt-clamp && find /monorepo/plugins/pronto -exec touch -hd @${SOURCE_DATE_EPOCH:-0} {} + && touch -hd @${SOURCE_DATE_EPOCH:-0} /monorepo /monorepo/plugins; fi
+USER 65534:65534
 FROM scratch AS setup_srcs
 COPY --from=setup_ctxs /monorepo /monorepo
+USER 65534:65534
 
 FROM busybox:musl@sha256:03db190ed4c1ceb1c55d179a0940e2d71d42130636a780272629735893292223 AS setup_bayt_ctxs
 WORKDIR /monorepo/plugins/pronto
@@ -26,5 +28,7 @@ COPY --parents .bayt/compose.setup.yaml .bayt/Dockerfile.setup .bayt/bayt.setup.
 ARG SOURCE_DATE_EPOCH
 ARG BAYT_CLAMP=1
 RUN if [ "${BAYT_CLAMP:-1}" != 0 ]; then mkdir -p /.bayt-clamp && find /monorepo/plugins/pronto -exec getfattr -dh {} + > /.bayt-clamp/x && if [ ! -s /.bayt-clamp/x ]; then cd / && cp -a /monorepo/plugins/pronto /.bayt-clamp/w && rm -rf /monorepo/plugins/pronto && mv /.bayt-clamp/w /monorepo/plugins/pronto; fi && rm -rf /.bayt-clamp && find /monorepo/plugins/pronto -exec touch -hd @${SOURCE_DATE_EPOCH:-0} {} + && touch -hd @${SOURCE_DATE_EPOCH:-0} /monorepo /monorepo/plugins; fi
+USER 65534:65534
 FROM scratch AS setup_bayt
 COPY --from=setup_bayt_ctxs /monorepo /monorepo
+USER 65534:65534

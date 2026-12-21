@@ -841,10 +841,12 @@ _toolchainTrees: {
 				FROM \(B.cluster.surface.targets.caddy.dockerfile.from.name) AS caddy
 				WORKDIR /pronto
 				RUN mkdir -p /pronto/.pronto/live/readiness
-				COPY \(B.cluster.meta.caddyfile) /pronto/\(B.cluster.meta.caddyfile)
-				COPY .certs/ /pronto/.certs/
-				COPY .pronto/live/srv/ /pronto/.pronto/live/srv/
-				COPY .pronto/live/omnishell/ /pronto/.pronto/live/omnishell/
+				COPY --chown=65534:65534 \(B.cluster.meta.caddyfile) /pronto/\(B.cluster.meta.caddyfile)
+				COPY --chown=65534:65534 .certs/ /pronto/.certs/
+				COPY --chown=65534:65534 .pronto/live/srv/ /pronto/.pronto/live/srv/
+				COPY --chown=65534:65534 .pronto/live/omnishell/ /pronto/.pronto/live/omnishell/
+				RUN mkdir -p /data /config /etc/caddy && chown 65534:65534 /pronto /data /config /etc/caddy
+				USER 65534:65534
 				"""
 			caddyfile: B.cluster.meta.caddyfile
 			for name, part in B._presentation {
@@ -991,7 +993,7 @@ _toolchainTrees: {
 		if len(B._runtimeStatics) > 0 if B.cluster.meta.served == _|_ {
 			targets: caddy: {
 				dockerfile: defaultCopy: {for s in B._runtimeStatics {
-					(s.target): {from: name: B._omnishell, srcs: [s.file], dst: s.target}
+					(s.target): {from: name: B._omnishell, srcs: [s.file], dst: s.target, chown: core.#users.nobody}
 				}}
 				compose: build: additional_contexts: (B._omnishell): B._omnishellContext
 			}
@@ -1198,6 +1200,7 @@ _toolchainTrees: {
 							[if schema.pgroll != _|_ {{from: {ref: ":\(schema.pgroll.target)"}, srcs: [schema.pgroll.dir], dst: schema.pgroll.dir}}],
 						])
 						preamble: [
+							"USER root",
 							"ENV PATH=/root/.local/bin:/root/.local/share/mise/shims:/root/.local/share/lazybox/bin:$PATH",
 							"ENV MISE_TRUSTED_CONFIG_PATHS=/monorepo",
 							"ENV \(B.cluster.meta.door.env)=\(B.cluster.meta.door.port)",
@@ -2322,9 +2325,10 @@ _toolchainTrees: {
 					// /usr/bin/test aren't shadowed by confined utilities; expose only the
 					// multi-call binary there and the full applet dir at /opt/<app>/bin.
 					epilogue: [
-						"RUN mkdir -p /opt/\(B.meta.app)/bin /work && cp -a dist/linux-*/* /opt/\(B.meta.app)/bin/ && ln -sf /opt/\(B.meta.app)/bin/\(B.meta.app) /usr/local/bin/\(B.meta.app)",
+						"RUN mkdir -p /opt/\(B.meta.app)/bin /work && cp -a dist/linux-*/* /opt/\(B.meta.app)/bin/ && ln -sf /opt/\(B.meta.app)/bin/\(B.meta.app) /usr/local/bin/\(B.meta.app) && chown 65534:65534 /work",
 						"WORKDIR /work",
 					]
+					user: core.#users.nobody
 					cmd: ["/bin/sleep", "infinity"]
 					healthcheck: {
 						test:         ["CMD", "/usr/bin/test", "-x", "/usr/local/bin/\(B.meta.app)"]

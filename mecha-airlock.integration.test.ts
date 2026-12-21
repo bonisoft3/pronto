@@ -165,7 +165,7 @@ async function generate(dir: string) {
   }), "emit the stash");
   await Deno.writeTextFile(`${dir}/migrations/${STASH}`, stash + "\n");
   // Caddy's startup hashes files under each declared root, including this fixture.
-  await Deno.writeTextFile(`${dir}/Caddyfile`, (await Deno.readTextFile(`${dir}/Caddyfile`)).replace(/:(\{\$PORT:)?8080\}? \{/, "$&\n\troot * /usr/share/caddy"));
+  await Deno.writeTextFile(`${dir}/Caddyfile`, (await Deno.readTextFile(`${dir}/Caddyfile`)).replace(/:(\{\$PORT:)?8080\}? \{/, "$&\n\troot * /srv"));
   await Deno.writeTextFile(`${dir}/bayt.cue`, BAYT_CUE);
   const networks = JSON.parse(await must(run("cue", ["export", ".", "-e", "networks", "--out", "json"], { cwd: dir }), "cue export networks"));
   await Deno.writeTextFile(`${dir}/compose.networks.yaml`, JSON.stringify({ networks }));
@@ -198,8 +198,9 @@ Deno.test("the airlock plane bayt lowers reaches its declared sink, and nothing 
     await Deno.writeTextFile(world, JSON.stringify({
       services: {
         [`${P}-airlock-mesh`]: {
+          user: "0:0",
           environment: { SINK_CA: await Deno.readTextFile(`${FIXTURE}/sink.pem`) },
-          entrypoint: ["sh", "-c", `grep -q '^-----BEGIN CERTIFICATE-----' ${roots} && printf '\n%s\n' "$$SINK_CA" >> ${roots} && exec "$$0" "$$@"`, ...meshStart],
+          entrypoint: ["sh", "-c", `grep -q '^-----BEGIN CERTIFICATE-----' ${roots} && printf '\n%s\n' "$$SINK_CA" >> ${roots} && exec setpriv --reuid=1993 --regid=1993 --clear-groups -- "$$0" "$$@"`, ...meshStart],
         },
         sink: sink("airlock-egress", "sink.mecha.test"),
         other: sink("airlock-egress", "other.mecha.test"),

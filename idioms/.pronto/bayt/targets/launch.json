@@ -78,17 +78,25 @@
     "secrets": {},
     "extra_hosts": [],
     "epilogue": [],
-    "copy": [],
-    "defaultCopy": null,
-    "healthcheck": null,
-    "expose": [],
-    "entrypoint": null,
-    "incremental": false,
     "cmd": [
       "tail",
       "-f",
       "/dev/null"
-    ]
+    ],
+    "copy": [],
+    "defaultCopy": null,
+    "entrypoint": null,
+    "expose": [],
+    "healthcheck": null,
+    "incremental": false,
+    "user": {
+      "name": "nobody",
+      "gid": 65534,
+      "group": "nobody",
+      "uid": 65534,
+      "chown": "65534:65534",
+      "user": "65534:65534"
+    }
   },
   "env": {},
   "taskfile": {
