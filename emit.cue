@@ -2112,7 +2112,10 @@ _sqlType: {
 			role: "\(P._t)_role(\(P._t).\(P._pkOf))"
 			fileable: strings.TrimPrefix(P._within, " AND ")
 		}
-		_read: (#drivePredicate & {entry: [if P._isShared {"shared_read"}, if P.e.access.anyone != _|_ {"public_read"}, "private_read"][0], facts: P._facts}).sql
+		_driveRead: (#drivePredicate & {entry: [if P._isShared {"shared_read"}, if P.e.access.anyone != _|_ {"public_read"}, "private_read"][0], facts: P._facts}).sql
+		// An admitted key reads first: OR keeps its order, so a subject the
+		// key admits never gathers the per-row reach (docs/access.md, "Wholes").
+		_read: [if len(P._wholeReads) > 0 {"(\(strings.Join(P._wholeReads, " OR ")) OR \(_driveRead))"}, _driveRead][0]
 		_create: (#drivePredicate & {entry: [if P._within != "" {"create_within"}, "create"][0], facts: P._facts}).sql
 		_edit: (#drivePredicate & {entry: [if P._within != "" {"edit_within"}, "edit"][0], facts: P._facts}).sql
 		_rowOwner: (#drivePredicate & {entry: "owner", facts: {owner: "r.\(P._owner)", subject: "auth_uid()"}}).sql
@@ -2515,10 +2518,26 @@ _sqlType: {
 	])
 
 	if P.e.access.scope != "private" {_reach: []}
+	_wholes: [if P.e.access.scope == "private" if P.e.access.wholes != _|_ {P.e.access.wholes}, {}][0]
+	_wholeReads: [for k, _ in P._wholes {"\(P._t).\(k) IN (SELECT \(P._t)_whole_\(k)())"}]
+	// The keys the subject may read whole, asked as the subject by the read
+	// policy and by the gate before it serves a key's shape.
+	_wholeSql: [for k, w in P._wholes {
+		"""
+			CREATE INDEX IF NOT EXISTS \(P._t)_whole_\(k) ON \(P._t) (\(k));
+			CREATE OR REPLACE FUNCTION \(P._t)_whole_\(k)() RETURNS SETOF \(P._t).\(k)%TYPE
+			LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_catalog AS $whole$
+			  SELECT DISTINCT \(w.from).\(w.column) FROM \(w.from), (SELECT public.auth_uid() AS id) AS pronto_actor WHERE \(w.admit)
+			$whole$;
+			REVOKE ALL ON FUNCTION \(P._t)_whole_\(k)() FROM PUBLIC;
+			GRANT EXECUTE ON FUNCTION \(P._t)_whole_\(k)() TO app_user;
+			"""
+	}]
 	out: strings.Join(list.Concat([
 		[if !P._ok {""}],
 		P._pre,
 		P._reach,
+		P._wholeSql,
 		P._scopeTrigger,
 		// The floor's text lives in mecha's rls.sql and is called, never
 		// restated, so a generator cannot emit a subtly wrong one.

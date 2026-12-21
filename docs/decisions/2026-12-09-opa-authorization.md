@@ -1,6 +1,6 @@
 # App authorization with OPA and whole-shape sync leases
 
-Status: partially built. The built-in Drive policy, app-authored SQL compiler integration and RealWorld database port are implemented. Session admission and the Electric gate exist today. A shared OPA admission evaluator and a strict authorization lease remain proposed. The experiments below cover two policies and an isolated mux prototype.
+Status: partially built. The built-in Drive policy, app-authored SQL compiler integration and RealWorld database port are implemented. Session admission and the Electric gate exist today. A shared OPA admission evaluator and a strict authorization lease remain proposed. The experiments below cover two policies and an isolated mux prototype. Whole-key shapes are built for the server gate: an app's admission rule names the keys a subject reads whole, the read policy reads them before the per-row reach, and the gate serves `"<key>" = '<value>'` while the rule admits it, asked on every poll ([[../access#Wholes|Access]]).
 
 An app that accepts any signed-in person can declare `capabilities.auth: {required: true, guests: false}`. An app that restricts admission can already install `mecha_auth.admit_session(jsonb)`. Keep both entry points. Give apps that need richer rules a standard way to author and test them in Rego. Pronto owns the trusted inputs and the places where decisions take effect. The app owns the meaning of membership, delegation and permission. See [[../identity]] and [[../access]] for the existing contracts.
 

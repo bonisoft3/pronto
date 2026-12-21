@@ -577,6 +577,7 @@ import (
 			anyone?: "reader"
 			shared?: {via: string, on: string, user: string, group?: string, role?: string, writersCanShare?: bool}
 			groups?: [#GroupGrant, ...#GroupGrant]
+			wholes?: [string]: #Whole
 		})
 	}
 	if scope == "folder" {
@@ -607,6 +608,19 @@ import (
 }
 
 #Role: "reader" | "writer"
+
+// A key under which a subject reads every row at once. Which subjects, and
+// why, is the app's rule alone: keyed by one of the entity's fields, it
+// names the relation holding each key a subject is admitted to and the app's
+// rule admitting them, a predicate over that relation (by its table's name)
+// and `pronto_actor.id`, as an app's compiled Rego writes one. A row whose key
+// is admitted is read by the indexable branch before any per-row reach, and
+// the gate serves the subject that key's whole shape.
+#Whole: close({
+	from:   =~"^[a-z_][a-z0-9_]*$"
+	column: =~"^[a-z_][a-z0-9_]*$"
+	admit:  string & !=""
+})
 
 // Whether every visitor reads every row of an entity with this access.
 #readByAnyone: {
@@ -3864,6 +3878,19 @@ import (
 		for n, e in A.state.entities if e.access != _|_ if e.access.scope == "private" if e.access.groups != _|_
 		for g in e.access.groups if g.of != _|_ if len([for f in e.fields if f.name == g.of {f}]) == 0 {
 			"entity \(n): group \(g.group) is of \(g.of), which is no field of it"
+		},
+		// A whole widens who reads beside per-row grants, and only an entity
+		// with grants is outside the tenancy floor, which would refuse it.
+		for n, e in A.state.entities if e.access != _|_ if e.access.scope == "private" if e.access.wholes != _|_ if e.access.shared == _|_ if e.access.groups == _|_ {
+			"entity \(n): read whole by a key, so it is shared or shared with groups, which take it out of the tenancy floor"
+		},
+		for n, e in A.state.entities if e.access != _|_ if e.access.scope == "private" if e.access.wholes != _|_
+		for k, _ in e.access.wholes if len([for f in e.fields if f.name == k {f}]) == 0 {
+			"entity \(n): read whole by \(k), which is no field of it"
+		},
+		for n, e in A.state.entities if e.access != _|_ if e.access.scope == "private" if e.access.wholes != _|_
+		for k, w in e.access.wholes if len([for _, v in A.state.entities if v.table == w.from for f in v.fields if f.name == w.column {f}]) == 0 {
+			"entity \(n): its whole by \(k) is admitted from \(w.from).\(w.column), which is no entity's field"
 		},
 		for n, e in A.state.entities if e.access != _|_ if e.access.scope == "private" if e.access.shared != _|_ if e.access.shared.role != _|_
 		if len([for _, v in A.state.entities if v.table == e.access.shared.via for f in v.fields if f.name == e.access.shared.role {f}]) == 0 {

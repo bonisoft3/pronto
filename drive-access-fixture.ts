@@ -45,6 +45,20 @@ export const driveEntities = `
       }`;
 
 
+// The advances read whole by their company's administrators, who a list of
+// its own names: the relation an app's admission rule reads.
+export const wholeEntities = driveEntities.replace(
+  `groups: [{group: "finance", of: "company_id", role: "reader"}]}`,
+  `groups: [{group: "finance", of: "company_id", role: "reader"}]
+          wholes: company_id: {from: "company_admin", column: "company_id", admit: "company_admin.user_id = pronto_actor.id"}}`,
+) + `
+      CompanyAdmin: {
+        table: "company_admin"
+        durability: "server"
+        access: {scope: "internal"}
+        fields: [{name: "id", type: "uuid", pk: true}, {name: "company_id", type: "uuid", ref: "company"}, {name: "user_id", type: "uuid"}]
+      }`;
+
 /** The program, with or without its membership list. */
 export const driveProgram = (entity = driveEntities) =>
   paymentProgram({ entity }).replace(`{name: "total", type: "decimal", precision: 12, scale: 2}`, `{name: "total", type: "int32"}`);

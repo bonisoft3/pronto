@@ -296,6 +296,7 @@ say:
         priority: -1
         cmds:
           - do: "deno test --no-config --allow-read --allow-run=cue,docker rls-installation.integration.test.ts"
+          - do: "deno test --no-config --allow-read --allow-run=cue,docker wholes.integration.test.ts"
       # A shared row's reach: what the policies show, and what one shape per
       # table holds of it through the Electric mecha pins.
       drive-reach:

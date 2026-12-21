@@ -416,6 +416,44 @@ The alternatives, and why not:
 - **OPA, Cedar, OpenFGA.** Each decides a request or lists objects; none
   yields a predicate Electric evaluates.
 
+## Wholes
+
+A reach is per row, so a subject who reads a whole company through it
+gathers every row id the company holds on each query, before its `LIMIT`. A
+`private` entity with grants can instead name a key under which a subject
+reads every row, and the app's own rule admitting them to it:
+
+```cue
+access: {scope: "private", owner: "owner_id", groups: [...]
+	wholes: company_id: {from: "company_admin", column: "company_id", admit: "company_admin.user_id = pronto_actor.id"}}
+```
+
+`admit` is a predicate over `from` (by its table's name) and
+`pronto_actor.id`, the shape an app's [[#App-authored Rego policies|compiled
+Rego]] writes. Pronto emits `<table>_whole_<key>()`, the keys its subject is
+admitted to, an index on the key, and a read branch
+`<table>.<key> IN (SELECT <table>_whole_<key>())` placed before the reach in
+the read policy: `OR` keeps its order, so an admitted subject never runs the
+reach's subplan. Over 68,000 rows of one company, a page of 20 took 0.3 ms
+for a subject admitted to the company and 61 ms through the reach; a count, 24 ms and 46 ms.
+A collaborator, admitted to nothing, reads as before.
+Declaring a whole changes `006_policies.sql`: a database that already applied
+it takes the function, the index and the new read policy through a versioned
+migration, as any change to an installed policy does.
+
+The gate serves a key's whole shape, `"<key>" = '<value>'`, to a subject the
+rule admits ([mecha's auth](https://github.com/bonisoft3/mecha/blob/v0.71.0/services/auth/whole.ts)),
+and asks the rule again on every poll, so a revoked admission ends the
+stream at its next renewal: the shape is authorized whole or not at all
+([[decisions/2026-12-09-opa-authorization#Electric renews authority per whole shape|whole-shape sync]]).
+The rows a whole shape delivers are those the read policy shows the
+subject, because both ask the one function.
+
+Not yet: the browser's client holds one shape per table and does not ask
+for a whole beside the subject's reach; the in-browser and edge clusters
+serve no whole; and a `folder` under a whole-read parent reads through the
+parent's reach alone.
+
 ## The browser's mirror
 
 `shell.yaml` carries each table's access. A synced table's rows are those its
