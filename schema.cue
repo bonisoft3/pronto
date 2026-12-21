@@ -3888,6 +3888,12 @@ import (
 		for k, _ in e.access.wholes if len([for f in e.fields if f.name == k {f}]) == 0 {
 			"entity \(n): read whole by \(k), which is no field of it"
 		},
+		// PostgreSQL cuts a name past 63 bytes, and two wholes cut alike would
+		// share one rule.
+		for n, e in A.state.entities if e.access != _|_ if e.access.scope == "private" if e.access.wholes != _|_
+		for k, _ in e.access.wholes if len("\(e.table)_whole_\(k)") > 63 {
+			"entity \(n): its whole by \(k) names \(e.table)_whole_\(k), past PostgreSQL's 63 bytes"
+		},
 		for n, e in A.state.entities if e.access != _|_ if e.access.scope == "private" if e.access.wholes != _|_
 		for k, w in e.access.wholes if len([for _, v in A.state.entities if v.table == w.from for f in v.fields if f.name == w.column {f}]) == 0 {
 			"entity \(n): its whole by \(k) is admitted from \(w.from).\(w.column), which is no entity's field"

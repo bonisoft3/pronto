@@ -437,6 +437,11 @@ the read policy: `OR` keeps its order, so an admitted subject never runs the
 reach's subplan. Over 68,000 rows of one company, a page of 20 took 0.3 ms
 for a subject admitted to the company and 61 ms through the reach; a count, 24 ms and 46 ms.
 A collaborator, admitted to nothing, reads as before.
+The function's comment names its table and key, the binding the gate
+checks, since `<table>_whole_<key>` alone splits more than one way at a
+`_whole_`; a name past PostgreSQL's 63 bytes is refused at generation.
+A key is filing, like a group's column: only the owner moves a row under
+another key, whatever `writersCanShare` says.
 Declaring a whole changes `006_policies.sql`: a database that already applied
 it takes the function, the index and the new read policy through a versioned
 migration, as any change to an installed policy does.

@@ -44,10 +44,19 @@ async function cachedRelease(response) {
   return response.headers.get("Pronto-Checkpoint-Release") ?? checkpointRelease(await response.clone().text());
 }
 
+// An account's visit keeps its entry as a visitor's does; the worker learns
+// only that some account kept the path, never whose or what.
 async function hasCheckpoint(url, release) {
   if (!release || typeof indexedDB === "undefined") return false;
+  const path = new URL(url);
+  const at = [release, path.pathname + path.search];
+  return await keeps("pronto-public-checkpoints", routes => routes.getKey(at)) ||
+    await keeps("pronto-account-checkpoints", routes => routes.index("path").getKey(at));
+}
+
+async function keeps(name, find) {
   const db = await new Promise((resolve, reject) => {
-    const open = indexedDB.open("pronto-public-checkpoints");
+    const open = indexedDB.open(name);
     open.onupgradeneeded = () => open.transaction.abort();
     open.onerror = () => {
       if (["AbortError", "SecurityError", "InvalidStateError"].includes(open.error.name)) resolve(null);
@@ -57,10 +66,9 @@ async function hasCheckpoint(url, release) {
   });
   if (!db) return false;
   try {
-    const path = new URL(url);
     return await new Promise((resolve, reject) => {
       const tx = db.transaction("routes");
-      const read = tx.objectStore("routes").getKey([release, path.pathname + path.search]);
+      const read = find(tx.objectStore("routes"));
       tx.oncomplete = () => resolve(read.result !== undefined);
       tx.onabort = () => reject(tx.error);
     });

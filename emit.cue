@@ -2129,10 +2129,16 @@ _sqlType: {
 
 		// Moving a row to another group is the owner's, as handing it over is:
 		// the role a writer holds is read from the row as it stood.
-		_refile: strings.Join([if P._grouped for g in P.e.access.groups if g.of != _|_ {
+		// A whole's key is filing too: moved, the row is read by another key's
+		// whole.
+		_filedBy: list.Concat([
+			[if P._grouped for g in P.e.access.groups if g.of != _|_ {{column: g.of, under: g.group}}],
+			[for k, _ in P._wholes if len([if P._grouped for g in P.e.access.groups if g.of == k {g}]) == 0 {{column: k, under: k}}],
+		])
+		_refile: strings.Join([for f in P._filedBy {
 			"""
-				    IF NEW.\(g.of) IS DISTINCT FROM OLD.\(g.of) THEN
-				      RAISE insufficient_privilege USING MESSAGE = '\(P._t): only the owner files a row under another \(g.group)';
+				    IF NEW.\(f.column) IS DISTINCT FROM OLD.\(f.column) THEN
+				      RAISE insufficient_privilege USING MESSAGE = '\(P._t): only the owner files a row under another \(f.under)';
 				    END IF;
 
 				"""
@@ -2529,6 +2535,7 @@ _sqlType: {
 			LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_catalog AS $whole$
 			  SELECT DISTINCT \(w.from).\(w.column) FROM \(w.from), (SELECT public.auth_uid() AS id) AS pronto_actor WHERE \(w.admit)
 			$whole$;
+			COMMENT ON FUNCTION \(P._t)_whole_\(k)() IS 'public.\(P._t).\(k)';
 			REVOKE ALL ON FUNCTION \(P._t)_whole_\(k)() FROM PUBLIC;
 			GRANT EXECUTE ON FUNCTION \(P._t)_whole_\(k)() TO app_user;
 			"""
@@ -4457,11 +4464,13 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		let marker = (#txnMarker & {pub: L._pub, tables: [e.table]}).out
 		// A released migration keeps its transaction marker when its feed is retired.
 		let marked = [if L.capture {true}, if L._declared[x.name] != _|_ {strings.Contains(L._declared[x.name].operations[0].sql.up, marker)}, false][0]
+		let machineSql = [for m in machines {(#mechaMachineSql & {machine: m, entities: L.code.state.entities, effects: L._effects, signals: [if L.code.state.signals != _|_ {L.code.state.signals}, {}][0], runtime: false}).out}]
+		let defaults = len([for f in e.fields if f.default != _|_ if (#callsMachine & {sql: f.default}).out {f}]) > 0
 		(e.name): strings.Join(list.Concat([
 			["SET LOCAL lock_timeout = '5s';\nSET LOCAL statement_timeout = '30s';"],
-			// A held baseline emits no machines step to define what a default
-			// reads, so the entity's own migration does, before its table.
-			[if len([for f in e.fields if f.default != _|_ if f.default =~ "machine_(clock|uuid)\\(\\)" {f}]) > 0 {strings.TrimSuffix((#machineClockSql & {defaults: true}).out, "\n")}],
+			// A held baseline may predate a helper its default or machine
+			// names, so the entity's own migration defines it, before its table.
+			[if defaults || len([for t in machineSql if (#callsMachine & {sql: t}).out {t}]) > 0 {strings.TrimSuffix((#machineClockSql & {"defaults": defaults}).out, "\n")}],
 			[if (#unaccented & {"e": e}).out {strings.TrimSuffix(mecha.#UnaccentSql, "\n")}],
 			[(#tableSql & {"e": e, columns: L.code._machineColumns, entities: L.code.state.entities}).out],
 			[if e.indexes != _|_ {strings.Join((#indexSql & {"e": e}).out, "\n")}],
@@ -4476,7 +4485,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				(#publication & {name: "electric_publication_default", tables: [e.table]}).out + "\nALTER TABLE \(e.table) REPLICA IDENTITY FULL;\n-- tier: any"],
 			[[if L._authOn {"GRANT SELECT ON \(e.table) TO anon;"}, "GRANT SELECT, INSERT, UPDATE, DELETE ON \(e.table) TO anon;"][0]],
 			[if e.server if (#behaved & {"e": e}).out {(#fieldBehaviorSql & {"e": e, columns: L.code._machineColumns}).out}],
-			[for m in machines {(#mechaMachineSql & {machine: m, entities: L.code.state.entities, effects: L._effects, signals: [if L.code.state.signals != _|_ {L.code.state.signals}, {}][0], runtime: false}).out}],
+			machineSql,
 		]), "\n\n") + "\n"
 	}}
 	out: {
@@ -5670,9 +5679,10 @@ _pgrollDir: ".pronto/database/pgroll"
 	// What the baseline scripts hold: every server entity, or those an app's
 	// applied baseline already has (#appMigrations.held).
 	_baseServer: [for e in E._serverEntities if E._appMigrations.held[e.name] != _|_ {e}]
-	// Whether a server entity's default reads the machine's clock or mints
-	// its id, which the roles inserting then run.
-	_machineDefaults: len([for e in E._serverEntities for f in e.fields if f.default != _|_ if f.default =~ "machine_(clock|uuid)\\(\\)" {f}]) > 0
+	// Whether a baseline entity's default reads the machine's clock or mints
+	// its id, which the roles inserting then run. A later entity's migration
+	// grants its own.
+	_machineDefaults: len([for e in E._baseServer for f in e.fields if f.default != _|_ if (#callsMachine & {sql: f.default}).out {f}]) > 0
 	_baseTables: [for e in E._baseServer {e.table}]
 	// Server entities with validations, projected to a list for concrete len()
 	// (see #shellConfig's guard note).
@@ -7607,7 +7617,7 @@ _pgrollDir: ".pronto/database/pgroll"
                     }, E._baseServer][0]
 					// A default that reads the machine's clock or mints its id
 					// needs the functions before the table names them.
-					_tableDefaults: len([for ent in _tables for f in ent.fields if f.default != _|_ if f.default =~ "machine_(clock|uuid)\\(\\)" {f}]) > 0
+					_tableDefaults: len([for ent in _tables for f in ent.fields if f.default != _|_ if (#callsMachine & {sql: f.default}).out {f}]) > 0
 					text: strings.Join(list.Concat([
 						[if _tableDefaults {(#machineClockSql & {defaults: true}).out}],
 						[for ent in _tables {(#tableSql & {e: ent, columns: E.code._machineColumns, entities: E.code.state.entities, added: true, if ent.access != _|_ {rls: true}}).out}],

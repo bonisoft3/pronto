@@ -62,7 +62,7 @@ Deno.test("an admitted key reads a company whole without gathering the reach", a
       INSERT INTO advance (id, owner_id, company_id, amount)
         SELECT gen_random_uuid(), '${COLLABORATOR}', '${COMPANY}', n FROM generate_series(1, 1800) n;
       INSERT INTO advance (id, owner_id, company_id, amount)
-        SELECT gen_random_uuid(), '${OWNER}', '${OTHER}', n FROM generate_series(1, 500) n;
+        SELECT ('ffffffff-ffff-4fff-bfff-' || lpad(n::text, 12, '0'))::uuid, '${OWNER}', '${OTHER}', n FROM generate_series(1, 500) n;
       ANALYZE;`);
 
     assert.equal(await as(ADMIN, "SELECT count(*) FROM advance;"), "69800");
@@ -70,7 +70,9 @@ Deno.test("an admitted key reads a company whole without gathering the reach", a
     assert.equal(await as(COLLABORATOR, "SELECT count(*) FROM advance;"), "1800");
     assert.equal(await as(OWNER, "SELECT count(*) FROM advance;"), "68500");
 
-    // A page of the company: the reach's subplan is never run for its administrator.
+    // A page of the company: the reach's subplan is never run for its
+    // administrator. The other company's ids sort last, so no row of the page
+    // falls through to the reach (random ids put one there in ~13% of runs).
     const page = `EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) SELECT id FROM advance ORDER BY id LIMIT 20;`;
     const plan = await as(ADMIN, page);
     assert.match(plan, /advance_reach[\s\S]*never executed|never executed[\s\S]*advance_reach/, plan);

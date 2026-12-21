@@ -89,6 +89,13 @@ import (
 // arms agree on it; its ids are random. They are the one place a step reads
 // either, so a test database replaces both and a replay reproduces the rows a
 // step wrote. A column default that calls them runs as the role inserting.
+// Whether SQL calls a machine helper, as PostgreSQL reads an unquoted name:
+// any case, any space before its empty argument list.
+#callsMachine: {
+	sql: string
+	out: sql =~ "(?i)\\bmachine_(clock|uuid)\\s*\\(\\s*\\)"
+}
+
 #machineClockSql: {
 	defaults: *false | bool
 	out: """

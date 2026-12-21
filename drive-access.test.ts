@@ -1,4 +1,4 @@
-import { assert, assertRejects, assertStringIncludes } from "jsr:@std/assert@1.0.11";
+import { assert, assertEquals, assertRejects, assertStringIncludes } from "jsr:@std/assert@1.0.11";
 import { emitFiles } from "./effects-fixtures.ts";
 import { driveEntities, driveProgram, wholeEntities } from "./drive-access-fixture.ts";
 
@@ -128,6 +128,21 @@ Deno.test("a column that names several groups is watched once", async () => {
   assertStringIncludes(policies, "SELECT r.company_id::text || ':audit' FROM advance r");
 });
 
+// Regression: only a group's column was the owner's to change, so a writer
+// could move a row under another whole's key and share it with that key's
+// readers, writersCanShare or not.
+Deno.test("only the owner moves a row to another whole's key, guarded once", async () => {
+  const guard = (sql: string, column: string) => sql.split(`IF NEW.${column} IS DISTINCT FROM OLD.${column} THEN`).length - 1;
+  const grouped = (await emitFiles(driveProgram(wholeEntities)))[".pronto/database/migrations/006_policies.sql"].text;
+  assertEquals(guard(grouped, "company_id"), 1);
+  const ungrouped = wholeEntities.replace(`
+          groups: [{group: "finance", of: "company_id", role: "reader"}]`, "");
+  assert(ungrouped !== wholeEntities);
+  const policies = (await emitFiles(driveProgram(ungrouped)))[".pronto/database/migrations/006_policies.sql"].text;
+  assertEquals(guard(policies, "company_id"), 1);
+  assertStringIncludes(policies, "advance: only the owner files a row under another company_id");
+});
+
 Deno.test("a whole reads its admitted keys before the reach, and names fields that exist", async () => {
   const policies = (await emitFiles(driveProgram(wholeEntities)))[".pronto/database/migrations/006_policies.sql"].text;
   assertStringIncludes(policies, "CREATE INDEX IF NOT EXISTS advance_whole_company_id ON advance (company_id);");
@@ -136,6 +151,9 @@ Deno.test("a whole reads its admitted keys before the reach, and names fields th
   assertStringIncludes(policies, "USING ((advance.company_id IN (SELECT advance_whole_company_id()) OR advance.owner_id = auth_uid() OR advance.id IN (SELECT x.row_id FROM advance_reach x)));");
   await assertRejects(() => emitFiles(driveProgram(wholeEntities.replace("wholes: company_id:", "wholes: firm_id:"))), Error, "entity Advance: read whole by firm_id, which is no field of it");
   await assertRejects(() => emitFiles(driveProgram(wholeEntities.replace(`column: "company_id", admit`, `column: "firm_id", admit`))), Error, "its whole by company_id is admitted from company_admin.firm_id, which is no entity's field");
+  assertStringIncludes(policies, "COMMENT ON FUNCTION advance_whole_company_id() IS 'public.advance.company_id';");
+  const long = "c".repeat(50);
+  await assertRejects(() => emitFiles(driveProgram(wholeEntities.replaceAll("company_id", long))), Error, `past PostgreSQL's 63 bytes`);
   const ungranted = wholeEntities.replace(`access: {scope: "private", owner: "owner_id", shared: {via: "advance_grant", on: "advance_id", user: "user_id", group: "group_id", role: "role", writersCanShare: false},
           groups: [{group: "finance", of: "company_id", role: "reader"}]`, `access: {scope: "private", owner: "owner_id"`)
     .replace(/      AdvanceGrant: \{[\s\S]*?\n      \}/, "");

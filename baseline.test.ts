@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
-import { cue, emitFiles, paymentProgram } from "./effects-fixtures.ts";
+import { cue, emitFiles, paymentProgram, readProgram } from "./effects-fixtures.ts";
 
 // A live database refuses a baseline script whose bytes changed since it ran
 // it, and declaring an entity rewrote every one of them: Snapcards' print
@@ -140,4 +140,43 @@ Deno.test("a later entity whose default reads the machine defines and grants it 
   const grant = up.stdout.indexOf("GRANT EXECUTE ON FUNCTION machine_clock(), machine_uuid() TO anon, app_user, service;");
   assert(up.stdout.indexOf("CREATE OR REPLACE FUNCTION machine_uuid()") >= 0 && grant >= 0);
   assert(grant < up.stdout.indexOf("CREATE TABLE IF NOT EXISTS receipt ("));
+});
+
+// Regression: the machines step granted the helpers when any server entity's
+// default read them, so declaring a later entity with one rewrote the applied
+// 010_machines.sql, which the later entity's own migration already grants.
+Deno.test("a later entity whose default reads the machine leaves the baseline's bytes alone", async () => {
+  const before = await emitFiles(paymentProgram() + `\napp: state: baseline: {entities: ["Payment", "AppUser"], after: "20261106"}\n`);
+  const minted = receipt.replace('{name: "id", type: "uuid", pk: true}', '{name: "id", type: "uuid", pk: true, default: "machine_uuid()"}');
+  const after = await emitFiles(paymentProgram({ entity: minted }) + `\napp: state: baseline: {entities: ["Payment", "AppUser"], after: "20261106"}\n`);
+  assert(before[".pronto/database/migrations/010_machines.sql"] !== undefined);
+  for (const file of baseline) assertEquals(after[file]?.text, before[file]?.text, file);
+});
+
+// Regression: a later entity's migration defined the helpers only for a field
+// default, so one whose read invocation mints its incarnation by machine_uuid()
+// failed its first insertion when the held baseline predated the helper.
+Deno.test("a later entity whose machine mints an id defines the helper before its table", async () => {
+  const program = readProgram() + `\napp: state: baseline: {entities: ["AppUser"], after: "20261106"}\n`;
+  const up = await cue(["export", "-", "-e", `_cluster.state.pgroll["20261106_payment"].operations[0].sql.up`, "--out", "text"], program);
+  assert(up.success, up.stderr);
+  const defined = up.stdout.indexOf("CREATE OR REPLACE FUNCTION machine_uuid()");
+  assert(defined >= 0 && defined < up.stdout.indexOf("CREATE TABLE IF NOT EXISTS payment ("));
+  assert(defined < up.stdout.indexOf(':= machine_uuid();'));
+  assertEquals(up.stdout.includes("GRANT EXECUTE ON FUNCTION machine_clock(), machine_uuid()"), false);
+});
+
+// Regression: the detector matched only the lowercase spelling with nothing
+// between the parentheses, so a default PostgreSQL reads as the same call
+// created its table before anything defined the function.
+Deno.test("a default naming a helper in any case or spacing defines it before the table", async () => {
+  const minted = receipt.replace('{name: "id", type: "uuid", pk: true}', '{name: "id", type: "uuid", pk: true, default: "MACHINE_UUID( )"}');
+  const files = await emitFiles(paymentProgram({ entity: minted }));
+  const tables = files[".pronto/database/migrations/005_create_tables.sql"].text;
+  const defined = tables.indexOf("CREATE OR REPLACE FUNCTION machine_uuid()");
+  assert(defined >= 0 && defined < tables.indexOf("CREATE TABLE IF NOT EXISTS receipt ("));
+  const later = await cue(["export", "-", "-e", `_cluster.state.pgroll["20261106_receipt"].operations[0].sql.up`, "--out", "text"],
+    paymentProgram({ entity: minted }) + `\napp: state: baseline: {entities: ["Payment", "AppUser"], after: "20261106"}\n`);
+  assert(later.success, later.stderr);
+  assertStringIncludes(later.stdout, "GRANT EXECUTE ON FUNCTION machine_clock(), machine_uuid() TO anon, app_user, service;");
 });
