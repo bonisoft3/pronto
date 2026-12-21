@@ -375,10 +375,22 @@ start fails with either, and nothing of the script stays. The tables and the que
 are left where a database has them, so the image before this one serves
 beside it, and after it.
 
-Every tier asks the one question of it. The row policies read it for `SELECT`,
-through the edges' own policy, which shows a subject the edges of the groups
-they are in: asked once a query, where a role function was called once a row.
-The role (`<t>_role`) still judges writes. The sync path mints one shape per
+Every tier asks the one question of it. The row policies read it for
+`SELECT` through a correlated `EXISTS (SELECT 1 FROM <t>_reach pronto_reach
+WHERE pronto_reach.row_id = ...)`, probing the reach's primary key
+`(row_id, group_id)` per row
+when a query touches few rows (or a `folder` child's parent key `<child>.<on>`,
+on an index `CREATE INDEX IF NOT EXISTS <child>_<on> ON <child> (<on>)` when
+no leading btree index exists on `<on>`) and leaving the planner free to gather
+a hashed subplan on large top-level scans. `006_policies.sql` keeps its
+`IN (SELECT ...)` bytes so released baselines and the edge script ledger hold,
+while `799_read_reach.sql` (and `read_reach.sql` in native `migrate`
+reconciliation) replaces those `SELECT` policies over installed and fresh
+databases alike, keeping any whole-key branch first before `OR`. Entities added
+after a baseline emit correlated `EXISTS` and the child index in their own
+migration from the start without rewriting `799_read_reach.sql`
+([[archive/2026-12-21-reach-reads-by-exists|the decision record]]). The
+role (`<t>_role`) still judges writes. The sync path mints one shape per
 table, for the entity and for what is under it by the parent's key
 (`mecha.reach_where`, rls.sql):
 

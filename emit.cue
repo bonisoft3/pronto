@@ -1904,6 +1904,17 @@ _sqlType: {
 	if a.scope != "private" {out: false}
 }
 
+// Whether an entity reads through a reach table: a shared private entity,
+// or a folder composition under one.
+#isReadReach: {
+	e!:        {access: #Access, ...}
+	entities!: _
+	out:       bool
+	if e.access.scope == "private" {out: (#isShared & {a: e.access}).out}
+	if e.access.scope == "folder" {out: (#isShared & {a: entities[e.access.parent].access}).out}
+	if e.access.scope != "private" && e.access.scope != "folder" {out: false}
+}
+
 // The app_user USING clause of a private entity. `qual` prefixes the row's
 // own columns: the table name in the entity's policies, the parent alias
 // when a folder-scope child inlines this clause. `table` is the private
@@ -2035,8 +2046,11 @@ _sqlType: {
 	e:            {access: #Access, ...}
 	entities:     _ // parent lookup for folder scope
 	authRequired: *false | bool
+	reachExists:  *false | bool
 	_anon: _driveCompiled["anon_\(P.authRequired)"]
 	_t:           P.e.table
+	// Distinct from outer table `P._t` so EXISTS correlation never shadows `P._t`.
+	_reachAlias:  [if P._t == "pronto_reach" {"pronto_reach_row"}, "pronto_reach"][0]
 	_isShared:    (#isShared & {a: P.e.access}).out
 	_underShared: bool
 	if P.e.access.scope == "folder" {_underShared: (#isShared & {a: P._p.access}).out}
@@ -2105,10 +2119,12 @@ _sqlType: {
 				" AND (\(P._t).\(g.of) IS NULL OR EXISTS (SELECT 1 FROM \(x.table) x WHERE x.id = \(P._t).\(g.of) AND x.\(x.access.owner) = auth_uid()))",
 			][0]
 		}], "")
+		_reachedIn:     "\(P._t).\(P._pkOf) IN (SELECT x.row_id FROM \(P._t)_reach x)"
+		_reachedExists: "EXISTS (SELECT 1 FROM \(P._t)_reach \(P._reachAlias) WHERE \(P._reachAlias).row_id = \(P._t).\(P._pkOf))"
 		_facts: {
 			owner: "\(P._t).\(P._owner)"
 			subject: "auth_uid()"
-			reached: "\(P._t).\(P._pkOf) IN (SELECT x.row_id FROM \(P._t)_reach x)"
+			reached: [if P.reachExists {P._reachedExists}, P._reachedIn][0]
 			role: "\(P._t)_role(\(P._t).\(P._pkOf))"
 			fileable: strings.TrimPrefix(P._within, " AND ")
 		}
@@ -2408,9 +2424,21 @@ _sqlType: {
 			_entry: [if P._parent.access.shared != _|_ if P._parent.access.shared.via == P._t if P._parent.access.shared.writersCanShare != _|_ if !P._parent.access.shared.writersCanShare {"share_owner"}, "writer"][0]
 			_may: (#drivePredicate & {entry: P._entry, facts: role: P._role}).sql
 			_mayOld: (#drivePredicate & {entry: P._entry, facts: role: "\(P._parent.table)_role(OLD.\(P.e.access.on)\(P._onCast))"}).sql
-			_read: (#drivePredicate & {entry: "child_read", facts: reached: "\(P._t).\(P.e.access.on)\(P._onCast) IN (SELECT x.row_id FROM \(P._parent.table)_reach x)"}).sql
+			_reachedIn:     "\(P._t).\(P.e.access.on)\(P._onCast) IN (SELECT x.row_id FROM \(P._parent.table)_reach x)"
+			_reachedExists: "EXISTS (SELECT 1 FROM \(P._parent.table)_reach \(P._reachAlias) WHERE \(P._reachAlias).row_id = \(P._t).\(P.e.access.on)\(P._onCast))"
+			_read: (#drivePredicate & {entry: "child_read", facts: reached: [if P.reachExists {P._reachedExists}, P._reachedIn][0]}).sql
 			_target: (#drivePredicate & {entry: "child_target", facts: has_role: "\(P._role) IS NOT NULL"}).sql
+			// The read probes the parent's reach once per row its key selects;
+			// unindexed, every read of one parent scans the whole table.
+			_keyIndexed: list.Concat([
+				[if P.e.indexes != _|_ for ix in P.e.indexes if ix.on == P.e.access.on if ix.using == "btree" {true}],
+				[for f in P.e.fields if f.name == P.e.access.on if f.pk {true}],
+				[for f in P.e.fields if f.name == P.e.access.on if f["unique"] != _|_ if f.unique {true}],
+				[if P.e.uniques != _|_ for u in P.e.uniques if len(u.cols) > 0 if u.cols[0] == P.e.access.on {true}],
+			])
+			_childKeyIndex: [if len(P._keyIndexed) == 0 {"CREATE INDEX IF NOT EXISTS \(P._t)_\(P.e.access.on) ON \(P._t) (\(P.e.access.on));"}, ""][0]
 			_pre: [
+				if P.reachExists && P._childKeyIndex != "" {P._childKeyIndex},
 				"""
 					CREATE OR REPLACE FUNCTION \(P._t)_write_guard() RETURNS trigger
 					LANGUAGE plpgsql SET search_path = public, pg_catalog AS $$
@@ -2540,6 +2568,19 @@ _sqlType: {
 			GRANT EXECUTE ON FUNCTION \(P._t)_whole_\(k)() TO app_user;
 			"""
 	}]
+	readReachSql: string
+	if P._isShared {
+		readReachSql: (grant & {command: "SELECT", using: P._read}).out
+	}
+	if P._underShared {
+		readReachSql: strings.Join(list.Concat([
+			[if P._childKeyIndex != "" {P._childKeyIndex}],
+			[(grant & {command: "SELECT", using: P._read}).out],
+		]), "\n")
+	}
+	if !P._isShared && !P._underShared {
+		readReachSql: ""
+	}
 	out: strings.Join(list.Concat([
 		[if !P._ok {""}],
 		P._pre,
@@ -3188,6 +3229,16 @@ _sqlType: {
 		if P._columns != "" {"GRANT UPDATE (\(P._columns)) ON \(P._t) TO app_user;"},
 		(#grantPolicy & {table: P._t, command: "UPDATE", using: "true", check: "true"}).out,
 	], "\n")
+}
+
+// Replaces 006_policies.sql's IN reach predicate with correlated EXISTS in
+// 799_read_reach.sql and native migrate's read_reach.sql, preserving whole-key
+// order and indexing an unindexed folder child's parent key.
+#readReachSql: {
+	let R = self
+	e:        {access: #Access, ...}
+	entities: _
+	out:      (#policySql & {"e": R.e, "entities": R.entities, reachExists: true}).readReachSql
 }
 
 // An entity's field behaviour (#Field.outputOnly, #Field.immutable), as
@@ -4379,6 +4430,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	accessed:          [for _, e in M._base if e.access != _|_ {e}]
 	appendTables:      [for _, e in M._base if e.server if e.appendOnly != _|_ if e.appendOnly {e}]
 	updateOnly:        [for e in M.accessed if e.access.scope == "public" if e.access["write"] != _|_ if e.access.write == "update" {e}]
+	readReach:         [for e in M.accessed if (#isReadReach & {"e": e, entities: M.code.state.entities}).out {e}]
 	behaved:           [for _, e in M._base if e.server if (#behaved & {"e": e}).out {e}]
 	machines:          [if M.code.state.mecha.rows != _|_ {[for _, m in M.code.state.mecha.rows for en, e in M._base if en == m.entity || e.table == m.entity if e.server {m}]}, []][0]
 	raw:               [if M.code.state.rawMigrations != _|_ {M.code.state.rawMigrations}, []][0]
@@ -4413,6 +4465,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		for r in M.raw {r.src},
 		if len(M.appendTables) > 0 {".pronto/database/migrations/898_append_only.sql"},
 		if len(M.behaved) > 0 {".pronto/database/migrations/799_field_behavior.sql"},
+		if len(M.readReach) > 0 {".pronto/database/migrations/799_read_reach.sql"},
 		if len(M.updateOnly) > 0 {".pronto/database/migrations/799_write_permissions.sql"},
 		if M.code.state.cortex != _|_ for migration, _ in {
 			for _, c in M.code.state.cortex if c.config.meta != _|_ if c.config.meta.host != _|_ if c.config.meta.host == "mecha" {(c.config.meta.migration): true}
@@ -4464,6 +4517,17 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		let marker = (#txnMarker & {pub: L._pub, tables: [e.table]}).out
 		// A released migration keeps its transaction marker when its feed is retired.
 		let marked = [if L.capture {true}, if L._declared[x.name] != _|_ {strings.Contains(L._declared[x.name].operations[0].sql.up, marker)}, false][0]
+		let oldReachIn = [
+			if e.access != _|_ if e.access.scope == "private" {"IN (SELECT x.row_id FROM \(e.table)_reach x)"},
+			if e.access != _|_ if e.access.scope == "folder" {"IN (SELECT x.row_id FROM \(L.code.state.entities[e.access.parent].table)_reach x)"},
+			"",
+		][0]
+		// Released post-baseline migrations generated with IN keep their policy bytes for drift comparison; native reconcile.read_reach still upgrades installed databases.
+		let reachExists = [
+			if L._declared[x.name] == _|_ {true},
+			if oldReachIn == "" {true},
+			if oldReachIn != "" if L._declared[x.name] != _|_ {!strings.Contains(L._declared[x.name].operations[0].sql.up, oldReachIn)},
+		][0]
 		let machineSql = [for m in machines {(#mechaMachineSql & {machine: m, entities: L.code.state.entities, effects: L._effects, signals: [if L.code.state.signals != _|_ {L.code.state.signals}, {}][0], runtime: false}).out}]
 		let defaults = len([for f in e.fields if f.default != _|_ if (#callsMachine & {sql: f.default}).out {f}]) > 0
 		(e.name): strings.Join(list.Concat([
@@ -4475,7 +4539,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			[(#tableSql & {"e": e, columns: L.code._machineColumns, entities: L.code.state.entities}).out],
 			[if e.indexes != _|_ {strings.Join((#indexSql & {"e": e}).out, "\n")}],
 			[for u in e.uniques {"CREATE UNIQUE INDEX IF NOT EXISTS \(u.name) ON \(e.table) (\(strings.Join(u.cols, ", ")));"}],
-			[if e.access != _|_ {(#policySql & {"e": e, entities: L.code.state.entities, authRequired: L._authRequired}).out}],
+			[if e.access != _|_ {(#policySql & {"e": e, entities: L.code.state.entities, authRequired: L._authRequired, "reachExists": reachExists}).out}],
 			["""
 				DROP TRIGGER IF EXISTS restamp_txid ON \(e.table);
 				CREATE TRIGGER restamp_txid BEFORE UPDATE ON \(e.table)
@@ -5080,6 +5144,15 @@ _pgrollDir: ".pronto/database/pgroll"
 					public_access: strings.Join([for n in updateOnlyNames {(#publicUpdateSql & {"e": D.code.state.entities[n]}).out}], "\n\n")
 				}
 
+				// Correlated EXISTS reach policies, reapplied on every native
+				// release so an existing database drops its IN (SELECT ...) sublink
+				// policy without rewriting 006_policies.sql.
+				let reachNames = [for n, e in D.code.state.entities if e.server if e.access != _|_ if (#isReadReach & {"e": e, entities: D.code.state.entities}).out {n}]
+				let readReachReconcile = {
+					read_reach: strings.Join([for n in reachNames {(#readReachSql & {"e": D.code.state.entities[n], entities: D.code.state.entities}).out}], "\n\n")
+				}
+				if len(reachNames) > 0 {readReachReconcile}
+
 				// Field behaviour, reapplied on every release as the update-only
 				// restrictions are, so a database whose initdb ran before a field
 				// stated it holds it too. Every server entity's, a later one's included:
@@ -5110,7 +5183,7 @@ _pgrollDir: ".pronto/database/pgroll"
 				let isChecked = _model._checked
 				let tokenSql = [if len(declared) > 0 {(#tokenRolesSql & {roles: declared, "checked": isChecked}).out}, (#tokenRolesPrune & {restate: true, "checked": isChecked}).out][0]
 				let rolesReconcile = {roles: [if isChecked {(#accessCheckSql & {access: _model.out}).out}, ""][0] + tokenSql}
-				let migrating = len(declared) > 0 || (_model._serverOn && (isChecked || D.code.state.tokenRoles != _|_ || len(appendTables) > 0 || len(updateOnlyNames) > 0 || len(behavedNames) > 0 || len([if D.code.state.migrations != _|_ for _, m in D.code.state.migrations {m}])+len(_appMigrations.later) > 0))
+				let migrating = len(declared) > 0 || (_model._serverOn && (isChecked || D.code.state.tokenRoles != _|_ || len(appendTables) > 0 || len(updateOnlyNames) > 0 || len(reachNames) > 0 || len(behavedNames) > 0 || len([if D.code.state.migrations != _|_ for _, m in D.code.state.migrations {m}])+len(_appMigrations.later) > 0))
 				if migrating {rolesReconcile}
 				// The telemetry tables and RPCs, restated on every release: a live
 				// database's initdb ran before the program declared privacy.
@@ -7649,6 +7722,14 @@ _pgrollDir: ".pronto/database/pgroll"
 					format: "sql"
 					text: strings.Join([for ent in E._appMigrations.behaved {
 						(#fieldBehaviorSql & {e: ent, columns: E.code._machineColumns}).out
+					}], "\n\n") + "\n"
+				}
+			}
+			if len(E._appMigrations.readReach) > 0 {
+				".pronto/database/migrations/799_read_reach.sql": {
+					format: "sql"
+					text: strings.Join([for ent in E._appMigrations.readReach {
+						(#readReachSql & {e: ent, entities: E.code.state.entities}).out
 					}], "\n\n") + "\n"
 				}
 			}

@@ -1,5 +1,6 @@
 import { assert, assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
 import { cue, emitFiles, paymentProgram, readProgram } from "./effects-fixtures.ts";
+import { driveEntities, driveProgram } from "./drive-access-fixture.ts";
 
 // A live database refuses a baseline script whose bytes changed since it ran
 // it, and declaring an entity rewrote every one of them: Snapcards' print
@@ -179,4 +180,83 @@ Deno.test("a default naming a helper in any case or spacing defines it before th
     paymentProgram({ entity: minted }) + `\napp: state: baseline: {entities: ["Payment", "AppUser"], after: "20261106"}\n`);
   assert(later.success, later.stderr);
   assertStringIncludes(later.stdout, "GRANT EXECUTE ON FUNCTION machine_clock(), machine_uuid() TO anon, app_user, service;");
+});
+
+Deno.test("799_read_reach.sql keeps baseline policies unchanged, and later shared/folder entities use EXISTS from the start", async () => {
+  const baseEntities = ["Payment", "AppUser", "GroupMember", "Company", "CompanyGrant", "ExpenseType", "Advance", "AdvanceGrant"];
+  const heldOnly = driveProgram() + `\napp: state: baseline: {entities: ${JSON.stringify(baseEntities)}, after: "20261106"}\n`;
+  const noBaseline = await emitFiles(driveProgram());
+  const withBaseline = await emitFiles(heldOnly);
+  assertEquals(withBaseline[".pronto/database/migrations/006_policies.sql"]?.text, noBaseline[".pronto/database/migrations/006_policies.sql"]?.text);
+  assertEquals(withBaseline[".pronto/database/migrations/799_read_reach.sql"]?.text, noBaseline[".pronto/database/migrations/799_read_reach.sql"]?.text);
+
+  const laterSharedAndChild = driveEntities + `
+      Project: {
+        table: "project"
+        durability: "server"
+        access: {scope: "private", owner: "owner_id", shared: {via: "project_grant", on: "project_id", user: "user_id", role: "role"}}
+        fields: [{name: "id", type: "uuid", pk: true}, {name: "owner_id", type: "uuid"}, {name: "title", type: "string"}]
+      }
+      ProjectGrant: {
+        table: "project_grant"
+        durability: "server"
+        access: {scope: "folder", parent: "Project", on: "project_id"}
+        fields: [{name: "id", type: "uuid", pk: true}, {name: "project_id", type: "uuid", ref: "project"}, {name: "user_id", type: "uuid"}, {name: "role", type: "string"}]
+      }
+      AdvanceNote: {
+        table: "advance_note"
+        durability: "server"
+        access: {scope: "folder", parent: "Advance", on: "advance_id"}
+        fields: [{name: "id", type: "uuid", pk: true}, {name: "advance_id", type: "uuid", ref: "advance"}, {name: "body", type: "string"}]
+      }`;
+  const extended = driveProgram(laterSharedAndChild) + `\napp: state: baseline: {entities: ${JSON.stringify(baseEntities)}, after: "20261106"}\n`;
+  const after = await emitFiles(extended);
+  for (const file of [".pronto/database/migrations/006_policies.sql", ".pronto/database/migrations/799_read_reach.sql"]) {
+    assertEquals(after[file]?.text, withBaseline[file]?.text, file);
+  }
+
+  const exportedUp: Record<string, string> = {};
+  for (const [mig, expected] of [
+    ["20261106_project", "EXISTS (SELECT 1 FROM project_reach pronto_reach WHERE pronto_reach.row_id = project.id)"],
+    ["20261106_project_grant", "CREATE INDEX IF NOT EXISTS project_grant_project_id ON project_grant (project_id);"],
+    ["20261106_project_grant", "EXISTS (SELECT 1 FROM project_reach pronto_reach WHERE pronto_reach.row_id = project_grant.project_id)"],
+    ["20261106_advance_note", "CREATE INDEX IF NOT EXISTS advance_note_advance_id ON advance_note (advance_id);"],
+    ["20261106_advance_note", "EXISTS (SELECT 1 FROM advance_reach pronto_reach WHERE pronto_reach.row_id = advance_note.advance_id)"],
+  ]) {
+    const up = await cue(["export", "-", "-e", `_cluster.state.pgroll["${mig}"].operations[0].sql.up`, "--out", "json"], extended);
+    assert(up.success, up.stderr);
+    const sql = JSON.parse(up.stdout) as string;
+    exportedUp[mig] = sql;
+    assertStringIncludes(sql, expected);
+    assertEquals(/IN \(SELECT x\.row_id FROM (?:project|advance)_reach\b/.test(sql), false);
+  }
+
+  // Regression: released post-baseline migrations generated with IN keep zero
+  // drift, and newly declared EXISTS migrations also round-trip cleanly.
+  const prePrProject = exportedUp["20261106_project"].replace(
+    "EXISTS (SELECT 1 FROM project_reach pronto_reach WHERE pronto_reach.row_id = project.id)",
+    "project.id IN (SELECT x.row_id FROM project_reach x)",
+  );
+  const prePrNote = exportedUp["20261106_advance_note"]
+    .replace("CREATE INDEX IF NOT EXISTS advance_note_advance_id ON advance_note (advance_id);\n", "")
+    .replace(
+      "EXISTS (SELECT 1 FROM advance_reach pronto_reach WHERE pronto_reach.row_id = advance_note.advance_id)",
+      "advance_note.advance_id IN (SELECT x.row_id FROM advance_reach x)",
+    );
+  for (const declaredMigs of [
+    `app: state: migrations: {"20261106_project": operations: [{sql: {onComplete: true, up: ${JSON.stringify(prePrProject)}}}], "20261106_advance_note": operations: [{sql: {onComplete: true, up: ${JSON.stringify(prePrNote)}}}]}`,
+    `app: state: migrations: {"20261106_project": operations: [{sql: {onComplete: true, up: ${JSON.stringify(exportedUp["20261106_project"])}}}], "20261106_advance_note": operations: [{sql: {onComplete: true, up: ${JSON.stringify(exportedUp["20261106_advance_note"])}}}]}`,
+  ]) {
+    const kept = await cue(["export", "-", "-e", `{pgroll: _cluster.state.pgroll, read_reach: _cluster.state.reconcile.read_reach}`, "--out", "json"], extended + `\n${declaredMigs}\n`);
+    assert(kept.success, kept.stderr);
+    const parsedKept = JSON.parse(kept.stdout);
+    assertStringIncludes(parsedKept.read_reach, "DROP POLICY IF EXISTS project_app_user_select ON project;");
+    assertStringIncludes(parsedKept.read_reach, "DROP POLICY IF EXISTS advance_note_app_user_select ON advance_note;");
+  }
+
+  const reconcile = await cue(["export", "-", "-e", `_cluster.state.reconcile.read_reach`, "--out", "text"], extended);
+  assert(reconcile.success, reconcile.stderr);
+  for (const table of ["company", "advance", "advance_grant", "project", "project_grant", "advance_note"]) {
+    assertStringIncludes(reconcile.stdout, `DROP POLICY IF EXISTS ${table}_app_user_select ON ${table};`);
+  }
 });
