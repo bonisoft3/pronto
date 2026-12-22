@@ -80,6 +80,22 @@ Deno.test("screen and machine batteries keep their respective lock owners", asyn
 	}
 });
 
+Deno.test("broad application inputs exclude checkout bindings and test reports", async () => {
+	const inputs = await graph(`[for name in ["generate", "test"] {
+		[for _, entry in _besideTargets[name].srcs.defaultExclude if entry != null {entry.glob}]
+	}]`);
+	for (const globs of inputs) {
+		assert(globs.includes("bayt.local.json"));
+		for (const report of [
+			"batteries/**",
+			"mecha-*.json",
+			"screen-guard-boundaries*.json",
+		]) {
+			assert(globs.includes(`.pronto/development/${report}`));
+		}
+	}
+});
+
 Deno.test("test suites fingerprint their own inputs without build edges or Docker stages", async () => {
 	const { checks, targets, docker } = await graph(`{
 		checks: _testSuites.checks
@@ -89,6 +105,7 @@ Deno.test("test suites fingerprint their own inputs without build edges or Docke
 	assert.deepEqual(docker, []);
 	assert.deepEqual(checks.reducer.unit, {
 		files: ["tests/reducer.ts"],
+		env: ["BATTERY_REPORT_DIR"],
 		seeded: true,
 	});
 	assert.deepEqual(targets.test.srcs.env, [

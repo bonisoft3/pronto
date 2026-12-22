@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { ifMissing } from "./missing.ts";
 
 // write.ts writes an app's mise.local.toml only where its pronto is the
 // monorepo's: the file sends mise to the runtime's trees and turns on the
@@ -12,7 +13,7 @@ function assert(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
 }
 
-async function miseLocalAfterWrite(parent: string, module: boolean): Promise<{ file: string | null; stderr: string }> {
+async function miseLocalAfterWrite(parent: string, module: boolean): Promise<{ file: string | null; sources: string | null; stderr: string }> {
   const app = await Deno.makeTempDir({ dir: parent, prefix: ".layout-" });
   try {
     if (module) await Deno.mkdir(join(app, "cue.mod"));
@@ -22,18 +23,20 @@ async function miseLocalAfterWrite(parent: string, module: boolean): Promise<{ f
       args: ["run", "--no-check", "--allow-read", "--allow-write", "--allow-run", "--allow-env", join(pronto, "write.ts"), app],
       stdout: "null", stderr: "piped",
     }).output();
-    const file = await Deno.readTextFile(join(app, "mise.local.toml")).catch((e) => {
-      if (e instanceof Deno.errors.NotFound) return null;
-      throw e;
-    });
-    return { file, stderr: new TextDecoder().decode(run.stderr) };
+    const file = await ifMissing(Deno.readTextFile(join(app, "mise.local.toml")), null);
+    const sources = await ifMissing(Deno.readTextFile(join(app, "bayt.local.json")), null);
+    return { file, sources, stderr: new TextDecoder().decode(run.stderr) };
   } finally {
     await Deno.remove(app, { recursive: true });
   }
 }
 
 Deno.test("write.ts points an app in the monorepo at the runtime's trees", async () => {
-  const local = (await miseLocalAfterWrite(join(pronto, "../../apps"), false)).file;
+  const { file: local, sources } = await miseLocalAfterWrite(join(pronto, "../../apps"), false);
+  assert(sources !== null, "missing local sources");
+  const [view] = JSON.parse(sources).srcs;
+  assert(view.dir === "../.." && view.target === "pronto-sources", sources);
+  assert(view.inputs.includes("mise.local.toml") && view.inputs.includes("**/*.cue"), sources);
   assert(local !== null, "no mise.local.toml for an app inside the monorepo's module");
   for (const line of [
     '"github:bonisoft3/pronto" = "path:../../plugins/pronto"',
@@ -46,7 +49,8 @@ Deno.test("write.ts points an app in the monorepo at the runtime's trees", async
 Deno.test("write.ts leaves an app built in its own module without one", async () => {
   const outside = await Deno.makeTempDir({ prefix: "layout-outside-" });
   try {
-    const { file, stderr } = await miseLocalAfterWrite(outside, true);
+    const { file, sources, stderr } = await miseLocalAfterWrite(outside, true);
+    assert(sources === null, "installed app depends on a checkout source view");
     assert(file === null, "mise.local.toml written outside the monorepo");
     // Past the layout, to the derivation this empty program cannot pass: a
     // writer that died before deciding would leave no file either.
@@ -65,7 +69,8 @@ Deno.test("an installed pronto refuses an app whose checkout keeps the runtime",
     await Deno.mkdir(join(checkout, "plugins/pronto"), { recursive: true });
     await Deno.writeTextFile(join(checkout, "plugins/pronto/write.ts"), "");
     await Deno.mkdir(join(checkout, "apps"));
-    const { file, stderr } = await miseLocalAfterWrite(join(checkout, "apps"), false);
+    const { file, sources, stderr } = await miseLocalAfterWrite(join(checkout, "apps"), false);
+    assert(sources === null, "installed app depends on a checkout source view");
     assert(file === null, "mise.local.toml written by a pronto outside the checkout");
     assert(stderr.includes("has no mise.local.toml"), `write.ts ran on:\n${stderr}`);
   } finally {

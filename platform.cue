@@ -89,7 +89,7 @@ let _externalImports = "path join | open | get imports | transpose k v | where {
 		do!:    string
 		note!:  string
 	}
-	// The gate can skip before any suite runs. Its unit keys inherit this context.
+	// The gate can skip before any suite runs. It needs the union of their inputs.
 	let inputs = {for _, t in L.tests for key in t.env {(key): true}}
 	if len(inputs) > 0 {
 		targets: test: {
@@ -108,7 +108,7 @@ let _externalImports = "path join | open | get imports | transpose k v | where {
 		let forward = [if t.args {" ...$args"}, ""][0]
 		checks: (name): {
 			verb: "test"
-			unit: {files: t.files, seeded: t.seeded}
+			unit: {files: t.files, seeded: t.seeded, env: t.env}
 			cmds: ["use bayt-task.nu; def --wrapped run-suite [delimiter, ...args] { \(seed)bayt-task \(target)\(forward) }; run-suite --"]
 			note: t.note
 			...

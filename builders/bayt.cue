@@ -173,9 +173,13 @@ _toolchainTrees: {
 				"pronto-certs":   {glob: ".certs/**"}
 				"pronto-history": *{glob: ".pronto/proto-baseline.json"} | null
 				"pronto-live":    *{glob: ".pronto/live/**"} | null
+				"pronto-batteries": {glob: ".pronto/development/batteries/**"}
+				"pronto-mecha-reports": {glob: ".pronto/development/mecha-*.json"}
+				"pronto-guard-reports": {glob: ".pronto/development/screen-guard-boundaries*.json"}
 				"pronto-node":    {glob: "**/node_modules/**"}
 				// A checkout's mise lock records its absolute paths.
 				"pronto-local-lock": {glob: "mise.local.lock"}
+				"pronto-local-sources": {glob: "bayt.local.json"}
 				"pronto-host-mise":  {glob: ".mise.host.toml"}
 				"pronto-host-lock":  {glob: "mise.host.lock"}
 			}
@@ -2312,6 +2316,7 @@ _toolchainTrees: {
 				"cli-guest-target":  {glob: "guest/target/**"}
 				"cli-dist":          {glob: "dist/**"}
 				"pronto-local-lock": {glob: "mise.local.lock"}
+				"pronto-local-sources": {glob: "bayt.local.json"}
 			}
 		}
 	}

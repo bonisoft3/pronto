@@ -1,5 +1,5 @@
-use cache.nu [test-passed record-test forget-test]
-use fingerprint.nu [resolve-manifest manifest-fingerprint masks-dep-input test-inputs write-stamp]
+use cache.nu [unit-keys test-passed record-test forget-test]
+use fingerprint.nu [resolve-manifest manifest-fingerprint masks-dep-input environment-pairs write-stamp]
 
 def main [] { help main }
 
@@ -10,14 +10,7 @@ def unseeded-invocation [resolved: record]: nothing -> list<string> {
     let base = ($resolved.invocation | drop 1)
     if ($kept | is-empty) { return $base }
     let defaults = ($resolved.assignments? | default {})
-    let pairs = ($kept | each {|name|
-        let value = if $nu.os-info.name == "windows" {
-            $env | get -o --ignore-case $name | default ($defaults | get -o --ignore-case $name)
-        } else {
-            $env | get -o $name | default ($defaults | get -o $name)
-        }
-        [$name $value]
-    })
+    let pairs = (environment-pairs $kept $defaults)
     $base ++ [({env: $pairs} | to json -r | hash sha256)]
 }
 
@@ -160,16 +153,9 @@ def "main ensure-local-coverage" [sayt_dir: string] {
     let roots = if $cache_ok {
         let fp = (manifest-fingerprint $outer)
         let request = ($groups | each {|r|
-            {name: $r.name, seeded: ($r.unit?.seeded? | default true), files: ($r.unit?.files? | default [])}
+            {name: $r.name, env: $r.unit?.env?, seeded: ($r.unit?.seeded? | default true), files: ($r.unit?.files? | default [])}
         })
-        let private = ($request | each {|g| $g.files } | flatten)
-        let shared = ($fp.inputs | transpose path digest | where {|row| $row.path not-in $private } | to json -r | hash sha256)
-        let settings = (test-inputs)
-        $request | each {|g|
-            let own = ($g.files | each {|path| [$path ($fp.inputs | get ([$path] | into cell-path))] })
-            let inputs = if $g.seeded { $settings } else { $settings.options }
-            {$g.name: ([$shared $fp.hash_context $inputs $own] | to json -r | hash sha256)}
-        } | into record
+        unit-keys $fp $request
     } else { {} }
     let unit_dir = ($env.PWD | path join .task bayt units)
     for rule in $targets {

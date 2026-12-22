@@ -57,7 +57,10 @@ The DuckDB job runs `integrate@cloudflare` for the compute workers.
 `bayt:test` runs the same rulemap as `sayt test`. Only mark a compiler
 rule `unit` if `unitCache.sources` covers all its inputs and a skipped
 run needs no outputs. Matching test entrypoints belong to their group.
-Keep shared code outside that pattern. Checks that inspect Git or
+For an exclusive fixture, list its repository-relative file or directory
+in the rule's `unit.files`. The directory must contain inputs selected by
+`unitCache.sources` after `unitCache.exclude` and ignore rules apply.
+Keep shared helpers outside private fixtures. Checks that inspect Git or
 undeclared sibling apps must run every time. See [[docs/monorepo|test reuse]].
 
 **Adding a compiler check**: its command goes in `distribution/config.cue`

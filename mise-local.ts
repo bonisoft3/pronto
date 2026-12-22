@@ -84,6 +84,10 @@ export async function writeMiseLocal(appDir: string, tools: [string, string][]):
   if (place === undefined) return;
   const up = place.app.split("/").map(() => "..").join("/");
   await writeLocalModule(appDir, up);
+  const sources = { srcs: [{ dir: up, target: "pronto-sources", inputs: ["mise.local.toml", "**/*.cue"] }] };
+  const bayt = `${appDir}/bayt.local.json`;
+  const binding = JSON.stringify(sources) + "\n";
+  if ((await ifMissing(Deno.readTextFile(bayt), "")) !== binding) await Deno.writeTextFile(bayt, binding);
   const stub = (unset: string) => `${unset}mise tool-stub ${up}/plugins/sayt/nu.toml ${up}/plugins/sayt/compose.nu compose-project`;
   const project = "{% if get_env(name='MISE_SHELL', default='') != '' %}" +
     `{% if os() == 'windows' %}{{ exec(command='${stub("(set MISE_SHELL=) && ")}') }}` +

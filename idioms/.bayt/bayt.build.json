@@ -43,12 +43,16 @@
       ".bayt/checks.yaml"
     ],
     "exclude": [
+      ".pronto/development/batteries/**",
       ".certs/**",
+      ".pronto/development/screen-guard-boundaries*.json",
       ".pronto/proto-baseline.json",
       "mise.host.lock",
       ".mise.host.toml",
       ".pronto/live/**",
       "mise.local.lock",
+      "bayt.local.json",
+      ".pronto/development/mecha-*.json",
       "**/node_modules/**",
       ".task/**",
       "tests/**"
@@ -151,12 +155,16 @@
           "[m]ise.local.toml"
         ],
         "exclude": [
+          ".pronto/development/batteries/**",
           ".certs/**",
+          ".pronto/development/screen-guard-boundaries*.json",
           ".pronto/proto-baseline.json",
           "mise.host.lock",
           ".mise.host.toml",
           ".pronto/live/**",
           "mise.local.lock",
+          "bayt.local.json",
+          ".pronto/development/mecha-*.json",
           "**/node_modules/**",
           ".task/**",
           "tests/**"
@@ -179,13 +187,17 @@
               "**"
             ],
             "exclude": [
+              ".pronto/development/batteries/**",
               ".bayt/**",
               ".certs/**",
+              ".pronto/development/screen-guard-boundaries*.json",
               ".pronto/proto-baseline.json",
               "mise.host.lock",
               ".mise.host.toml",
               ".pronto/live/**",
               "mise.local.lock",
+              "bayt.local.json",
+              ".pronto/development/mecha-*.json",
               "**/node_modules/**",
               ".task/**",
               "tests/**"
@@ -272,12 +284,16 @@
           ".bayt/checks.yaml"
         ],
         "exclude": [
+          ".pronto/development/batteries/**",
           ".certs/**",
+          ".pronto/development/screen-guard-boundaries*.json",
           ".pronto/proto-baseline.json",
           "mise.host.lock",
           ".mise.host.toml",
           ".pronto/live/**",
           "mise.local.lock",
+          "bayt.local.json",
+          ".pronto/development/mecha-*.json",
           "**/node_modules/**",
           ".task/**",
           "tests/**"

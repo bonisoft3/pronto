@@ -33,6 +33,18 @@
         "glob": ".pronto/live/**",
         "name": "pronto-live"
       },
+      "pronto-batteries": {
+        "glob": ".pronto/development/batteries/**",
+        "name": "pronto-batteries"
+      },
+      "pronto-mecha-reports": {
+        "glob": ".pronto/development/mecha-*.json",
+        "name": "pronto-mecha-reports"
+      },
+      "pronto-guard-reports": {
+        "glob": ".pronto/development/screen-guard-boundaries*.json",
+        "name": "pronto-guard-reports"
+      },
       "pronto-node": {
         "glob": "**/node_modules/**",
         "name": "pronto-node"
@@ -40,6 +52,10 @@
       "pronto-local-lock": {
         "glob": "mise.local.lock",
         "name": "pronto-local-lock"
+      },
+      "pronto-local-sources": {
+        "glob": "bayt.local.json",
+        "name": "pronto-local-sources"
       },
       "pronto-host-mise": {
         "glob": ".mise.host.toml",

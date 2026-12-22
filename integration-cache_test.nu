@@ -131,8 +131,8 @@ def test-ensure-local-coverage [] {
     } | to json | save -f .bayt/bayt.test.json
     let rules = {
         builtin: {stop: false, cmds: []}
-        mechaCoverage: {priority: -2, cmds: [{do: "'reducer' | save -f .pronto/development/mecha-coverage.json; \"ran\\n\" | save --append runs.log"}]}
-        mechaLocalCoverage: {priority: -1, cmds: [{do: "'local' | save -f .pronto/development/mecha-local-coverage.json; \"local\\n\" | save --append runs.log"}]}
+        mechaCoverage: {unit: {env: [MECHA_GENERATED_FUEL], files: []}, priority: -2, cmds: [{do: "'reducer' | save -f .pronto/development/mecha-coverage.json; \"ran\\n\" | save --append runs.log"}]}
+        mechaLocalCoverage: {unit: {env: [MECHA_GENERATED_FUEL], files: []}, priority: -1, cmds: [{do: "'local' | save -f .pronto/development/mecha-local-coverage.json; \"local\\n\" | save --append runs.log"}]}
     }
     {say: {test: {platform: host, rulemap: $rules}}} | to yaml | save -f .bayt/checks.yaml
     $env.BAYT_CACHE_ENABLED = 'true'
@@ -150,6 +150,10 @@ def test-ensure-local-coverage [] {
     # Warm run hits stamps and does not re-execute commands.
     ^nu -I $runtime $script ensure-local-coverage $sayt
     assert equal (open --raw runs.log | lines | length) 2
+    with-env {CORTEX_FAST_GENERATED_FUEL: "81"} {
+        ^nu -I $runtime $script ensure-local-coverage $sayt
+    }
+    assert equal (open --raw runs.log | lines | length) 2
     # Deleting the local coverage report forces re-execution despite warm stamp.
     rm -f .pronto/development/mecha-local-coverage.json
     ^nu -I $runtime $script ensure-local-coverage $sayt
@@ -159,6 +163,10 @@ def test-ensure-local-coverage [] {
     "changed" | save -f input.txt
     ^nu -I $runtime $script ensure-local-coverage $sayt
     assert equal (open --raw runs.log | lines | length) 5
+    with-env {MECHA_GENERATED_FUEL: "83"} {
+        ^nu -I $runtime $script ensure-local-coverage $sayt
+    }
+    assert equal (open --raw runs.log | lines | length) 7
     cd ..
     rm -r $work
 }

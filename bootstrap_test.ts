@@ -233,7 +233,7 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
     }
     const fixture = join(repo, "apps/jsfb");
     for await (const entry of Deno.readDir(fixture)) {
-      if (entry.name.startsWith(".") || ["mise.lock", "mise.host.lock", "mise.local.toml", "bayt.cue", "bayt.json", "program_terminal.cue"].includes(entry.name)) continue;
+      if (entry.name.startsWith(".") || ["mise.lock", "mise.host.lock", "mise.local.toml", "bayt.local.json", "bayt.cue", "bayt.json", "program_terminal.cue"].includes(entry.name)) continue;
       const source = join(fixture, entry.name), target = join(app, entry.name);
       if (entry.isDirectory) await copy(source, target);
       else if (entry.isFile) {

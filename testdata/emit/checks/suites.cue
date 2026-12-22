@@ -44,3 +44,7 @@ _suiteRender: bayt.#render & {
 	}
 	depManifests: {}
 }
+
+terminalBatteryOptions: [for name in ["machines", "battery"] {
+	len(_terminal.surface.checks[name].unit.env) & 0
+}]

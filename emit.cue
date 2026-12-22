@@ -4757,18 +4757,18 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				outcomes: {verb: "lint", cmds: [_distribution.checks.outcomes], note: "declared presentation, source outcomes and workflow obligations"}
 
 				if len(D.code.surface.screens) > 0 {
-					screenGuardBoundaries: {verb: "test", cmds: [_distribution.checks.screenGuardBoundaries], note: "declared guards and budgeted events on mounted Omnishell screens"}
+					screenGuardBoundaries: {verb: "test", unit: {files: [], env: ["MECHA_GENERATED_FUEL", "NATIVE_Z3_VERSION"]}, cmds: [_distribution.checks.screenGuardBoundaries], note: "declared guards and budgeted events on mounted Omnishell screens"}
 				}
 				// What a Mecha machine can do, over its declarations.
 				if len(D.code.state.mecha.reducers) > 0 {
 					mecha: {verb: "lint", cmds: [_distribution.checks.mecha], note: "Pronto Mecha machines"}
-					mechaCoverage: {verb: "test", priority: -2, cmds: [_distribution.checks.mechaCoverage, ...string], note: *"chart-derived Mecha transition cases" | string}
+					mechaCoverage: {verb: "test", unit: {files: [], env: ["MECHA_GENERATED_FUEL", "NATIVE_Z3_VERSION"]}, priority: -2, cmds: [_distribution.checks.mechaCoverage, ...string], note: *"chart-derived Mecha transition cases" | string}
 				}
 
 				let sqlGuardCases = [if D.code.state.guardBoundaries != _|_ for g in D.code.state.guardBoundaries if g.screen == _|_ {g.id}]
 				let rowMachines = [if D.code.state.mecha.rows != _|_ for n, _ in D.code.state.mecha.rows {n}]
 				if len(D.code.state.mecha.reducers) + len(rowMachines) + len(sqlGuardCases) > 0 {
-					mechaLocalCoverage: {verb: "test", priority: -1, cmds: [_distribution.checks.mechaLocalCoverage, ...string], note: "chart edges on the in-process SQL host"}
+					mechaLocalCoverage: {verb: "test", unit: {files: [], env: ["MECHA_GENERATED_FUEL", "NATIVE_Z3_VERSION", "MECHA_SQL_SOURCE"]}, priority: -1, cmds: [_distribution.checks.mechaLocalCoverage, ...string], note: "chart edges on the in-process SQL host"}
 				}
 
 				// A computation's tests run it as mecha's compute service does.
@@ -4791,7 +4791,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 					[if D.code.state.effectScenarios != _|_ if len(D.code.state.effectScenarios) > 0 {true}],
 				])
 				if len(_effectContracts) > 0 {
-					effects: {verb: "test", cmds: [_distribution.checks.effects], note: "every declared Airlock effect contract and bridge simulator scenario holds under deterministic examples and fault fuzzing"}
+					effects: {verb: "test", unit: {files: [], env: []}, cmds: [_distribution.checks.effects], note: "every declared Airlock effect contract and bridge simulator scenario holds under deterministic examples and fault fuzzing"}
 				}
 			}
 			// A deploy, not a published version: its rule is the release
@@ -8770,7 +8770,7 @@ _pgrollDir: ".pronto/database/pgroll"
 				]), "\n")
 			}
 		}
-		".pronto/development/.gitignore": {format: "text", text: "*\n"}
+		".pronto/development/.gitignore": {format: "text", text: "*\n!.gitignore\n"}
 		// What an isolate hatch's build writes beside the sources on the local
 		// stack, never a source.
 		if len([for _, h in E.code.capabilities.hatches if h.kind == "isolate" {h}]) > 0 {

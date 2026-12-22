@@ -21,9 +21,7 @@ the running pronto at `plugins/pronto`, which is the monorepo. It holds:
 - **`path:` overrides** for the five tools, pointing at `../../plugins/pronto`,
   `../../plugins/omnishell`, `../../libraries/mecha`, `../../plugins/bayt`
   and `../../plugins/sayt`. mise layers the file over `.mise.toml`, and its
-  `path:` versions win. bayt's fingerprint takes each tree as an input of
-  every target that reads the file, so an edit to the platform reruns an
-  app's `generate` as a pin bump does.
+  `path:` versions win.
 - **`MONOREPO_COMPOSE_MODE=service`**, the one switch for what cannot run a
   command (see [the switch](#images-the-switch)).
 - **`BAYT_RUNTIME` and `COMPOSE_PROJECT_NAME`**: the checkout's bayt runtime
@@ -34,12 +32,16 @@ module: each platform module the app's `module.cue` requires, replaced with
 the checkout's tree. CUE reads the file for the main module only, so the
 app's imports name `github.com/bonisoft3/<x>` in both layouts.
 
+In the same checkout, Pronto writes `bayt.local.json`. Targets that read
+`mise.local.toml` or CUE files depend on the workspace's public
+`pronto-sources:srcs` view. This is the same compiler source set Docker
+copies. A compiler edit invalidates the app's tests, while changes confined
+to the view's excluded documentation and fixtures leave them warm.
+
 An app without its own module inherits the checkout's CUE overrides.
-For targets with CUE inputs, Bayt fingerprints the nearest module's
-`module.cue`, its `local-module.cue` when present and the local replacement
-trees. A replacement can change what CUE imports while Mise still runs
-the same checker. Tracking both lets Go Task skip an unchanged `test`
-without missing either edit.
+Bayt hashes the nearest module files for CUE inputs. Replacements outside
+the compiler view contribute their own trees. Installed apps keep the
+same target definitions and use their pinned tools.
 
 Go Task checks an app's whole-test stamp at `.task/bayt/test.hash`.
 Bayt includes the platform, arguments, effective seed, fuel limits,
@@ -48,6 +50,12 @@ over `GITHUB_SHA`. With neither set, an unchanged local run can reuse
 the previous success. Set `BAYT_CACHE_ENABLED=false` to force execution
 and produce fresh reports. A forced run clears prior stamps for the
 checks it runs, even if a check fails.
+
+Pronto excludes battery, Mecha and screen guard reports under
+`.pronto/development/` from broad program inputs. The generated ignore
+file travels with the checkout so the first test run has the same rules
+as later runs. SQL replay checks the Mecha reports explicitly and
+regenerates missing evidence even when the producing rule has a stamp.
 
 The monorepo CI workflow sets `BATTERY_SEED` to
 `repo-<repository ID>-pr-<PR number>` for every revision of a pull request.
@@ -116,6 +124,11 @@ configuration and lock. Declare environment variables such as fuel controls
 in `env` only on the suites that consume them. The enclosing test target
 tracks their union. Seeded suites also track the battery seed
 and use the commit SHA only when no explicit seed is set.
+Pronto forwards each suite's list as `unit.env`. An explicit empty list
+opts out of battery options. Rules without a list retain all options.
+Target environment inputs outside the union stay shared across rules.
+The `seeded` flag controls the seed independently.
+
 Write `do` as a Nushell command under mise (`#Platforms.check`).
 Selectors are forwarded to its final command unless `args: false`.
 Keep ordinary rules for suites with unknown inputs or required side
@@ -124,8 +137,8 @@ ordinary rules because their Docker stages execute check commands directly
 without Sayt’s Nushell modules.
 
 Copybara's `installed_app` publishes `apps/<app>/**` at the mirror's root. It
-leaves out `mise.local.toml`, `mise.local.lock`, `cue.mod/local-module.cue`
-and `monorepo/service.yaml`. It edits no file.
+leaves out `bayt.local.json`, `mise.local.toml`, `mise.local.lock`,
+`cue.mod/local-module.cue` and `monorepo/service.yaml`. It edits no file.
 
 ## Commands find the platform with `mise where`
 

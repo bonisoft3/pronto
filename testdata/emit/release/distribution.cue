@@ -41,7 +41,22 @@ externalVisualContext: (_externalBuild.targets.integrate.compose.build.additiona
 // the program the same way.
 // mise.local.lock records the checkout's absolute paths, which a container
 // does not have.
-externalTreeExcludes: [for _, e in _externalBuild.targets.generate.srcs.defaultExclude if e != null {e.glob}] & [".bayt/**", "tests/**", ".task/**", ".certs/**", ".pronto/proto-baseline.json", ".pronto/live/**", "**/node_modules/**", "mise.local.lock", ".mise.host.toml", "mise.host.lock"]
+externalTreeExcludes: list.SortStrings([for _, e in _externalBuild.targets.generate.srcs.defaultExclude if e != null {e.glob}]) & [
+	"**/node_modules/**",
+	".bayt/**",
+	".certs/**",
+	".mise.host.toml",
+	".pronto/development/batteries/**",
+	".pronto/development/mecha-*.json",
+	".pronto/development/screen-guard-boundaries*.json",
+	".pronto/live/**",
+	".pronto/proto-baseline.json",
+	".task/**",
+	"bayt.local.json",
+	"mise.host.lock",
+	"mise.local.lock",
+	"tests/**",
+]
 // Installed apps verify releases as the monorepo's do: off, globally and per
 // backend, since mise reads attestations from a rate-limited GitHub API.
 _settings: _project.mise.settings

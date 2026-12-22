@@ -35,6 +35,7 @@ _effecting: _code & {
 			}
 		}
 		effects: charge: {
+			ensures: "never throws on sink faults": "thrown == ''"
 			input: {amount: "NEW.total"}
 			sink: {origin: "https://api.acquirer.example", idempotent: true}
 			note: "the acquirer deduplicates on Idempotency-Key"
@@ -97,3 +98,5 @@ _admitEffects: _effectingLoop.surface.checks.admitEffects
 admitEffectsLints: _admitEffects.verb & "lint"
 admitEffectsManifest: strings.HasSuffix(_admitEffects.cmds[0], "admit.ts) .pronto/airlock/effects.json .") & true
 admitEffectsUnderPins: strings.Contains(_admitEffects.cmds[0], "services airlock deno.json") & true
+
+effectBatteryOptions: len(_effectingLoop.surface.checks.effects.unit.env) & 0

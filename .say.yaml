@@ -32,11 +32,12 @@ say:
       runtime: ../bayt/runtime/cache.nu
       root: ../..
       entrypoints: '^[\w/-]+(?:\.test|_test)\.(?:ts|nu)$'
+      exclude: &docs ["plugins/*/docs/**/*.md", "libraries/*/docs/**/*.md"]
       sources:
         - "plugins/pronto/**"
-        - "apps/snapcards/**"
-        - "apps/jsfb/**"
-        - "apps/idioms/**"
+        - &checker "apps/snapcards/.pronto/check-inputs.json"
+        - &verification "apps/snapcards/.pronto/verification"
+        - &idioms "apps/idioms"
         - "plugins/sayt/**"
         - "plugins/bayt/**"
         - "plugins/omnishell/**"
@@ -62,6 +63,11 @@ say:
         cmds:
           - do: "deno run --allow-read=. check-loop.ts --self-test"
           - do: "deno test --config deno.json --allow-read workflow_test.ts"
+      cortex-coverage:
+        unit: {seeded: false, env: [], files: [*checker, *verification]}
+        priority: -1
+        cmds:
+          - do: "deno test --no-config --allow-read --allow-write --allow-run=cue cortex-coverage.test.ts"
       # emit.cue's output pinned against a small program; testdata/ is outside
       # every `./...` pattern, so no app or scan evaluates it.
       # Keep the compiler probes apart from project-config.test.ts.
@@ -70,7 +76,7 @@ say:
         priority: 1
         cmds:
           - do: "sh testdata/vet-emit.sh"
-          - do: "deno test --no-config --allow-read --allow-write --allow-run=cue,nu,sh read.test.ts ssr.test.ts builder-inputs.test.ts release-gcp.test.ts release-docker.test.ts host-postgres.test.ts check-application.test.ts cortex-coverage.test.ts"
+          - do: "deno test --no-config --allow-read --allow-write --allow-run=cue,nu,sh read.test.ts ssr.test.ts builder-inputs.test.ts release-gcp.test.ts release-docker.test.ts host-postgres.test.ts check-application.test.ts"
           - do: "deno test --config deno.json --allow-read --allow-write --allow-run=cue,nu,sh bridge-targets.test.ts isolate-hatches.test.ts deployments.test.ts writers.test.ts"
           - do: "deno test --config deno.json --unstable-raw-imports --allow-read --allow-env effect-machine.test.ts"
           - do: "deno test --no-config --allow-read --allow-write --allow-env --allow-run=git,nu,tar,sh gcp-build.test.ts"
@@ -121,7 +127,7 @@ say:
           - do: "deno test --no-config --allow-read --allow-run=cue auth-providers.test.ts login-design.test.ts"
       # A rule's examples against its IR and its CHECK, under mutation.py's operators.
       cel-cases:
-        unit: {seeded: false}
+        unit: {seeded: false, files: [*idioms]}
         priority: -1
         cmds:
           - do: "deno test --config deno.json --allow-read cel-cases.test.ts"
@@ -257,11 +263,11 @@ say:
       runtime: ../bayt/runtime/cache.nu
       root: ../..
       entrypoints: '^[\w/.-]+(?:\.test|_test)\.(?:ts|nu)$'
+      exclude: *docs
       sources:
         - "plugins/pronto/**"
-        - "apps/snapcards/**"
-        - "apps/jsfb/**"
-        - "apps/idioms/**"
+        - &snapcards "apps/snapcards"
+        - &jsfb "apps/jsfb"
         - "plugins/sayt/**"
         - "plugins/bayt/**"
         - "plugins/omnishell/**"
@@ -337,7 +343,7 @@ say:
       # The warm-build probe fingerprints the local platform trees. Keep
       # other integration fixtures from changing them between builds.
       distribution:
-        unit: {seeded: false}
+        unit: {seeded: false, files: [*jsfb]}
         priority: -3
         cmds:
           - do: "deno test --parallel --config deno.json --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 bootstrap_test.ts write_test.ts writer-gates.test.ts"
@@ -427,7 +433,7 @@ say:
           # PGlite links it in; Docker beside wrangler dev, on that job's runner.
           - do: "mise exec -- deno test --allow-read --allow-write --allow-env --allow-sys --allow-ffi --allow-run --allow-net=127.0.0.1,localhost,0.0.0.0 --config bundle/deno.json unaccent.integration.test.ts"
       bundle:
-        unit: {seeded: false}
+        unit: {seeded: false, files: [*snapcards]}
         priority: -1
         cmds:
           - do: "mise exec -- deno test --parallel --config bundle/deno.json --allow-read --allow-write --allow-run --allow-env --allow-sys=uid --allow-net=127.0.0.1 bundle/bundle_test.ts bundle/edge-dispatcher_test.ts bundle/deno_test.ts"
