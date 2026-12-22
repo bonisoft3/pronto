@@ -24,7 +24,7 @@ const SQLITE = {
 // SQLite's own REGEXP, from the same release: a CHECK a cel `matches()`
 // renders to runs one engine on every platform, Windows' included.
 const SQLITE_REGEXP = {
-  url: "https://sqlite.org/src/raw/ext/misc/regexp.c?ci=version-3.55.0",
+  url: "https://raw.githubusercontent.com/sqlite/sqlite/version-3.55.0/ext/misc/regexp.c",
   sha256: "00384277d7f8b2c31c6bc77632430fa2831e81024bc03e58d93e57beb01c7f2b",
 };
 

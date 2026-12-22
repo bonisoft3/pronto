@@ -4,7 +4,7 @@ services:
     build:
       additional_contexts:
         plugins_omnishell-runtime-image: >-
-          ${MONOREPO_COMPOSE_MODE:-docker-image://bonitao/omnishell:0.72.0@sha256:3d167d1e6bbab4d927acb06f66ae2bd172bbd0587bc45adf7a27a174b57b21bf}${MONOREPO_COMPOSE_MODE:+:plugins_omnishell-runtime-image}
+          ${MONOREPO_COMPOSE_MODE:-docker-image://bonitao/omnishell:0.74.0@sha256:0a862cb75a2dc7008ddecf1fc7b23ea2866be02f86de139eea71c0903623a36a}${MONOREPO_COMPOSE_MODE:+:plugins_omnishell-runtime-image}
       context: ".."
       dockerfile: .bayt/Dockerfile.served-source
       target: served-source
