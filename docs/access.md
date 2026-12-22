@@ -161,7 +161,10 @@ changes and later grants. Existing read and insert policies still apply.
 Use plain INSERT or ON CONFLICT DO NOTHING. The statement trigger rejects
 ON CONFLICT DO UPDATE even when no row conflicts. Pronto rejects update-only
 public access, row state transitions and declared writers that change existing
-rows. Raw SQL and custom handlers still rely on database enforcement.
+rows. It also rejects `appendOnly: true` on a `folder` child of a mutable
+`private` parent, because parent owner or group changes trigger `_rescope` and
+`_regroup` updates on child rows that the append-only guards forbid. Raw SQL
+and custom handlers still rely on database enforcement.
 Roles without UPDATE cannot use SELECT FOR UPDATE or FOR SHARE.
 
 A `ref` cascades deletes. Once a ledger row references a parent, deleting

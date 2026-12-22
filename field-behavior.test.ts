@@ -208,3 +208,41 @@ app: state: migrations: "101_code": operations: [{add_column: {
   const backfill = add.replace(`default: "'unknown'"`, "nullable: false").replace('column: {name: "code"', `up: "'unknown'", column: {name: "code"`);
   assertStringIncludes(await refusal(backfill), "migration 101_code add_column cannot backfill append-only entity Entry");
 });
+
+Deno.test("append-only folder child is refused under a mutable private parent and admitted otherwise", async () => {
+  const child = (parent: string, fk: string) => `Entry: {table: "entry", durability: "server", appendOnly: true,
+    access: {scope: "folder", parent: "${parent}", on: "${fk}"},
+    fields: [
+      {name: "id", type: "uuid", pk: true},
+      {name: "${fk}", type: "uuid", ref: "${parent === "AppUser" ? "app_user" : "folder"}"},
+      {name: "created_at", type: "timestamp", default: "now()"},
+    ]}`;
+  const folder = (access: string, extra = "") => `Folder: {table: "folder", durability: "server", ${extra}
+    access: ${access},
+    fields: [
+      {name: "id", type: "uuid", pk: true},
+      {name: "owner_id", type: "uuid", ref: "app_user"},
+    ]}`;
+  const membership = `Membership: {table: "membership", durability: "server",
+    access: {scope: "group", group: "group_id", user: "user_id"},
+    fields: [
+      {name: "id", type: "uuid", pk: true},
+      {name: "group_id", type: "string"},
+      {name: "user_id", type: "uuid", ref: "app_user"},
+    ]}`;
+
+  const mutablePrivate = paymentProgram({ entity: `${folder(`{scope: "private", owner: "owner_id"}`)}\n${child("Folder", "folder_id")}` });
+  assertStringIncludes(await refusal(mutablePrivate), "append-only entity Entry cannot use folder access under mutable private parent Folder");
+
+  const mutableGrouped = paymentProgram({ entity: `${membership}\n${folder(`{scope: "private", owner: "owner_id", groups: [{group: "editors", role: "writer"}]}`)}\n${child("Folder", "folder_id")}` });
+  assertStringIncludes(await refusal(mutableGrouped), "append-only entity Entry cannot use folder access under mutable private parent Folder");
+
+  for (const ok of [
+    paymentProgram({ entity: `${folder(`{scope: "private", owner: "owner_id"}`, "appendOnly: true,")}\n${child("Folder", "folder_id")}` }),
+    paymentProgram({ entity: `${folder(`{scope: "public"}`)}\n${child("Folder", "folder_id")}` }),
+    paymentProgram({ entity: child("AppUser", "user_id") }),
+  ]) {
+    const res = await cue(["vet", "-c", "-"], ok);
+    assertEquals(res.success, true, res.stderr);
+  }
+});

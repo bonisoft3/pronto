@@ -4264,6 +4264,13 @@ import (
 			"append-only entity \(en) cannot grant update-only access"
 		}],
 		[for en, e in A.state.entities if e.appendOnly != _|_ if e.appendOnly
+		if e.access != _|_ if e.access.scope == "folder"
+		for pn, p in A.state.entities if pn == e.access.parent
+		if p.access != _|_ if p.access.scope == "private"
+		if ![if p.appendOnly != _|_ {p.appendOnly}, false][0] {
+			"append-only entity \(en) cannot use folder access under mutable private parent \(pn): parent owner or group changes update child rows"
+		}],
+		[for en, e in A.state.entities if e.appendOnly != _|_ if e.appendOnly
 		for w in e.writers for op in w.ops if op != "create" && op != "ensure" {
 			"\(w.kind) \(w.by) cannot \(op) append-only entity \(en)"
 		}],
