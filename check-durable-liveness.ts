@@ -172,8 +172,10 @@ function checkMachine(
     const afterEntries = Object.keys(rec(node.after) ?? {});
     const afterLeaves = afterLeavingTargets(name);
     const leaves = allLeavingTargets(name);
-    if (leaves.length === 0) {
-      add(name, "violation", "Non-final durable state has no transition leaving it.", [name]);
+    if (leaves.length === 0 && isSettled(node) && afterEntries.length === 0) {
+      add(name, "satisfied", "Settled durable state rests here by declaration.", [name]);
+    } else if (leaves.length === 0) {
+      add(name, "violation", 'Non-final durable state has no transition leaving it; tag a resting state with tags: ["settled"].', [name]);
     } else if (afterEntries.length > 0 && !hasInvoke(node) && afterLeaves.length === 0) {
       add(name, "violation", "Timer transitions on this durable state only self-loop and cannot leave the state.", [name, ...afterEntries]);
     } else if (!hasInvoke(node) && !isSettled(node) && listensToQuery(name)) {
