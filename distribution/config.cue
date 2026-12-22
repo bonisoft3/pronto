@@ -231,13 +231,21 @@ import (
 	// address comes from its plan. None inherits meta.domain.
 	let _givenDomain = (#DeploymentFlag & {verb: "VERIFY", name: "DOMAIN", flag: "--default-domain", default: "", form: "joined"}).out
 	let _verifyArgs = "...(if ($env.SAY_VERIFY_ARGS_TARGET? | is-empty) { [] } else { ['--target', $env.SAY_VERIFY_ARGS_TARGET] }) ...(if ($env.SAY_VERIFY_ARGS_TIER? | is-empty) { [] } else { ['--tier', $env.SAY_VERIFY_ARGS_TIER] }) ...(if ($env.SAY_VERIFY_ARGS_HEADLESS? | is-empty) { [] } else { ['--headless', $env.SAY_VERIFY_ARGS_HEADLESS] }) ...(if ($env.SAY_VERIFY_ARGS_SESSION? | is-empty) { [] } else { ['--session', $env.SAY_VERIFY_ARGS_SESSION] }) ...(if ($env.SAY_VERIFY_ARGS_STORAGE_STATE? | is-empty) { [] } else { ['--storage-state', $env.SAY_VERIFY_ARGS_STORAGE_STATE] })"
-	verifyPages: (_run & {args: "run-mise exec -- deno run -A --config ($pronto | path join deno.json) ($pronto | path join verify verify.ts) . --platform pages --mecha \(P._mecha) \(_verifyDomain) \(_verifyArgs)"}).out
-	verifyEdge:  (_run & {args: "run-mise exec -- deno run -A --config ($pronto | path join deno.json) ($pronto | path join verify verify.ts) . --platform cloudflare --mecha \(P._mecha) \(_verifyDomain) \((#DeploymentFlag & {verb: "VERIFY", name: "NAME", flag: "--name", default: P.workerName, form: "joined"}).out) \((#DeploymentFlag & {verb: "VERIFY", name: "DEPLOYMENT", env: "PRONTO_DEPLOYMENT", flag: "--deployment", default: "", form: "joined"}).out) \(_verifyArgs)"}).out
-	verifyDocker: (_run & {args: "run-mise exec -- deno run -A --config ($pronto | path join deno.json) ($pronto | path join verify verify.ts) . --platform docker --mecha \(P._mecha) \(_givenDomain) \(_verifyArgs)"}).out
-	verifyK8s:   (_run & {args: "run-mise exec -- deno run -A --config ($pronto | path join deno.json) ($pronto | path join verify verify.ts) . --platform k8s --mecha \(P._mecha) \(_givenDomain) \(_verifyArgs)"}).out
+	// An installed pronto sits beside no monorepo sibling, and Deno 2.9.7 panics
+	// when given both --config and a data: --import-map; map all three trees
+	// from `mise where` with --no-config so app verify scripts can import sibling
+	// platform helpers (e.g. @bonisoft3/omnishell/test/browser-wait.ts).
+	let _verifyUrl = "str replace --all '\\' '/' | str trim --left --char '/' | str replace --all ' ' '%20' | prepend 'file:///' | append"
+	let _verifyExternal = "path join | open | get imports | transpose k v | where {|r| $r.v !~ '^\\.' } | transpose --header-row --as-record"
+	let _verifyMap = "([([$pronto deno.json] | \(_verifyExternal)) {'@bonisoft3/pronto/': ($pronto | \(_verifyUrl) '/' | str join) '@bonisoft3/omnishell/': ($omnishell | \(_verifyUrl) '/' | str join) '@bonisoft3/mecha/': ($mecha | \(_verifyUrl) '/' | str join) '@mecha/compute/': ($mecha | \(_verifyUrl) '/services/compute/' | str join)}] | into record | {imports: $in} | to json --raw | url encode | prepend 'data:application/json,' | str join)"
+	let _verifyRun = "let omnishell = \(P._omnishell); let mecha = \(P._mecha); run-mise exec -- deno run -A --no-config --unstable-raw-imports --import-map \(_verifyMap) ($pronto | path join verify verify.ts) ."
+	verifyPages: (_run & {args: "\(_verifyRun) --platform pages --mecha $mecha \(_verifyDomain) \(_verifyArgs)"}).out
+	verifyEdge:  (_run & {args: "\(_verifyRun) --platform cloudflare --mecha $mecha \(_verifyDomain) \((#DeploymentFlag & {verb: "VERIFY", name: "NAME", flag: "--name", default: P.workerName, form: "joined"}).out) \((#DeploymentFlag & {verb: "VERIFY", name: "DEPLOYMENT", env: "PRONTO_DEPLOYMENT", flag: "--deployment", default: "", form: "joined"}).out) \(_verifyArgs)"}).out
+	verifyDocker: (_run & {args: "\(_verifyRun) --platform docker --mecha $mecha \(_givenDomain) \(_verifyArgs)"}).out
+	verifyK8s:   (_run & {args: "\(_verifyRun) --platform k8s --mecha $mecha \(_givenDomain) \(_verifyArgs)"}).out
 	// An address given selects the browser runner there; a browser flag alone
 	// selects it at the address the drivers would run against.
-	let _gcpBrowser = "run-mise exec -- deno run -A --config ($pronto | path join deno.json) ($pronto | path join verify verify.ts) . --platform gcp --mecha \(P._mecha)"
+	let _gcpBrowser = "\(_verifyRun) --platform gcp --mecha $mecha"
 	verifyGcp: (_run & {args: "if ('SAY_VERIFY_ARGS_DOMAIN' in $env) or ([$env.SAY_VERIFY_ARGS_TARGET? $env.APP_URL?] | compact | any {|v| $v != \"\"}) { \(_gcpBrowser) \(_givenDomain) \(_verifyArgs) } else if ([$env.SAY_VERIFY_ARGS_TIER? $env.SAY_VERIFY_ARGS_HEADLESS? $env.SAY_VERIFY_ARGS_SESSION? $env.SAY_VERIFY_ARGS_STORAGE_STATE?] | compact | any {|v| $v != \"\"}) { \(_gcpBrowser) ...['--target' (run-mise exec -- nu ($pronto | path join gcp verify.nu) address | str trim)] \(_verifyArgs) } else { run-mise exec -- nu ($pronto | path join gcp verify.nu) }"}).out
 	prepareMachineTests: (_run & {args: "let mecha = \(P._mecha); run-mise exec -- nu ($mecha | path join packages machine-test prepare.nu) $pronto \(P._omnishell) $mecha"}).out
 	prepareMechaPglite: (_run & {args: "let mecha = \(P._mecha); run-mise exec -- deno run --no-config --no-lock --allow-read --allow-run=docker --allow-write=.pronto/development ($mecha | path join packages mecha-pglite fetch.ts) --prepare .pronto/development"}).out

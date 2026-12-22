@@ -149,6 +149,11 @@ verifyPassesMecha: [
 	strings.Contains(_project.verifyGcp, "--mecha "),
 	strings.Contains(_project.checks.types, "'verify/*.ts'"),
 ] & [true, true, true, true, true, true]
+verifyUsesImportMap: [
+	strings.Contains(_project.verifyEdge, "run-mise where github:bonisoft3/omnishell"),
+	strings.Contains(_project.verifyEdge, "--no-config --unstable-raw-imports --import-map"),
+	strings.Contains(_project.verifyEdge, "--config ($pronto | path join deno.json)"),
+] & [true, true, false]
 
 _nativeApp: pronto.#App & {
 	for k, v in _code if k != "capabilities" {(k): v}
