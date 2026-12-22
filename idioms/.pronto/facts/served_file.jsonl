@@ -7,6 +7,7 @@
 {"file":".pronto/shell/schema/clock.json","target":"/srv/.pronto/shell/schema/clock.json"}
 {"file":".pronto/shell/schema/counter.json","target":"/srv/.pronto/shell/schema/counter.json"}
 {"file":".pronto/shell/schema/difficulty.json","target":"/srv/.pronto/shell/schema/difficulty.json"}
+{"file":".pronto/shell/schema/entry.json","target":"/srv/.pronto/shell/schema/entry.json"}
 {"file":".pronto/shell/schema/light.json","target":"/srv/.pronto/shell/schema/light.json"}
 {"file":".pronto/shell/schema/tile.json","target":"/srv/.pronto/shell/schema/tile.json"}
 {"file":".pronto/shell/schema/todo.json","target":"/srv/.pronto/shell/schema/todo.json"}
@@ -16,10 +17,12 @@
 {"file":".pronto/shell/routes/timer.json","target":"/srv/.pronto/shell/routes/timer.json"}
 {"file":".pronto/shell/routes/cascade.json","target":"/srv/.pronto/shell/routes/cascade.json"}
 {"file":".pronto/shell/routes/difficulty.json","target":"/srv/.pronto/shell/routes/difficulty.json"}
+{"file":".pronto/shell/routes/feed.json","target":"/srv/.pronto/shell/routes/feed.json"}
 {"file":".pronto/shell/seed/board.jsonl","target":"/srv/shell/seed/board.jsonl"}
 {"file":".pronto/shell/seed/clock.jsonl","target":"/srv/shell/seed/clock.jsonl"}
 {"file":".pronto/shell/seed/counter.jsonl","target":"/srv/shell/seed/counter.jsonl"}
 {"file":".pronto/shell/seed/difficulty.jsonl","target":"/srv/shell/seed/difficulty.jsonl"}
+{"file":".pronto/shell/seed/entry.jsonl","target":"/srv/shell/seed/entry.jsonl"}
 {"file":".pronto/shell/seed/light.jsonl","target":"/srv/shell/seed/light.jsonl"}
 {"file":".pronto/shell/seed/tile.jsonl","target":"/srv/shell/seed/tile.jsonl"}
 {"file":"shell/design.css","target":"/srv/shell/design.css"}
@@ -35,7 +38,10 @@
 {"file":"shell/screens/cascade.css","target":"/srv/shell/screens/cascade.css"}
 {"file":"shell/screens/difficulty.html","target":"/srv/shell/screens/difficulty.html"}
 {"file":"shell/screens/difficulty.css","target":"/srv/shell/screens/difficulty.css"}
+{"file":"shell/screens/feed.html","target":"/srv/shell/screens/feed.html"}
+{"file":"shell/screens/feed.css","target":"/srv/shell/screens/feed.css"}
 {"file":"shell/handlers/count.js","target":"/srv/shell/handlers/count.js"}
+{"file":"shell/handlers/more.js","target":"/srv/shell/handlers/more.js"}
 {"file":"shell/handlers/press.js","target":"/srv/shell/handlers/press.js"}
 {"file":"shell/handlers/remove.js","target":"/srv/shell/handlers/remove.js"}
 {"file":"shell/handlers/roll.js","target":"/srv/shell/handlers/roll.js"}
@@ -58,6 +64,7 @@
 {"file":".pronto/ir/neighbourhood-cascade.svg","target":"/srv/docs/.pronto/ir/neighbourhood-cascade.svg"}
 {"file":".pronto/ir/neighbourhood-counter.svg","target":"/srv/docs/.pronto/ir/neighbourhood-counter.svg"}
 {"file":".pronto/ir/neighbourhood-difficulty.svg","target":"/srv/docs/.pronto/ir/neighbourhood-difficulty.svg"}
+{"file":".pronto/ir/neighbourhood-feed.svg","target":"/srv/docs/.pronto/ir/neighbourhood-feed.svg"}
 {"file":".pronto/ir/neighbourhood-grid.svg","target":"/srv/docs/.pronto/ir/neighbourhood-grid.svg"}
 {"file":".pronto/ir/neighbourhood-timer.svg","target":"/srv/docs/.pronto/ir/neighbourhood-timer.svg"}
 {"file":".pronto/ir/neighbourhood-todo.svg","target":"/srv/docs/.pronto/ir/neighbourhood-todo.svg"}

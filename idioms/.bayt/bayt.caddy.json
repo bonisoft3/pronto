@@ -133,6 +133,11 @@
         },
         {
           "action": "rebuild",
+          "path": "../.pronto/shell/schema/entry.json",
+          "target": "/srv/.pronto/shell/schema/entry.json"
+        },
+        {
+          "action": "rebuild",
           "path": "../.pronto/shell/schema/light.json",
           "target": "/srv/.pronto/shell/schema/light.json"
         },
@@ -178,6 +183,11 @@
         },
         {
           "action": "rebuild",
+          "path": "../.pronto/shell/routes/feed.json",
+          "target": "/srv/.pronto/shell/routes/feed.json"
+        },
+        {
+          "action": "rebuild",
           "path": "../.pronto/shell/seed/board.jsonl",
           "target": "/srv/shell/seed/board.jsonl"
         },
@@ -195,6 +205,11 @@
           "action": "rebuild",
           "path": "../.pronto/shell/seed/difficulty.jsonl",
           "target": "/srv/shell/seed/difficulty.jsonl"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/shell/seed/entry.jsonl",
+          "target": "/srv/shell/seed/entry.jsonl"
         },
         {
           "action": "rebuild",
@@ -273,8 +288,23 @@
         },
         {
           "action": "rebuild",
+          "path": "../shell/screens/feed.html",
+          "target": "/srv/shell/screens/feed.html"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/screens/feed.css",
+          "target": "/srv/shell/screens/feed.css"
+        },
+        {
+          "action": "rebuild",
           "path": "../shell/handlers/count.js",
           "target": "/srv/shell/handlers/count.js"
+        },
+        {
+          "action": "rebuild",
+          "path": "../shell/handlers/more.js",
+          "target": "/srv/shell/handlers/more.js"
         },
         {
           "action": "rebuild",
@@ -385,6 +415,11 @@
           "action": "rebuild",
           "path": "../.pronto/ir/neighbourhood-difficulty.svg",
           "target": "/srv/docs/.pronto/ir/neighbourhood-difficulty.svg"
+        },
+        {
+          "action": "rebuild",
+          "path": "../.pronto/ir/neighbourhood-feed.svg",
+          "target": "/srv/docs/.pronto/ir/neighbourhood-feed.svg"
         },
         {
           "action": "rebuild",

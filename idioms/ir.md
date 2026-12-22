@@ -4,7 +4,7 @@
 
  
 
-Seven `tab` entities and one `device` entity, read and written by six screens in one browser tab. A `tab` entity and the handlers only it reaches are machine-checked and owe this document nothing; the `device` one does.
+Eight `tab` entities and one `device` entity, read and written by seven screens in one browser tab. A `tab` entity and the handlers only it reaches are machine-checked and owe this document nothing; the `device` one does.
 
  
 
@@ -152,13 +152,13 @@ A task, kept in this browser across reloads. The key is minted by the create for
 
  
 
-<details><summary>App entity neighbourhood · 7 entities</summary>
+<details><summary>App entity neighbourhood · 8 entities</summary>
 
 ![App entity diagram](<.pronto/ir/neighbourhood-app.svg>)
 
 
 
-**entities:** Board, Clock, Counter, Difficulty, Light, Tile, [Todo](<#Todo>)
+**entities:** Board, Clock, Counter, Difficulty, Entry, Light, Tile, [Todo](<#Todo>)
 
 </details>
 
@@ -334,6 +334,34 @@ Four by four tiles, the top-left corner open
 
 ```json
 {"open": {"states": ["populated", "populated"], "accepts": ["accept-cascade"]}}
+```
+
+ <a id="feed"></a><!-- data-kind="screen" -->
+
+### Feed (/feed)
+
+
+
+![Feed entity diagram](<.pronto/ir/neighbourhood-feed.svg>)
+
+
+
+**entities:** Entry
+
+ 
+
+`data-on-scrollend` hears native `scrollend` with `atEnd` computed against the stylesheet's `--scroll-reach`; `more` marks the next ten hidden entries with no hatch.
+
+ <a id="feed-populated"></a><!-- data-kind="state" data-of="feed" -->
+
+[Diagram](<ir.html#feed-populated>) 
+
+Entry 1..10 ↓
+
+ <!-- data-kind="paths" data-of="feed" -->
+
+```json
+{"more": {"states": ["populated", "populated"], "accepts": ["accept-feed"]}}
 ```
 
  

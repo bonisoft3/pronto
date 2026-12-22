@@ -20,5 +20,6 @@
   "easy": "Easy",
   "medium": "Medium",
   "hard": "Hard",
-  "nav_cascade": "Cascade"
+  "nav_cascade": "Cascade",
+  "nav_feed": "Feed"
 }

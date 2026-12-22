@@ -62,6 +62,9 @@ services:
         path: ../.pronto/shell/schema/difficulty.json
         target: /srv/.pronto/shell/schema/difficulty.json
       - action: rebuild
+        path: ../.pronto/shell/schema/entry.json
+        target: /srv/.pronto/shell/schema/entry.json
+      - action: rebuild
         path: ../.pronto/shell/schema/light.json
         target: /srv/.pronto/shell/schema/light.json
       - action: rebuild
@@ -89,6 +92,9 @@ services:
         path: ../.pronto/shell/routes/difficulty.json
         target: /srv/.pronto/shell/routes/difficulty.json
       - action: rebuild
+        path: ../.pronto/shell/routes/feed.json
+        target: /srv/.pronto/shell/routes/feed.json
+      - action: rebuild
         path: ../.pronto/shell/seed/board.jsonl
         target: /srv/shell/seed/board.jsonl
       - action: rebuild
@@ -100,6 +106,9 @@ services:
       - action: rebuild
         path: ../.pronto/shell/seed/difficulty.jsonl
         target: /srv/shell/seed/difficulty.jsonl
+      - action: rebuild
+        path: ../.pronto/shell/seed/entry.jsonl
+        target: /srv/shell/seed/entry.jsonl
       - action: rebuild
         path: ../.pronto/shell/seed/light.jsonl
         target: /srv/shell/seed/light.jsonl
@@ -146,8 +155,17 @@ services:
         path: ../shell/screens/difficulty.css
         target: /srv/shell/screens/difficulty.css
       - action: rebuild
+        path: ../shell/screens/feed.html
+        target: /srv/shell/screens/feed.html
+      - action: rebuild
+        path: ../shell/screens/feed.css
+        target: /srv/shell/screens/feed.css
+      - action: rebuild
         path: ../shell/handlers/count.js
         target: /srv/shell/handlers/count.js
+      - action: rebuild
+        path: ../shell/handlers/more.js
+        target: /srv/shell/handlers/more.js
       - action: rebuild
         path: ../shell/handlers/press.js
         target: /srv/shell/handlers/press.js
@@ -214,6 +232,9 @@ services:
       - action: rebuild
         path: ../.pronto/ir/neighbourhood-difficulty.svg
         target: /srv/docs/.pronto/ir/neighbourhood-difficulty.svg
+      - action: rebuild
+        path: ../.pronto/ir/neighbourhood-feed.svg
+        target: /srv/docs/.pronto/ir/neighbourhood-feed.svg
       - action: rebuild
         path: ../.pronto/ir/neighbourhood-grid.svg
         target: /srv/docs/.pronto/ir/neighbourhood-grid.svg

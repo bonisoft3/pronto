@@ -4,3 +4,4 @@
 {"id":"timer","route":"/timer"}
 {"id":"difficulty","route":"/difficulty"}
 {"id":"cascade","route":"/cascade"}
+{"id":"feed","route":"/feed"}

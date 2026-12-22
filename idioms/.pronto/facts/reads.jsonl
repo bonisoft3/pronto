@@ -1,6 +1,7 @@
 {"screen":"cascade","entity":"Tile"}
 {"screen":"counter","entity":"Counter"}
 {"screen":"difficulty","entity":"Difficulty"}
+{"screen":"feed","entity":"Entry"}
 {"screen":"grid","entity":"Board"}
 {"screen":"grid","entity":"Light"}
 {"screen":"timer","entity":"Clock"}

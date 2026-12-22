@@ -18,6 +18,11 @@
     },
     {
       "kind": "screen",
+      "name": "feed",
+      "path": ".pronto/shell/routes/feed.json"
+    },
+    {
+      "kind": "screen",
       "name": "grid",
       "path": ".pronto/shell/routes/grid.json"
     },

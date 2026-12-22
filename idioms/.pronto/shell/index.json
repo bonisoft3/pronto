@@ -22,7 +22,8 @@
     "light": "tab",
     "clock": "tab",
     "tile": "tab",
-    "difficulty": "tab"
+    "difficulty": "tab",
+    "entry": "tab"
   },
   "routeOrder": [
     "counter",
@@ -30,13 +31,15 @@
     "grid",
     "timer",
     "cascade",
-    "difficulty"
+    "difficulty",
+    "feed"
   ],
   "seedTables": [
     "board",
     "clock",
     "counter",
     "difficulty",
+    "entry",
     "light",
     "tile"
   ],

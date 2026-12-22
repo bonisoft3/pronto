@@ -11,3 +11,5 @@
 {"id":"","kind":"paths","inside":"difficulty","inside_kind":"screen"}
 {"id":"cascade-populated","kind":"state","inside":"cascade","inside_kind":"screen"}
 {"id":"","kind":"paths","inside":"cascade","inside_kind":"screen"}
+{"id":"feed-populated","kind":"state","inside":"feed","inside_kind":"screen"}
+{"id":"","kind":"paths","inside":"feed","inside_kind":"screen"}

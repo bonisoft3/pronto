@@ -87,7 +87,9 @@
       "shell/screens/cascade.html",
       "shell/screens/cascade.css",
       "shell/screens/difficulty.html",
-      "shell/screens/difficulty.css"
+      "shell/screens/difficulty.css",
+      "shell/screens/feed.html",
+      "shell/screens/feed.css"
     ],
     "exclude": []
   },
@@ -207,7 +209,9 @@
           "shell/screens/cascade.html",
           "shell/screens/cascade.css",
           "shell/screens/difficulty.html",
-          "shell/screens/difficulty.css"
+          "shell/screens/difficulty.css",
+          "shell/screens/feed.html",
+          "shell/screens/feed.css"
         ],
         "exclude": []
       },
@@ -307,6 +311,8 @@
           "shell/screens/cascade.css",
           "shell/screens/difficulty.html",
           "shell/screens/difficulty.css",
+          "shell/screens/feed.html",
+          "shell/screens/feed.css",
           "[t]ests/**",
           ".bayt/**",
           ".pronto/check-inputs.json",
@@ -339,7 +345,9 @@
           "shell/screens/cascade.html",
           "shell/screens/cascade.css",
           "shell/screens/difficulty.html",
-          "shell/screens/difficulty.css"
+          "shell/screens/difficulty.css",
+          "shell/screens/feed.html",
+          "shell/screens/feed.css"
         ],
         "exclude": [],
         "defaultGlobs": null,

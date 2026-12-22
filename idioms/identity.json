@@ -138,5 +138,25 @@
         "retired": false
       }
     }
+  },
+  "0xc20779a1d8ace5ca": {
+    "name": "entry",
+    "fields": {
+      "1": {
+        "name": "id",
+        "type": "string",
+        "retired": false
+      },
+      "2": {
+        "name": "title",
+        "type": "string",
+        "retired": false
+      },
+      "3": {
+        "name": "shown",
+        "type": "string",
+        "retired": false
+      }
+    }
   }
 }

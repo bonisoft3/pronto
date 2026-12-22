@@ -1,0 +1,22 @@
+{
+  "path": "/feed",
+  "screen": "feed",
+  "offlineReads": "local",
+  "nav": {
+    "key": "nav_feed",
+    "label": "Feed"
+  },
+  "files": {
+    "adapters": [],
+    "handlers": [
+      "shell/handlers/more.js"
+    ],
+    "shared": [],
+    "html": "shell/screens/feed.html",
+    "css": "shell/screens/feed.css"
+  },
+  "ssr": "spa",
+  "states": [
+    "populated"
+  ]
+}

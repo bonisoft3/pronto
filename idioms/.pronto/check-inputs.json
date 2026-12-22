@@ -929,6 +929,225 @@
       },
       "uniques": [],
       "validations": {}
+    },
+    "Entry": {
+      "name": "Entry",
+      "ir": "Entry",
+      "table": "entry",
+      "id": "0xc20779a1d8ace5ca",
+      "fields": [
+        {
+          "name": "id",
+          "ordinal": 1,
+          "retired": false,
+          "type": "string",
+          "pk": true,
+          "required": true,
+          "cel": "this.matches('^e[0-9]{2}$')"
+        },
+        {
+          "name": "title",
+          "ordinal": 2,
+          "retired": false,
+          "type": "string",
+          "pk": false,
+          "required": true,
+          "cel": "this.size() >= 1 && this.size() <= 40"
+        },
+        {
+          "name": "shown",
+          "ordinal": 3,
+          "retired": false,
+          "type": "string",
+          "pk": false,
+          "required": true,
+          "cel": "this in ['no', 'yes']"
+        }
+      ],
+      "seed": [
+        {
+          "id": "e01",
+          "title": "Entry 01",
+          "shown": "yes"
+        },
+        {
+          "id": "e02",
+          "title": "Entry 02",
+          "shown": "yes"
+        },
+        {
+          "id": "e03",
+          "title": "Entry 03",
+          "shown": "yes"
+        },
+        {
+          "id": "e04",
+          "title": "Entry 04",
+          "shown": "yes"
+        },
+        {
+          "id": "e05",
+          "title": "Entry 05",
+          "shown": "yes"
+        },
+        {
+          "id": "e06",
+          "title": "Entry 06",
+          "shown": "yes"
+        },
+        {
+          "id": "e07",
+          "title": "Entry 07",
+          "shown": "yes"
+        },
+        {
+          "id": "e08",
+          "title": "Entry 08",
+          "shown": "yes"
+        },
+        {
+          "id": "e09",
+          "title": "Entry 09",
+          "shown": "yes"
+        },
+        {
+          "id": "e10",
+          "title": "Entry 10",
+          "shown": "yes"
+        },
+        {
+          "id": "e11",
+          "title": "Entry 11",
+          "shown": "no"
+        },
+        {
+          "id": "e12",
+          "title": "Entry 12",
+          "shown": "no"
+        },
+        {
+          "id": "e13",
+          "title": "Entry 13",
+          "shown": "no"
+        },
+        {
+          "id": "e14",
+          "title": "Entry 14",
+          "shown": "no"
+        },
+        {
+          "id": "e15",
+          "title": "Entry 15",
+          "shown": "no"
+        },
+        {
+          "id": "e16",
+          "title": "Entry 16",
+          "shown": "no"
+        },
+        {
+          "id": "e17",
+          "title": "Entry 17",
+          "shown": "no"
+        },
+        {
+          "id": "e18",
+          "title": "Entry 18",
+          "shown": "no"
+        },
+        {
+          "id": "e19",
+          "title": "Entry 19",
+          "shown": "no"
+        },
+        {
+          "id": "e20",
+          "title": "Entry 20",
+          "shown": "no"
+        },
+        {
+          "id": "e21",
+          "title": "Entry 21",
+          "shown": "no"
+        },
+        {
+          "id": "e22",
+          "title": "Entry 22",
+          "shown": "no"
+        },
+        {
+          "id": "e23",
+          "title": "Entry 23",
+          "shown": "no"
+        },
+        {
+          "id": "e24",
+          "title": "Entry 24",
+          "shown": "no"
+        },
+        {
+          "id": "e25",
+          "title": "Entry 25",
+          "shown": "no"
+        },
+        {
+          "id": "e26",
+          "title": "Entry 26",
+          "shown": "no"
+        },
+        {
+          "id": "e27",
+          "title": "Entry 27",
+          "shown": "no"
+        },
+        {
+          "id": "e28",
+          "title": "Entry 28",
+          "shown": "no"
+        },
+        {
+          "id": "e29",
+          "title": "Entry 29",
+          "shown": "no"
+        },
+        {
+          "id": "e30",
+          "title": "Entry 30",
+          "shown": "no"
+        }
+      ],
+      "durability": "tab",
+      "level": "ephemeral",
+      "server": false,
+      "writers": [
+        {
+          "by": "feed",
+          "kind": "screen",
+          "ops": [
+            "reduce"
+          ]
+        }
+      ],
+      "cel": {
+        "checks": {},
+        "enums": {
+          "shown": [
+            "no",
+            "yes"
+          ]
+        },
+        "bounds": {
+          "id": {
+            "regex": "^e[0-9]{2}$"
+          },
+          "title": {
+            "sizeMin": 1,
+            "sizeMax": 40
+          }
+        }
+      },
+      "uniques": [],
+      "validations": {}
     }
   },
   "hatches": {},

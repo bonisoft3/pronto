@@ -4,3 +4,4 @@
 {"screen":"timer","name":"run","accept":"accept-timer"}
 {"screen":"difficulty","name":"pick","accept":"accept-difficulty"}
 {"screen":"cascade","name":"open","accept":"accept-cascade"}
+{"screen":"feed","name":"more","accept":"accept-feed"}

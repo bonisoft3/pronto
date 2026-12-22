@@ -41,6 +41,18 @@ code: surface: screens: {
 		]
 		files: {handlers: [], adapters: []}
 	}
+	feed: {
+		reads: [
+			{table: "entry", kind: "live", nested: false, lists: [], route: "view", clauses: [{"col":"shown","op":"eq"}], embeds: [], orders: ["id"]},
+			{table: "entry", kind: "reads", nested: false, lists: [], route: "whole", clauses: [], embeds: [], orders: []},
+		]
+		writes: [
+			{table: "entry", op: "reduce"},
+		]
+		charts: []
+		controls: []
+		files: {handlers: ["shell/handlers/more.js"], adapters: []}
+	}
 	grid: {
 		reads: [
 			{table: "board", kind: "live", nested: false, lists: [], route: "view", clauses: [{"col":"id","op":"eq"}], embeds: [], orders: []},
@@ -105,4 +117,4 @@ if !_deriving {
 	code: meta: tests: [string]~(Id,_): accepts: _irAccepts[Id]
 }
 
-code: meta: ladder: [".pronto/ir/neighbourhood-app.svg",".pronto/ir/neighbourhood-cascade.svg",".pronto/ir/neighbourhood-counter.svg",".pronto/ir/neighbourhood-difficulty.svg",".pronto/ir/neighbourhood-grid.svg",".pronto/ir/neighbourhood-timer.svg",".pronto/ir/neighbourhood-todo.svg"]
+code: meta: ladder: [".pronto/ir/neighbourhood-app.svg",".pronto/ir/neighbourhood-cascade.svg",".pronto/ir/neighbourhood-counter.svg",".pronto/ir/neighbourhood-difficulty.svg",".pronto/ir/neighbourhood-feed.svg",".pronto/ir/neighbourhood-grid.svg",".pronto/ir/neighbourhood-timer.svg",".pronto/ir/neighbourhood-todo.svg"]

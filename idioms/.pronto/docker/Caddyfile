@@ -470,7 +470,7 @@
       redir {uri} permanent
     }
     route {
-      @negotiable path / /cascade /difficulty /grid /timer /todo
+      @negotiable path / /cascade /difficulty /feed /grid /timer /todo
       header @negotiable Vary Accept-Language
       @lang header_regexp lang Accept-Language (?i)(?:^|,)\s*(pt-BR|en|pt)\b
       handle @lang {
@@ -510,6 +510,12 @@
           vars_regexp {re.lang.1} (?i)^(pt-BR|pt)$
         }
         rewrite @difficulty_pt-br /pt-br/difficulty
+        @feed_pt-br {
+          path /feed
+          not query lang=*
+          vars_regexp {re.lang.1} (?i)^(pt-BR|pt)$
+        }
+        rewrite @feed_pt-br /pt-br/feed
       }
     }
     handle {
@@ -517,7 +523,7 @@
       header Cache-Control "no-cache"
       @file file {path} {path}/index.html
       rewrite @file {http.matchers.file.relative}
-      @route expression `{http.request.uri}.matches("^(?:/|/cascade/?|/difficulty/?|/grid/?|/pt-br/?|/pt-br/cascade/?|/pt-br/difficulty/?|/pt-br/grid/?|/pt-br/timer/?|/pt-br/todo/?|/timer/?|/todo/?)(?:\\?.*)?$")`
+      @route expression `{http.request.uri}.matches("^(?:/|/cascade/?|/difficulty/?|/feed/?|/grid/?|/pt-br/?|/pt-br/cascade/?|/pt-br/difficulty/?|/pt-br/feed/?|/pt-br/grid/?|/pt-br/timer/?|/pt-br/todo/?|/timer/?|/todo/?)(?:\\?.*)?$")`
       rewrite @route /shell/index.html
       import files
     }

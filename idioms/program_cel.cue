@@ -120,4 +120,20 @@ code: state: entities: {
 			}
 		}
 	}
+	Entry: {
+		seed: [...{
+			id?: =~ "^e[0-9]{2}$"
+			title?: strings.MinRunes(1) & strings.MaxRunes(40)
+			shown?: ("no" | "yes")
+		}]
+		cel: {
+			enums: {
+				shown: ["no","yes"]
+			}
+			bounds: {
+				id: {regex: "^e[0-9]{2}$"}
+				title: {sizeMin: 1, sizeMax: 40}
+			}
+		}
+	}
 }

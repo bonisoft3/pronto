@@ -10,6 +10,8 @@
 {"cel":"this in ['hidden', 'flagged', 'open']"}
 {"cel":"this in ['no', 'yes']"}
 {"cel":"this in ['paused', 'running']"}
+{"cel":"this.matches('^e[0-9]{2}$')"}
 {"cel":"this.matches('^r[0-3]c[0-3]$')"}
 {"cel":"this.matches('^r[0-4]c[0-4]$')"}
+{"cel":"this.size() >= 1 && this.size() <= 40"}
 {"cel":"this.size() >= 1 && this.size() <= 80"}

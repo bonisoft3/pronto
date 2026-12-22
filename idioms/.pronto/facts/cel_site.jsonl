@@ -17,3 +17,6 @@
 {"entity":"Tile","col":"want","cel":"this in ['no', 'yes']"}
 {"entity":"Difficulty","col":"id","cel":"this == 'difficulty'"}
 {"entity":"Difficulty","col":"level","cel":"this in ['easy', 'medium', 'hard']"}
+{"entity":"Entry","col":"id","cel":"this.matches('^e[0-9]{2}$')"}
+{"entity":"Entry","col":"title","cel":"this.size() >= 1 && this.size() <= 40"}
+{"entity":"Entry","col":"shown","cel":"this in ['no', 'yes']"}

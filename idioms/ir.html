@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="pronto-ir-version" content="0.1.0">
   <meta name="pronto-source" content="brief.md">
-  <meta name="pronto-brief-sha256" content="f969a4bf980f17a578c79c99263a0a03a0d0a8821e9f14707ddf82f4740d85ae">
+  <meta name="pronto-brief-sha256" content="2a328aec5fc2eac89f05daf5ea1140c39ca2fb1c6cf83aebe5f24b42947563bf">
   <meta name="pronto-generated" content="2026-10-14T00:00:00Z">
   <meta name="pronto-compiler" content="claude-opus-5-5">
   <title>Idioms — IR</title>
@@ -12,7 +12,7 @@
 </head>
 <body>
   <h1>Idioms — IR</h1>
-  <p>Seven <code>tab</code> entities and one <code>device</code> entity, read and written by six screens in one browser tab.
+  <p>Eight <code>tab</code> entities and one <code>device</code> entity, read and written by seven screens in one browser tab.
   A <code>tab</code> entity and the handlers only it reaches are machine-checked and owe this document nothing; the <code>device</code> one does.</p>
 
   <h2>Entities</h2>
@@ -97,6 +97,17 @@
         <figcaption>Four by four tiles, the top-left corner open</figcaption>
       </figure>
       <script type="application/json" data-kind="paths" data-of="cascade">{"open": {"states": ["populated", "populated"], "accepts": ["accept-cascade"]}}</script>
+    </section>
+
+    <section id="feed" data-kind="screen" data-route="/feed">
+      <h3>Feed (/feed)</h3>
+
+      <p><code>data-on-scrollend</code> hears native <code>scrollend</code> with <code>atEnd</code> computed against the stylesheet's <code>--scroll-reach</code>; <code>more</code> marks the next ten hidden entries with no hatch.</p>
+      <figure id="feed-populated" data-kind="state" data-of="feed" data-state="populated">
+        <svg viewBox="0 0 120 60" width="120" height="60" role="img" aria-label="Scrollable feed loading ten entries at a time"><rect x="1" y="1" width="118" height="58" fill="none" stroke="currentColor"/><text x="60" y="34" text-anchor="middle" font-size="9">Entry 1..10 ↓</text></svg>
+        <figcaption>Entry 1..10 ↓</figcaption>
+      </figure>
+      <script type="application/json" data-kind="paths" data-of="feed">{"more": {"states": ["populated", "populated"], "accepts": ["accept-feed"]}}</script>
     </section>
 
   <h2>Decisions</h2>

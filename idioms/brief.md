@@ -1,13 +1,14 @@
 # Idioms
 
-Six small screens, each the least a pure pronto app needs to show one thing
+Seven small screens, each the least a pure pronto app needs to show one thing
 working. They exist to be copied from.
 
 ## Data
 
 A counter, a todo list that survives a reload, a five-by-five board of lights,
-a timer with a die, a difficulty picked from three buttons, and a four-by-four
-board of tiles that open in a cascade.
+a timer with a die, a difficulty picked from three buttons, a four-by-four
+board of tiles that open in a cascade, and a scrollable feed that loads ten
+more entries as the reader reaches the end.
 
 ## Screens
 
@@ -21,6 +22,7 @@ board of tiles that open in a cascade.
 - **Cascade** — opening a blank tile opens every tile it touches, and those
   open the tiles they touch in turn; a right click flags a tile, which stays
   closed.
+- **Feed** — scrolling to the end reveals the next ten entries without a hatch.
 
 ## Behavior
 

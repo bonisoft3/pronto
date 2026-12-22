@@ -1,0 +1,20 @@
+[data-screen="feed"] { padding: var(--sp-lg); }
+.feed-list {
+  --scroll-reach: 24px;
+  display: grid;
+  gap: var(--sp-xs, var(--size-2));
+  max-block-size: 16rem;
+  margin: var(--sp-md) auto 0;
+  max-inline-size: 28rem;
+  padding: var(--sp-sm);
+  overflow-y: auto;
+  list-style: none;
+  border: var(--border-size-1) solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+}
+.feed-list li {
+  padding: var(--size-2) var(--sp-sm);
+  border-radius: var(--r-sm);
+  border: var(--border-size-1) solid var(--border);
+}

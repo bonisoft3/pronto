@@ -121,6 +121,24 @@ code: pronto.#App & {
 			]
 			seed: [{id: "difficulty", level: "easy"}]
 		}
+		// Scrollable feed: the first ten rows start visible; reaching the end
+		// fires scrollend with atEnd and `more` marks the next ten shown.
+		Entry: {
+			id: "0xc20779a1d8ace5ca"
+			table:      "entry"
+			durability: "tab"
+			fields: [
+				{ordinal: 1, name: "id", type: "string", pk: true, cel: "this.matches('^e[0-9]{2}$')"},
+				{ordinal: 2, name: "title", type: "string", cel: "this.size() >= 1 && this.size() <= 40"},
+				{ordinal: 3, name: "shown", type: "string", cel: "this in ['no', 'yes']"},
+			]
+			seed: [for i in list.Range(1, 31, 1) {
+				let n = [if i < 10 {"0\(i)"}, "\(i)"][0]
+				id:    "e\(n)"
+				title: "Entry \(n)"
+				shown: [if i <= 10 {"yes"}, "no"][0]
+			}]
+		}
 	}
 
 	capabilities: {
@@ -137,6 +155,7 @@ code: pronto.#App & {
 			timer: {title: "Timer", route: "/timer", label: "nav_timer", states: ["populated"], paths: {run: {states: ["populated", "populated"], accepts: ["accept-timer"]}}}
 			cascade: {title: "Cascade", route: "/cascade", label: "nav_cascade", states: ["populated"], paths: {open: {states: ["populated", "populated"], accepts: ["accept-cascade"]}}}
 			difficulty: {title: "Difficulty", route: "/difficulty", label: "nav_difficulty", states: ["populated"], paths: {pick: {states: ["populated", "populated"], accepts: ["accept-difficulty"]}}}
+			feed: {title: "Feed", route: "/feed", label: "nav_feed", states: ["populated"], paths: {more: {states: ["populated", "populated"], accepts: ["accept-feed"]}}}
 		}
 		// Handlers and flows are derived from the markup that names them; declaring one
 		// here is a promise ir.html must keep with an element of its own.
@@ -148,7 +167,7 @@ code: pronto.#App & {
 	meta: {
 		name:        "idioms"
 		description: "The smallest working instance of each idiom a pure pronto app is made of."
-		ir: {sha256: "d70a431fc874c361dfb39ad593e67a31688a785b3f588af86b4e582f1e2ec31b"}
+		ir: {sha256: "f495cc668e84830e6236ebc3f6dd0211a44b7812f02fbfce70381f708dcd86f7"}
 		targets: ["pages"]
 		i18n: {
 			default: "en"

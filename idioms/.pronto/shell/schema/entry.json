@@ -1,0 +1,32 @@
+{
+  "durability": "tab",
+  "fields": [
+    {
+      "bounds": {
+        "regex": "^e[0-9]{2}$"
+      },
+      "name": "id",
+      "pk": true,
+      "type": "string",
+      "required": true
+    },
+    {
+      "bounds": {
+        "sizeMin": 1,
+        "sizeMax": 40
+      },
+      "name": "title",
+      "type": "string",
+      "required": true
+    },
+    {
+      "enum": [
+        "no",
+        "yes"
+      ],
+      "name": "shown",
+      "type": "string",
+      "required": true
+    }
+  ]
+}

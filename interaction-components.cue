@@ -40,6 +40,7 @@ package pronto
 	mentions: {
 		element: string & =~"^[a-z][a-z0-9_-]*$"
 		filter: src: string & =~"^shell/callbacks/[a-z][a-z0-9_-]*[.]js$"
+		where?: string & !=""
 		char:  *"@" | string & =~"^.$"
 		type:  *"mention" | string & =~"^[a-z][a-z0-9_-]*$"
 		limit: *40 | int & >=1 & <=100
@@ -77,6 +78,7 @@ package pronto
 	options: {
 		table: string
 		filter: src: string & =~"^shell/callbacks/[a-z][a-z0-9_-]*[.]js$"
+		where?: string & !=""
 		limit: *40 | int & >=1 & <=100
 	}
 	dialog: element: string & =~"^[a-z][a-z0-9_-]*$"

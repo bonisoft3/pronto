@@ -3525,3 +3525,80 @@ out: {screens: terminal.surface.screens, statics: [for s in terminal.surface.sta
 		await Deno.remove(subject.root, { recursive: true });
 	}
 });
+
+Deno.test("SDK combobox and token-editor forward where filters and preserve scroll-observation attributes", async () => {
+	const subject = await fixture();
+	const rows = {
+		...entities,
+		draft: { ...entities.draft, seed: [{ id: "main", content: "" }] },
+	};
+	try {
+		const comboHtml =
+			'<section class="screen" data-screen="compose"><ui-dialog id="chooser"><ui-dialog-trigger><button>Choose</button></ui-dialog-trigger><ui-dialog-backdrop hidden></ui-dialog-backdrop><ui-dialog-content><ui-dialog-title>Choose</ui-dialog-title><ui-combobox id="picker"><ui-combobox-label>Reviewer</ui-combobox-label><ui-combobox-input><input></ui-combobox-input><ui-combobox-content><ui-combobox-empty>No match</ui-combobox-empty><ui-combobox-list id="picker-list" data-live="people" data-reads="people" data-on-scrollend="more"><template data-item><ui-combobox-item value="{id}" label="{label}"></ui-combobox-item></template></ui-combobox-list></ui-combobox-content></ui-combobox><ui-dialog-close><button>Done</button></ui-dialog-close></ui-dialog-content></ui-dialog></section>';
+		const combo = {
+			...declaration,
+			kind: "sdk-combobox",
+			dom: { profile: "ui-sdk/combobox-dialog-v1", opaque: [] },
+			element: "picker",
+			dialog: { element: "chooser" },
+			options: {
+				table: "people",
+				filter: { src: "shell/callbacks/people.js" },
+				where: "shown=eq.yes",
+				limit: 10,
+			},
+		};
+		await Deno.writeTextFile(join(subject.app, "shell/screens/compose.html"), comboHtml);
+		await materializeSDKComponents(subject.app, { message: combo }, rows);
+		const comboGenerated = await Deno.readTextFile(join(subject.app, "shell/hatches/interaction_message.js"));
+		assert.match(comboGenerated, /"filter":"shown=eq\.yes"/);
+		const comboEmitted = await Deno.readTextFile(join(subject.app, "shell/screens/compose.html"));
+		assert.match(comboEmitted, /id="picker-list"/);
+		assert.match(comboEmitted, /data-reads="people"/);
+		assert.match(comboEmitted, /data-on-scrollend="more"/);
+		assert.match(comboEmitted, /data-filter="shown=eq\.yes&limit=10"/);
+
+		await assert.rejects(
+			() => materializeSDKComponents(subject.app, { message: { ...combo, options: { ...combo.options, where: "limit=5" } } }, rows),
+			/where clause cannot specify limit, offset, or order/,
+		);
+		await assert.rejects(
+			() => materializeSDKComponents(subject.app, { message: { ...combo, options: { ...combo.options, where: "offset=10" } } }, rows),
+			/where clause cannot specify limit, offset, or order/,
+		);
+		await assert.rejects(
+			() => materializeSDKComponents(subject.app, { message: { ...combo, options: { ...combo.options, where: "shown=eq.yes&order=id.desc" } } }, rows),
+			/where clause cannot specify limit, offset, or order/,
+		);
+		await assert.rejects(
+			() => materializeSDKComponents(subject.app, { message: { ...combo, options: { ...combo.options, where: "owner=eq.{params.owner}" } } }, rows),
+			/where clause cannot contain placeholders/,
+		);
+		await assert.rejects(
+			() => materializeSDKComponents(subject.app, { message: { ...combo, options: { ...combo.options, where: "not-a-filter" } } }, rows),
+			/where clause is invalid/,
+		);
+
+		const tokenHtml =
+			'<section class="screen" data-screen="compose"><ui-token-input id="composer"><ui-token-input-editor aria-label="Message"></ui-token-input-editor><template><ui-token-input-token data-kind="{kind}"><strong data-text="{label}"></strong><small data-text="{badge}"></small><ui-token-input-token-remove aria-label="Remove {label}"></ui-token-input-token-remove></ui-token-input-token></template><ui-trigger-menu id="mentions"><ui-trigger-menu-content><ui-trigger-menu-list><div id="mentions-list" data-live="people" data-reads="people" data-on-scrollend="more"><template data-item><ui-trigger-menu-item></ui-trigger-menu-item></template></div></ui-trigger-menu-list></ui-trigger-menu-content></ui-trigger-menu></ui-token-input></section>';
+		const tokenRows = {
+			...entities,
+			draft: { ...entities.draft, seed: [{ id: "main", content: "[]" }] },
+		};
+		const tokenDecl = {
+			...declaration,
+			mentions: { ...declaration.mentions, where: "shown=eq.yes" },
+		};
+		await Deno.writeTextFile(join(subject.app, "shell/screens/compose.html"), tokenHtml);
+		await materializeSDKComponents(subject.app, { message: tokenDecl }, tokenRows);
+		const tokenGenerated = await Deno.readTextFile(join(subject.app, "shell/hatches/interaction_message.js"));
+		assert.match(tokenGenerated, /"filter":"shown=eq\.yes"/);
+		const tokenEmitted = await Deno.readTextFile(join(subject.app, "shell/screens/compose.html"));
+		assert.match(tokenEmitted, /id="mentions-list"/);
+		assert.match(tokenEmitted, /data-reads="people"/);
+		assert.match(tokenEmitted, /data-on-scrollend="more"/);
+		assert.match(tokenEmitted, /data-filter="shown=eq\.yes&limit=7"/);
+	} finally {
+		await Deno.remove(subject.root, { recursive: true });
+	}
+});

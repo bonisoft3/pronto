@@ -1,0 +1,9 @@
+<!-- Concepts: scroll observations. See README.md. -->
+<section class="screen" data-screen="feed">
+  <h2 data-text="{msg.nav_feed}">Feed</h2>
+  <ul id="feed-list" class="feed-list" data-live="entry" data-filter="shown=eq.yes" data-order="id.asc" data-reads="entry" data-on-scrollend="more">
+    <template data-item>
+      <li data-text="{title}"></li>
+    </template>
+  </ul>
+</section>

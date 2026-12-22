@@ -93,3 +93,20 @@ Deno.test("opening the corner cascades to thirteen tiles and leaves a flag close
   assertEquals(board.find((t) => t.id === "r2c2")?.state, "flagged");
   assertEquals(board.filter((t) => t.state === "hidden").map((t) => t.id).sort(), ["r2c3", "r3c2", "r3c3"]);
 });
+
+Deno.test("more ignores scrollend before the end and marks the next ten hidden entries at the end", async () => {
+  const more = await load("more");
+  const entries = (shownCount: number) =>
+    Array.from({ length: 25 }, (_, i) => ({
+      id: `e${String(i + 1).padStart(2, "0")}`,
+      title: `Entry ${String(i + 1).padStart(2, "0")}`,
+      shown: i < shownCount ? "yes" : "no",
+    }));
+
+  assertEquals(more({ rows: { entry: entries(10) } }, { type: "scrollend", atEnd: false }).updates, []);
+  const next = more({ rows: { entry: entries(10) } }, { type: "scrollend", atEnd: true }).updates;
+  assertEquals(next.length, 10);
+  assertEquals(next[0], { op: "patch", entity: "entry", id: "e11", row: { shown: "yes" } });
+  assertEquals(next[9], { op: "patch", entity: "entry", id: "e20", row: { shown: "yes" } });
+  assertEquals(more({ rows: { entry: entries(25) } }, { type: "scrollend", atEnd: true }).updates, []);
+});

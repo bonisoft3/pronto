@@ -618,6 +618,17 @@ To display the selected row outside the SDK, use an ordinary nested read:
    <template data-item><strong data-text="{label}"></strong></template>
   </div>
  </template>
+```
+
+### Progressive loading with scroll observations
+
+Both `sdk-combobox` and `token-editor` accept an optional `where` filter on `options` / `mentions` (for example `where: "shown=eq.yes"`). Generation combines it with the declared `limit` on the list's `data-filter` and forwards it as `filter` in the component contract (`limit=` and `order=` are rejected inside `where`).
+
+To load more rows with a pure reduce and no extra hatch:
+
+1. Give the `data-live` list element its own `id`, `data-reads` naming the option table, and `data-on-scrollend` naming the reduce.
+2. Make that `data-live` list element the scroller (`overflow-y: auto` and a bounded `max-height`) and set `--scroll-reach` in CSS — `scrollend` does not bubble from `ui-combobox-content` or `ui-trigger-menu-content` down to a nested region.
+3. In the reduce, return `{ updates: [] }` when `!event.atEnd`; otherwise patch the next slice of hidden rows from `context.rows` to match `where`.
 </section>
 ```
 

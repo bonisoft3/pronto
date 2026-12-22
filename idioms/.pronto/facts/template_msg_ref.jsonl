@@ -5,6 +5,7 @@
 {"screen":"difficulty","path":"shell/screens/difficulty.html","key":"easy"}
 {"screen":"difficulty","path":"shell/screens/difficulty.html","key":"medium"}
 {"screen":"difficulty","path":"shell/screens/difficulty.html","key":"hard"}
+{"screen":"feed","path":"shell/screens/feed.html","key":"nav_feed"}
 {"screen":"grid","path":"shell/screens/grid.html","key":"moves"}
 {"screen":"grid","path":"shell/screens/grid.html","key":"lit"}
 {"screen":"timer","path":"shell/screens/timer.html","key":"roll"}

@@ -74,4 +74,16 @@
     <xhtml:link rel="alternate" hreflang="pt-BR" href="{{$o}}/pt-br/difficulty"/>
     <xhtml:link rel="alternate" hreflang="x-default" href="{{$o}}/difficulty"/>
   </url>
+  <url>
+    <loc>{{$o}}/feed</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="{{$o}}/feed"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="{{$o}}/pt-br/feed"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="{{$o}}/feed"/>
+  </url>
+  <url>
+    <loc>{{$o}}/pt-br/feed</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="{{$o}}/feed"/>
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="{{$o}}/pt-br/feed"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="{{$o}}/feed"/>
+  </url>
 </urlset>

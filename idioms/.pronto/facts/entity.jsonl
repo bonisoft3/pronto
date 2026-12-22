@@ -5,3 +5,4 @@
 {"name":"Clock","table":"clock","durability":"tab"}
 {"name":"Tile","table":"tile","durability":"tab"}
 {"name":"Difficulty","table":"difficulty","durability":"tab"}
+{"name":"Entry","table":"entry","durability":"tab"}

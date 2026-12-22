@@ -71,6 +71,8 @@ Deno.test("token editor declarations default bounded mentions and refuse invalid
 		for (
 			const [declaration, valid] of [
 				["}}", true],
+				[',where:"shown=eq.yes"}}', true],
+				[',where:""}}', false],
 				[',char:"@@"}}', false],
 				[',type:"not valid"}}', false],
 				[",limit:0}}", false],
@@ -115,6 +117,7 @@ Deno.test("token editor declarations default bounded mentions and refuse invalid
 				assert.deepEqual(component.mentions, {
 					element: "mentions",
 					filter: { src: "shell/callbacks/people.js" },
+					...(declaration.includes("where:") ? { where: "shown=eq.yes" } : {}),
 					char: "@",
 					type: "mention",
 					limit: 40,
@@ -142,6 +145,8 @@ Deno.test("SDK combobox declarations require a dialog and bound their option que
 		for (
 			const [declaration, valid] of [
 				['dialog:element:"chooser"}', true],
+				['dialog:element:"chooser", options:where:"shown=eq.yes"}', true],
+				['dialog:element:"chooser", options:where:""}', false],
 				["}", false],
 				['dialog:element:"chooser", options:limit:101}', false],
 				['dialog:element:"chooser", options:limit:0}', false],

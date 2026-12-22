@@ -18,3 +18,5 @@
 {"entity":"Difficulty","field":"level","value":"easy"}
 {"entity":"Difficulty","field":"level","value":"medium"}
 {"entity":"Difficulty","field":"level","value":"hard"}
+{"entity":"Entry","field":"shown","value":"no"}
+{"entity":"Entry","field":"shown","value":"yes"}

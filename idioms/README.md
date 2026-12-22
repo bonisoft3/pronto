@@ -13,6 +13,7 @@ everything else here is emitted by `generate` and is never copied or edited.
 | Timer `/timer` | **machine and time**: a `data-machine` chart, `after` on the terminal's clock, a draw by `then: {seed: true}` | omnishell `docs/machines.md`, `docs/data.md` (the step after) |
 | Cascade `/cascade` | **a chart per row**: a list without a chart nests, in each item, a region of its own row (`data-filter="id=eq.{id}"`) holding a chart that alone writes `state`; a fold writes an intent column (`want`) the chart reads with an `always` arrow, so a cascade crosses rows and every move of `state` is an arrow the walk fires | omnishell `docs/machines.md` (machine or reduce, closed over the row) |
 | Difficulty `/difficulty` | **derive, don't store**: one field holds the choice; each button's `aria-pressed` is a `data-project` `eq` against its literal, never a flag per button; a form inside the item writes the field | omnishell `REFERENCE.md` (derived columns), `docs/accessibility.md` |
+| Feed `/feed` | **scroll observations**: `data-on-scrollend` hears native `scrollend` with `atEnd` against CSS `--scroll-reach`; a pure reduce marks the next ten rows without a hatch | omnishell `docs/machines.md#Scroll observations`, `REFERENCE.md` |
 
 `tests/handlers.test.ts` loads a handler file as the value it is and calls it.
 Replay any screen with `?clock=manual` and `?seed=`.

@@ -20,6 +20,7 @@
 {"locale":"en","key":"medium","arm":"","value":"Medium"}
 {"locale":"en","key":"hard","arm":"","value":"Hard"}
 {"locale":"en","key":"nav_cascade","arm":"","value":"Cascade"}
+{"locale":"en","key":"nav_feed","arm":"","value":"Feed"}
 {"locale":"pt-BR","key":"nav_counter","arm":"","value":"Contador"}
 {"locale":"pt-BR","key":"nav_todo","arm":"","value":"Tarefas"}
 {"locale":"pt-BR","key":"nav_grid","arm":"","value":"Apague as luzes"}
@@ -42,3 +43,4 @@
 {"locale":"pt-BR","key":"medium","arm":"","value":"Médio"}
 {"locale":"pt-BR","key":"hard","arm":"","value":"Difícil"}
 {"locale":"pt-BR","key":"nav_cascade","arm":"","value":"Cascata"}
+{"locale":"pt-BR","key":"nav_feed","arm":"","value":"Lista"}

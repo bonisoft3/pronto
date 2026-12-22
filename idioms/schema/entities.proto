@@ -29,6 +29,12 @@ message Difficulty {
   optional string level = 2 [json_name = "level"];
 }
 
+message Entry {
+  optional string id = 1 [json_name = "id"];
+  optional string title = 2 [json_name = "title"];
+  optional string shown = 3 [json_name = "shown"];
+}
+
 message Light {
   optional string id = 1 [json_name = "id"];
   optional string on = 2 [json_name = "on"];

@@ -19,3 +19,6 @@
 {"entity":"Tile","name":"want","type":"string","cel":"this in ['no', 'yes']"}
 {"entity":"Difficulty","name":"id","type":"string","cel":"this == 'difficulty'"}
 {"entity":"Difficulty","name":"level","type":"string","cel":"this in ['easy', 'medium', 'hard']"}
+{"entity":"Entry","name":"id","type":"string","cel":"this.matches('^e[0-9]{2}$')"}
+{"entity":"Entry","name":"title","type":"string","cel":"this.size() >= 1 && this.size() <= 40"}
+{"entity":"Entry","name":"shown","type":"string","cel":"this in ['no', 'yes']"}

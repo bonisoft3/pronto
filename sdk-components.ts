@@ -33,7 +33,7 @@ type Component = {
 	dom: Record<string, unknown>;
 	output?: { table: string; id: string; field: string };
 };
-type Query = { filter: { src: string }; limit: number };
+type Query = { filter: { src: string }; limit: number; where?: string };
 type SDKComponent =
 	& Component
 	& (
@@ -294,6 +294,7 @@ export async function materializeSDKComponents(
 	const runtime = await terminalPath("components/ui-sdk", appDir);
 	const { notificationSources } = await import(pathToFileURL(join(runtime, "../interaction-adapter.js")).href);
 	const { insideHostDom, prepareHostDomOwnership } = await import(pathToFileURL(join(runtime, "../../interpreter/dom-ownership.js")).href);
+	const { parseFilterSpec, PLACEHOLDER } = await import(pathToFileURL(join(runtime, "../../interpreter/fragment.js")).href);
 	const { controlAuthoredParts, packageAuthoredParts } = await import(
 		pathToFileURL(join(runtime, "src/authored-parts.js")).href
 	);
@@ -1027,7 +1028,16 @@ export async function materializeSDKComponents(
 					`SDK component ${name} needs an IVM list of ${input!.table}`,
 				);
 			}
-			const filter = `limit=${query!.limit}`;
+			if (query?.where && /(?:^|&)(?:limit|offset|order)=/.test(query.where)) {
+				throw Error(`SDK component ${name} where clause cannot specify limit, offset, or order`);
+			}
+			if (query?.where && PLACEHOLDER.test(query.where)) {
+				throw Error(`SDK component ${name} where clause cannot contain placeholders: ${query.where}`);
+			}
+			if (query?.where && parseFilterSpec(query.where) === null) {
+				throw Error(`SDK component ${name} where clause is invalid: ${query.where}`);
+			}
+			const filter = query?.where ? `${query.where}&limit=${query.limit}` : `limit=${query!.limit}`;
 			const previousFilter = list.getAttribute("data-token-editor-filter");
 			if (
 				(list.hasAttribute("data-filter") &&
@@ -1128,6 +1138,7 @@ export async function materializeSDKComponents(
 					char: spec.mentions.char,
 					type: spec.mentions.type,
 					limit: spec.mentions.limit,
+					...(spec.mentions.where ? { filter: spec.mentions.where } : {}),
 					table: input!.table,
 				},
 			}
@@ -1140,6 +1151,7 @@ export async function materializeSDKComponents(
 				options: {
 					table: input!.table,
 					limit: query!.limit,
+					...(query!.where ? { filter: query!.where } : {}),
 				},
 				dialog: spec.dialog,
 			};

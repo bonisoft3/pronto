@@ -1,4 +1,5 @@
 {"path":"shell/handlers/count.js","completion":"arrow","role":"handler"}
+{"path":"shell/handlers/more.js","completion":"arrow","role":"handler"}
 {"path":"shell/handlers/press.js","completion":"arrow","role":"handler"}
 {"path":"shell/handlers/remove.js","completion":"arrow","role":"handler"}
 {"path":"shell/handlers/roll.js","completion":"arrow","role":"handler"}

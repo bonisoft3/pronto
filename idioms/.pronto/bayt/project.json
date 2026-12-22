@@ -895,6 +895,11 @@
           "watch": true
         },
         {
+          "file": ".pronto/shell/schema/entry.json",
+          "target": "/srv/.pronto/shell/schema/entry.json",
+          "watch": true
+        },
+        {
           "file": ".pronto/shell/schema/light.json",
           "target": "/srv/.pronto/shell/schema/light.json",
           "watch": true
@@ -940,6 +945,11 @@
           "watch": true
         },
         {
+          "file": ".pronto/shell/routes/feed.json",
+          "target": "/srv/.pronto/shell/routes/feed.json",
+          "watch": true
+        },
+        {
           "file": ".pronto/shell/seed/board.jsonl",
           "target": "/srv/.pronto/shell/seed/board.jsonl",
           "watch": true
@@ -957,6 +967,11 @@
         {
           "file": ".pronto/shell/seed/difficulty.jsonl",
           "target": "/srv/.pronto/shell/seed/difficulty.jsonl",
+          "watch": true
+        },
+        {
+          "file": ".pronto/shell/seed/entry.jsonl",
+          "target": "/srv/.pronto/shell/seed/entry.jsonl",
           "watch": true
         },
         {
@@ -1035,8 +1050,23 @@
           "watch": true
         },
         {
+          "file": "shell/screens/feed.html",
+          "target": "/srv/shell/screens/feed.html",
+          "watch": true
+        },
+        {
+          "file": "shell/screens/feed.css",
+          "target": "/srv/shell/screens/feed.css",
+          "watch": true
+        },
+        {
           "file": "shell/handlers/count.js",
           "target": "/srv/shell/handlers/count.js",
+          "watch": true
+        },
+        {
+          "file": "shell/handlers/more.js",
+          "target": "/srv/shell/handlers/more.js",
           "watch": true
         },
         {
@@ -1147,6 +1177,11 @@
         {
           "file": ".pronto/ir/neighbourhood-difficulty.svg",
           "target": "/srv/docs/.pronto/ir/neighbourhood-difficulty.svg",
+          "watch": true
+        },
+        {
+          "file": ".pronto/ir/neighbourhood-feed.svg",
+          "target": "/srv/docs/.pronto/ir/neighbourhood-feed.svg",
           "watch": true
         },
         {
