@@ -2430,11 +2430,11 @@ import (
 		// Three digits no other startup file holds, then `_`: mecha's cluster
 		// refuses any other name. The app owns 000-799 and its seed at 900;
 		// 800-899 are the framework's steps (mecha's cluster.cue), but for
-		// 802_signals.sql, which a live database applied as the app's signals
-		// and their machines' states stood.
+		// 802_signals.sql and 803_blob_claims.sql, which a live database applied
+		// as the app's signals, machines' states, and blob claims stood.
 		// A named baseline keeps its applied bytes; later changes go in state.migrations.
 		rawMigrations?: [...{
-			name: (string & !~"^8") | "802_signals.sql"
+			name: (string & !~"^8") | "802_signals.sql" | "803_blob_claims.sql"
 			src:  string
 			_sameBase: true & (src == name || strings.HasSuffix(src, "/\(name)"))
 		}]

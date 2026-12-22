@@ -4510,7 +4510,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		if len(M._validatedTables) > 0 if !M._validationsHeld {".pronto/database/migrations/\(M._steps.validations)"},
 		if len(M.machines) > 0 if len([for r in M.raw if r.name == M._steps.machines {r}]) == 0 {".pronto/database/migrations/\(M._steps.machines)"},
 		if M.code.state.signals != _|_ if len([for r in M.raw if r.name == "802_signals.sql" {r}]) == 0 {".pronto/database/migrations/802_signals.sql"},
-		if M.code.capabilities.blobs {".pronto/database/migrations/803_blob_claims.sql"},
+		if M.code.capabilities.blobs if len([for r in M.raw if r.name == "803_blob_claims.sql" {r}]) == 0 {".pronto/database/migrations/803_blob_claims.sql"},
 		if M.code.meta.privacy != _|_ if (#serverOn & {servers: [for _, e in M.code.state.entities {e.server}, if M.code.flagDefinitions != _|_ {true}], auth: M.code.capabilities.auth != _|_}).out {".pronto/database/migrations/804_telemetry.sql"},
 		".pronto/database/migrations/805_type_aggregates.sql",
 		if len(M.code.state.mecha.reducers) > 0 if len([for r in M.raw if r.name == M._steps.actors {r}]) == 0 {".pronto/database/migrations/\(M._steps.actors)"},
@@ -7854,7 +7854,7 @@ _pgrollDir: ".pronto/database/pgroll"
 				}
 			}
 
-			if E.code.capabilities.blobs {
+			if E.code.capabilities.blobs if len([for r in E._raw if r.name == "803_blob_claims.sql" {r}]) == 0 {
 				".pronto/database/migrations/803_blob_claims.sql": {
 					format: "sql"
 					text:   #blobClaimsSql

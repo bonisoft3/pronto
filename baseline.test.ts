@@ -116,6 +116,18 @@ Deno.test("rawMigrations can override 006_policies.sql and 008_publication.sql f
   assert(names.includes("pinned/008_publication.sql"), listed.stdout);
 });
 
+Deno.test("rawMigrations can override 803_blob_claims.sql for retained baselines", async () => {
+  const program = paymentProgram({ vendored: "" }).replace("capabilities: {hatches: {},", "capabilities: {blobs: true, hatches: {},") +
+    `\napp: state: rawMigrations: [{name: "803_blob_claims.sql", src: "pinned/803_blob_claims.sql"}]\n`;
+  const files = await emitFiles(program) as Record<string, unknown>;
+  assertEquals(files[".pronto/database/migrations/803_blob_claims.sql"], undefined);
+  const listed = await cue(["export", "-", "-e", "_cluster.state.migrations", "--out", "json"], program);
+  assert(listed.success, listed.stderr);
+  const names = JSON.parse(listed.stdout) as string[];
+  assert(names.includes("pinned/803_blob_claims.sql"), listed.stdout);
+  assertEquals(names.includes(".pronto/database/migrations/803_blob_claims.sql"), false, listed.stdout);
+});
+
 // A live database that ran migrations past `after` refuses a later entity named
 // under it, as sorting before them (pglite-workerd's OutOfOrderScript, mecha's
 // migrate step): Snapcards' Conversion arrived when production had run
