@@ -39,10 +39,10 @@ const rec = (x: unknown): Record<string, unknown> | undefined =>
 const targetsOf = (transition: unknown): string[] => {
   const out: string[] = [];
   for (const item of list(transition)) {
-    if (typeof item === "string" && item.length > 0) out.push(item);
+    if (typeof item === "string") out.push(item);
     else {
       const obj = rec(item);
-      if (obj && typeof obj.target === "string" && obj.target.length > 0) out.push(obj.target);
+      if (obj && typeof obj.target === "string") out.push(obj.target);
     }
   }
   return out;
@@ -116,7 +116,7 @@ function checkMachine(
 
   // Reachable states from initial (all states if initial is omitted).
   const reachable = new Set<string>();
-  const queue: string[] = initial && Object.hasOwn(states, initial) ? [initial] : [...stateNames];
+  const queue: string[] = initial !== undefined && Object.hasOwn(states, initial) ? [initial] : [...stateNames];
   while (queue.length) {
     const current = queue.shift()!;
     if (reachable.has(current) || !Object.hasOwn(states, current)) continue;

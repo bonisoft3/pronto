@@ -458,6 +458,18 @@ Deno.test("handler writes wildcard '*' matches runtime checkWritesFrame", () => 
   );
 });
 
+const rowLiveness = (machine: { initial: string; states: Record<string, Record<string, unknown>> }) =>
+  evaluateOutcomes({ entities: {}, types: { types: {}, aliases: {} }, machines: { Row: { entity: "Row", field: "status", ...machine } } })
+    .obligations.filter((o) => o.property === "durable-state-liveness");
+
+Deno.test("durable-state-liveness reads the empty string as a state and as a target", () => {
+  const report = rowLiveness({
+    initial: "",
+    states: { "": { on: { draft: "DRAFT" } }, DRAFT: { on: { end: "" } } },
+  });
+  assertEquals(report.map((o) => [o.evidence[0], o.status]), [["", "satisfied"], ["DRAFT", "satisfied"]]);
+});
+
 Deno.test("durable-state-liveness catches dead-ends, self-loop timers, and unbounded query waits", () => {
   const base = (states: NonNullable<OutcomeInputs["cortex"]>[string]["states"]): OutcomeInputs => ({
     entities: {},
