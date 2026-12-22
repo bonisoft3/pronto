@@ -5201,7 +5201,11 @@ _pgrollDir: ".pronto/database/pgroll"
 				// release so an existing database drops its IN (SELECT ...) sublink
 				// policy without rewriting 006_policies.sql.
 				let reachSql = [for n, sql in D._readReach if D.code.state.entities[n].server {sql}]
-				if len(reachSql) > 0 {read_reach: strings.Join(reachSql, "\n\n")}
+				// Through a let, as before #3048: an app with declared migrations and a
+				// container target of its own fails when the field is written inside
+				// the if, mecha's migrate epilogue reading read_reach as non-concrete.
+				let readReachReconcile = {read_reach: strings.Join(reachSql, "\n\n")}
+				if len(reachSql) > 0 {readReachReconcile}
 
 				// Field behaviour, reapplied on every release as the update-only
 				// restrictions are, so a database whose initdb ran before a field
