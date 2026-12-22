@@ -384,11 +384,11 @@ on an index `CREATE INDEX IF NOT EXISTS <child>_<on> ON <child> (<on>)` when
 no leading btree index exists on `<on>`) and leaving the planner free to gather
 a hashed subplan on large top-level scans. `006_policies.sql` keeps its
 `IN (SELECT ...)` bytes so released baselines and the edge script ledger hold,
-while `799_read_reach.sql` (and `read_reach.sql` in native `migrate`
+while `806_read_reach.sql` (and `read_reach.sql` in native `migrate`
 reconciliation) replaces those `SELECT` policies over installed and fresh
 databases alike, keeping any whole-key branch first before `OR`. Entities added
 after a baseline emit correlated `EXISTS` and the child index in their own
-migration from the start without rewriting `799_read_reach.sql`
+migration from the start without rewriting `806_read_reach.sql`
 ([[archive/2026-12-21-reach-reads-by-exists|the decision record]]). The
 role (`<t>_role`) still judges writes. The sync path mints one shape per
 table, for the entity and for what is under it by the parent's key

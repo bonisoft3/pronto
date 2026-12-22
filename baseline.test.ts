@@ -182,13 +182,13 @@ Deno.test("a default naming a helper in any case or spacing defines it before th
   assertStringIncludes(later.stdout, "GRANT EXECUTE ON FUNCTION machine_clock(), machine_uuid() TO anon, app_user, service;");
 });
 
-Deno.test("799_read_reach.sql keeps baseline policies unchanged, and later shared/folder entities use EXISTS from the start", async () => {
+Deno.test("806_read_reach.sql keeps baseline policies unchanged, and later shared/folder entities use EXISTS from the start", async () => {
   const baseEntities = ["Payment", "AppUser", "GroupMember", "Company", "CompanyGrant", "ExpenseType", "Advance", "AdvanceGrant"];
   const heldOnly = driveProgram() + `\napp: state: baseline: {entities: ${JSON.stringify(baseEntities)}, after: "20261106"}\n`;
   const noBaseline = await emitFiles(driveProgram());
   const withBaseline = await emitFiles(heldOnly);
   assertEquals(withBaseline[".pronto/database/migrations/006_policies.sql"]?.text, noBaseline[".pronto/database/migrations/006_policies.sql"]?.text);
-  assertEquals(withBaseline[".pronto/database/migrations/799_read_reach.sql"]?.text, noBaseline[".pronto/database/migrations/799_read_reach.sql"]?.text);
+  assertEquals(withBaseline[".pronto/database/migrations/806_read_reach.sql"]?.text, noBaseline[".pronto/database/migrations/806_read_reach.sql"]?.text);
 
   const laterSharedAndChild = driveEntities + `
       Project: {
@@ -211,7 +211,7 @@ Deno.test("799_read_reach.sql keeps baseline policies unchanged, and later share
       }`;
   const extended = driveProgram(laterSharedAndChild) + `\napp: state: baseline: {entities: ${JSON.stringify(baseEntities)}, after: "20261106"}\n`;
   const after = await emitFiles(extended);
-  for (const file of [".pronto/database/migrations/006_policies.sql", ".pronto/database/migrations/799_read_reach.sql"]) {
+  for (const file of [".pronto/database/migrations/006_policies.sql", ".pronto/database/migrations/806_read_reach.sql"]) {
     assertEquals(after[file]?.text, withBaseline[file]?.text, file);
   }
 

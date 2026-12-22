@@ -30,7 +30,7 @@ const OTHER = "00000000-0000-0000-0000-000000000002";
 
 // Regression: onfly's company administrator read 68k expenses through the
 // reach, whose ~68k ids each query gathered before its LIMIT (home p95 4 s);
-// under 799_read_reach.sql (correlated EXISTS + child parent-key index), whole-key
+// under 806_read_reach.sql (correlated EXISTS + child parent-key index), whole-key
 // admission still short-circuits before the reach, every subject sees identical
 // rows across IN and EXISTS, child reads by parent probe the index without a
 // hashed subplan, and large top-level pages keep the hashed subplan.
@@ -40,7 +40,7 @@ Deno.test("correlated EXISTS preserves whole-key bypass, row equivalence, child 
   const sql = (name: string) => files[`.pronto/database/migrations/${name}.sql`].text;
   const reconciled = await cue(["export", "-", "-e", "_cluster.state.reconcile.read_reach", "--out", "text"], program);
   assert(reconciled.success, reconciled.stderr);
-  assert.equal(reconciled.stdout.trimEnd(), sql("799_read_reach").trimEnd());
+  assert.equal(reconciled.stdout.trimEnd(), sql("806_read_reach").trimEnd());
 
   const floor = await Deno.readTextFile(new URL("../../libraries/mecha/services/database/rls/rls.sql", import.meta.url));
   const name = `wholes-${crypto.randomUUID().slice(0, 8)}`;
@@ -114,8 +114,8 @@ Deno.test("correlated EXISTS preserves whole-key bypass, row equivalence, child 
     assert.match(before[MULTI_GROUP], /expense_type=1:10000000-0000-0000-0000-000000000002/);
     assert.match(before[OUTSIDER], /expense_type=0:/);
 
-    // Apply 799_read_reach.sql and then native migrate's reconciled read_reach.sql in a bounded transaction.
-    await must("BEGIN; SET LOCAL lock_timeout = '5s'; SET LOCAL statement_timeout = '60s';\n" + sql("799_read_reach") + "\nCOMMIT;");
+    // Apply 806_read_reach.sql and then native migrate's reconciled read_reach.sql in a bounded transaction.
+    await must("BEGIN; SET LOCAL lock_timeout = '5s'; SET LOCAL statement_timeout = '60s';\n" + sql("806_read_reach") + "\nCOMMIT;");
     await must("BEGIN; SET LOCAL lock_timeout = '5s'; SET LOCAL statement_timeout = '60s';\n" + reconciled.stdout + "\nCOMMIT;");
     await must("ANALYZE;");
 

@@ -160,10 +160,10 @@ Deno.test("a whole reads its admitted keys before the reach, and names fields th
   await assertRejects(() => emitFiles(driveProgram(ungranted)), Error, "entity Advance: read whole by a key, so it is shared or shared with groups");
 });
 
-Deno.test("shared entities and folder children emit correlated EXISTS policies in 799_read_reach.sql and native reconcile", async () => {
+Deno.test("shared entities and folder children emit correlated EXISTS policies in 806_read_reach.sql and native reconcile", async () => {
   const files = await emitFiles(driveProgram());
-  const readReach = files[".pronto/database/migrations/799_read_reach.sql"]?.text;
-  assert(readReach, "expected 799_read_reach.sql");
+  const readReach = files[".pronto/database/migrations/806_read_reach.sql"]?.text;
+  assert(readReach, "expected 806_read_reach.sql");
   for (const expected of [
     "DROP POLICY IF EXISTS company_app_user_select ON company;\nCREATE POLICY company_app_user_select ON company FOR SELECT TO app_user USING (company.owner_id = auth_uid() OR EXISTS (SELECT 1 FROM company_reach pronto_reach WHERE pronto_reach.row_id = company.id));",
     "CREATE INDEX IF NOT EXISTS company_grant_company_id ON company_grant (company_id);",
@@ -179,7 +179,7 @@ Deno.test("shared entities and folder children emit correlated EXISTS policies i
   assertEquals(readReach.includes("IN (SELECT x.row_id"), false);
 
   const wholeFiles = await emitFiles(driveProgram(wholeEntities));
-  const wholeReach = wholeFiles[".pronto/database/migrations/799_read_reach.sql"]?.text ?? "";
+  const wholeReach = wholeFiles[".pronto/database/migrations/806_read_reach.sql"]?.text ?? "";
   assertStringIncludes(
     wholeReach,
     "USING ((advance.company_id IN (SELECT advance_whole_company_id()) OR advance.owner_id = auth_uid() OR EXISTS (SELECT 1 FROM advance_reach pronto_reach WHERE pronto_reach.row_id = advance.id)));",
@@ -197,7 +197,7 @@ Deno.test("shared entities and folder children emit correlated EXISTS policies i
     ),
   ]) {
     const indexed = await emitFiles(driveProgram(indexedEntities));
-    assertEquals(indexed[".pronto/database/migrations/799_read_reach.sql"].text.includes("advance_grant_advance_id ON"), false);
+    assertEquals(indexed[".pronto/database/migrations/806_read_reach.sql"].text.includes("advance_grant_advance_id ON"), false);
   }
 
   // Regression: reach alias must never shadow outer tables named `x` or `pronto_reach`.
@@ -209,7 +209,7 @@ Deno.test("shared entities and folder children emit correlated EXISTS policies i
         fields: [{name: "id", type: "uuid", pk: true}, {name: "row_id", type: "uuid", ref: "advance"}]
       }`));
   assertStringIncludes(
-    xChild[".pronto/database/migrations/799_read_reach.sql"].text,
+    xChild[".pronto/database/migrations/806_read_reach.sql"].text,
     "EXISTS (SELECT 1 FROM advance_reach pronto_reach WHERE pronto_reach.row_id = x.row_id)",
   );
   const prontoReachChild = await emitFiles(driveProgram(driveEntities + `
@@ -220,20 +220,20 @@ Deno.test("shared entities and folder children emit correlated EXISTS policies i
         fields: [{name: "id", type: "uuid", pk: true}, {name: "advance_id", type: "uuid", ref: "advance"}]
       }`));
   assertStringIncludes(
-    prontoReachChild[".pronto/database/migrations/799_read_reach.sql"].text,
+    prontoReachChild[".pronto/database/migrations/806_read_reach.sql"].text,
     "EXISTS (SELECT 1 FROM advance_reach pronto_reach_row WHERE pronto_reach_row.row_id = pronto_reach.advance_id)",
   );
 
-  // Non-shared programs emit neither 799_read_reach.sql nor reconcile.read_reach.
+  // Non-shared programs emit neither 806_read_reach.sql nor reconcile.read_reach.
   const plain = await emitFiles(paymentProgram());
-  assertEquals(plain[".pronto/database/migrations/799_read_reach.sql"], undefined);
+  assertEquals(plain[".pronto/database/migrations/806_read_reach.sql"], undefined);
   const plainCluster = await cue(["export", "-", "-e", "{migrations: _cluster.state.migrations, reconcile: _cluster.state.reconcile}", "--out", "json"], paymentProgram());
   assert(plainCluster.success, plainCluster.stderr);
   const parsedPlain = JSON.parse(plainCluster.stdout);
-  assertEquals(parsedPlain.migrations.includes(".pronto/database/migrations/799_read_reach.sql"), false);
+  assertEquals(parsedPlain.migrations.includes(".pronto/database/migrations/806_read_reach.sql"), false);
   assertEquals("read_reach" in parsedPlain.reconcile, false);
 
-  // Native clusters list 799_read_reach.sql, reconcile read_reach, and copy /pgroll/read_reach.sql even when extended.
+  // Native clusters list 806_read_reach.sql, reconcile read_reach, and copy /pgroll/read_reach.sql even when extended.
   const extended = driveProgram() + `
 _cluster: surface: targets: sidecar: {
   cmd: "builtin": null
@@ -245,10 +245,21 @@ _cluster: surface: targets: sidecar: {
   const cluster = await cue(["export", "-", "-e", "{migrations: _cluster.state.migrations, read_reach: _cluster.state.reconcile.read_reach, epilogue: _cluster.surface.targets.migrate.dockerfile.epilogue}", "--out", "json"], extended);
   assert(cluster.success, cluster.stderr);
   const parsedCluster = JSON.parse(cluster.stdout);
-  assertEquals(parsedCluster.migrations.includes(".pronto/database/migrations/799_read_reach.sql"), true);
+  assertEquals(parsedCluster.migrations.includes(".pronto/database/migrations/806_read_reach.sql"), true);
   assertEquals(parsedCluster.read_reach, readReach.trimEnd());
   assertEquals(
     parsedCluster.epilogue.some((line: string) => line.startsWith("COPY <<'RECONCILE' /pgroll/read_reach.sql\n")),
     true,
   );
+});
+
+Deno.test("read reach is a step of its own beside field behaviour", async () => {
+  // At 799 beside 799_field_behavior.sql, a program with both refused its
+  // cluster: mecha keys every initdb step by its three digits.
+  const behaved = driveProgram(driveEntities.replace(`{name: "name", type: "string"}]`, `{name: "name", type: "string", required: false, outputOnly: true}]`));
+  const files = await emitFiles(behaved);
+  assert(files[".pronto/database/migrations/799_field_behavior.sql"], "expected 799_field_behavior.sql");
+  assert(files[".pronto/database/migrations/806_read_reach.sql"], "expected 806_read_reach.sql");
+  const targets = await cue(["export", "-", "-e", "_cluster.surface.targets", "--out", "json"], behaved);
+  assert(targets.success, targets.stderr);
 });
