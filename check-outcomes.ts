@@ -15,14 +15,16 @@ import {
   type StateInvariant,
 } from "./check-inputs.ts";
 import { analyzeWorkflow, type WorkflowOptions } from "./check-workflows.ts";
+import { evaluateDurableLiveness } from "./check-durable-liveness.ts";
+import { evaluateHandlerAtomicity, type HandlerSource } from "./check-handlers.ts";
 import { loadShell } from "./load-shell.ts";
 
 type Field = { name: string; type: string; pk?: boolean };
-type Entity = { table: string; fields: Field[] };
-type Machine = { entity?: string; field?: string; states?: Record<string, { invoke?: { src?: string; onDone?: unknown; onError?: unknown } }> };
+type Entity = { table: string; durability?: string; fields: Field[] };
+type Machine = { entity?: string; field?: string; initial?: string; on?: Record<string, unknown>; states?: Record<string, Omit<Node, "invoke"> & { invoke?: Invocation }> };
 type Actor = { via?: string; table?: string; field?: string; event?: string; suffix?: boolean; missing?: string; match?: Record<string, string>; require?: string[]; screen?: string; lifetime?: string; charts?: Record<string, Node | Node[]> };
 type Invocation = { src?: string; onDone?: unknown; onError?: unknown };
-type Node = { initial?: string; states?: Record<string, Node>; on?: Record<string, unknown>; invoke?: Invocation | Invocation[]; type?: string; meta?: { host?: string; screen?: string } };
+type Node = { initial?: string; final?: boolean; tags?: string[]; states?: Record<string, Node>; on?: Record<string, unknown>; after?: Record<string, unknown>; always?: unknown; invoke?: Invocation | Invocation[]; type?: string; meta?: { host?: string; screen?: string } };
 export type OutcomeInputs = {
   terminal?: boolean;
   entities: Record<string, Entity>;
@@ -39,6 +41,7 @@ export type OutcomeInputs = {
   signals?: Record<string, SignalDecl>;
   effectScenarios?: Record<string, EffectScenario>;
   actors?: Record<string, Actor>;
+  handlerSources?: HandlerSource[];
   mountGaps?: { path: string; index: number; reference: string; reason: string }[];
   mounts?: { path: string; table: string; chart: Node; index: number; family?: string; screen?: string; declaration?: Node | Node[] }[];
 };
@@ -168,8 +171,9 @@ export function evaluateOutcomes(inputs: OutcomeInputs, runtime: Pick<WorkflowOp
   }
   for (const [name, machine] of Object.entries(inputs.machines ?? {})) {
     for (const [state, node] of Object.entries(machine.states ?? {})) {
-      const invoke = node.invoke;
-      if (!invoke) continue;
+      const invokes = list(node.invoke);
+      if (!invokes.length) continue;
+      const invoke = invokes[0];
       const path = `.pronto/check-inputs.json#machines.${name}.states.${state}.invoke`;
       for (const outcome of ["onDone", "onError"] as const) {
         const transition = invoke[outcome];
@@ -179,6 +183,7 @@ export function evaluateOutcomes(inputs: OutcomeInputs, runtime: Pick<WorkflowOp
       add(path, "effect-delivery", String(invoke.src), "unchecked", "Effect implementation, outcome payloads, delivery, retry and timeout semantics are not checked.");
     }
   }
+  obligations.push(...evaluateDurableLiveness(inputs));
   for (const mount of inputs.mounts ?? []) {
     const path = `${mount.path}#${mount.table}[${mount.index}]`;
     if (mount.family !== undefined) {
@@ -429,6 +434,7 @@ export function evaluateOutcomes(inputs: OutcomeInputs, runtime: Pick<WorkflowOp
       [name],
     );
   }
+  obligations.push(...evaluateHandlerAtomicity(inputs.handlerSources ?? [], inputs.entities));
   obligations.sort((a, b) => a.id.localeCompare(b.id));
   const counts: OutcomeReport["counts"] = { satisfied: 0, violation: 0, unchecked: 0 };
   for (const obligation of obligations) counts[obligation.status]++;
@@ -470,10 +476,14 @@ export async function loadOutcomeInputs(appDir: string, terminal: MarkupTools): 
     }
     return inputs;
   }
-  const shell = await loadShell(appDir, { inlineSeed: false }) as { actors?: Record<string, Actor>; cortex?: { actors?: Record<string, unknown> }; routes?: { screen: string; files?: { html?: string } }[] };
+  const shell = await loadShell(appDir, { inlineSeed: false }) as { actors?: Record<string, Actor>; cortex?: { actors?: Record<string, unknown> }; routes?: { screen: string; files?: { html?: string; handlers?: string[] } }[] };
   const mounts: NonNullable<OutcomeInputs["mounts"]> = [];
   const mountGaps: NonNullable<OutcomeInputs["mountGaps"]> = [];
+  const handlerPaths = new Set<string>();
   const screens = new Map((shell.routes ?? []).map((route) => [route.screen, route.files?.html]));
+  for (const route of shell.routes ?? []) {
+    for (const h of route.files?.handlers ?? []) handlerPaths.add(h);
+  }
   for (const [screen, path] of screens) {
     if (!path) throw new Error(`screen ${screen} declares no HTML file`);
     const html = terminal.resolveMachineMarkup(await Deno.readTextFile(`${appDir}/${path}`), shell.cortex?.actors, screen);
@@ -481,7 +491,12 @@ export async function loadOutcomeInputs(appDir: string, terminal: MarkupTools): 
     mounts.push(...declared.mounts);
     mountGaps.push(...declared.gaps);
   }
-  return { ...inputs, actors: shell.actors, mounts, mountGaps };
+  const handlerSources: HandlerSource[] = [];
+  for (const path of [...handlerPaths].sort()) {
+    const code = await Deno.readTextFile(`${appDir}/${path}`);
+    handlerSources.push({ path, code });
+  }
+  return { ...inputs, actors: shell.actors, handlerSources, mounts, mountGaps };
 }
 
 export async function checkApp(appDir: string, terminal: MarkupTools, runtime: Pick<WorkflowOptions, "omnishellEngine"> = {}): Promise<OutcomeReport> {

@@ -2570,6 +2570,13 @@ import (
 									}]
 								}}
 							}
+							if state.after != _|_ {
+								after: {for ms, transition in state.after {
+									(ms): [for branch in [if (transition & string) != _|_ {[transition]}, if (transition & [...]) != _|_ {transition}, [transition]][0] {
+										(#CortexMechaTransition & {transition: branch, guards: sourceChart.setup.guards, actions: sourceChart.setup.actions, event: true}).out
+									}]
+								}}
+							}
 							if state.invoke != _|_ {
 								invoke: {
 									src:     state.invoke.src

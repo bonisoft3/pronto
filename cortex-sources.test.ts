@@ -517,3 +517,32 @@ Deno.test("cross-group cycles fail at the shared reconciliation bound", async ()
     assert.equal((await db.query("SELECT * FROM cortex_runtime.draining")).rows.length, 0);
   } finally { await db.close(); }
 });
+
+Deno.test("Cortex backend chart with after timer lowers and fires cleanly", async () => {
+  const c = structuredClone(chart);
+  c.config.states = {
+    idle: { on: { facts: "done" }, after: { "5000": "failed" } },
+    done: { tags: ["settled"] },
+    failed: { tags: ["settled"] },
+  };
+  const machine = {
+    name: "Job", cortex: { id: "job", sourceEvents: ["facts"] }, entity: "Job", field: "status", initial: "idle", guards: {}, level: "replicated",
+    states: {
+      idle: { on: { facts: [{ target: "done" }] }, after: { "5000": [{ target: "failed" }] } },
+      done: {},
+      failed: {},
+    },
+  };
+  const sql = await machineSql(machine);
+  assert.match(sql, /trg_job_status_timer_arm/);
+  assert.match(sql, /trg_job_status_timer_guard/);
+  assert.match(sql, /interval '5000 milliseconds'/);
+  const sourcesSql = compileCortexSources([c], entities);
+  assert.match(sourcesSql, /dispatch_job/);
+
+  const bad = structuredClone(c);
+  bad.config.states.idle = { after: { "5000": {} } };
+  assert.throws(() => compileCortexSources([bad], entities), /unsupported outcome transition/);
+  bad.config.states.idle = { invoke: { src: "draw", onDone: "done", onError: "failed" }, after: { "5000": "failed" } };
+  assert.throws(() => compileCortexSources([bad], entities), /invoked state cannot handle events/);
+});

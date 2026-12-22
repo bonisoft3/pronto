@@ -30,7 +30,7 @@ Deno.test("Snapcards observed producer phases use the actual invocation and atte
 Deno.test("backend source and invocation contract inventory", () => {
   const input: OutcomeInputs = {
     entities: {}, types: { types: {}, aliases: {} },
-    cortex: { work: { meta: { host: "mecha" }, invoke: { src: "query" }, states: { waiting: { on: { result: "done" } } } } },
+    cortex: { work: { meta: { host: "mecha" }, initial: "waiting", invoke: { src: "query" }, states: { waiting: { on: { result: "done" }, after: { "1000": "done" } }, done: { type: "final" } } } },
     cortexImplementations: { work: { actors: { query: { via: "query", event: "result" } } } },
     machines: { work: { states: { waiting: { invoke: { src: "remote", onDone: "done", onError: "failed" } } } } },
   };
@@ -54,11 +54,12 @@ Deno.test("other applications do not acquire invented source vocabularies", asyn
 Deno.test("root query handlers and unsupported nested handling do not become violations", () => {
   const input: OutcomeInputs = {
     entities: {}, types: { types: {}, aliases: {} },
-    cortex: { row: { meta: { host: "mecha" }, invoke: { src: "query" }, on: { result: "done" }, states: { waiting: {} } } },
+    cortex: { row: { meta: { host: "mecha" }, initial: "waiting", invoke: { src: "query" }, on: { result: ".done" }, states: { waiting: { after: { "1000": "done" } }, done: { type: "final" } } } },
     cortexImplementations: { row: { actors: { query: { via: "query", event: "result" } } } },
   };
   assertEquals(evaluateOutcomes(input).counts.violation, 0);
   delete input.cortex!.row.on!.result;
+  input.cortex!.row.states!.waiting.initial = "nested";
   input.cortex!.row.states!.waiting.states = { nested: {} };
   assertEquals(evaluateOutcomes(input).counts.violation, 0);
 });
@@ -455,4 +456,88 @@ Deno.test("handler writes wildcard '*' matches runtime checkWritesFrame", () => 
     report.obligations.find((o) => o.property === "handler-writes")?.status,
     "satisfied",
   );
+});
+
+Deno.test("durable-state-liveness catches dead-ends, self-loop timers, and unbounded query waits", () => {
+  const base = (states: NonNullable<OutcomeInputs["cortex"]>[string]["states"]): OutcomeInputs => ({
+    entities: {},
+    types: { types: {}, aliases: {} },
+    cortex: {
+      job: { meta: { host: "mecha" }, initial: "start", invoke: { src: "facts" }, states },
+    },
+    cortexImplementations: {
+      job: { actors: { facts: { via: "query", event: "facts.update" } } },
+    },
+  });
+  const liveness = (input: OutcomeInputs) =>
+    evaluateOutcomes(input).obligations.filter((o) => o.property === "durable-state-liveness");
+
+  // L1: dead-end non-final state
+  assertEquals(liveness(base({ start: {} })).map((o) => o.status), ["violation"]);
+
+  // L2: self-loop-only timer
+  assertEquals(
+    liveness(base({ start: { on: { next: "done" }, after: { "1000": "start" } }, done: { type: "final" } }))
+      .find((o) => o.evidence.includes("start"))?.status,
+    "violation",
+  );
+
+  // L3: passive query wait without after:
+  assertEquals(
+    liveness(base({ start: { on: { "facts.update": "done" } }, done: { type: "final" } }))
+      .find((o) => o.evidence.includes("start"))?.status,
+    "violation",
+  );
+
+  // L3: passive query wait whose timers only cycle between active states
+  assertEquals(
+    liveness(base({
+      start: { on: { "facts.update": "done" }, after: { "1000": "middle" } },
+      middle: { on: { "facts.update": "done" }, after: { "1000": "start" } },
+      done: { type: "final" },
+    })).filter((o) => o.status === "violation").length,
+    2,
+  );
+
+  // L3: passive query wait with after: reaching final or settled state passes
+  assertEquals(
+    liveness(base({
+      start: { on: { "facts.update": "done" }, after: { "1000": "failed" } },
+      done: { tags: ["settled"], on: { "facts.update": "start" } },
+      failed: { tags: ["settled"], on: { "facts.update": "start" } },
+    })).filter((o) => o.status === "violation").length,
+    0,
+  );
+
+  // Non-Cortex durable row machines (PrintOrderMachine / PortalTaskMachine / AgentRun shapes) pass
+  const rowReport = evaluateOutcomes({
+    entities: {},
+    types: { types: {}, aliases: {} },
+    machines: {
+      PrintOrderMachine: {
+        entity: "PrintOrder",
+        field: "status",
+        initial: "draft",
+        states: {
+          draft: { on: { quote: "checking" } },
+          awaiting_payment: { on: { recheck: "checking" }, after: { "600000": "checking" } },
+          checking: { invoke: { src: "check", onDone: "paid", onError: "failed" } },
+          paid: { type: "final" },
+          failed: { type: "final" },
+        },
+      },
+      PortalTaskMachine: {
+        entity: "PortalTask",
+        field: "status",
+        initial: "running",
+        states: {
+          running: { invoke: { src: "act", onDone: "awaiting", onError: "failed" } },
+          awaiting: { on: { confirm: "done", cancel: "failed" } },
+          done: { type: "final" },
+          failed: { type: "final" },
+        },
+      },
+    },
+  });
+  assertEquals(rowReport.obligations.filter((o) => o.property === "durable-state-liveness" && o.status === "violation").length, 0);
 });

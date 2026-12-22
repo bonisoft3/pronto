@@ -53,11 +53,22 @@ function validateChart(chart: CortexChart): void {
   };
   for (const [name, value] of Object.entries(c.states)) {
     const state = value as Record<string, any>;
-    rejectKeys(state, ["type", "description", "tags", "meta", "on", "invoke"], `${c.id}.${name}`);
+    rejectKeys(state, ["type", "description", "tags", "meta", "on", "after", "invoke"], `${c.id}.${name}`);
     if (state.type !== undefined && state.type !== "final") throw Error(`Cortex ${c.id}.${name}: unsupported state type`);
-    if (state.type === "final" && (state.on || state.invoke)) throw Error(`Cortex ${c.id}.${name}: final state has transitions`);
-    if (state.invoke && state.on) throw Error(`Cortex ${c.id}.${name}: invoked state cannot handle events`);
+    if (state.type === "final" && (state.on || state.after || state.invoke)) throw Error(`Cortex ${c.id}.${name}: final state has transitions`);
+    if (state.invoke && (state.on || state.after)) throw Error(`Cortex ${c.id}.${name}: invoked state cannot handle events`);
     for (const [event, value] of Object.entries(state.on ?? {})) checkTransition(value, `${c.id}.${name}.${event}`);
+    if (state.after !== undefined) {
+      if (!state.after || typeof state.after !== "object" || Array.isArray(state.after)) {
+        throw Error(`Cortex ${c.id}.${name}: invalid after`);
+      }
+      for (const [delay, value] of Object.entries(state.after)) {
+        if (!/^(0|[1-9][0-9]{0,11}|[a-z][a-zA-Z0-9_]*)$/.test(delay)) {
+          throw Error(`Cortex ${c.id}.${name}.after.${delay}: invalid delay`);
+        }
+        checkTransition(value, `${c.id}.${name}.after.${delay}`, true);
+      }
+    }
     if (state.invoke) {
       if (Array.isArray(state.invoke)) throw Error(`Cortex ${c.id}.${name}: unsupported invocation array`);
       rejectKeys(state.invoke, ["src", "onDone", "onError"], `${c.id}.${name}.invoke`);
