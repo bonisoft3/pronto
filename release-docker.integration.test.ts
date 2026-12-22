@@ -64,6 +64,7 @@ Deno.test({ name: "the docker appliance migrates, runs effects through an embedd
     text = text.replace(/(state: entityOrder: \[[^\]]*)\]/, '$1, "Ping"]');
     // The copy has a new CDC publication name and adds Ping to the sync tables.
     text = text.replace(/^\s*\{name: "008_publication.sql", src: "services\/database\/baseline\/008_publication.sql"\},$/m, "");
+    text = text.replace("capabilities: blobs: false", "capabilities: blobs: true");
     await Deno.writeTextFile(program, text);
 
     await must(join(ROOT, "plugins/sayt/sayt.sh"), ["generate"], { cwd: app });
@@ -73,7 +74,7 @@ Deno.test({ name: "the docker appliance migrates, runs effects through an embedd
 
     const psql = (sql: string) => must("docker", ["exec", "-i", container, "psql", "-qtAX", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1", "-U", "postgres", "-d", name], { stdin: sql });
     // Auth listens once it has read its deployment's section of config.json.
-    const up = () => until("the appliance", async () => (await run("docker", ["exec", container, "sh", "-c", "portcheck --port 9997 && portcheck --port 3000 && portcheck --port 9999 && httpcheck http://127.0.0.1:3002/v1/health"])).ok, (v) => v, 180);
+    const up = () => until("the appliance", async () => (await run("docker", ["exec", container, "sh", "-c", "portcheck --port 9997 && portcheck --port 3000 && portcheck --port 9999 && portcheck --port 3900 && httpcheck http://127.0.0.1:3002/v1/health && httpcheck http://127.0.0.1:8081/health"])).ok, (v) => v, 180);
     const ping = async (id: string) => {
       await psql(`INSERT INTO ping (id, status) VALUES ('${id}', 'pending'); UPDATE ping SET status = 'sending' WHERE id = '${id}';`);
       return until(`ping ${id}`, () => psql(`SELECT status || '|' || coalesce(answer, '') FROM ping WHERE id = '${id}'`), (v) => v.startsWith("answered"), 90);
@@ -91,6 +92,21 @@ Deno.test({ name: "the docker appliance migrates, runs effects through an embedd
         const result = await run("docker", ["exec", container, "sh", "-c", 'tr "\\0" "\\n" < /proc/$(pidof caddy)/environ | sed -n "/^XDG_DATA_HOME=/p"']);
         return result.out;
       }, (value) => value === "XDG_DATA_HOME=/var/lib/caddy", 30);
+    });
+
+    await t.step("the blob plane serves objects through rclone-s3 and transforms images through imgproxy", async () => {
+      const pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+      await must("docker", ["exec", container, "sh", "-c", `printf '%s' '${pngBase64}' | base64 -d | curl -fsS -X PUT --data-binary @- -H 'Content-Type: image/png' http://127.0.0.1:3900/mecha-objects/smoke.png`]);
+      const rawStatus = await must("docker", ["exec", container, "curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "http://127.0.0.1:8080/blobs/mecha-objects/smoke.png"]);
+      assertEquals(rawStatus, "200");
+      const imgHeaders = await must("docker", ["exec", container, "curl", "-fsSD", "-", "-o", "/dev/null", "http://127.0.0.1:8080/img/insecure/rs:fit:2:2/plain/s3://mecha-objects/smoke.png@webp"]);
+      assertStringIncludes(imgHeaders.toLowerCase(), "content-type: image/webp");
+    });
+
+    await t.step("starting with PGHOST and no blob storage configuration fails loudly", async () => {
+      const res = await run("docker", ["run", "--rm", "-e", "PGHOST=db.internal", "-e", "PGPASSWORD=x", "-e", "AUTHENTICATOR_PASSWORD=x", "-e", "ELECTRIC_PASSWORD=x", image, "true"]);
+      assertEquals(res.ok, false);
+      assertStringIncludes(res.err, "PRONTO_BLOBS_GCS_BUCKET");
     });
 
     await t.step("the migration runner seeds and evaluates a release flag before services start", async () => {

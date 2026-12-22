@@ -1542,7 +1542,44 @@ _toolchainTrees: {
 							command:         (_command & {args: ["sh", "-c", "set -eu; case \"$${PGHOST:-}\" in /*) echo \"electric: PGHOST is a Unix socket directory ($$PGHOST); Electric requires TCP (use the Cloud SQL Auth Proxy sidecar with PGHOST=127.0.0.1)\" >&2; exit 1;; esac; db=\"$${PRONTO_ADMIN_DB_URL:?appliance-entrypoint.sh sets it}\"; edb=\"$${PRONTO_ELECTRIC_DB_URL:-postgresql://electric:$${ELECTRIC_PASSWORD:-dev-electric-password}@127.0.0.1:5432/$${POSTGRES_DB:-\(B.meta.app)}?sslmode=disable}\"; edir=\"$${PRONTO_ELECTRIC_STORAGE_DIR:-$${PGDATA:-/var/lib/pgsql/data}/electric}\"; lost=$$(psql \"$$db\" -XAt -v ON_ERROR_STOP=1 -c \"SELECT 1 FROM pg_replication_slots WHERE slot_name = 'electric_slot_default' AND wal_status = 'lost';\"); if [ \"$$lost\" = \"1\" ]; then echo 'electric: slot electric_slot_default was lost; dropping it and clearing shape storage to rebuild' >&2; psql \"$$db\" -X -v ON_ERROR_STOP=1 -c \"SELECT pg_drop_replication_slot('electric_slot_default');\"; rm -rf \"$$edir\"; fi; exec env \"DATABASE_URL=$$edb\" \"ELECTRIC_SECRET=$${ELECTRIC_SECRET:-dev-electric-secret}\" ELECTRIC_MANUAL_TABLE_PUBLISHING=true ELECTRIC_PORT=3002 \"ELECTRIC_STORAGE_DIR=$$edir\" LD_LIBRARY_PATH=/electric-libs ELIXIR_ERL_OPTIONS=+fnu /electric-app/bin/entrypoint start"]}).out
 						}
 						// Large subset predicates exceed Bandit's HTTP/1 request line bound.
-						caddy: environment: ["PRONTO_UPSTREAM_ELECTRIC=h2c://127.0.0.1:3002", if _renders {"PRONTO_UPSTREAM_RENDER=127.0.0.1:8090"}]
+						caddy: {
+							environment: ["PRONTO_UPSTREAM_ELECTRIC=h2c://127.0.0.1:3002", if _renders {"PRONTO_UPSTREAM_RENDER=127.0.0.1:8090"}, if _blobs {"PRONTO_UPSTREAM_RCLONE_S3=127.0.0.1:3900"}, if _blobs {"PRONTO_UPSTREAM_IMGPROXY=127.0.0.1:8081"}]
+							if _blobs {
+								depends_on: {
+									"rclone-s3": condition: "process_healthy"
+									imgproxy: condition: "process_healthy"
+								}
+							}
+						}
+						if _blobs {
+							"rclone-s3": {
+								command:         (_command & {args: ["/usr/local/bin/appliance-rclone.sh"]}).out
+								readiness_probe: _ready & {exec: command: "portcheck --port 3900"}
+								availability:    {restart: "on_failure", exit_on_end: true}
+							}
+							imgproxy: {
+								command: (_command & {args: ["/opt/imgproxy/bin/imgproxy"]}).out
+								environment: [
+									"IMGPROXY_BIND=127.0.0.1:8081",
+									"IMGPROXY_USE_S3=true",
+									"IMGPROXY_S3_ENDPOINT=http://127.0.0.1:3900",
+									"AWS_ACCESS_KEY_ID=${RCLONE_ACCESS_KEY:-GK000000000000000000000000}",
+									"AWS_SECRET_ACCESS_KEY=${RCLONE_SECRET_KEY:-0000000000000000000000000000000000000000000000000000000000000000}",
+									"AWS_REGION=rclone",
+									"IMGPROXY_MAX_SRC_RESOLUTION=50",
+									"IMGPROXY_SET_CANONICAL_HEADER=false",
+									"IMGPROXY_CACHE_CONTROL_PASSTHROUGH=true",
+									"VIPS_WARNING=0",
+									"MALLOC_ARENA_MAX=2",
+									"FONTCONFIG_PATH=/etc/fonts",
+									"VIPS_VECTOR=167772160",
+									"LD_LIBRARY_PATH=/opt/imgproxy/lib",
+								]
+								depends_on: "rclone-s3": condition: "process_healthy"
+								readiness_probe: _ready & {exec: command: "httpcheck http://127.0.0.1:8081/health"}
+								availability:    {restart: "on_failure", exit_on_end: true}
+							}
+						}
 						if _renders {
 							render: {
 								command:         (_command & {literal: true, args: ["sh", "-c", "exec /usr/local/bin/render-deno \(omnishell.#Render.serveArgs)"]}).out
@@ -1564,10 +1601,13 @@ _toolchainTrees: {
 								// As compose runs it: its deployment's endpoints rendered, then
 								// every listener on loopback, metrics and profiling off.
 								command:    (_command & {args: ["sh", "-c", "airlock-deno run --no-config --allow-read --allow-env --allow-write=/dapr/airlock/effects /app/airlock/render.ts /airlock/config.json /dapr/airlock/effects docker && exec /daprd --app-id airlock --dapr-listen-addresses 127.0.0.1 --dapr-internal-grpc-listen-address 127.0.0.1 --resources-path /dapr/airlock --resources-path /dapr/airlock/effects --config /dapr/config.yaml --dapr-http-port \(mecha.#AppliancePort.meshHttp) --dapr-grpc-port \(mecha.#AppliancePort.meshGrpc) --dapr-internal-grpc-port \(mecha.#AppliancePort.meshInternal) --metrics-port 0 --profile-port 0 --log-level info"]}).out
-								depends_on: {for c, _ in _containers {(c): condition: "process_healthy"}}
+								depends_on: {
+									for c, _ in _containers {(c): condition: "process_healthy"}
+									if _blobs {"rclone-s3": condition: "process_healthy"}
+								}
 								// Each endpoint reads its bridge's address from the environment:
 								// the bridge's process, on its appliance port.
-								environment: list.Concat([["DENO_DIR=/airlock-deno-dir"], [for b in _bridges {
+								environment: list.Concat([["DENO_DIR=/airlock-deno-dir"], [if _blobs {"BLOBS_S3_URL=http://127.0.0.1:3900"}], [for b in _bridges {
 									let _act = [if b.action != _|_ {"/actions/\(b.action)"}, ""][0]
 									"BRIDGE_\(strings.ToUpper(strings.Replace(b.name, "-", "_", -1)))_URL=http://\(b.container):\(b.appliance.port)\(_act)"
 								}]])
@@ -1580,7 +1620,7 @@ _toolchainTrees: {
 								// A release's airlock, which takes no development seal key
 								// whatever the base's environment says (seal.ts sealLocal):
 								// process-compose appends this list to the base's.
-								environment: ["DATABASE_URL=${PRONTO_ADMIN_DB_URL}", "MESH_URL=http://airlock-mesh:\(mecha.#AppliancePort.meshHttp)", "AIRLOCK_DIR=/airlock", "DENO_DIR=/airlock-deno-dir", "PORT=\(mecha.#AppliancePort.airlock)", "AIRLOCK_RELEASE=docker", "AIRLOCK_SEAL_DEV="]
+								environment: list.Concat([["DATABASE_URL=${PRONTO_ADMIN_DB_URL}", "MESH_URL=http://airlock-mesh:\(mecha.#AppliancePort.meshHttp)", "AIRLOCK_DIR=/airlock", "DENO_DIR=/airlock-deno-dir", "PORT=\(mecha.#AppliancePort.airlock)", "AIRLOCK_RELEASE=docker", "AIRLOCK_SEAL_DEV="], [if _blobs {"BLOB_URL=/img/insecure/plain/s3://mecha-objects/"}]])
 								depends_on: {
 									database: condition: "process_healthy"
 									"airlock-mesh": condition: "process_healthy"
@@ -1700,10 +1740,13 @@ _toolchainTrees: {
 				// Nor does it take the local stack's word that it is the local stack.
 				let _devSealCheck = [if list.Contains(_secrets, "AIRLOCK_SEAL_KEY") {"'[ -z \"${AIRLOCK_SEAL_DEV:-}\" ] || { echo \"appliance: AIRLOCK_SEAL_DEV says this is the local stack, which seals to the development key: unset it\" >&2; exit 1; }' 'for k in AIRLOCK_SEAL_KEY AIRLOCK_SEAL_KEY_PREVIOUS; do' '  eval \"v=\\${$k:-}\"' '  s=$(printf %s \"$v\" | tr -d \" \\t\\r\\n=\" | tr -- -_ +/)' '  while [ $(( ${#s} % 4 )) -ne 0 ]; do s=\"$s=\"; done' '  [ -z \"$s\" ] || [ \"$(printf %s \"$s\" | base64 -d 2>/dev/null | (command -v sha256sum >/dev/null 2>&1 && sha256sum || shasum -a 256) | cut -d\" \" -f1)\" != \(hex.Encode(sha256.Sum256(base64.Decode(null, mecha.#DevSealKey)))) ] || { echo \"appliance: $k is the development key in the repository: give the appliance a key of its own\" >&2; exit 1; }' 'done' "}, ""][0]
 
+				// With an external database, refuse silent local blob storage.
+				let _blobCheck = [if _blobs {"'if [ -n \"${PGHOST:-}\" ] && [ -z \"${PRONTO_BLOBS_GCS_BUCKET:-}\" ] && [ -z \"${RCLONE_CONFIG_BLOBS_UPSTREAMS:-}\" ] && [ -z \"${PRONTO_BLOBS_DIR:-}\" ]; then echo \"appliance: PGHOST is set with blobs enabled; set PRONTO_BLOBS_GCS_BUCKET, RCLONE_CONFIG_BLOBS_UPSTREAMS, or PRONTO_BLOBS_DIR\" >&2; exit 1; fi' "}, ""][0]
+
 				// The door's port, which the one starting the appliance may move, is
 				// no port a bridge's process of it listens on.
 				let _portCheck = strings.Join([for c, a in _containers {"'if [ \"$PORT\" = \(a.port) ]; then echo \"appliance: PORT \(a.port) is where the bridge process \(c) listens; set another\" >&2; exit 1; fi' "}], "")
-				let _hosts = strings.Join(list.Concat([["crud", "database", "auth"], if _effects {["airlock-mesh", "airlock"]}, if _wakes {["ticker"]}, if _events {["lake", "vector"]}, if _risingwave {["risingwave"]}, [for c, _ in _containers {c}]]), " ")
+				let _hosts = strings.Join(list.Concat([["crud", "database", "auth"], if _effects {["airlock-mesh", "airlock"]}, if _blobs {["rclone-s3", "imgproxy"]}, if _wakes {["ticker"]}, if _events {["lake", "vector"]}, if _risingwave {["risingwave"]}, [for c, _ in _containers {c}]]), " ")
 				let _applied = B.meta.appliedMigrations
 				"release-docker": {
 					activate: ""
@@ -1716,6 +1759,7 @@ _toolchainTrees: {
 						if _renders {[":render:outs"]},
 						if B.cluster.capabilities.auth {[":auth:outs"]},
 						if _effects {[":airlock:outs", ":airlock-mesh:outs"]},
+						if _blobs {[":rclone-s3:outs", ":imgproxy:outs"]},
 						if _capture {[":mesh-events:outs", ":conduit:outs"]},
 						if _streams {[":transform:outs"]},
 						if _wakes {[":ticker:outs"]},
@@ -1800,6 +1844,14 @@ _toolchainTrees: {
 								{from: {ref: ":airlock-mesh"}, srcs: ["/daprd"], dst: "/daprd"},
 								{from: {ref: ":airlock-mesh"}, srcs: ["/dapr"], dst: "/dapr"},
 							]},
+							if _blobs {[
+								{from: {ref: ":rclone-s3"}, srcs: ["/usr/local/bin/rclone"], dst: "/usr/local/bin/rclone"},
+								{from: {ref: ":imgproxy"}, srcs: ["/opt/imgproxy"], dst: "/opt/imgproxy"},
+								{from: {ref: ":imgproxy"}, srcs: ["/usr/local/bin/imgproxy"], dst: "/usr/local/bin/imgproxy"},
+								{from: {ref: ":imgproxy"}, srcs: ["/etc/fonts"], dst: "/etc/fonts"},
+								{from: {ref: ":imgproxy"}, srcs: ["/usr/share/fonts"], dst: "/usr/share/fonts"},
+								{from: {ref: ":imgproxy"}, srcs: ["/etc/mime.types"], dst: "/etc/mime.types"},
+							]},
 							// The change feed's binaries and mecha's files, where the processes'
 							// overrides name them, and the app's pipeline files beside its tree.
 							if _capture {[
@@ -1877,10 +1929,24 @@ _toolchainTrees: {
 							if _ai {[
 								#"RUN echo "release@docker does not yet run the AI gateway; refusing to omit a runtime service" >&2 && exit 1"#,
 							]},
-							// An answer's bytes go to the blob plane, which the appliance
-							// does not run.
-							if _effects && _blobs {[
-								#"RUN echo "release@docker does not yet run the blob plane an effect's answer is stored in; refusing to omit a runtime service" >&2 && exit 1"#,
+							if _blobs {[
+								#"""
+									COPY <<'RCLONE' /usr/local/bin/appliance-rclone.sh
+									#!/bin/sh
+									set -eu
+									if [ -n "${PRONTO_BLOBS_GCS_BUCKET:-}" ] || [ -n "${RCLONE_CONFIG_BLOBS_UPSTREAMS:-}" ]; then
+									  export RCLONE_CONFIG_GCS_TYPE="${RCLONE_CONFIG_GCS_TYPE:-google cloud storage}"
+									  export RCLONE_CONFIG_GCS_BUCKET_POLICY_ONLY="${RCLONE_CONFIG_GCS_BUCKET_POLICY_ONLY:-true}"
+									  export RCLONE_CONFIG_BLOBS_TYPE="${RCLONE_CONFIG_BLOBS_TYPE:-combine}"
+									  export RCLONE_CONFIG_BLOBS_UPSTREAMS="${RCLONE_CONFIG_BLOBS_UPSTREAMS:-mecha-objects=gcs:${PRONTO_BLOBS_GCS_BUCKET}}"
+									  exec /usr/local/bin/rclone serve s3 --addr=127.0.0.1:3900 --vfs-cache-mode=off blobs:
+									fi
+									dir="${PRONTO_BLOBS_DIR:-/var/lib/blobs}"
+									mkdir -p "$dir/mecha-objects"
+									exec /usr/local/bin/rclone serve s3 --addr=127.0.0.1:3900 --vfs-cache-mode=off "$dir"
+									RCLONE
+									"""#,
+								"RUN chmod 755 /usr/local/bin/appliance-rclone.sh && mkdir -p /var/cache/fontconfig && chmod 777 /var/cache/fontconfig",
 							]},
 							// The computations on RisingWave: compute and RisingWave run as
 							// processes in the appliance container; DuckDB snapshots are only
@@ -1941,7 +2007,7 @@ _toolchainTrees: {
 							#"RUN cp "$(/root/.local/share/lazybox/bin/nu -c '$nu.current-exe')" /usr/local/bin/nu && chmod 755 /usr/local/bin/nu && /usr/local/bin/nu --version"#,
 							#"RUN printf '%s\n' '#!/bin/sh' 'while [ $# -gt 0 ]; do if [ "$1" = "--" ]; then shift; break; fi; shift; done' 'exec "$@"' > /usr/local/bin/mise && chmod 755 /usr/local/bin/mise"#,
 							"RUN printf '#!/bin/sh\\nexit 0\\n' > /usr/local/bin/task && chmod 755 /usr/local/bin/task",
-							#"RUN printf '%s\n' '#!/bin/sh' 'set -e' 'urlencode() { LC_ALL=C awk '\''BEGIN { for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = i; s = ARGV[1]; for (i = 1; i <= length(s); i++) { c = substr(s, i, 1); if (c ~ /^[A-Za-z0-9._~-]$/) printf "%s", c; else printf "%%%02X", ord[c] } }'\'' "$1"; }' 'if [ -n "${PGHOST:-}" ]; then' '  PGPORT="${PGPORT:-5432}"' '  DATABASE_PG_PORT="$PGPORT"' '  PGDATABASE="${PGDATABASE:-${POSTGRES_DB:-\#(B.meta.app)}}"' '  POSTGRES_DB="$PGDATABASE"' '  PGUSER="${PGUSER:-${POSTGRES_USER:-postgres}}"' '  POSTGRES_USER="$PGUSER"' '  PGPASSWORD="${PGPASSWORD:-${POSTGRES_PASSWORD:-}}"' '  POSTGRES_PASSWORD="$PGPASSWORD"' '  PGSSLMODE="${PGSSLMODE:-disable}"' '  [ -n "$PGPASSWORD" ] || { echo "appliance: PGPASSWORD (or POSTGRES_PASSWORD) is required when PGHOST is set" >&2; exit 1; }' '  [ -n "${AUTHENTICATOR_PASSWORD:-}" ] || { echo "appliance: AUTHENTICATOR_PASSWORD is required when PGHOST is set" >&2; exit 1; }' '  [ -n "${ELECTRIC_PASSWORD:-}" ] || { echo "appliance: ELECTRIC_PASSWORD is required when PGHOST is set" >&2; exit 1; }' '  export PGHOST PGPORT DATABASE_PG_PORT PGDATABASE POSTGRES_DB PGUSER POSTGRES_USER PGPASSWORD POSTGRES_PASSWORD PGSSLMODE AUTHENTICATOR_PASSWORD ELECTRIC_PASSWORD' '  export PRONTO_PGHOST="$PGHOST" PRONTO_PGPORT="$PGPORT" PRONTO_ELECTRIC_STORAGE_DIR="${ELECTRIC_STORAGE_DIR:-/tmp/electric}"' '  u_user=$(urlencode "$PGUSER")' '  u_pass=$(urlencode "$PGPASSWORD")' '  u_auth=$(urlencode "$AUTHENTICATOR_PASSWORD")' '  u_elec=$(urlencode "$ELECTRIC_PASSWORD")' '  u_db=$(urlencode "$PGDATABASE")' '  u_ssl=$(urlencode "$PGSSLMODE")' '  case "$PGHOST" in' '    /*)' '      u_host=$(urlencode "$PGHOST")' '      export PRONTO_ADMIN_DB_URL="postgres://${u_user}:${u_pass}@/${u_db}?host=${u_host}&port=${PGPORT}&sslmode=${u_ssl}"' '      export PRONTO_CRUD_DB_URI="postgres://authenticator:${u_auth}@/${u_db}?host=${u_host}&port=${PGPORT}&sslmode=${u_ssl}"' '      export PRONTO_ELECTRIC_DB_URL="postgresql://electric:${u_elec}@/${u_db}?host=${u_host}&port=${PGPORT}&sslmode=${u_ssl}"' '      export PRONTO_LAKE_CATALOG="postgresql://lake@/lake?host=${u_host}&port=${PGPORT}&sslmode=${u_ssl}"' '      export PRONTO_AIRLOCK_ALLOW_NET="airlock-mesh:\#(mecha.#AppliancePort.meshHttp),0.0.0.0:\#(mecha.#AppliancePort.airlock)"' '      ;;' '    *)' '      case "$PGHOST" in *:*) host_part="[$PGHOST]";; *) host_part="$PGHOST";; esac' '      export PRONTO_ADMIN_DB_URL="postgres://${u_user}:${u_pass}@${host_part}:${PGPORT}/${u_db}?sslmode=${u_ssl}"' '      export PRONTO_CRUD_DB_URI="postgres://authenticator:${u_auth}@${host_part}:${PGPORT}/${u_db}?sslmode=${u_ssl}"' '      export PRONTO_ELECTRIC_DB_URL="postgresql://electric:${u_elec}@${host_part}:${PGPORT}/${u_db}?sslmode=${u_ssl}"' '      export PRONTO_LAKE_CATALOG="postgresql://lake@${host_part}:${PGPORT}/lake?sslmode=${u_ssl}"' '      export PRONTO_AIRLOCK_ALLOW_NET="${host_part}:${PGPORT},airlock-mesh:\#(mecha.#AppliancePort.meshHttp),0.0.0.0:\#(mecha.#AppliancePort.airlock)"' '      ;;' '  esac' 'else' '  POSTGRES_USER="${POSTGRES_USER:-postgres}"' '  POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-postgres}"' '  POSTGRES_DB="${POSTGRES_DB:-\#(B.meta.app)}"' '  AUTHENTICATOR_PASSWORD="${AUTHENTICATOR_PASSWORD:-dev-authenticator-password}"' '  ELECTRIC_PASSWORD="${ELECTRIC_PASSWORD:-dev-electric-password}"' '  DATABASE_PG_PORT="${DATABASE_PG_PORT:-5432}"' '  export POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB AUTHENTICATOR_PASSWORD ELECTRIC_PASSWORD DATABASE_PG_PORT' '  export PRONTO_PGHOST=127.0.0.1 PRONTO_PGPORT="$DATABASE_PG_PORT"' '  u_user=$(urlencode "$POSTGRES_USER")' '  u_pass=$(urlencode "$POSTGRES_PASSWORD")' '  u_auth=$(urlencode "$AUTHENTICATOR_PASSWORD")' '  u_elec=$(urlencode "$ELECTRIC_PASSWORD")' '  u_db=$(urlencode "$POSTGRES_DB")' '  export PRONTO_ADMIN_DB_URL="postgres://${u_user}:${u_pass}@127.0.0.1:${DATABASE_PG_PORT}/${u_db}?sslmode=disable"' '  export PRONTO_CRUD_DB_URI="postgres://authenticator:${u_auth}@127.0.0.1:${DATABASE_PG_PORT}/${u_db}"' '  export PRONTO_ELECTRIC_DB_URL="postgresql://electric:${u_elec}@127.0.0.1:${DATABASE_PG_PORT}/${u_db}?sslmode=disable"' '  export PRONTO_ELECTRIC_STORAGE_DIR="${ELECTRIC_STORAGE_DIR:-${PGDATA:-/var/lib/pgsql/data}/electric}"' '  export PRONTO_LAKE_CATALOG="postgresql://lake@database:${DATABASE_PG_PORT}/lake"' '  export PRONTO_AIRLOCK_ALLOW_NET="database:${DATABASE_PG_PORT},127.0.0.1:${DATABASE_PG_PORT},airlock-mesh:\#(mecha.#AppliancePort.meshHttp),0.0.0.0:\#(mecha.#AppliancePort.airlock)"' 'fi' 'case "${1:-}" in */appliance-initdb.sh) exec "$@";; esac' 'for n in \#(_hosts); do' '  [ "$n" = "database" ] && [ -n "${PGHOST:-}" ] && continue; grep -Eq "^[^#]*[[:space:]]$n([[:space:]]|$)" /etc/hosts || echo "127.0.0.1 $n" >> /etc/hosts || { echo "appliance: cannot name $n in /etc/hosts" >&2; exit 1; }' 'done' \#(_secretCheck)\#(_devSealCheck)'export PORT="${PORT:-8080}"' \#(_portCheck)'export CADDY_HTTP_PORT="${PORT}"' 'export CADDY_TLS_HOST_PORT="${PORT}"' 'if [ -n "$ORIGIN" ]; then' '  if [ -z "$WEBAUTHN_RP_ID" ]; then' '    h="${ORIGIN#*://}"' '    h="${h%%/*}"' '    h="${h%%:*}"' '    if [ -n "$h" ] && [ "$h" != "localhost" ]; then export WEBAUTHN_RP_ID="$h"; fi' '  fi' '  if [ -z "$WEBAUTHN_ORIGIN" ] && [ -n "$WEBAUTHN_RP_ID" ] && [ "$WEBAUTHN_RP_ID" != "localhost" ]; then export WEBAUTHN_ORIGIN="$ORIGIN"; fi' 'fi' 'exec "$@"' > /usr/local/bin/appliance-entrypoint.sh && chmod 755 /usr/local/bin/appliance-entrypoint.sh"#,
+							#"RUN printf '%s\n' '#!/bin/sh' 'set -e' 'urlencode() { LC_ALL=C awk '\''BEGIN { for (i = 1; i < 256; i++) ord[sprintf("%c", i)] = i; s = ARGV[1]; for (i = 1; i <= length(s); i++) { c = substr(s, i, 1); if (c ~ /^[A-Za-z0-9._~-]$/) printf "%s", c; else printf "%%%02X", ord[c] } }'\'' "$1"; }' 'if [ -n "${PGHOST:-}" ]; then' '  PGPORT="${PGPORT:-5432}"' '  DATABASE_PG_PORT="$PGPORT"' '  PGDATABASE="${PGDATABASE:-${POSTGRES_DB:-\#(B.meta.app)}}"' '  POSTGRES_DB="$PGDATABASE"' '  PGUSER="${PGUSER:-${POSTGRES_USER:-postgres}}"' '  POSTGRES_USER="$PGUSER"' '  PGPASSWORD="${PGPASSWORD:-${POSTGRES_PASSWORD:-}}"' '  POSTGRES_PASSWORD="$PGPASSWORD"' '  PGSSLMODE="${PGSSLMODE:-disable}"' '  [ -n "$PGPASSWORD" ] || { echo "appliance: PGPASSWORD (or POSTGRES_PASSWORD) is required when PGHOST is set" >&2; exit 1; }' '  [ -n "${AUTHENTICATOR_PASSWORD:-}" ] || { echo "appliance: AUTHENTICATOR_PASSWORD is required when PGHOST is set" >&2; exit 1; }' '  [ -n "${ELECTRIC_PASSWORD:-}" ] || { echo "appliance: ELECTRIC_PASSWORD is required when PGHOST is set" >&2; exit 1; }' '  export PGHOST PGPORT DATABASE_PG_PORT PGDATABASE POSTGRES_DB PGUSER POSTGRES_USER PGPASSWORD POSTGRES_PASSWORD PGSSLMODE AUTHENTICATOR_PASSWORD ELECTRIC_PASSWORD' '  export PRONTO_PGHOST="$PGHOST" PRONTO_PGPORT="$PGPORT" PRONTO_ELECTRIC_STORAGE_DIR="${ELECTRIC_STORAGE_DIR:-/tmp/electric}"' '  u_user=$(urlencode "$PGUSER")' '  u_pass=$(urlencode "$PGPASSWORD")' '  u_auth=$(urlencode "$AUTHENTICATOR_PASSWORD")' '  u_elec=$(urlencode "$ELECTRIC_PASSWORD")' '  u_db=$(urlencode "$PGDATABASE")' '  u_ssl=$(urlencode "$PGSSLMODE")' '  case "$PGHOST" in' '    /*)' '      u_host=$(urlencode "$PGHOST")' '      export PRONTO_ADMIN_DB_URL="postgres://${u_user}:${u_pass}@/${u_db}?host=${u_host}&port=${PGPORT}&sslmode=${u_ssl}"' '      export PRONTO_CRUD_DB_URI="postgres://authenticator:${u_auth}@/${u_db}?host=${u_host}&port=${PGPORT}&sslmode=${u_ssl}"' '      export PRONTO_ELECTRIC_DB_URL="postgresql://electric:${u_elec}@/${u_db}?host=${u_host}&port=${PGPORT}&sslmode=${u_ssl}"' '      export PRONTO_LAKE_CATALOG="postgresql://lake@/lake?host=${u_host}&port=${PGPORT}&sslmode=${u_ssl}"' '      export PRONTO_AIRLOCK_ALLOW_NET="airlock-mesh:\#(mecha.#AppliancePort.meshHttp),0.0.0.0:\#(mecha.#AppliancePort.airlock)"' '      ;;' '    *)' '      case "$PGHOST" in *:*) host_part="[$PGHOST]";; *) host_part="$PGHOST";; esac' '      export PRONTO_ADMIN_DB_URL="postgres://${u_user}:${u_pass}@${host_part}:${PGPORT}/${u_db}?sslmode=${u_ssl}"' '      export PRONTO_CRUD_DB_URI="postgres://authenticator:${u_auth}@${host_part}:${PGPORT}/${u_db}?sslmode=${u_ssl}"' '      export PRONTO_ELECTRIC_DB_URL="postgresql://electric:${u_elec}@${host_part}:${PGPORT}/${u_db}?sslmode=${u_ssl}"' '      export PRONTO_LAKE_CATALOG="postgresql://lake@${host_part}:${PGPORT}/lake?sslmode=${u_ssl}"' '      export PRONTO_AIRLOCK_ALLOW_NET="${host_part}:${PGPORT},airlock-mesh:\#(mecha.#AppliancePort.meshHttp),0.0.0.0:\#(mecha.#AppliancePort.airlock)"' '      ;;' '  esac' 'else' '  POSTGRES_USER="${POSTGRES_USER:-postgres}"' '  POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-postgres}"' '  POSTGRES_DB="${POSTGRES_DB:-\#(B.meta.app)}"' '  AUTHENTICATOR_PASSWORD="${AUTHENTICATOR_PASSWORD:-dev-authenticator-password}"' '  ELECTRIC_PASSWORD="${ELECTRIC_PASSWORD:-dev-electric-password}"' '  DATABASE_PG_PORT="${DATABASE_PG_PORT:-5432}"' '  export POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB AUTHENTICATOR_PASSWORD ELECTRIC_PASSWORD DATABASE_PG_PORT' '  export PRONTO_PGHOST=127.0.0.1 PRONTO_PGPORT="$DATABASE_PG_PORT"' '  u_user=$(urlencode "$POSTGRES_USER")' '  u_pass=$(urlencode "$POSTGRES_PASSWORD")' '  u_auth=$(urlencode "$AUTHENTICATOR_PASSWORD")' '  u_elec=$(urlencode "$ELECTRIC_PASSWORD")' '  u_db=$(urlencode "$POSTGRES_DB")' '  export PRONTO_ADMIN_DB_URL="postgres://${u_user}:${u_pass}@127.0.0.1:${DATABASE_PG_PORT}/${u_db}?sslmode=disable"' '  export PRONTO_CRUD_DB_URI="postgres://authenticator:${u_auth}@127.0.0.1:${DATABASE_PG_PORT}/${u_db}"' '  export PRONTO_ELECTRIC_DB_URL="postgresql://electric:${u_elec}@127.0.0.1:${DATABASE_PG_PORT}/${u_db}?sslmode=disable"' '  export PRONTO_ELECTRIC_STORAGE_DIR="${ELECTRIC_STORAGE_DIR:-${PGDATA:-/var/lib/pgsql/data}/electric}"' '  export PRONTO_LAKE_CATALOG="postgresql://lake@database:${DATABASE_PG_PORT}/lake"' '  export PRONTO_AIRLOCK_ALLOW_NET="database:${DATABASE_PG_PORT},127.0.0.1:${DATABASE_PG_PORT},airlock-mesh:\#(mecha.#AppliancePort.meshHttp),0.0.0.0:\#(mecha.#AppliancePort.airlock)"' 'fi' 'case "${1:-}" in */appliance-initdb.sh) exec "$@";; esac' 'for n in \#(_hosts); do' '  [ "$n" = "database" ] && [ -n "${PGHOST:-}" ] && continue; grep -Eq "^[^#]*[[:space:]]$n([[:space:]]|$)" /etc/hosts || echo "127.0.0.1 $n" >> /etc/hosts || { echo "appliance: cannot name $n in /etc/hosts" >&2; exit 1; }' 'done' \#(_secretCheck)\#(_devSealCheck)\#(_blobCheck)'export PORT="${PORT:-8080}"' \#(_portCheck)'export CADDY_HTTP_PORT="${PORT}"' 'export CADDY_TLS_HOST_PORT="${PORT}"' 'if [ -n "$ORIGIN" ]; then' '  if [ -z "$WEBAUTHN_RP_ID" ]; then' '    h="${ORIGIN#*://}"' '    h="${h%%/*}"' '    h="${h%%:*}"' '    if [ -n "$h" ] && [ "$h" != "localhost" ]; then export WEBAUTHN_RP_ID="$h"; fi' '  fi' '  if [ -z "$WEBAUTHN_ORIGIN" ] && [ -n "$WEBAUTHN_RP_ID" ] && [ "$WEBAUTHN_RP_ID" != "localhost" ]; then export WEBAUTHN_ORIGIN="$ORIGIN"; fi' 'fi' 'exec "$@"' > /usr/local/bin/appliance-entrypoint.sh && chmod 755 /usr/local/bin/appliance-entrypoint.sh"#,
 							#"""
 								COPY <<'EXTERNAL_INITDB' /usr/local/bin/appliance-external-initdb.sh
 								#!/bin/sh
@@ -2185,6 +2251,8 @@ _toolchainTrees: {
 								BLOCK_ENV
 								"""#,
 							"RUN nu /usr/local/lib/block-env.nu /.bayt/process-compose.yaml && nu /usr/local/lib/block-env.nu /.bayt/process-compose.appliance.yaml",
+							// Prove imgproxy and its bundled libraries load after COPY.
+							if _blobs {"RUN LD_LIBRARY_PATH=/opt/imgproxy/lib /opt/imgproxy/bin/imgproxy -v"},
 							// Every edit above leaves a Caddyfile the door can load, or the image fails here.
 							"RUN ELECTRIC_SECRET=validation-only caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile",
 						]
@@ -2196,6 +2264,7 @@ _toolchainTrees: {
 							[if _renders {"render"}],
 							[if B.cluster.capabilities.auth {"auth"}],
 							[if _effects {"airlock"}],
+							if _blobs {["rclone-s3", "imgproxy"]},
 							[if _capture {"conduit"}],
 							[if _streams {"transform"}],
 							[if _events {"vector"}],

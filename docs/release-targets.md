@@ -957,7 +957,21 @@ What fixes its shape:
   files where `MECHA_MESH_DIR` and `MECHA_TRANSFORM_DIR` name them. Delivery is the
   stack's: at-least-once, a change made while a process is down held by the slot.
   The appliance refuses to start without a secret an effect declares, as compose
-  does, and with effects and the blob plane together, which it does not run.
+  does.
+- **Blobs run on `rclone-s3` and `imgproxy`.** When `capabilities.blobs` is
+  set, the appliance bundles `rclone` from the `rclone-s3` image and `imgproxy`
+  (with its bundled libraries, fonts, and MIME database) from the `imgproxy`
+  image, matching compose and k8s. Caddy routes `/blobs/*` to `127.0.0.1:3900`
+  and `/img/*` to `127.0.0.1:8081`, and the airlock (when effects are enabled)
+  uses `BLOB_URL=/img/insecure/plain/s3://mecha-objects/` via its daprd's
+  `BLOBS_S3_URL=http://127.0.0.1:3900` (`blobs.ts` still sends non-image types
+  such as PDFs to `/blobs/mecha-objects/`). If `PRONTO_BLOBS_GCS_BUCKET` or
+  `RCLONE_CONFIG_BLOBS_UPSTREAMS` is set, `rclone-s3` serves a `combine` remote
+  (`blobs:`) backed by GCS (defaulting
+  `mecha-objects=gcs:${PRONTO_BLOBS_GCS_BUCKET}`); otherwise it serves local
+  disk at `PRONTO_BLOBS_DIR` (default `/var/lib/blobs`). When `PGHOST` is set
+  with blobs enabled, startup refuses unless one of `PRONTO_BLOBS_GCS_BUCKET`,
+  `RCLONE_CONFIG_BLOBS_UPSTREAMS`, or `PRONTO_BLOBS_DIR` is set.
 - **Computations run on RisingWave.** Computations run with the compute service
   and RisingWave streaming PostgreSQL CDC; DuckDB snapshots are used only on
   `pages` and `cloudflare`.

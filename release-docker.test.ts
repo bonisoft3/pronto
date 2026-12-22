@@ -808,13 +808,115 @@ Deno.test("the appliance's airlock and daprd run its deployment, not the local s
   }
 });
 
-// An effect's answered bytes go to the blob plane, which the appliance does not
-// run: refused, like the gateway.
-Deno.test("an appliance with effects and the blob plane is refused", async () => {
-  const code = paymentProgram().replace("targets: []", 'targets: ["docker"]') + "\napp: capabilities: blobs: true\n";
-  const res = await exportJson('[for l in _build.project.targets["release-docker"].dockerfile.preamble if l =~ "blob plane" {l}]', code);
-  assertEquals(res.success, true, res.stderr);
-  assertStringIncludes(res.value[0], "exit 1");
+// The appliance runs rclone-s3 and imgproxy for blobs, both standalone and
+// alongside effects, matching compose and k8s.
+Deno.test("release-docker runs rclone-s3 and imgproxy for blobs and effects", async () => {
+  const withEffects = paymentProgram().replace("targets: []", 'targets: ["docker"]') + "\napp: capabilities: blobs: true\n";
+  const rd = await releaseDocker(withEffects);
+  assert(!rd.dockerfile.preamble.some((l) => l.includes("does not yet run the blob plane")), "still refuses effects with blobs");
+  assert(rd.deps.includes(":rclone-s3:outs"));
+  assert(rd.deps.includes(":imgproxy:outs"));
+  assert(rd.dockerfile.copy.some((c) => c.from?.ref === ":rclone-s3" && c.srcs[0] === "/usr/local/bin/rclone" && c.dst === "/usr/local/bin/rclone"));
+  for (const p of ["/opt/imgproxy", "/usr/local/bin/imgproxy", "/etc/fonts", "/usr/share/fonts", "/etc/mime.types"]) {
+    assert(rd.dockerfile.copy.some((c) => c.from?.ref === ":imgproxy" && c.srcs[0] === p && c.dst === p), `missing imgproxy copy ${p}`);
+  }
+  assert(rd.dockerfile.cmd.includes("rclone-s3"));
+  assert(rd.dockerfile.cmd.includes("imgproxy"));
+
+  const overlay = overlayOf(rd).processes as Record<string, { command: string; availability?: { restart?: string; exit_on_end?: boolean }; environment?: string[]; depends_on?: Record<string, { condition: string }>; readiness_probe?: { exec?: { command: string } } }>;
+  assertStringIncludes(overlay["rclone-s3"].command, "/usr/local/bin/appliance-rclone.sh");
+  assertEquals(overlay["rclone-s3"].readiness_probe?.exec?.command, "portcheck --port 3900");
+  assertEquals(overlay["rclone-s3"].availability, { restart: "on_failure", exit_on_end: true });
+  assertStringIncludes(overlay.imgproxy.command, "/opt/imgproxy/bin/imgproxy");
+  for (const e of ["IMGPROXY_BIND=127.0.0.1:8081", "IMGPROXY_S3_ENDPOINT=http://127.0.0.1:3900", "LD_LIBRARY_PATH=/opt/imgproxy/lib"]) {
+    assert(overlay.imgproxy.environment!.includes(e), `missing imgproxy env ${e}`);
+  }
+  assertEquals(overlay.imgproxy.depends_on?.["rclone-s3"]?.condition, "process_healthy");
+  assertEquals(overlay.imgproxy.readiness_probe?.exec?.command, "httpcheck http://127.0.0.1:8081/health");
+  assertEquals(overlay.imgproxy.availability, { restart: "on_failure", exit_on_end: true });
+  assert(overlay.caddy.environment!.includes("PRONTO_UPSTREAM_RCLONE_S3=127.0.0.1:3900"));
+  assert(overlay.caddy.environment!.includes("PRONTO_UPSTREAM_IMGPROXY=127.0.0.1:8081"));
+  assertEquals(overlay.caddy.depends_on?.["rclone-s3"]?.condition, "process_healthy");
+  assertEquals(overlay.caddy.depends_on?.imgproxy?.condition, "process_healthy");
+  assert(overlay["airlock-mesh"].environment!.includes("BLOBS_S3_URL=http://127.0.0.1:3900"));
+  assertEquals(overlay["airlock-mesh"].depends_on?.["rclone-s3"]?.condition, "process_healthy");
+  assert(overlay.airlock.environment!.includes("BLOB_URL=/img/insecure/plain/s3://mecha-objects/"));
+
+  const epilogue = rd.dockerfile.epilogue.join("\n");
+  assertStringIncludes(epilogue, "rclone-s3");
+  assertStringIncludes(epilogue, "imgproxy");
+  assertStringIncludes(epilogue, "PRONTO_BLOBS_GCS_BUCKET");
+  assertStringIncludes(epilogue, "RCLONE_CONFIG_BLOBS_UPSTREAMS");
+  assertStringIncludes(epilogue, "PRONTO_BLOBS_DIR");
+
+  // Run the entrypoint's external-DB blob guard directly.
+  const entrypointLine = rd.dockerfile.epilogue.find((l) => l.includes("/usr/local/bin/appliance-entrypoint.sh"))!;
+  const guardMatch = entrypointLine.match(/'(if \[ -n "\$\{PGHOST:-\}" \] && \[ -z "\$\{PRONTO_BLOBS_GCS_BUCKET:-\}" \][^']+)'/);
+  assert(guardMatch, "missing PGHOST blob guard in appliance-entrypoint.sh");
+  const refused = await new Deno.Command("sh", { args: ["-c", guardMatch[1]], env: { PGHOST: "db.internal" } }).output();
+  assertEquals(refused.success, false);
+  assertStringIncludes(new TextDecoder().decode(refused.stderr), "PRONTO_BLOBS_GCS_BUCKET");
+  for (const extra of [{ PRONTO_BLOBS_GCS_BUCKET: "b" }, { RCLONE_CONFIG_BLOBS_UPSTREAMS: "mecha-objects=gcs:b" }, { PRONTO_BLOBS_DIR: "/mnt/blobs" }] as Record<string, string>[]) {
+    const ok = await new Deno.Command("sh", { args: ["-c", guardMatch[1]], env: { PGHOST: "db.internal", ...extra } }).output();
+    assertEquals(ok.success, true, JSON.stringify(extra));
+  }
+
+  // Run appliance-rclone.sh against a stub binary for local and GCS modes.
+  const heredoc = rd.dockerfile.preamble.find((l) => l.includes("/usr/local/bin/appliance-rclone.sh"))!;
+  assert(rd.dockerfile.preamble.some((l) => l.includes("chmod 755 /usr/local/bin/appliance-rclone.sh") && l.includes("/var/cache/fontconfig")));
+  assertEquals(rd.dockerfile.preamble.some((l) => l.includes("/opt/imgproxy/bin/imgproxy -v")), false, "imgproxy -v must run after COPY, not in preamble");
+  assert(rd.dockerfile.epilogue.some((l) => l === "RUN LD_LIBRARY_PATH=/opt/imgproxy/lib /opt/imgproxy/bin/imgproxy -v"));
+  const dir = await Deno.makeTempDir();
+  try {
+    const stub = `${dir}/rclone`;
+    const script = `${dir}/appliance-rclone.sh`;
+    await Deno.writeTextFile(stub, `#!/bin/sh\nprintf 'ARGS=%s\\nGCS_TYPE=%s\\nGCS_BPO=%s\\nBLOBS_TYPE=%s\\nBLOBS_UP=%s\\n' "$*" "\${RCLONE_CONFIG_GCS_TYPE:-}" "\${RCLONE_CONFIG_GCS_BUCKET_POLICY_ONLY:-}" "\${RCLONE_CONFIG_BLOBS_TYPE:-}" "\${RCLONE_CONFIG_BLOBS_UPSTREAMS:-}"\n`);
+    await Deno.chmod(stub, 0o755);
+    await Deno.writeTextFile(script, heredoc.split("\n").slice(1, -1).join("\n").replaceAll("/usr/local/bin/rclone", stub));
+    await Deno.chmod(script, 0o755);
+
+    const localDir = `${dir}/local-blobs`;
+    const localRun = await new Deno.Command("sh", { args: [script], env: { PRONTO_BLOBS_DIR: localDir } }).output();
+    assertEquals(localRun.success, true, new TextDecoder().decode(localRun.stderr));
+    assertStringIncludes(new TextDecoder().decode(localRun.stdout), `ARGS=serve s3 --addr=127.0.0.1:3900 --vfs-cache-mode=off ${localDir}`);
+    assertEquals((await Deno.stat(`${localDir}/mecha-objects`)).isDirectory, true);
+
+    const gcsRun = await new Deno.Command("sh", { args: [script], env: { PRONTO_BLOBS_GCS_BUCKET: "my-bucket" } }).output();
+    assertEquals(gcsRun.success, true, new TextDecoder().decode(gcsRun.stderr));
+    const gcsOut = new TextDecoder().decode(gcsRun.stdout);
+    assertStringIncludes(gcsOut, "ARGS=serve s3 --addr=127.0.0.1:3900 --vfs-cache-mode=off blobs:");
+    assertStringIncludes(gcsOut, "GCS_TYPE=google cloud storage");
+    assertStringIncludes(gcsOut, "GCS_BPO=true");
+    assertStringIncludes(gcsOut, "BLOBS_TYPE=combine");
+    assertStringIncludes(gcsOut, "BLOBS_UP=mecha-objects=gcs:my-bucket");
+
+    const customRun = await new Deno.Command("sh", { args: [script], env: { RCLONE_CONFIG_BLOBS_UPSTREAMS: "mecha-objects=s3:custom", RCLONE_CONFIG_GCS_TYPE: "alias" } }).output();
+    assertEquals(customRun.success, true, new TextDecoder().decode(customRun.stderr));
+    const customOut = new TextDecoder().decode(customRun.stdout);
+    assertStringIncludes(customOut, "ARGS=serve s3 --addr=127.0.0.1:3900 --vfs-cache-mode=off blobs:");
+    assertStringIncludes(customOut, "GCS_TYPE=alias");
+    assertStringIncludes(customOut, "BLOBS_UP=mecha-objects=s3:custom");
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
+
+Deno.test("release-docker runs rclone-s3 and imgproxy for standalone blobs without effects", async () => {
+  const code = paymentProgram().replace("targets: []", 'targets: ["docker"]').replace("capabilities: {hatches: {}", "capabilities: {blobs: true, hatches: {}")
+    .replace(/effects: charge: \{[\s\S]*?\n    \}\n/, "").replace(/charging: invoke: \{[\s\S]*?\n        \}/, 'charging: on: settle: "settled"');
+  const rd = await releaseDocker(code);
+  assert(rd.deps.includes(":rclone-s3:outs"));
+  assert(rd.deps.includes(":imgproxy:outs"));
+  assert(rd.dockerfile.cmd.includes("rclone-s3"));
+  assert(rd.dockerfile.cmd.includes("imgproxy"));
+  assertEquals(rd.dockerfile.cmd.includes("airlock"), false);
+  const overlay = overlayOf(rd).processes as Record<string, { environment?: string[]; depends_on?: Record<string, { condition: string }> }>;
+  assert("rclone-s3" in overlay);
+  assert("imgproxy" in overlay);
+  assert(overlay.caddy.environment!.includes("PRONTO_UPSTREAM_RCLONE_S3=127.0.0.1:3900"));
+  assert(overlay.caddy.environment!.includes("PRONTO_UPSTREAM_IMGPROXY=127.0.0.1:8081"));
+  assertEquals(overlay.caddy.depends_on?.["rclone-s3"]?.condition, "process_healthy");
+  assertEquals(overlay.caddy.depends_on?.imgproxy?.condition, "process_healthy");
 });
 
 // The appliance's daprd bound its internal gRPC on every interface, at a random
