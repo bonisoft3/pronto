@@ -1,4 +1,5 @@
-use fingerprint.nu [resolve-manifest manifest-fingerprint masks-dep-input write-stamp test-inputs]
+use cache.nu [test-passed record-test forget-test]
+use fingerprint.nu [resolve-manifest manifest-fingerprint masks-dep-input test-inputs write-stamp]
 
 def main [] { help main }
 
@@ -44,8 +45,8 @@ def suite-inputs [target: string, suite: string, stack_hash: string, seeded: boo
     let extra = if ($companion | is-not-empty) and ($companion != $manifest) and ($companion | path exists) {
         let comp = (resolve-manifest $companion)
         let comp = if $seeded { $comp } else { $comp | update invocation (unseeded-invocation $comp) }
-        [(manifest-fingerprint $comp).hash]
-    } else { [] }
+        manifest-fingerprint $comp | select inputs hash
+    } else { {inputs: {}} }
     let runner = (resolve-manifest $manifest)
     let runner = if $suite == 'visual' {
         let extra_group = {paths: ['tests/visual*' 'tests/visual*/**'], excludes: []}
@@ -54,7 +55,20 @@ def suite-inputs [target: string, suite: string, stack_hash: string, seeded: boo
             | update paths ($runner.paths | append $extra_group.paths | uniq))
     } else { $runner }
     let inv = if $seeded { $runner.invocation } else { unseeded-invocation $runner }
-    $runner | update invocation ($inv | append $stack_hash | append $extra)
+    let companion_hash = if $extra.hash? != null { [$extra.hash] } else { [] }
+    {
+        resolved: ($runner | update invocation ($inv | append $stack_hash | append $companion_hash))
+        inputs: $extra.inputs
+    }
+}
+
+def changes [old: record, current: record]: nothing -> string {
+    let paths = (($old | transpose path digest) ++ ($current | transpose path digest)
+        | uniq --unique | get -o path | default [] | uniq)
+    let count = ($paths | length)
+    if $count == 0 { return 'dependency or invocation changed' }
+    let files = ($paths | first 6 | str join ', ')
+    if $count <= 6 { $files } else { $"($files) and ($count - 6) more" }
 }
 
 # Keep the stack, environment and invocation in one Bayt fingerprint. Only
@@ -67,13 +81,11 @@ def "main plan" [target: string, ...suites: string] {
     if ($checks | is-empty) or $call.manifest? != ($manifest | path expand) {
         return ($empty | to json -r)
     }
-    let directory = $".task/bayt/($target).checks"
-    if $env.BAYT_CACHE_ENABLED? == 'false' or '--no-cache' in ($call.value.args) {
-        for suite in $checks { rm -f ($directory | path join $"($suite).hash") }
-        return ($empty | to json -r)
-    }
-    if ($call.value.args | is-not-empty) { return ($empty | to json -r) }
-    let outer = (resolve-manifest $manifest)
+    let bypass = ($env.BAYT_CACHE_ENABLED? == 'false' or '--no-cache' in $call.value.args)
+    if not $bypass and ($call.value.args | is-not-empty) { return ($empty | to json -r) }
+    # Discard the normal run's result when a forced rerun could disprove it.
+    let normal = ($call | update value.args [] | to json -r)
+    let outer = (with-env {BAYT_INVOCATION: $normal} { resolve-manifest $manifest })
     if not $outer.incremental or (masks-dep-input $outer) {
         return ($empty | to json -r)
     }
@@ -81,27 +93,54 @@ def "main plan" [target: string, ...suites: string] {
         $g | update paths ($g.paths | where {|p| $p != '[t]ests/**' and not ($p | str starts-with 'tests/') and not ($p | str starts-with './tests/') })
     })
     let stack_base = ($outer | update src_groups $groups | update paths ($groups | get paths | flatten | uniq))
-    let stack_seeded = (manifest-fingerprint $stack_base).hash
+    let snapshot = $".task/bayt/($target).inputs.json"
+    let prior = if not $bypass and ($snapshot | path exists) { open --raw $snapshot | from json } else { {} }
+    let stack_seeded = (manifest-fingerprint $stack_base | select hash inputs)
     let stack_unseeded = (manifest-fingerprint ($stack_base | update invocation (unseeded-invocation $outer))).hash
     let meta = if (".bayt/integration-checks.json" | path exists) {
         open --raw .bayt/integration-checks.json | from json
     } else { {} }
     let results = ($checks | each {|suite|
         let seeded = ($meta | get -o $suite | get -o seeded | default true)
-        let stack_hash = if $seeded { $stack_seeded } else { $stack_unseeded }
-        let key = (manifest-fingerprint (suite-inputs $target $suite $stack_hash $seeded)).hash
-        let stamp = ($directory | path join $"($suite).hash")
-        let hit = (($stamp | path exists) and (open --raw $stamp | str trim) == $key)
-        if not $hit { rm -f $stamp }
-        {suite: $suite, stamp: $stamp, hash: $key, hit: $hit}
+        let stack_hash = if $seeded { $stack_seeded.hash } else { $stack_unseeded }
+        let suite_data = (suite-inputs $target $suite $stack_hash $seeded)
+        let fp = (manifest-fingerprint $suite_data.resolved)
+        let runner = $fp.hash
+        let key = ([$target $suite $runner] | to json -r | hash sha256)
+        if $bypass { forget-test $key }
+        {suite: $suite, hash: $key, hit: (not $bypass and (test-passed $key)), stack: $stack_hash, inputs: ($fp.inputs | merge $suite_data.inputs)}
     })
+    if $bypass { return ($empty | to json -r) }
+    # Compare plans only for diagnostics. Only Bayt's passed marker can skip work.
+    let misses = ($results | where hit == false)
+    let stack_misses = ($misses | where {|r|
+        let last = ($prior.checks? | get -o $r.suite)
+        $last != null and $last.stack != $r.stack
+    } | get -o suite | default [])
+    if ($stack_misses | is-not-empty) {
+        let reason = if $prior.unseeded == $stack_unseeded { 'BATTERY_SEED changed' } else {
+            changes $prior.inputs $stack_seeded.inputs
+        }
+        print -e $"Bayt integration stack changed for ($stack_misses | str join ', '): ($reason)"
+    }
+    for r in $misses {
+        let last = ($prior.checks? | get -o $r.suite)
+        let reason = if $last == null { 'no prior plan' } else if $last.hash == $r.hash {
+            'unchanged inputs, no passing result'
+        } else if $r.suite in $stack_misses and $last.inputs == $r.inputs {
+            continue
+        } else { changes $last.inputs $r.inputs }
+        print -e $"Bayt integration cache miss ($r.suite): ($reason)"
+    }
+    let checks = ($results | each {|r| {$r.suite: ($r | select inputs hash stack)} } | into record)
+    write-stamp $snapshot ({inputs: $stack_seeded.inputs, checks: $checks, unseeded: $stack_unseeded} | to json -r)
     let hits = ($results | where hit | get suite)
     if ($hits | is-not-empty) { print -e $"Bayt integration cache hit: ($hits | str join ', ')" }
-    {hits: $hits, stamps: ($results | where hit == false | select stamp hash)} | to json -r
+    {hits: $hits, stamps: ($misses | select hash)} | to json -r
 }
 
 def "main record" [stamps: string] {
-    for entry in ($stamps | from json) { write-stamp $entry.stamp $entry.hash }
+    for entry in ($stamps | from json) { record-test $entry.hash }
 }
 
 # Produce/validate .pronto/development/mecha-local-coverage.json before replay-mode

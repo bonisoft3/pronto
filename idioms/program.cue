@@ -167,9 +167,9 @@ cluster:  (pronto.#DefaultCluster & {"code": code, statics: terminal.surface.sta
 terminal: (pronto.#DefaultTerminal & {"code": code}).out
 loop:     (pronto.#DefaultLoop & {"code": code, "cluster": cluster, "terminal": terminal}).out
 
-loop: surface: checks: _leaves.checks
-build: project: targets: _leaves.targets
-_leaves: pronto.#TestLeaves & {tests: unit: {
+loop: surface: checks: _testSuites.checks
+build: project: targets: _testSuites.targets
+_testSuites: pronto.#TestSuites & {tests: unit: {
 	files: ["tests/handlers.test.ts"]
 	srcs: ["shell/handlers/**"]
 	seeded: false

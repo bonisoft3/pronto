@@ -5,12 +5,18 @@ import (
 	pronto "github.com/bonisoft3/pronto"
 )
 
-_leaves: pronto.#TestLeaves & {
+_batteries: {
+	screen:  pronto.#ScreenBattery
+	machine: pronto.#MachineBattery
+	custom:  pronto.#Battery & {configs: ["tests deno.json"]}
+}
+
+_testSuites: pronto.#TestSuites & {
 	tests: {
 		reducer: {
 			env:   ["BATTERY_REPORT_DIR"]
 			files: ["tests/reducer.ts"]
-			srcs:  ["tests/shared.ts", ".pronto/verification/reducer/**"]
+			srcs:  ["tests/shared.ts", ".pronto/verification/reducer/**", for f in (pronto.#ScreenBattery & {code: _code}).srcs {f}]
 			do:    "nu probe.nu reducer"
 			note:  "reducer"
 		}
@@ -24,13 +30,13 @@ _leaves: pronto.#TestLeaves & {
 		}
 	}
 }
-_leafRender: bayt.#render & {
+_suiteRender: bayt.#render & {
 	project: {
-		name:     "leaves"
+		name:     "suites"
 		dir:      "."
 		activate: ""
 		targets: {
-			for name, target in _leaves.targets if name != "test" {
+			for name, target in _testSuites.targets if name != "test" {
 				(name): target
 			}
 			"test-sql": outs: globs: ["sql.out"]

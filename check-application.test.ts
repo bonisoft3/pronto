@@ -60,11 +60,31 @@ Deno.test("isolated checks keep their build assets without a live application", 
 	assert.deepEqual(result.generationTestDeps, [":generate"]);
 });
 
-Deno.test("test leaves fingerprint their own inputs without build edges or Docker stages", async () => {
+Deno.test("screen and machine batteries keep their respective lock owners", async () => {
+	const { screen, machine, custom } = await graph("_batteries");
+	assert.match(screen.flags, /path join test deno[.]lock\) --frozen$/);
+	assert.equal(screen.warm.tree, "omnishell");
+	assert.equal(screen.warm.lock, "test/deno.lock");
+	assert.deepEqual(machine.configs, [
+		"$mecha packages machine-test deno.json",
+		"$omnishell test deno.json",
+	]);
+	for (const battery of [machine, custom]) {
+		assert.equal(
+			battery.flags,
+			`--no-config --import-map ${battery.imports} --lock tests/deno.lock --frozen`,
+		);
+		for (const config of battery.configs) {
+			assert(battery.imports.includes(`[${config}]`));
+		}
+	}
+});
+
+Deno.test("test suites fingerprint their own inputs without build edges or Docker stages", async () => {
 	const { checks, targets, docker } = await graph(`{
-		checks: _leaves.checks
-		targets: _leaves.targets
-		docker: [for k, _ in _leafRender.docker.dockerfiles {k}]
+		checks: _testSuites.checks
+		targets: _testSuites.targets
+		docker: [for k, _ in _suiteRender.docker.dockerfiles {k}]
 	}`);
 	assert.deepEqual(docker, []);
 	assert.deepEqual(checks.reducer.unit, {
@@ -113,6 +133,10 @@ Deno.test("test leaves fingerprint their own inputs without build edges or Docke
 		"tests/reducer.ts",
 		"tests/shared.ts",
 		".pronto/verification/reducer/**",
+		".pronto/shell/**",
+		"messages/**",
+		"shell/screens/board.css",
+		"shell/screens/board.html",
 	]);
 	assert.deepEqual(reducer.srcs.env, [
 		"BATTERY_SEED",

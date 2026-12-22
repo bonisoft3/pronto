@@ -252,6 +252,11 @@ The parent publishes JSON to `.pronto/development/batteries/` and
 `.pronto/development/` respectively, even on a failing exit, then removes
 scratch. Tests get no write permission to the checkout.
 
+For both gates, the launcher enables V8 memory saver mode in the child
+process. This trades CPU time for a smaller heap without setting a hard
+limit. An explicit `--v8-flags=…` replaces this default for that suite.
+The setting does not apply to browsers, forked tools or direct Deno commands.
+
 These restrictions apply to the Deno code in shared checks and suites using
 the launcher. Declare required executables explicitly. Forked tools such as
 Z3 and native libraries such as DuckDB run with host privileges. FFI suites and suites

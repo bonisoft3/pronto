@@ -184,8 +184,8 @@ say:
       unit:
         cmds:
         - do: >-
-            use bayt-task.nu; def --wrapped run-leaf [delimiter, ...args] { bayt-task
-            test-unit ...$args }; run-leaf --
+            use bayt-task.nu; def --wrapped run-suite [delimiter, ...args] { bayt-task
+            test-unit ...$args }; run-suite --
         unit:
           files:
           - tests/handlers.test.ts

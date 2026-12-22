@@ -1,4 +1,26 @@
 {
+  "name": "test-unit",
+  "project": "idioms",
+  "dir": ".",
+  "bake": {
+    "platforms": [],
+    "tags": [],
+    "args": {},
+    "cache": {
+      "from": [
+        "type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE:-unscoped}-test-unit",
+        "type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE_FALLBACK:-unscoped}-test-unit"
+      ],
+      "to": [
+        "type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE:-unscoped}-test-unit,mode=min,image-manifest=true,oci-mediatypes=true,compression=zstd,compression-level=3"
+      ]
+    }
+  },
+  "cache": {
+    "test": true,
+    "full": true,
+    "similar": false
+  },
   "cmd": {
     "builtin": {
       "name": "builtin",
@@ -14,15 +36,26 @@
       }
     }
   },
+  "cmds": [
+    {
+      "name": "builtin",
+      "shell": "nu",
+      "do": "deno test --no-config --no-lock --allow-read tests/handlers.test.ts ...($env.SAYT_TASK_ARGS? | default '[]' | from json)",
+      "stop": false,
+      "srcs": {
+        "globs": [],
+        "defaultGlobs": null,
+        "exclude": [],
+        "defaultExclude": null
+      }
+    }
+  ],
   "deps": [],
-  "dir": ".",
   "env": {},
-  "name": "test-unit",
   "outs": {
     "globs": [],
     "exclude": []
   },
-  "project": "idioms",
   "srcs": {
     "globs": [
       ".mise.toml",
@@ -44,37 +77,5 @@
     "incremental": true,
     "preconditions": []
   },
-  "visibility": "internal",
-  "bake": {
-    "platforms": [],
-    "tags": [],
-    "args": {},
-    "cache": {
-      "from": [
-        "type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE:-unscoped}-test-unit",
-        "type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE_FALLBACK:-unscoped}-test-unit"
-      ],
-      "to": [
-        "type=registry,ref=registry.depot.dev/${DEPOT_PROJECT_ID:-f5k5087x1b}:idioms-bake-cache-v1-${CACHE_SCOPE:-unscoped}-test-unit,mode=min,image-manifest=true,oci-mediatypes=true,compression=zstd,compression-level=3"
-      ]
-    }
-  },
-  "cmds": [
-    {
-      "name": "builtin",
-      "shell": "nu",
-      "do": "deno test --no-config --no-lock --allow-read tests/handlers.test.ts ...($env.SAYT_TASK_ARGS? | default '[]' | from json)",
-      "stop": false,
-      "srcs": {
-        "globs": [],
-        "defaultGlobs": null,
-        "exclude": [],
-        "defaultExclude": null
-      }
-    }
-  ],
-  "cache": {
-    "full": false,
-    "similar": false
-  }
+  "visibility": "internal"
 }

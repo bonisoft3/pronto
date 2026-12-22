@@ -71,7 +71,8 @@
     }
   ],
   "cache": {
-    "full": false,
-    "similar": false
+    "full": true,
+    "similar": false,
+    "test": true
   }
 }

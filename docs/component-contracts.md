@@ -105,7 +105,7 @@ closure, built and brought up inside a build as a stack of its own,
 touches the stack a person launched. The verdict is the container's exit code.
 Each check starts from a fresh database: it seeds what it reads. The image is setup's — the trees and the app's
 pinned toolchain, under `mise x` — or, with `browser: true`, the same toolchain
-on playwright's base (with omnishell's frozen test harness pre-warmed into `DENO_DIR` at build time). Pronto supplies `.pronto/cluster.json`.
+on playwright's base (with Omnishell's frozen screen battery pre-warmed into `DENO_DIR` at build time). Pronto supplies `.pronto/cluster.json`.
 
 Declare the app files each check reads in `srcs`. The same list controls which
 files enter the Docker image and which changes invalidate the check. Include
@@ -115,8 +115,8 @@ across the entire test tree, include `tests/**` explicitly so the container
 discovers the same cases as the host. The host runs in the checkout and tracks
 the whole test tree for its shared integration run.
 
-A check that runs locked Deno modules beyond the browser harness declares
-`warm` (`config`, `lock`, `entrypoints`, or `#Harness.warm`).
+A check that runs locked Deno modules outside the screen battery declares
+`warm` (`config`, `lock`, `entrypoints`, or `#ScreenBattery.warm`).
 
 ```cue
 build: checks: "favorites": {
@@ -147,7 +147,7 @@ into the app (`.pronto/check-inputs.json`, `.pronto/verification/`,
 `.pronto/functions.json`, `.pronto/cluster.json`, the migrations) or runs as a command over the app's
 files. One rule resolves a module of another tree: a command that runs code
 of that tree passes the tree's own Deno config and lock, found as it runs
-with `mise where github:bonisoft3/<tree>` (`#Platform`, `#Harness`), so a
+with `mise where github:bonisoft3/<tree>` (`#Platform`, `#ScreenBattery`), so a
 test runs against HEAD in the monorepo and against the releases in a mirror.
 The rule, its integrity and the mirror gate are
 [monorepo mode](monorepo.md#commands-find-the-platform-with-mise-where).

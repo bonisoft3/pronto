@@ -19,6 +19,7 @@ def main [] {
     let script = ("integration-cache.nu" | path expand)
     let work = (mktemp -d)
     cd $work
+    $env.BAYT_CACHE_DIR = ($work | path join cache)
     mkdir .bayt tests
     for name in [first second] {
         fixture $"check-($name)" [$"tests/($name).ts" 'tests/[s]eed.sql']
@@ -26,6 +27,12 @@ def main [] {
     }
     let plan = {|target|
         ^nu -I $runtime $script plan $target replay check-first check-second visual | from json
+    }
+    let diagnose = {|target, reason|
+        let result = (do { ^nu -I $runtime $script plan $target replay check-first check-second visual } | complete)
+        assert equal $result.exit_code 0
+        assert ($result.stderr | str contains $reason) $result.stderr
+        $result.stdout | from json
     }
     let record = {|result| ^nu -I $runtime $script record ($result.stamps | to json -r) }
     for target in [integrate integrate-action] {
@@ -63,13 +70,17 @@ def main [] {
         'v2' | save -f binary
         let changed = (do $plan $target)
         assert equal $changed.hits [replay check-second visual]
-        assert not ($changed.stamps.0.stamp | path exists)
+        assert not ($env.BAYT_CACHE_DIR | path join tests $changed.stamps.0.hash passed | path exists)
         do $record $changed
+        let previous = (open --raw tests/first.ts)
         $target | save -f tests/first.ts
-        let partial = (do $plan $target)
+        let partial = (do $diagnose $target 'cache miss check-first: tests/first.ts')
         assert equal $partial.hits [replay check-second visual]
         assert equal (do $plan $target) $partial
         do $record $partial
+        $previous | save -f tests/first.ts
+        assert equal (do $plan $target).hits [replay check-first check-second visual]
+        $target | save -f tests/first.ts
         with-env {BAYT_CACHE_ENABLED: 'false'} { assert equal (do $plan $target) {hits: [], stamps: []} }
         assert equal (do $plan $target).hits []
         do $record (do $plan $target)
@@ -84,7 +95,7 @@ def main [] {
         do $record (do $plan $target)
         assert equal (do $plan $target).hits [replay check-first check-second visual]
         with-env {BATTERY_SEED: '99'} {
-            let unseeded = (do $plan $target)
+            let unseeded = (do $diagnose $target 'BATTERY_SEED changed')
             assert equal $unseeded.hits [check-second]
             do $record $unseeded
         }
@@ -94,7 +105,7 @@ def main [] {
         with-env {PRONTO_HOST_PROFILE: 'isolated'} { assert equal (do $plan $target).hits [] }
         do $record (do $plan $target)
         'changed' | save -f stack
-        assert equal (do $plan $target).hits []
+        assert equal (do $diagnose $target 'visual: stack').hits []
         do $record (do $plan $target)
         $target | save -f tests/seed.sql
         assert equal (do $plan $target).hits [replay visual]

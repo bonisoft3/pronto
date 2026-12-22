@@ -71,6 +71,12 @@ async function publish(source: string, target: string, declared?: Set<string>) {
   }
 }
 
+// PGlite workers and DOM sweeps have different live sets. Ask V8 to
+// collect earlier without imposing one heap ceiling on every battery.
+export function defaultV8Flags(args: string[]): string[] {
+  return args.some((arg) => arg.startsWith("--v8-flags=")) ? [] : ["--v8-flags=--memory-saver-mode"];
+}
+
 export async function gate([tier, command, ...args]: string[]): Promise<number> {
   if (tier !== "test" && tier !== "integrate") throw Error("expected test or integrate");
   if (command !== "run" && command !== "test") throw Error("expected deno run or test");
@@ -88,7 +94,7 @@ export async function gate([tier, command, ...args]: string[]): Promise<number> 
     const read = nodeConfig || args.includes("--allow-ffi") ? "--allow-read" :
       "--allow-read=" + readRoots(args, scratch);
     const flags = [
-      ...common, "--allow-env", read, "--allow-write=" + scratch.replaceAll(",", ",,"),
+      ...common, ...defaultV8Flags(args), "--allow-env", read, "--allow-write=" + scratch.replaceAll(",", ",,"),
       integrate ? "--allow-net=localhost,127.0.0.1,[::1],database:5432" : "--deny-net",
     ];
     const declared = new Set<string>();

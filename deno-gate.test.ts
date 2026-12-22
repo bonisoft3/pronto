@@ -1,7 +1,7 @@
 import { assert, assertEquals, assertRejects } from "@std/assert";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { gate } from "./deno-gate.ts";
+import { defaultV8Flags, gate } from "./deno-gate.ts";
 
 const launcher = fileURLToPath(new URL("./deno-gate.ts", import.meta.url));
 
@@ -52,6 +52,11 @@ async function probe(tier: string, exit: number) {
     await Deno.remove(root, { recursive: true });
   }
 }
+
+Deno.test("the gate leaves explicit V8 budgets to the suite", () => {
+  assertEquals(defaultV8Flags(["--no-config", "test.ts"]), ["--v8-flags=--memory-saver-mode"]);
+  assertEquals(defaultV8Flags(["--no-config", "--v8-flags=--max-old-space-size=192", "test.ts"]), []);
+});
 
 Deno.test("parallel checks get private scratch and preserve failure evidence", async () => {
   const [a, b] = await Promise.all([probe("test", 0), probe("test", 7)]);
