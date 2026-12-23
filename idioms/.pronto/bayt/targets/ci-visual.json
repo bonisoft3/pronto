@@ -239,7 +239,7 @@
         "copy": {
           "from": {
             "name": "bayt",
-            "image": "bonitao/bayt-runtime:1.12.0@sha256:63c57059f211c7a7fbfc2991123fed86db8ffcc842e000ab845897387c10f6b3"
+            "image": "bonitao/bayt-runtime:1.14.0@sha256:65393c9e548354274f97cf804c6ec05f15633b783b4c516be631ca0786757990"
           },
           "srcs": [
             "."

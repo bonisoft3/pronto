@@ -140,7 +140,7 @@
           }
         },
         "self": {
-          "version": "v0.55.0"
+          "version": "v0.57.0"
         },
         "doctor": {
           "do": "use tools.nu [run-mise]; run-mise exec -- cue version; run-mise exec -- deno --version; run-mise where github:bonisoft3/pronto"

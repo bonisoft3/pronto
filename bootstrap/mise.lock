@@ -96,139 +96,139 @@ url = "https://github.com/Z3Prover/z3/releases/download/z3-4.15.4/z3-4.15.4-x64-
 url_api = "https://api.github.com/repos/Z3Prover/z3/releases/assets/310207461"
 
 [[tools."github:bonisoft3/bayt"]]
-version = "0.89.0"
+version = "0.90.0"
 backend = "github:bonisoft3/bayt"
-specifiers = ["0.89.0"]
+specifiers = ["0.90.0"]
 
 [tools."github:bonisoft3/bayt"."platforms.linux-arm64"]
-checksum = "sha256:07680c95d49c606ad7b831f92916a5e2273829301ec5eb3d50c83907c0898f77"
-url = "https://github.com/bonisoft3/bayt/releases/download/v0.89.0/bayt-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/920696180"
+checksum = "sha256:e3d35cac18154e5674c83b95cc085d8a1226b449f34479056f1d634fd8aefc6b"
+url = "https://github.com/bonisoft3/bayt/releases/download/v0.90.0/bayt-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/925115089"
 
 [tools."github:bonisoft3/bayt"."platforms.linux-arm64-musl"]
-checksum = "sha256:07680c95d49c606ad7b831f92916a5e2273829301ec5eb3d50c83907c0898f77"
-url = "https://github.com/bonisoft3/bayt/releases/download/v0.89.0/bayt-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/920696180"
+checksum = "sha256:e3d35cac18154e5674c83b95cc085d8a1226b449f34479056f1d634fd8aefc6b"
+url = "https://github.com/bonisoft3/bayt/releases/download/v0.90.0/bayt-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/925115089"
 
 [tools."github:bonisoft3/bayt"."platforms.linux-x64"]
-checksum = "sha256:07680c95d49c606ad7b831f92916a5e2273829301ec5eb3d50c83907c0898f77"
-url = "https://github.com/bonisoft3/bayt/releases/download/v0.89.0/bayt-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/920696181"
+checksum = "sha256:e3d35cac18154e5674c83b95cc085d8a1226b449f34479056f1d634fd8aefc6b"
+url = "https://github.com/bonisoft3/bayt/releases/download/v0.90.0/bayt-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/925115092"
 
 [tools."github:bonisoft3/bayt"."platforms.linux-x64-musl"]
-checksum = "sha256:07680c95d49c606ad7b831f92916a5e2273829301ec5eb3d50c83907c0898f77"
-url = "https://github.com/bonisoft3/bayt/releases/download/v0.89.0/bayt-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/920696181"
+checksum = "sha256:e3d35cac18154e5674c83b95cc085d8a1226b449f34479056f1d634fd8aefc6b"
+url = "https://github.com/bonisoft3/bayt/releases/download/v0.90.0/bayt-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/925115092"
 
 [tools."github:bonisoft3/bayt"."platforms.macos-arm64"]
-checksum = "sha256:07680c95d49c606ad7b831f92916a5e2273829301ec5eb3d50c83907c0898f77"
-url = "https://github.com/bonisoft3/bayt/releases/download/v0.89.0/bayt-macos-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/920696178"
+checksum = "sha256:e3d35cac18154e5674c83b95cc085d8a1226b449f34479056f1d634fd8aefc6b"
+url = "https://github.com/bonisoft3/bayt/releases/download/v0.90.0/bayt-macos-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/925115087"
 
 [tools."github:bonisoft3/bayt"."platforms.macos-x64"]
-checksum = "sha256:07680c95d49c606ad7b831f92916a5e2273829301ec5eb3d50c83907c0898f77"
-url = "https://github.com/bonisoft3/bayt/releases/download/v0.89.0/bayt-macos-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/920696182"
+checksum = "sha256:e3d35cac18154e5674c83b95cc085d8a1226b449f34479056f1d634fd8aefc6b"
+url = "https://github.com/bonisoft3/bayt/releases/download/v0.90.0/bayt-macos-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/925115086"
 
 [tools."github:bonisoft3/bayt"."platforms.windows-arm64"]
-checksum = "sha256:07680c95d49c606ad7b831f92916a5e2273829301ec5eb3d50c83907c0898f77"
-url = "https://github.com/bonisoft3/bayt/releases/download/v0.89.0/bayt-windows-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/920696184"
+checksum = "sha256:e3d35cac18154e5674c83b95cc085d8a1226b449f34479056f1d634fd8aefc6b"
+url = "https://github.com/bonisoft3/bayt/releases/download/v0.90.0/bayt-windows-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/925115090"
 
 [tools."github:bonisoft3/bayt"."platforms.windows-x64"]
-checksum = "sha256:07680c95d49c606ad7b831f92916a5e2273829301ec5eb3d50c83907c0898f77"
-url = "https://github.com/bonisoft3/bayt/releases/download/v0.89.0/bayt-windows-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/920696175"
+checksum = "sha256:e3d35cac18154e5674c83b95cc085d8a1226b449f34479056f1d634fd8aefc6b"
+url = "https://github.com/bonisoft3/bayt/releases/download/v0.90.0/bayt-windows-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/bayt/releases/assets/925115088"
 
 [[tools."github:bonisoft3/mecha"]]
-version = "0.74.0"
+version = "0.75.0"
 backend = "github:bonisoft3/mecha"
-specifiers = ["0.74.0"]
+specifiers = ["0.75.0"]
 
 [tools."github:bonisoft3/mecha"."platforms.linux-arm64"]
-checksum = "sha256:7a93c81a9882193f929285cd244e3b32b498bc068c8c2be18073260461350eca"
-url = "https://github.com/bonisoft3/mecha/releases/download/v0.74.0/mecha-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/915676238"
+checksum = "sha256:53bd4c57d273f6701117ef164dfb80f7d0a8c77b39d5b0f3f07207b548eb61d4"
+url = "https://github.com/bonisoft3/mecha/releases/download/v0.75.0/mecha-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/925345212"
 
 [tools."github:bonisoft3/mecha"."platforms.linux-arm64-musl"]
-checksum = "sha256:7a93c81a9882193f929285cd244e3b32b498bc068c8c2be18073260461350eca"
-url = "https://github.com/bonisoft3/mecha/releases/download/v0.74.0/mecha-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/915676238"
+checksum = "sha256:53bd4c57d273f6701117ef164dfb80f7d0a8c77b39d5b0f3f07207b548eb61d4"
+url = "https://github.com/bonisoft3/mecha/releases/download/v0.75.0/mecha-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/925345212"
 
 [tools."github:bonisoft3/mecha"."platforms.linux-x64"]
-checksum = "sha256:7a93c81a9882193f929285cd244e3b32b498bc068c8c2be18073260461350eca"
-url = "https://github.com/bonisoft3/mecha/releases/download/v0.74.0/mecha-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/915676243"
+checksum = "sha256:53bd4c57d273f6701117ef164dfb80f7d0a8c77b39d5b0f3f07207b548eb61d4"
+url = "https://github.com/bonisoft3/mecha/releases/download/v0.75.0/mecha-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/925345220"
 
 [tools."github:bonisoft3/mecha"."platforms.linux-x64-musl"]
-checksum = "sha256:7a93c81a9882193f929285cd244e3b32b498bc068c8c2be18073260461350eca"
-url = "https://github.com/bonisoft3/mecha/releases/download/v0.74.0/mecha-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/915676243"
+checksum = "sha256:53bd4c57d273f6701117ef164dfb80f7d0a8c77b39d5b0f3f07207b548eb61d4"
+url = "https://github.com/bonisoft3/mecha/releases/download/v0.75.0/mecha-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/925345220"
 
 [tools."github:bonisoft3/mecha"."platforms.macos-arm64"]
-checksum = "sha256:7a93c81a9882193f929285cd244e3b32b498bc068c8c2be18073260461350eca"
-url = "https://github.com/bonisoft3/mecha/releases/download/v0.74.0/mecha-macos-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/915676244"
+checksum = "sha256:53bd4c57d273f6701117ef164dfb80f7d0a8c77b39d5b0f3f07207b548eb61d4"
+url = "https://github.com/bonisoft3/mecha/releases/download/v0.75.0/mecha-macos-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/925345200"
 
 [tools."github:bonisoft3/mecha"."platforms.macos-x64"]
-checksum = "sha256:7a93c81a9882193f929285cd244e3b32b498bc068c8c2be18073260461350eca"
-url = "https://github.com/bonisoft3/mecha/releases/download/v0.74.0/mecha-macos-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/915676242"
+checksum = "sha256:53bd4c57d273f6701117ef164dfb80f7d0a8c77b39d5b0f3f07207b548eb61d4"
+url = "https://github.com/bonisoft3/mecha/releases/download/v0.75.0/mecha-macos-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/925345202"
 
 [tools."github:bonisoft3/mecha"."platforms.windows-arm64"]
-checksum = "sha256:7a93c81a9882193f929285cd244e3b32b498bc068c8c2be18073260461350eca"
-url = "https://github.com/bonisoft3/mecha/releases/download/v0.74.0/mecha-windows-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/915676239"
+checksum = "sha256:53bd4c57d273f6701117ef164dfb80f7d0a8c77b39d5b0f3f07207b548eb61d4"
+url = "https://github.com/bonisoft3/mecha/releases/download/v0.75.0/mecha-windows-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/925345201"
 
 [tools."github:bonisoft3/mecha"."platforms.windows-x64"]
-checksum = "sha256:7a93c81a9882193f929285cd244e3b32b498bc068c8c2be18073260461350eca"
-url = "https://github.com/bonisoft3/mecha/releases/download/v0.74.0/mecha-windows-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/915676235"
+checksum = "sha256:53bd4c57d273f6701117ef164dfb80f7d0a8c77b39d5b0f3f07207b548eb61d4"
+url = "https://github.com/bonisoft3/mecha/releases/download/v0.75.0/mecha-windows-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/mecha/releases/assets/925345207"
 
 [[tools."github:bonisoft3/omnishell"]]
-version = "0.74.0"
+version = "0.75.0"
 backend = "github:bonisoft3/omnishell"
-specifiers = ["0.74.0"]
+specifiers = ["0.75.0"]
 
 [tools."github:bonisoft3/omnishell"."platforms.linux-arm64"]
-checksum = "sha256:9c1607e6316b58a1a0a4ea42895721f88f67ddce0d302db7e6b87213f09fdfad"
-url = "https://github.com/bonisoft3/omnishell/releases/download/v0.74.0/omnishell-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/omnishell/releases/assets/921253276"
+checksum = "sha256:72bc8815ce867b5beed5e4c069ecc64427a6d15241754d1ec3179a4a5a695644"
+url = "https://github.com/bonisoft3/omnishell/releases/download/v0.75.0/omnishell-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/omnishell/releases/assets/925507451"
 
 [tools."github:bonisoft3/omnishell"."platforms.linux-arm64-musl"]
-checksum = "sha256:9c1607e6316b58a1a0a4ea42895721f88f67ddce0d302db7e6b87213f09fdfad"
-url = "https://github.com/bonisoft3/omnishell/releases/download/v0.74.0/omnishell-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/omnishell/releases/assets/921253276"
+checksum = "sha256:72bc8815ce867b5beed5e4c069ecc64427a6d15241754d1ec3179a4a5a695644"
+url = "https://github.com/bonisoft3/omnishell/releases/download/v0.75.0/omnishell-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/omnishell/releases/assets/925507451"
 
 [tools."github:bonisoft3/omnishell"."platforms.linux-x64"]
-checksum = "sha256:9c1607e6316b58a1a0a4ea42895721f88f67ddce0d302db7e6b87213f09fdfad"
-url = "https://github.com/bonisoft3/omnishell/releases/download/v0.74.0/omnishell-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/omnishell/releases/assets/921253272"
+checksum = "sha256:72bc8815ce867b5beed5e4c069ecc64427a6d15241754d1ec3179a4a5a695644"
+url = "https://github.com/bonisoft3/omnishell/releases/download/v0.75.0/omnishell-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/omnishell/releases/assets/925507446"
 
 [tools."github:bonisoft3/omnishell"."platforms.linux-x64-musl"]
-checksum = "sha256:9c1607e6316b58a1a0a4ea42895721f88f67ddce0d302db7e6b87213f09fdfad"
-url = "https://github.com/bonisoft3/omnishell/releases/download/v0.74.0/omnishell-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/omnishell/releases/assets/921253272"
+checksum = "sha256:72bc8815ce867b5beed5e4c069ecc64427a6d15241754d1ec3179a4a5a695644"
+url = "https://github.com/bonisoft3/omnishell/releases/download/v0.75.0/omnishell-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/omnishell/releases/assets/925507446"
 
 [tools."github:bonisoft3/omnishell"."platforms.macos-arm64"]
-checksum = "sha256:9c1607e6316b58a1a0a4ea42895721f88f67ddce0d302db7e6b87213f09fdfad"
-url = "https://github.com/bonisoft3/omnishell/releases/download/v0.74.0/omnishell-macos-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/omnishell/releases/assets/921253263"
+checksum = "sha256:72bc8815ce867b5beed5e4c069ecc64427a6d15241754d1ec3179a4a5a695644"
+url = "https://github.com/bonisoft3/omnishell/releases/download/v0.75.0/omnishell-macos-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/omnishell/releases/assets/925507448"
 
 [tools."github:bonisoft3/omnishell"."platforms.macos-x64"]
-checksum = "sha256:9c1607e6316b58a1a0a4ea42895721f88f67ddce0d302db7e6b87213f09fdfad"
-url = "https://github.com/bonisoft3/omnishell/releases/download/v0.74.0/omnishell-macos-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/omnishell/releases/assets/921253273"
+checksum = "sha256:72bc8815ce867b5beed5e4c069ecc64427a6d15241754d1ec3179a4a5a695644"
+url = "https://github.com/bonisoft3/omnishell/releases/download/v0.75.0/omnishell-macos-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/omnishell/releases/assets/925507445"
 
 [tools."github:bonisoft3/omnishell"."platforms.windows-arm64"]
-checksum = "sha256:9c1607e6316b58a1a0a4ea42895721f88f67ddce0d302db7e6b87213f09fdfad"
-url = "https://github.com/bonisoft3/omnishell/releases/download/v0.74.0/omnishell-windows-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/omnishell/releases/assets/921253266"
+checksum = "sha256:72bc8815ce867b5beed5e4c069ecc64427a6d15241754d1ec3179a4a5a695644"
+url = "https://github.com/bonisoft3/omnishell/releases/download/v0.75.0/omnishell-windows-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/omnishell/releases/assets/925507449"
 
 [tools."github:bonisoft3/omnishell"."platforms.windows-x64"]
-checksum = "sha256:9c1607e6316b58a1a0a4ea42895721f88f67ddce0d302db7e6b87213f09fdfad"
-url = "https://github.com/bonisoft3/omnishell/releases/download/v0.74.0/omnishell-windows-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/omnishell/releases/assets/921253267"
+checksum = "sha256:72bc8815ce867b5beed5e4c069ecc64427a6d15241754d1ec3179a4a5a695644"
+url = "https://github.com/bonisoft3/omnishell/releases/download/v0.75.0/omnishell-windows-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/omnishell/releases/assets/925507447"
 
 [[tools."github:bonisoft3/pronto"]]
 version = "1.58.0"
@@ -276,49 +276,49 @@ url = "https://github.com/bonisoft3/pronto/releases/download/v1.58.0/pronto-wind
 url_api = "https://api.github.com/repos/bonisoft3/pronto/releases/assets/921635075"
 
 [[tools."github:bonisoft3/sayt"]]
-version = "0.55.0"
+version = "0.57.0"
 backend = "github:bonisoft3/sayt"
-specifiers = ["0.55.0"]
+specifiers = ["0.57.0"]
 
 [tools."github:bonisoft3/sayt"."platforms.linux-arm64"]
-checksum = "sha256:b96cd9ade01e101d439df909d03920ef2ce9db7dd5f835b1149cd3ccef6a0267"
-url = "https://github.com/bonisoft3/sayt/releases/download/v0.55.0/sayt-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/920474164"
+checksum = "sha256:d247d6c8e9e148cb08606bfc83824fb87362a0c248b54824f44fc0a34dfc0c27"
+url = "https://github.com/bonisoft3/sayt/releases/download/v0.57.0/sayt-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/924979667"
 
 [tools."github:bonisoft3/sayt"."platforms.linux-arm64-musl"]
-checksum = "sha256:b96cd9ade01e101d439df909d03920ef2ce9db7dd5f835b1149cd3ccef6a0267"
-url = "https://github.com/bonisoft3/sayt/releases/download/v0.55.0/sayt-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/920474164"
+checksum = "sha256:d247d6c8e9e148cb08606bfc83824fb87362a0c248b54824f44fc0a34dfc0c27"
+url = "https://github.com/bonisoft3/sayt/releases/download/v0.57.0/sayt-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/924979667"
 
 [tools."github:bonisoft3/sayt"."platforms.linux-x64"]
-checksum = "sha256:396d9c49082550363280b09a960c6e7405a2ce4684207fd8a5ff55a16d67aa35"
-url = "https://github.com/bonisoft3/sayt/releases/download/v0.55.0/sayt-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/920474474"
+checksum = "sha256:f0bfae57e719f70637b33c9b91288a4487f498b4d2e9630735e25995c77e265a"
+url = "https://github.com/bonisoft3/sayt/releases/download/v0.57.0/sayt-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/924979662"
 
 [tools."github:bonisoft3/sayt"."platforms.linux-x64-musl"]
-checksum = "sha256:396d9c49082550363280b09a960c6e7405a2ce4684207fd8a5ff55a16d67aa35"
-url = "https://github.com/bonisoft3/sayt/releases/download/v0.55.0/sayt-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/920474474"
+checksum = "sha256:f0bfae57e719f70637b33c9b91288a4487f498b4d2e9630735e25995c77e265a"
+url = "https://github.com/bonisoft3/sayt/releases/download/v0.57.0/sayt-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/924979662"
 
 [tools."github:bonisoft3/sayt"."platforms.macos-arm64"]
-checksum = "sha256:b3235b6bba1157e06d415a251c81bd4e23db126927a81e694f35dd8e3e6c1344"
-url = "https://github.com/bonisoft3/sayt/releases/download/v0.55.0/sayt-macos-arm64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/920474165"
+checksum = "sha256:94c643725a99f247617dfbd45839e5a4c75811e3deecd8d0db3bbc9aebe446c7"
+url = "https://github.com/bonisoft3/sayt/releases/download/v0.57.0/sayt-macos-arm64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/924979831"
 
 [tools."github:bonisoft3/sayt"."platforms.macos-x64"]
-checksum = "sha256:a7a53d6e9a9daaca31e79ce42e2a6de9300c27eaf1a4cd0b1cf1ba4649dcb778"
-url = "https://github.com/bonisoft3/sayt/releases/download/v0.55.0/sayt-macos-x64.tar.gz"
-url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/920474166"
+checksum = "sha256:0bf7e90a8c661381de65bce7693c4ca7892c20168223755327f6ab14954d7881"
+url = "https://github.com/bonisoft3/sayt/releases/download/v0.57.0/sayt-macos-x64.tar.gz"
+url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/924979897"
 
 [tools."github:bonisoft3/sayt"."platforms.windows-arm64"]
-checksum = "sha256:96441c2f71f5ec6d14b6dc159e171866a936be4fd36434906ee502199737caab"
-url = "https://github.com/bonisoft3/sayt/releases/download/v0.55.0/sayt-windows-arm64.zip"
-url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/920474405"
+checksum = "sha256:7bc58ba646589fa8287a88814667dc0ea7169c7bd26cae0370f9bf0401eb0a06"
+url = "https://github.com/bonisoft3/sayt/releases/download/v0.57.0/sayt-windows-arm64.zip"
+url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/924979882"
 
 [tools."github:bonisoft3/sayt"."platforms.windows-x64"]
-checksum = "sha256:cb3f94a648b4e4e9e94d5a095b580bbf5fbc8a18ff1628af8338b12353e0545d"
-url = "https://github.com/bonisoft3/sayt/releases/download/v0.55.0/sayt-windows-x64.zip"
-url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/920474476"
+checksum = "sha256:c2fd11a446a49229ca937253fc5f7b7d93c8c569de77eb4eebc67312456d81c0"
+url = "https://github.com/bonisoft3/sayt/releases/download/v0.57.0/sayt-windows-x64.zip"
+url_api = "https://api.github.com/repos/bonisoft3/sayt/releases/assets/924979666"
 
 [[tools."github:bufbuild/buf"]]
 version = "1.74.0"
