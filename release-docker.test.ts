@@ -864,8 +864,8 @@ Deno.test("release-docker runs rclone-s3 and imgproxy for blobs and effects", as
   // Run appliance-rclone.sh against a stub binary for local and GCS modes.
   const heredoc = rd.dockerfile.preamble.find((l) => l.includes("/usr/local/bin/appliance-rclone.sh"))!;
   assert(rd.dockerfile.preamble.some((l) => l.includes("chmod 755 /usr/local/bin/appliance-rclone.sh") && l.includes("/var/cache/fontconfig")));
-  assertEquals(rd.dockerfile.preamble.some((l) => l.includes("/opt/imgproxy/bin/imgproxy -v")), false, "imgproxy -v must run after COPY, not in preamble");
-  assert(rd.dockerfile.epilogue.some((l) => l === "RUN LD_LIBRARY_PATH=/opt/imgproxy/lib /opt/imgproxy/bin/imgproxy -v"));
+  assertEquals(rd.dockerfile.preamble.some((l) => l.includes("/opt/imgproxy/bin/imgproxy version")), false, "imgproxy version must run after COPY, not in preamble");
+  assert(rd.dockerfile.epilogue.some((l) => l === "RUN LD_LIBRARY_PATH=/opt/imgproxy/lib /opt/imgproxy/bin/imgproxy version"));
   const dir = await Deno.makeTempDir();
   try {
     const stub = `${dir}/rclone`;

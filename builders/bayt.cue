@@ -2296,7 +2296,7 @@ _toolchainTrees: {
 								"""#,
 							"RUN nu /usr/local/lib/block-env.nu /.bayt/process-compose.yaml && nu /usr/local/lib/block-env.nu /.bayt/process-compose.appliance.yaml",
 							// Prove imgproxy and its bundled libraries load after COPY.
-							if _blobs {"RUN LD_LIBRARY_PATH=/opt/imgproxy/lib /opt/imgproxy/bin/imgproxy -v"},
+							if _blobs {"RUN LD_LIBRARY_PATH=/opt/imgproxy/lib /opt/imgproxy/bin/imgproxy version"},
 							// Every edit above leaves a Caddyfile the door can load, or the image fails here.
 							"RUN ELECTRIC_SECRET=validation-only caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile",
 						]
