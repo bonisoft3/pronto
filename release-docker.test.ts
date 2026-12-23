@@ -917,6 +917,115 @@ Deno.test("release-docker runs rclone-s3 and imgproxy for standalone blobs witho
   assert(overlay.caddy.environment!.includes("PRONTO_UPSTREAM_IMGPROXY=127.0.0.1:8081"));
   assertEquals(overlay.caddy.depends_on?.["rclone-s3"]?.condition, "process_healthy");
   assertEquals(overlay.caddy.depends_on?.imgproxy?.condition, "process_healthy");
+  assertEquals(rd.deps.includes(":seed-blobs:outs"), false);
+  assertEquals("seed-blobs" in overlay, false);
+  assertEquals("seed-blobs" in (overlay.caddy.depends_on ?? {}), false);
+});
+
+// Declared seed blobs must be packaged into the appliance and uploaded to
+// rclone-s3 before Caddy starts serving rows that reference them.
+Deno.test("release-docker packages and loads capabilities.seedBlobs before caddy starts", async () => {
+  const code = paymentProgram()
+    .replace("targets: []", 'targets: ["docker"]')
+    .replace("statics: []", 'statics: [{file: "shell/index.html", target: "/srv/shell/index.html"}]') +
+    '\napp: capabilities: seedBlobs: dir: "assets/seed"\n';
+  const rd = await releaseDocker(code);
+  assert(rd.deps.includes(":rclone-s3:outs"));
+  assert(rd.deps.includes(":imgproxy:outs"));
+  assert(rd.deps.includes(":seed-blobs:outs"));
+  assert(rd.dockerfile.copy.some((c) => c.from?.ref === ":seed-blobs" && c.srcs[0] === "/seed/" && c.dst === "/seed-blobs/"));
+  assert(rd.dockerfile.preamble.some((l) => l === "RUN chmod 755 /usr/local/bin/appliance-seed-blobs.sh"));
+
+  const overlay = overlayOf(rd).processes as Record<string, { command: string; availability?: { restart?: string }; depends_on?: Record<string, { condition: string }> }>;
+  assertStringIncludes(overlay["seed-blobs"].command, "/usr/local/bin/appliance-seed-blobs.sh");
+  assertEquals(overlay["seed-blobs"].depends_on?.["rclone-s3"]?.condition, "process_healthy");
+  assertEquals(overlay["seed-blobs"].availability?.restart, "no");
+  assertEquals(overlay.caddy.depends_on?.["seed-blobs"]?.condition, "process_completed_successfully");
+
+  const heredoc = rd.dockerfile.preamble.find((l) => l.includes("/usr/local/bin/appliance-seed-blobs.sh"))!;
+  const dir = await Deno.makeTempDir();
+  try {
+    const bin = `${dir}/bin`;
+    const seed = `${dir}/seed`;
+    const log = `${dir}/curl.log`;
+    const script = `${dir}/appliance-seed-blobs.sh`;
+    await Deno.mkdir(bin);
+    await Deno.mkdir(seed);
+    await Deno.writeTextFile(
+      `${bin}/curl`,
+      `#!/bin/sh\nif [ "\${FAIL_CURL:-0}" = "1" ]; then echo "curl failed" >&2; exit 22; fi\nprintf '%s\\n' "$*" >> "${log}"\n`,
+    );
+    await Deno.chmod(`${bin}/curl`, 0o755);
+    await Deno.writeTextFile(script, heredoc.split("\n").slice(1, -1).join("\n").replaceAll("/seed-blobs/*", `${seed}/*`));
+    await Deno.chmod(script, 0o755);
+
+    const runLoader = (env: Record<string, string> = {}) =>
+      new Deno.Command("sh", { args: [script], env: { PATH: `${bin}:/usr/bin:/bin`, ...env } }).output();
+
+    // Empty directory succeeds without uploading anything.
+    const empty = await runLoader();
+    assertEquals(empty.success, true, new TextDecoder().decode(empty.stderr));
+    await Deno.writeTextFile(log, "");
+
+    // Supported picture extensions upload with matching content-type headers when named by SHA-256.
+    const sha256Hex = async (text: string) =>
+      [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const fixtures = [
+      [await sha256Hex("webp-bytes") + ".webp", "webp-bytes", "image/webp"],
+      [await sha256Hex("png-bytes") + ".png", "png-bytes", "image/png"],
+      [await sha256Hex("jpg-bytes") + ".jpg", "jpg-bytes", "image/jpeg"],
+    ] as const;
+    for (const [name, content] of fixtures) await Deno.writeTextFile(`${seed}/${name}`, content);
+    const loaded = await runLoader();
+    assertEquals(loaded.success, true, new TextDecoder().decode(loaded.stderr));
+    const lines = (await Deno.readTextFile(log)).trim().split("\n").sort();
+    assertEquals(lines.length, 3);
+    for (const [name, , ct] of fixtures) {
+      assert(lines.some((l) => l.includes(`content-type: ${ct}`) && l.includes(`--data-binary @${seed}/${name}`) && l.includes(`http://127.0.0.1:3900/mecha-objects/seed/${name}`)), `${name}: ${lines.join(" | ")}`);
+    }
+
+    // Failing curl fails loudly.
+    const curlFail = await runLoader({ FAIL_CURL: "1" });
+    assertEquals(curlFail.success, false);
+    assertStringIncludes(new TextDecoder().decode(curlFail.stderr), "curl failed");
+
+    // Mismatched hash / non-SHA-256 filename fails loudly.
+    await Deno.writeTextFile(`${seed}/wrong-name.png`, "png-bytes");
+    const badHash = await runLoader();
+    assertEquals(badHash.success, false);
+    assertStringIncludes(new TextDecoder().decode(badHash.stderr), "hashes to");
+    await Deno.remove(`${seed}/wrong-name.png`);
+
+    // Live and dangling symlinks fail loudly.
+    const outside = `${dir}/secret.png`;
+    await Deno.writeTextFile(outside, "secret");
+    await Deno.symlink(outside, `${seed}/live-link.png`);
+    const liveLink = await runLoader();
+    assertEquals(liveLink.success, false);
+    assertStringIncludes(new TextDecoder().decode(liveLink.stderr), "is a symlink");
+    await Deno.remove(`${seed}/live-link.png`);
+
+    await Deno.symlink(`${dir}/missing.png`, `${seed}/dangling-link.png`);
+    const danglingLink = await runLoader();
+    assertEquals(danglingLink.success, false);
+    assertStringIncludes(new TextDecoder().decode(danglingLink.stderr), "is a symlink");
+    await Deno.remove(`${seed}/dangling-link.png`);
+
+    // Unsupported extension fails loudly.
+    await Deno.writeTextFile(`${seed}/bad.txt`, "nope");
+    const badExt = await runLoader();
+    assertEquals(badExt.success, false);
+    assertStringIncludes(new TextDecoder().decode(badExt.stderr), "no type for");
+    await Deno.remove(`${seed}/bad.txt`);
+
+    // Non-regular file fails loudly.
+    await Deno.mkdir(`${seed}/subdir`);
+    const badDir = await runLoader();
+    assertEquals(badDir.success, false);
+    assertStringIncludes(new TextDecoder().decode(badDir.stderr), "not a regular file");
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
 });
 
 // The appliance's daprd bound its internal gRPC on every interface, at a random

@@ -64,7 +64,13 @@ Deno.test({ name: "the docker appliance migrates, runs effects through an embedd
     text = text.replace(/(state: entityOrder: \[[^\]]*)\]/, '$1, "Ping"]');
     // The copy has a new CDC publication name and adds Ping to the sync tables.
     text = text.replace(/^\s*\{name: "008_publication.sql", src: "services\/database\/baseline\/008_publication.sql"\},$/m, "");
-    text = text.replace("capabilities: blobs: false", "capabilities: blobs: true");
+    text = text.replace("capabilities: blobs: false", 'capabilities: seedBlobs: dir: "assets/seed"');
+    const pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    const pngBytes = Uint8Array.from(atob(pngBase64), (c) => c.charCodeAt(0));
+    const seedHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", pngBytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const seedName = `${seedHash}.png`;
+    await Deno.mkdir(join(app, "assets", "seed"), { recursive: true });
+    await Deno.writeFile(join(app, "assets", "seed", seedName), pngBytes);
     await Deno.writeTextFile(program, text);
 
     await must(join(ROOT, "plugins/sayt/sayt.sh"), ["generate"], { cwd: app });
@@ -94,8 +100,11 @@ Deno.test({ name: "the docker appliance migrates, runs effects through an embedd
       }, (value) => value === "XDG_DATA_HOME=/var/lib/caddy", 30);
     });
 
-    await t.step("the blob plane serves objects through rclone-s3 and transforms images through imgproxy", async () => {
-      const pngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    await t.step("the blob plane loads seedBlobs, serves objects through rclone-s3 and transforms images through imgproxy", async () => {
+      const seedHeaders = await must("docker", ["exec", container, "curl", "-fsSD", "-", "-o", "/dev/null", `http://127.0.0.1:8080/blobs/mecha-objects/seed/${seedName}`]);
+      assertStringIncludes(seedHeaders.toLowerCase(), "content-type: image/png");
+      const seedImgHeaders = await must("docker", ["exec", container, "curl", "-fsSD", "-", "-o", "/dev/null", `http://127.0.0.1:8080/img/insecure/rs:fit:2:2/plain/s3://mecha-objects/seed/${seedName}@webp`]);
+      assertStringIncludes(seedImgHeaders.toLowerCase(), "content-type: image/webp");
       await must("docker", ["exec", container, "sh", "-c", `printf '%s' '${pngBase64}' | base64 -d | curl -fsS -X PUT --data-binary @- -H 'Content-Type: image/png' http://127.0.0.1:3900/mecha-objects/smoke.png`]);
       const rawStatus = await must("docker", ["exec", container, "curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "http://127.0.0.1:8080/blobs/mecha-objects/smoke.png"]);
       assertEquals(rawStatus, "200");

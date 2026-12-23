@@ -971,7 +971,10 @@ What fixes its shape:
   `mecha-objects=gcs:${PRONTO_BLOBS_GCS_BUCKET}`); otherwise it serves local
   disk at `PRONTO_BLOBS_DIR` (default `/var/lib/blobs`). When `PGHOST` is set
   with blobs enabled, startup refuses unless one of `PRONTO_BLOBS_GCS_BUCKET`,
-  `RCLONE_CONFIG_BLOBS_UPSTREAMS`, or `PRONTO_BLOBS_DIR` is set.
+  `RCLONE_CONFIG_BLOBS_UPSTREAMS`, or `PRONTO_BLOBS_DIR` is set. When
+  `capabilities.seedBlobs` is declared, the image packages the seed files at
+  `/seed-blobs/` and runs a one-shot `seed-blobs` loader against `rclone-s3`
+  before Caddy starts.
 - **Computations run on RisingWave.** Computations run with the compute service
   and RisingWave streaming PostgreSQL CDC; DuckDB snapshots are used only on
   `pages` and `cloudflare`.

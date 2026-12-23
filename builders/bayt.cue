@@ -1487,6 +1487,7 @@ _toolchainTrees: {
 				// Vector and the lake writer, each on its image's own binary.
 				let _events = B.cluster.state.events != _|_
 				let _blobs = B.cluster.capabilities.blobs
+				let _seedBlobs = B.cluster.surface.targets["seed-blobs"] != _|_
 
 				// A secret field's seal key: a released appliance holds a key of its
 				// own, never the repository's development one (mecha.#DevSealKey).
@@ -1552,6 +1553,9 @@ _toolchainTrees: {
 								depends_on: {
 									"rclone-s3": condition: "process_healthy"
 									imgproxy: condition: "process_healthy"
+									if _seedBlobs {
+										"seed-blobs": condition: "process_completed_successfully"
+									}
 								}
 							}
 						}
@@ -1582,6 +1586,13 @@ _toolchainTrees: {
 								depends_on: "rclone-s3": condition: "process_healthy"
 								readiness_probe: _ready & {exec: command: "httpcheck http://127.0.0.1:8081/health"}
 								availability:    {restart: "on_failure", exit_on_end: true}
+							}
+						}
+						if _seedBlobs {
+							"seed-blobs": {
+								command: (_command & {args: ["/usr/local/bin/appliance-seed-blobs.sh"]}).out
+								depends_on: "rclone-s3": condition: "process_healthy"
+								availability: restart: "no"
 							}
 						}
 						if _renders {
@@ -1764,6 +1775,7 @@ _toolchainTrees: {
 						if B.cluster.capabilities.auth {[":auth:outs"]},
 						if _effects {[":airlock:outs", ":airlock-mesh:outs"]},
 						if _blobs {[":rclone-s3:outs", ":imgproxy:outs"]},
+						if _seedBlobs {[":seed-blobs:outs"]},
 						if _capture {[":mesh-events:outs", ":conduit:outs"]},
 						if _streams {[":transform:outs"]},
 						if _wakes {[":ticker:outs"]},
@@ -1855,6 +1867,9 @@ _toolchainTrees: {
 								{from: {ref: ":imgproxy"}, srcs: ["/etc/fonts"], dst: "/etc/fonts"},
 								{from: {ref: ":imgproxy"}, srcs: ["/usr/share/fonts"], dst: "/usr/share/fonts"},
 								{from: {ref: ":imgproxy"}, srcs: ["/etc/mime.types"], dst: "/etc/mime.types"},
+							]},
+							if _seedBlobs {[
+								{from: {ref: ":seed-blobs"}, srcs: ["/seed/"], dst: "/seed-blobs/"},
 							]},
 							// The change feed's binaries and mecha's files, where the processes'
 							// overrides name them, and the app's pipeline files beside its tree.
@@ -1951,6 +1966,31 @@ _toolchainTrees: {
 									RCLONE
 									"""#,
 								"RUN chmod 755 /usr/local/bin/appliance-rclone.sh && mkdir -p /var/cache/fontconfig && chmod 777 /var/cache/fontconfig",
+							]},
+							if _seedBlobs {[
+								#"""
+									COPY <<'SEED_BLOBS' /usr/local/bin/appliance-seed-blobs.sh
+									#!/bin/sh
+									set -eu
+									for f in /seed-blobs/*; do
+									  [ -L "$f" ] && { echo "seed-blobs: $f is a symlink" >&2; exit 1; }
+									  [ -e "$f" ] || continue
+									  [ -f "$f" ] || { echo "seed-blobs: $f is not a regular file" >&2; exit 1; }
+									  case "$f" in
+									    *.webp) t=image/webp; ext=.webp;;
+									    *.png) t=image/png; ext=.png;;
+									    *.jpg) t=image/jpeg; ext=.jpg;;
+									    *) echo "seed-blobs: no type for $f" >&2; exit 1;;
+									  esac
+									  name="${f##*/}"
+									  expected="${name%"$ext"}"
+									  actual=$( (command -v sha256sum >/dev/null 2>&1 && sha256sum "$f" || shasum -a 256 "$f") | cut -d' ' -f1 )
+									  [ "$actual" = "$expected" ] || { echo "seed-blobs: $name hashes to $actual" >&2; exit 1; }
+									  curl -fsS -o /dev/null -X PUT -H "content-type: $t" --data-binary "@$f" "http://127.0.0.1:3900/mecha-objects/seed/$name"
+									done
+									SEED_BLOBS
+									"""#,
+								"RUN chmod 755 /usr/local/bin/appliance-seed-blobs.sh",
 							]},
 							// The computations on RisingWave: compute and RisingWave run as
 							// processes in the appliance container; DuckDB snapshots are only
