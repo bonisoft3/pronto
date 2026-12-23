@@ -14,8 +14,8 @@ def unseeded-invocation [resolved: record]: nothing -> list<string> {
     $base ++ [({env: $pairs} | to json -r | hash sha256)]
 }
 
-def suite-inputs [target: string, suite: string, stack_hash: string, seeded: bool]: nothing -> record {
-    let manifest = (match $suite {
+def suite-manifest [target: string, suite: string]: nothing -> string {
+    match $suite {
         'replay' => {
             if $target == 'integrate-action' and ('.bayt/bayt.ci-replay.json' | path exists) {
                 '.bayt/bayt.ci-replay.json'
@@ -27,7 +27,11 @@ def suite-inputs [target: string, suite: string, stack_hash: string, seeded: boo
             } else { '.bayt/bayt.visual.json' }
         }
         _ => $".bayt/bayt.($suite).json"
-    })
+    }
+}
+
+def suite-inputs [target: string, suite: string, stack_hash: string, seeded: bool]: nothing -> record {
+    let manifest = (suite-manifest $target $suite)
     let companion = (match [$target $suite] {
         ['integrate' 'replay'] => '.bayt/bayt.ci-replay.json'
         ['integrate-action' 'replay'] => '.bayt/bayt.replay.json'
@@ -41,11 +45,16 @@ def suite-inputs [target: string, suite: string, stack_hash: string, seeded: boo
         manifest-fingerprint $comp | select inputs hash
     } else { {inputs: {}} }
     let runner = (resolve-manifest $manifest)
-    let runner = if $suite == 'visual' {
-        let extra_group = {paths: ['tests/visual*' 'tests/visual*/**'], excludes: []}
+    let extra_paths = (match $suite {
+        'replay' => ['tests/[r]eplay.json' 'tests/[r]eplay/**']
+        'visual' => ['tests/visual*' 'tests/visual*/**']
+        _ => []
+    })
+    let runner = if ($extra_paths | is-not-empty) {
+        let extra_group = {paths: $extra_paths, excludes: []}
         ($runner
             | update src_groups ($runner.src_groups | append $extra_group)
-            | update paths ($runner.paths | append $extra_group.paths | uniq))
+            | update paths ($runner.paths | append $extra_paths | uniq))
     } else { $runner }
     let inv = if $seeded { $runner.invocation } else { unseeded-invocation $runner }
     let companion_hash = if $extra.hash? != null { [$extra.hash] } else { [] }
@@ -69,7 +78,9 @@ def changes [old: record, current: record]: nothing -> string {
 def "main plan" [target: string, ...suites: string] {
     let manifest = $".bayt/bayt.($target).json"
     let call = ($env.BAYT_INVOCATION? | default '{}' | from json)
-    let checks = ($suites | where {|s| ($s in ['replay' 'visual']) or ($s | str starts-with 'check-') })
+    let checks = ($suites | where {|s|
+        (($s in ['replay' 'visual']) or ($s | str starts-with 'check-')) and ((suite-manifest $target $s) | path exists)
+    })
     let empty = {hits: [], stamps: []}
     if ($checks | is-empty) or $call.manifest? != ($manifest | path expand) {
         return ($empty | to json -r)
@@ -111,8 +122,8 @@ def "main plan" [target: string, ...suites: string] {
         $last != null and $last.stack != $r.stack
     } | get -o suite | default [])
     if ($stack_misses | is-not-empty) {
-        let reason = if $prior.unseeded == $stack_unseeded { 'BATTERY_SEED changed' } else {
-            changes $prior.inputs $stack_seeded.inputs
+        let reason = if ($prior.unseeded? == $stack_unseeded) { 'BATTERY_SEED changed' } else {
+            changes ($prior.inputs? | default {}) $stack_seeded.inputs
         }
         print -e $"Bayt integration stack changed for ($stack_misses | str join ', '): ($reason)"
     }

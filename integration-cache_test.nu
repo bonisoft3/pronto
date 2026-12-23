@@ -59,14 +59,35 @@ def main [] {
         with-env {BAYT_INVOCATION: '{}'} { assert equal (do $plan $target) {hits: [], stamps: []} }
         # Visual test edits invalidate visual only, never replay or check-* checks.
         $target | save -f tests/visual.ts
-        let visual_miss = (do $plan $target)
+        let visual_miss = (do $diagnose $target 'cache miss visual: tests/visual.ts')
         assert equal $visual_miss.hits [replay check-first check-second]
         do $record $visual_miss
+        'fixture-v1' | save -f tests/visual-fixture.ts
+        let fixture_add = (do $diagnose $target 'cache miss visual: tests/visual-fixture.ts')
+        assert equal $fixture_add.hits [replay check-first check-second]
+        do $record $fixture_add
+        'fixture-v2' | save -f tests/visual-fixture.ts
+        let fixture_edit = (do $diagnose $target 'cache miss visual: tests/visual-fixture.ts')
+        assert equal $fixture_edit.hits [replay check-first check-second]
+        do $record $fixture_edit
+        $"{\"writes\": [\"($target)\"]}" | save -f tests/visual-fixtures.json
+        let fixtures_add = (do $diagnose $target 'cache miss visual: tests/visual-fixtures.json')
+        assert equal $fixtures_add.hits [replay check-first check-second]
+        do $record $fixtures_add
+        rm -f tests/visual-fixture.ts
+        let fixture_rm = (do $diagnose $target 'cache miss visual: tests/visual-fixture.ts')
+        assert equal $fixture_rm.hits [replay check-first check-second]
+        do $record $fixture_rm
         # Replay test edits invalidate replay only.
         $"{\"cases\": [\"($target)\"]}" | save -f tests/replay.json
-        let replay_miss = (do $plan $target)
+        let replay_miss = (do $diagnose $target 'cache miss replay: tests/replay.json')
         assert equal $replay_miss.hits [check-first check-second visual]
         do $record $replay_miss
+        mkdir tests/replay
+        $"-- ($target)\nSELECT 1;" | save -f tests/replay/case.sql
+        let replay_sql = (do $diagnose $target 'cache miss replay: tests/replay/case.sql')
+        assert equal $replay_sql.hits [check-first check-second visual]
+        do $record $replay_sql
         'v2' | save -f binary
         let changed = (do $plan $target)
         assert equal $changed.hits [replay check-second visual]
@@ -112,10 +133,45 @@ def main [] {
     }
     cd ..
     rm -r $work
+    test-missing-suite-manifest
     test-ensure-local-coverage
 }
 
 const _here = (path self | path dirname)
+
+def test-missing-suite-manifest [] {
+    let runtime = ($_here | path join ../bayt/runtime | path expand)
+    let script = ($_here | path join integration-cache.nu | path expand)
+    let work = (mktemp -d)
+    cd $work
+    $env.BAYT_CACHE_DIR = ($work | path join cache)
+    $env.BAYT_CACHE_ENABLED = 'true'
+    $env.BATTERY_SEED = '42'
+    $env.PRONTO_HOST_PROFILE = 'default'
+    mkdir .bayt tests
+    fixture integrate ['.bayt/**' stack]
+    fixture visual []
+    'v1' | save -f stack
+    $env.BAYT_INVOCATION = ({manifest: ('.bayt/bayt.integrate.json' | path expand), value: {args: []}} | to json -r)
+    let cold = (^nu -I $runtime $script plan integrate replay visual check-missing | from json)
+    assert equal $cold.hits []
+    assert equal ($cold.stamps | length) 1
+    ^nu -I $runtime $script record ($cold.stamps | to json -r)
+    let warm = (^nu -I $runtime $script plan integrate replay visual check-missing | from json)
+    assert equal $warm.hits [visual]
+    assert equal $warm.stamps []
+    # Standalone replay without ci-replay still tracks tests/replay.json.
+    fixture replay []
+    '{"cases": ["a"]}' | save -f tests/replay.json
+    let replay_cold = (^nu -I $runtime $script plan integrate replay visual | from json)
+    assert equal $replay_cold.hits []
+    ^nu -I $runtime $script record ($replay_cold.stamps | to json -r)
+    '{"cases": ["b"]}' | save -f tests/replay.json
+    let replay_miss = (^nu -I $runtime $script plan integrate replay visual | from json)
+    assert equal $replay_miss.hits [visual]
+    cd ..
+    rm -r $work
+}
 
 def test-ensure-local-coverage [] {
     let runtime = ($_here | path join ../bayt/runtime | path expand)
