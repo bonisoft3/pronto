@@ -256,9 +256,9 @@ Every target serves the files a page runs or fetches at their content
 addresses, `_immutable-<sha256>-<name>` beside each file, and every document
 that boots the terminal — the entry, a prerendered document, one rendered on
 request — carries the map from logical path to address as its import map,
-`#pronto-assets` (omnishell's [`release-addresses.ts`](https://github.com/bonisoft3/omnishell/blob/v0.76.0/server/release-addresses.ts)).
+`#pronto-assets` (omnishell's [`release-addresses.ts`](https://github.com/bonisoft3/omnishell/blob/v0.77.0/server/release-addresses.ts)).
 A page therefore runs one release, and an open one takes the next at the
-level its changes allow ([screen updates](https://github.com/bonisoft3/omnishell/blob/v0.76.0/docs/screen-updates.md#when-a-deployment-lands)).
+level its changes allow ([screen updates](https://github.com/bonisoft3/omnishell/blob/v0.77.0/docs/screen-updates.md#when-a-deployment-lands)).
 An address never changes and is served `immutable`; the map is an inline
 script, so the door's policy names its hash.
 
@@ -273,7 +273,7 @@ as a reader's tab does.
 
 ## ICE servers
 
-An online race's data channel (omnishell's [kinetic](https://github.com/bonisoft3/omnishell/blob/v0.76.0/docs/kinetic.md))
+An online race's data channel (omnishell's [kinetic](https://github.com/bonisoft3/omnishell/blob/v0.77.0/docs/kinetic.md))
 gathers its candidates over the ICE servers in the terminal config,
 `shell.json`'s `iceServers`. They are derived from the release target, by
 `#IceServers` in [`distribution/config.cue`](../distribution/config.cue), and
@@ -535,7 +535,7 @@ contain private uploads.
 The adapter accepts GET and HEAD, rejects other source buckets, and caches
 transformed responses by object ETag and size for one hour. Besides plain
 imgproxy URLs it answers `rs:fit:<w>:<w>` at the widths a screen's
-[`data-image-src`](https://github.com/bonisoft3/omnishell/blob/v0.76.0/REFERENCE.md#responsive-images) offers, and
+[`data-image-src`](https://github.com/bonisoft3/omnishell/blob/v0.77.0/REFERENCE.md#responsive-images) offers, and
 refuses every other transformation: each size of each picture is a paid
 transformation.
 
@@ -560,7 +560,7 @@ and native preparation. The edge adapter converts its templates and hatch
 attributes, then invokes Omnishell's versioned preparation CLI with the target's
 ICE servers, `.txt` suffix and acquisition inventory enabled. The inventory is
 metadata; runtime wave acquisition remains unchanged. See
-[omnishell/docs/release-preparation-cli](https://github.com/bonisoft3/omnishell/blob/v0.76.0/docs/release-preparation-cli.md).
+[omnishell/docs/release-preparation-cli](https://github.com/bonisoft3/omnishell/blob/v0.77.0/docs/release-preparation-cli.md).
 
 One generated tree releases to every cloudflare deployment
 ([deployments](#deployments)), `--deployment` naming its section
@@ -652,7 +652,7 @@ Speculative document requests use cached HTML without starting or refreshing a
 render. A cache miss returns `204` with `no-store`. Actual navigation may render
 or revalidate stale HTML under public RLS without guest login. Language
 negotiation matches the browser, and the response varies on `Accept-Language`.
-See [omnishell/docs/native-worker-ssr](https://github.com/bonisoft3/omnishell/blob/v0.76.0/docs/native-worker-ssr.md) for the freshness and isolation
+See [omnishell/docs/native-worker-ssr](https://github.com/bonisoft3/omnishell/blob/v0.77.0/docs/native-worker-ssr.md) for the freshness and isolation
 contract. Authentication and derivation support remain the edge target's.
 
 The integrated deployment has been exercised on Paid; Free enforcement,
@@ -919,7 +919,7 @@ What fixes its shape:
   `server`-durability data remain `no-store`, including buffered responses.
   Apps without an SSR
   target package no renderer. Preparation is shared with other targets through
-  [the preparation CLI](https://github.com/bonisoft3/omnishell/blob/v0.76.0/docs/release-preparation-cli.md).
+  [the preparation CLI](https://github.com/bonisoft3/omnishell/blob/v0.77.0/docs/release-preparation-cli.md).
 - **A server out of restarts ends the appliance.** Each process that restarts
   on failure keeps the base file's cap and, in the appliance's overlay, ends
   process-compose once it gives up, so the container exits non-zero for
@@ -1701,7 +1701,7 @@ What `meta.events` and `meta.funnels` give each target; the contract is in
 ## Asset preparation boundary
 
 Container, native preparation and Cloudflare invoke the pinned Omnishell installation through the versioned
-[preparation file protocol](https://github.com/bonisoft3/omnishell/blob/v0.76.0/docs/release-preparation-cli.md).
+[preparation file protocol](https://github.com/bonisoft3/omnishell/blob/v0.77.0/docs/release-preparation-cli.md).
 Pronto owns target packaging; Omnishell owns addressing, CSP hashes and retained
 asset verification. The installed runtime is resolved by the same Mise wiring
 as the checks, without importing its preparation functions into Pronto.
