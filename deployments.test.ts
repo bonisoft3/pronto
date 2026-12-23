@@ -56,7 +56,7 @@ app: meta: deployments: {
 // #Deployments alone, over a program of no effects, with pronto's tier
 // policies as #App gives them.
 const evaluated = async (fields: string) => {
-  const code = `package test\nimport "github.com/bonisoft3/pronto"\n_d: pronto.#Deployments & {effects: {}, bridges: {}, ai: false, aiTiers: {}, aiModels: {}, passkeys: *"signup" | "enrolled", exchanges: *[] | [...string], ${fields}}\n_d: meta: name: "app"\n_d: meta: tiers: (pronto.#TierDefaults & {signIn: len(_d.providers) > 0, enrolled: _d.passkeys == "enrolled", conversions: _d.conversions}).out\nout: _d\n`;
+  const code = `package test\nimport "github.com/bonisoft3/pronto"\n_d: pronto.#Deployments & {effects: {}, bridges: {}, ai: false, aiTiers: {}, aiModels: {}, passkeys: *"signup" | "enrolled" | "step-up" | "off", exchanges: *[] | [...string], ${fields}}\n_d: meta: name: "app"\n_d: meta: tiers: (pronto.#TierDefaults & {signIn: len(_d.providers) > 0, passkeys: _d.passkeys, conversions: _d.conversions}).out\nout: _d\n`;
   const res = await cue(["export", "-", "-e", "out", "--out", "json"], code);
   assert(res.success, res.stderr);
   return JSON.parse(res.stdout) as { config: Config; violations: string[]; deployments: Record<string, { name?: string }> };
@@ -388,6 +388,57 @@ Deno.test("passkeys enroll on every deployment the program enrolls on but the de
   assertEquals(alone.violations, ['deployment staging enrolls passkeys and offers no provider to make an account through: give it a provider, or let its passkeys sign up (with: identity: passkeys: "signup")']);
   const devEnrolled = await evaluated(enrolled + `}}, tiers: dev: identity: passkeys: "enrolled"}`);
   assertEquals(devEnrolled.violations.length, 1);
+
+  // Program-level passkeys: "off" keeps dev on signup and emits "off" on releases.
+  const off = `providers: ["google"], passkeys: "off", conversions: false, meta: {targets: ["k8s"], deployments: {k8s: {target: "k8s", tier: "production", domain: "app.example"}, staging: {target: "k8s", tier: "sandbox", domain: "staging.example"`;
+  const offRes = await evaluated(off + `}}}`);
+  assertEquals(offRes.violations, []);
+  assertEquals(Object.fromEntries(Object.entries(offRes.config.deployments).map(([n, c]) => [n, c.identity])), {
+    dev: { providers: [] }, k8s: { providers: ["google"], passkeys: "off" }, staging: { providers: ["google"], passkeys: "off" },
+  });
+  // A layer may turn passkeys off on a signup or enrolled program, or loosen off to signup.
+  const layerOffFromSignup = await evaluated(`providers: ["google"], conversions: false, meta: {targets: ["k8s"], deployments: k8s: {target: "k8s", tier: "production", domain: "app.example", with: identity: passkeys: "off"}}`);
+  assertEquals(layerOffFromSignup.violations, []);
+  assertEquals(layerOffFromSignup.config.deployments.k8s.identity, { providers: ["google"], passkeys: "off" });
+  const layerOffFromEnrolled = await evaluated(enrolled + `, with: identity: passkeys: "off"}}}`);
+  assertEquals(layerOffFromEnrolled.violations, []);
+  assertEquals(layerOffFromEnrolled.config.deployments.staging.identity, { providers: ["google"], passkeys: "off" });
+  const offToSignup = await evaluated(off + `, with: identity: passkeys: "signup"}}}`);
+  assertEquals(offToSignup.violations, []);
+  assertEquals(offToSignup.config.deployments.staging.identity, { providers: ["google"] });
+  // A layer still cannot enroll unless the program enrolls.
+  const offToEnrolled = await evaluated(off + `, with: identity: passkeys: "enrolled"}}}`);
+  assertEquals(offToEnrolled.violations, ["deployments.staging.with enrolls passkeys, which capabilities.auth.passkeys does not: a deployment enrolls only where the program does"]);
+  // Off with no provider leaves no way to sign in.
+  const offAlone = await evaluated(off + `, with: identity: providers: []}}}`);
+  assertEquals(offAlone.violations, ['deployment staging turns passkeys off and offers no provider to sign in through: give it a provider, or let its passkeys sign up (with: identity: passkeys: "signup")']);
+  const devOff = await evaluated(off + `}}, tiers: dev: identity: passkeys: "off"}`);
+  assertEquals(devOff.violations, ['deployment dev turns passkeys off and offers no provider to sign in through: give it a provider, or let its passkeys sign up (with: identity: passkeys: "signup")']);
+
+  // Program-level passkeys: "step-up" keeps dev on signup and emits "step-up" on releases.
+  const stepUp = `providers: ["google"], passkeys: "step-up", conversions: false, meta: {targets: ["k8s"], deployments: {k8s: {target: "k8s", tier: "production", domain: "app.example"}, staging: {target: "k8s", tier: "sandbox", domain: "staging.example"`;
+  const stepUpRes = await evaluated(stepUp + `}}}`);
+  assertEquals(stepUpRes.violations, []);
+  assertEquals(Object.fromEntries(Object.entries(stepUpRes.config.deployments).map(([n, c]) => [n, c.identity])), {
+    dev: { providers: [] }, k8s: { providers: ["google"], passkeys: "step-up" }, staging: { providers: ["google"], passkeys: "step-up" },
+  });
+  const layerStepUp = await evaluated(`providers: ["google"], conversions: false, meta: {targets: ["k8s"], deployments: k8s: {target: "k8s", tier: "production", domain: "app.example", with: identity: passkeys: "step-up"}}`);
+  assertEquals(layerStepUp.violations, []);
+  assertEquals(layerStepUp.config.deployments.k8s.identity, { providers: ["google"], passkeys: "step-up" });
+  const stepUpToSignup = await evaluated(stepUp + `, with: identity: passkeys: "signup"}}}`);
+  assertEquals(stepUpToSignup.violations, []);
+  assertEquals(stepUpToSignup.config.deployments.staging.identity, { providers: ["google"] });
+  const stepUpToEnrolled = await evaluated(stepUp + `, with: identity: passkeys: "enrolled"}}}`);
+  assertEquals(stepUpToEnrolled.violations, ["deployments.staging.with enrolls passkeys, which capabilities.auth.passkeys does not: a deployment enrolls only where the program does"]);
+  const stepUpAlone = await evaluated(stepUp + `, with: identity: providers: []}}}`);
+  assertEquals(stepUpAlone.violations, ['deployment staging restricts passkeys to step-up and offers no provider to sign in through: give it a provider, or let its passkeys sign up (with: identity: passkeys: "signup")']);
+  const offWithStrong = await evaluated(`strongStepUp: true, ` + off + `}}}`);
+  assertEquals(offWithStrong.violations, [
+    'deployment k8s turns passkeys off, but capabilities.auth.stepUp.external requires level "strong", which needs a passkey',
+    'deployment staging turns passkeys off, but capabilities.auth.stepUp.external requires level "strong", which needs a passkey',
+  ]);
+  const stepUpWithStrong = await evaluated(`strongStepUp: true, ` + stepUp + `}}}`);
+  assertEquals(stepUpWithStrong.violations, []);
 });
 
 // The k8s release ran no gateway outside the stand-ins and refused such a

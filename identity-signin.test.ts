@@ -198,7 +198,27 @@ Deno.test("passkeys enrolled from an account configure the shell and the deploym
   // Unset, so no app that leaves it regenerates.
   assertEquals(signup.value.auth.passkeys, undefined);
   assertEquals(signup.value.env.AUTH_PASSKEYS, undefined);
-  const unknown = await cue(["export", "-", "-e", "out", "--out", "json"], program(`, passkeys: "off"`));
+  const stepUpProgram = program(`, passkeys: "step-up", providers: ["google"]`);
+  const stepUp = await exported(stepUpProgram, query);
+  assert(stepUp.success, stepUp.stderr);
+  assertEquals(stepUp.value.auth.passkeys, "step-up");
+  assertEquals(stepUp.value.env.AUTH_PASSKEYS, undefined);
+  const stepUpDev = await exported(stepUpProgram, `out["config.json"].data.deployments.dev.identity`);
+  assert(stepUpDev.success, stepUpDev.stderr);
+  assertEquals(stepUpDev.value, { providers: [] });
+  const stepUpAlone = await cue(["export", "-", "-e", "out", "--out", "json"], program(`, passkeys: "step-up"`));
+  assertEquals(stepUpAlone.success, false, "passkeys step-up with no provider to sign in through was accepted");
+  const offProgram = program(`, passkeys: "off", providers: ["google"]`);
+  const off = await exported(offProgram, query);
+  assert(off.success, off.stderr);
+  assertEquals(off.value.auth.passkeys, "off");
+  assertEquals(off.value.env.AUTH_PASSKEYS, undefined);
+  const offDev = await exported(offProgram, `out["config.json"].data.deployments.dev.identity`);
+  assert(offDev.success, offDev.stderr);
+  assertEquals(offDev.value, { providers: [] });
+  const offAlone = await cue(["export", "-", "-e", "out", "--out", "json"], program(`, passkeys: "off"`));
+  assertEquals(offAlone.success, false, "passkeys off with no provider to sign in through was accepted");
+  const unknown = await cue(["export", "-", "-e", "out", "--out", "json"], program(`, passkeys: "never"`));
   assertEquals(unknown.success, false, "a passkey mode pronto does not know was accepted");
   // With no provider, no account could ever be made.
   const alone = await cue(["export", "-", "-e", "out", "--out", "json"], program(`, passkeys: "enrolled"`));

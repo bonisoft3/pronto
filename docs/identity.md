@@ -70,9 +70,16 @@ SQL `true` admits the sign-in. A missing function or database error fails the
 request. The terminal still offers its configured providers and passkeys; with
 `capabilities.auth.passkeys: "enrolled"` a passkey makes no account, and is a
 way into one only once its owner adds it from the account's ways in (the
-auth service refuses `register`, and the shell asks no name). The mode is each
-deployment's ([[release-targets#Layers|layers]]): the dev tier's passkeys sign
-up, as it offers no provider to make an account through; the auth service
+auth service refuses `register`, and the shell asks no name); with
+`capabilities.auth.passkeys: "step-up"` initial sign-in is provider-only (the
+auth service refuses `register` and `login`, and the shell hides the login
+passkey button and hint) while enrolled passkeys remain active for in-session
+step-up; with `capabilities.auth.passkeys: "off"` passkeys are disabled
+outright (the auth service refuses every passkey ceremony and ends passkey
+sessions, and the shell hides the passkey button, login hint, and enroll
+control). The mode is
+each deployment's ([[release-targets#Layers|layers]]): the dev tier's passkeys
+sign up, as it offers no provider to make an account through; the auth service
 reads its deployment's section and answers the mode at `GET /auth/oidc`, which
 the shell draws by. A registration is still admitted like any sign-in, and a
 fresh passkey account has no links, so neither example below admits the

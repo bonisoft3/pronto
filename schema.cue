@@ -2700,7 +2700,7 @@ import (
 	}
 	meta: tiers: (#TierDefaults & {
 		signIn:      len([if A.capabilities.auth != _|_ if A.capabilities.auth.providers != _|_ for p in A.capabilities.auth.providers {p}]) > 0
-		enrolled:    len([if A.capabilities.auth != _|_ if A.capabilities.auth.passkeys != _|_ if A.capabilities.auth.passkeys == "enrolled" {true}]) > 0
+		passkeys:    [if A.capabilities.auth != _|_ if A.capabilities.auth.passkeys != _|_ {A.capabilities.auth.passkeys}, "signup"][0]
 		conversions: A.meta.ads.buy.conversions != _|_
 	}).out
 
@@ -2735,17 +2735,18 @@ import (
 			// (docs/identity.md#guests-under-admission). A browser is still given
 			// no guest.
 			admission?: true | {guests: true}
-			// What a passkey may do: make an account and sign into it, or only
-			// sign into one it was enrolled in from the account's ways in, an
-			// app whose accounts come from its providers (omnishell's
+			// What a passkey may do: make an account and sign into it, only
+			// sign into one it was enrolled in from the account's ways in,
+			// serve only for in-session step-up on provider-authenticated
+			// accounts, or stay off for provider-only deployments (omnishell's
 			// GUIDE.md#signing-in).
-			// Unset, a passkey signs up. Enrolled, the providers are the only
-			// way an account is made, so there is one. It is every
-			// deployment's but the dev tier's, whose passkeys sign up, as it
-			// offers no provider (#TierDefaults); a deployment's identity may
-			// state its own.
-			passkeys?: "signup" | "enrolled"
-			if passkeys != _|_ if passkeys == "enrolled" {providers: [_, ...]}
+			// Unset, a passkey signs up. Enrolled, step-up, or off, providers
+			// are required to make an account (and, for step-up and off, to
+			// sign in). It is every deployment's but the dev tier's, whose
+			// passkeys sign up, as it offers no provider (#TierDefaults); a
+			// deployment's identity may state its own.
+			passkeys?: "signup" | "enrolled" | "step-up" | "off"
+			if passkeys != _|_ if passkeys != "signup" {providers: [_, ...]}
 			if admission != _|_ {guests: false}
 			guests?: bool
 			entry?: {
@@ -4429,6 +4430,7 @@ import (
 		providers:   [if A.capabilities.auth != _|_ if A.capabilities.auth.providers != _|_ for p in A.capabilities.auth.providers {p}]
 		exchanges:   [if A.capabilities.auth != _|_ if A.capabilities.auth.exchange != _|_ for x in A.capabilities.auth.exchange {x}]
 		passkeys:    [if A.capabilities.auth != _|_ if A.capabilities.auth.passkeys != _|_ {A.capabilities.auth.passkeys}, "signup"][0]
+		strongStepUp: len([if A.capabilities.auth != _|_ if A.capabilities.auth.stepUp != _|_ if A.capabilities.auth.stepUp.external.level == "strong" {true}]) > 0
 		ai:          A.capabilities.ai != _|_
 		aiTiers: {if A.capabilities.ai != _|_ for m in ["text", "image"] if A.capabilities.ai[m] != _|_ {(m): A.capabilities.ai[m]}}
 		aiModels: [if A.capabilities.ai != _|_ if A.capabilities.ai.models != _|_ {A.capabilities.ai.models}, {}][0]

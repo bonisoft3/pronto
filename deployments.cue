@@ -63,7 +63,7 @@ import (
 		broker?:    =~"^https://[A-Za-z0-9.-]+(:[0-9]+)?$" | #OriginReference
 		// What a passkey may do here (capabilities.auth.passkeys), which
 		// enrolls only where the program does.
-		passkeys?: "signup" | "enrolled"
+		passkeys?: "signup" | "enrolled" | "step-up" | "off"
 		// The keys each of capabilities.auth.exchange signs with
 		// (docs/identity.md#token-exchange): an Ed25519 public key, or a
 		// shared secret's variable in the dev deployment, whose tokens a
@@ -104,14 +104,14 @@ import (
 #TierDefaults: {
 	// Whether capabilities.auth declares providers.
 	signIn: bool
-	// Whether capabilities.auth.passkeys enrolls.
-	enrolled: bool
+	// capabilities.auth.passkeys.
+	passkeys: *"signup" | "enrolled" | "step-up" | "off"
 	// Whether meta.ads.buy declares conversions.
 	conversions: bool
 	out: {
 		dev: {
 			if signIn {identity: providers: *[] | [...string]}
-			if enrolled {identity: passkeys: *"signup" | "enrolled"}
+			if passkeys != "signup" {identity: passkeys: *"signup" | "enrolled" | "step-up" | "off"}
 			if conversions {conversions: *true | bool}
 		}
 		sandbox: {if conversions {conversions: *false | bool}}
@@ -198,7 +198,9 @@ import (
 	// capabilities.auth.exchange.
 	exchanges: [...string]
 	// capabilities.auth.passkeys.
-	passkeys: "signup" | "enrolled"
+	passkeys: "signup" | "enrolled" | "step-up" | "off"
+	// Whether capabilities.auth.stepUp.external requires level "strong".
+	strongStepUp: *false | bool
 	// Whether capabilities.ai is declared.
 	ai: bool
 	// capabilities.ai's tiers per modality it declares.
@@ -281,7 +283,7 @@ import (
 				if offered == _|_ {providers: C.providers}
 				if leaves["identity.broker"] != _|_ {broker: leaves["identity.broker"]}
 				let mode = [if leaves["identity.passkeys"] != _|_ {leaves["identity.passkeys"]}, C.passkeys][0]
-				if mode == "enrolled" {passkeys: "enrolled"}
+				if mode != "signup" {passkeys: mode}
 				if leaves["identity.exchange"] != _|_ {exchange: leaves["identity.exchange"]}
 			}
 			if C.conversions {conversions: leaves.conversions}
@@ -476,8 +478,17 @@ import (
 		[for w, l in C._layers if l.identity.passkeys != _|_ if l.identity.passkeys == "enrolled" if C.passkeys != "enrolled" {
 			"\(w) enrolls passkeys, which capabilities.auth.passkeys does not: a deployment enrolls only where the program does"
 		}],
-		[for cn, s in C.config.deployments if s.identity.passkeys != _|_ if len(s.identity.providers) == 0 {
+		[for cn, s in C.config.deployments if s.identity.passkeys != _|_ if s.identity.passkeys == "enrolled" if len(s.identity.providers) == 0 {
 			"deployment \(cn) enrolls passkeys and offers no provider to make an account through: give it a provider, or let its passkeys sign up (with: identity: passkeys: \"signup\")"
+		}],
+		[for cn, s in C.config.deployments if s.identity.passkeys != _|_ if s.identity.passkeys == "step-up" if len(s.identity.providers) == 0 {
+			"deployment \(cn) restricts passkeys to step-up and offers no provider to sign in through: give it a provider, or let its passkeys sign up (with: identity: passkeys: \"signup\")"
+		}],
+		[for cn, s in C.config.deployments if s.identity.passkeys != _|_ if s.identity.passkeys == "off" if len(s.identity.providers) == 0 {
+			"deployment \(cn) turns passkeys off and offers no provider to sign in through: give it a provider, or let its passkeys sign up (with: identity: passkeys: \"signup\")"
+		}],
+		[for cn, s in C.config.deployments if C.strongStepUp if s.identity.passkeys != _|_ if s.identity.passkeys == "off" {
+			"deployment \(cn) turns passkeys off, but capabilities.auth.stepUp.external requires level \"strong\", which needs a passkey"
 		}],
 		[for w, l in C._layers if l.identity.providers != _|_ for p in l.identity.providers if !list.Contains(C.providers, p) {
 			"\(w) offers sign-in through \(p), which capabilities.auth.providers does not declare"

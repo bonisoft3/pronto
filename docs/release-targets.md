@@ -121,13 +121,15 @@ settings (`AI_HOST_*`), never an app's.
 pronto's tier policies are defaults of `meta.tiers`, which an app reads and
 overrides there (`meta: tiers: sandbox: conversions: true`): the dev tier
 offers no sign-in, its stand-ins standing in for every provider, so its
-passkeys sign up where `capabilities.auth.passkeys` enrolls them, and
+passkeys sign up where `capabilities.auth.passkeys` enrolls them, restricts
+them to `step-up`, or turns them off, and
 conversions are sent from `dev`, to the ads simulator, and from `production`,
 never from `sandbox`. Each network's conversion sink is a tier layer pronto
 writes beside them. Elsewhere a deployment offers every provider of
-`capabilities.auth` and enrolls passkeys where the program does; a layer
-enrolls them only there, and a deployment enrolling them with no provider is
-refused, as no account could be made in it. `pages` and `deno` run no sign-in
+`capabilities.auth` and uses the program's passkey mode; a layer may set
+`step-up` or `off` (with a provider) and enrolls them only where the program
+does, and a deployment with `enrolled`, `step-up`, or `off` and no provider is
+refused. `pages` and `deno` run no sign-in
 service, so a deployment there carries no identity and a layer giving it one
 is refused.
 
