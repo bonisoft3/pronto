@@ -140,13 +140,30 @@ tasks:
         DENO_CERT: \$cert_p
       }
       let pc_bin = (^mise which process-compose | str trim)
-      let chain = (if \$shared {
-        \$shared_suites | enumerate | skip 1 | each {|s| {(\$s.item): {depends_on: {(\$shared_suites | get (\$s.index - 1)): {condition: \"process_completed_successfully\"}}}} } | reduce -f {} {|item, acc| \$acc | merge \$item }
+      let parallel_suites = (\$shared_suites | where {|s| \$s == \"replay\" })
+      let serial_suites = (\$shared_suites | where {|s| \$s != \"replay\" })
+      let chain = (if \$shared and ((\$serial_suites | length) > 1) {
+        \$serial_suites | enumerate | skip 1 | each {|s| {(\$s.item): {depends_on: {(\$serial_suites | get (\$s.index - 1)): {condition: \"process_completed_successfully\"}}}} } | reduce -f {} {|item, acc| \$acc | merge \$item }
       } else { {} })
-      let group = (if \$shared { {\"host-cycle\": {entrypoint: [\"nu\" \"-c\" \"exit\"], depends_on: {(\$shared_suites | last): {condition: \"process_completed_successfully\"}}, availability: {exit_on_skipped: true}}} } else { {} })
+      let replay_after = (if \$shared and (\"replay\" in \$parallel_suites) and (\"check-renderer\" in \$serial_suites) {
+        let r_idx = (\$serial_suites | enumerate | where item == \"check-renderer\" | get 0.index)
+        let n_idx = (\$serial_suites | enumerate | where item == \"check-mecha-native\" | get -o 0.index)
+        if (\$n_idx == null) or (\$r_idx < \$n_idx) {
+          {replay: {depends_on: {\"check-renderer\": {condition: \"process_completed_successfully\"}}}}
+        } else { {} }
+      } else { {} })
+      let native_after = (if \$shared and (\"replay\" in \$parallel_suites) and (\"check-mecha-native\" in \$serial_suites) {
+        {\"check-mecha-native\": {depends_on: {replay: {condition: \"process_completed_successfully\"}}}}
+      } else { {} })
+      let group_deps = (if \$shared {
+        (\$parallel_suites | append (if (\$serial_suites | is-not-empty) { [(\$serial_suites | last)] } else { [] }))
+        | reduce -f {} {|s, acc| \$acc | merge {(\$s): {condition: \"process_completed_successfully\"}} }
+      } else { {} })
+      let group = (if \$shared { {\"host-cycle\": {entrypoint: [\"nu\" \"-c\" \"exit\"], depends_on: \$group_deps, availability: {exit_on_skipped: true}}} } else { {} })
       let suites = (if \$shared { [\"host-cycle\"] } else { \$pending })
       # Host integration polls promptly without shortening the startup failure window.
-      let probes = (open .bayt/process-compose.yaml | get processes | transpose name spec
+      let pc_raw = (open .bayt/process-compose.yaml)
+      let probes = (\$pc_raw | get processes | transpose name spec
         | where {|p| ((\$p.spec.readiness_probe?.period_seconds? | default 1) > 1) and (\$p.spec.readiness_probe?.failure_threshold? != null) }
         | each {|p| {(\$p.name): {readiness_probe: (\$p.spec.readiness_probe | merge {
             period_seconds: 1
@@ -165,7 +182,7 @@ tasks:
           let sdir_fwd = (\$sdir | str replace -a (char -u 5c) '/')
           # One merged file: process-compose drops the environment of a process a
           # second config file touches, and the probes touch every service.
-          (open .bayt/process-compose.yaml | merge deep {log_location: \$\"(\$sdir_fwd)/proc.log\", processes: (\$probes | merge deep \$chain | merge deep \$group)}) | to yaml | save -f (\$sdir | path join \"pc.yaml\")
+          (\$pc_raw | merge deep {log_location: \$\"(\$sdir_fwd)/proc.log\", processes: (\$probes | merge deep \$chain | merge deep \$replay_after | merge deep \$native_after | merge deep \$group)}) | to yaml | save -f (\$sdir | path join \"pc.yaml\")
           let suite_err = (try {
             ^\$pc_bin --no-server -L (\$sdir | path join \"pc.log\") -f (\$sdir | path join \"pc.yaml\") run \$suite
             null

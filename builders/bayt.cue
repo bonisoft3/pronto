@@ -566,18 +566,35 @@ _toolchainTrees: {
 		          | parse -r '^(?<stamp>[^ ]+ [^ ]+) INF (?<event>Started|Exited) .* process=(?<name>[^ ]+)$'
 		          | where {|row| $row.name in $timed_suites }
 		          | update stamp {|row| $row.stamp | into datetime -f "%y-%m-%d %H:%M:%S%.3f" })
-		        mut active = 0sec
+		        mut intervals = []
 		        for name in $timed_suites {
 		          let times = ($events | where name == $name)
 		          let exits = ($times | where event == Exited)
-		          if ($exits | is-empty) and $suite_err != null { break }
+		          if ($exits | is-empty) and $suite_err != null { continue }
 		          let starts = ($times | where event == Started)
 		          if ($starts | is-empty) or ($exits | is-empty) {
 		            error make {msg: $"incomplete process log for ($name)"}
 		          }
-		          let elapsed = (($exits | last | get stamp) - ($starts | first | get stamp))
-		          $active = $active + $elapsed
-		          print -e $"integrate@host ($name) ($elapsed)"
+		          let start = ($starts | first | get stamp)
+		          let end = ($exits | last | get stamp)
+		          $intervals = ($intervals | append {start: $start, end: $end})
+		          print -e $"integrate@host ($name) ($end - $start)"
+		        }
+		        let sorted = ($intervals | sort-by start)
+		        mut active = 0sec
+		        if ($sorted | is-not-empty) {
+		          mut cur_start = ($sorted | first | get start)
+		          mut cur_end = ($sorted | first | get end)
+		          for span in ($sorted | skip 1) {
+		            if $span.start <= $cur_end {
+		              if $span.end > $cur_end { $cur_end = $span.end }
+		            } else {
+		              $active = $active + ($cur_end - $cur_start)
+		              $cur_start = $span.start
+		              $cur_end = $span.end
+		            }
+		          }
+		          $active = $active + ($cur_end - $cur_start)
 		        }
 		        print -e $"integrate@host stack and teardown ($elapsed_cycle - $active) of ($elapsed_cycle)"
 		      } catch {|err|
@@ -638,13 +655,30 @@ _toolchainTrees: {
 		  DENO_CERT: $cert_p
 		}
 		let pc_bin = (^mise which process-compose | str trim)
-		let chain = (if $shared {
-		  $shared_suites | enumerate | skip 1 | each {|s| {($s.item): {depends_on: {($shared_suites | get ($s.index - 1)): {condition: "process_completed_successfully"}}}} } | reduce -f {} {|item, acc| $acc | merge $item }
+		let parallel_suites = ($shared_suites | where {|s| $s == "replay" })
+		let serial_suites = ($shared_suites | where {|s| $s != "replay" })
+		let chain = (if $shared and (($serial_suites | length) > 1) {
+		  $serial_suites | enumerate | skip 1 | each {|s| {($s.item): {depends_on: {($serial_suites | get ($s.index - 1)): {condition: "process_completed_successfully"}}}} } | reduce -f {} {|item, acc| $acc | merge $item }
 		} else { {} })
-		let group = (if $shared { {"host-cycle": {entrypoint: ["nu" "-c" "exit"], depends_on: {($shared_suites | last): {condition: "process_completed_successfully"}}, availability: {exit_on_skipped: true}}} } else { {} })
+		let replay_after = (if $shared and ("replay" in $parallel_suites) and ("check-renderer" in $serial_suites) {
+		  let r_idx = ($serial_suites | enumerate | where item == "check-renderer" | get 0.index)
+		  let n_idx = ($serial_suites | enumerate | where item == "check-mecha-native" | get -o 0.index)
+		  if ($n_idx == null) or ($r_idx < $n_idx) {
+		    {replay: {depends_on: {"check-renderer": {condition: "process_completed_successfully"}}}}
+		  } else { {} }
+		} else { {} })
+		let native_after = (if $shared and ("replay" in $parallel_suites) and ("check-mecha-native" in $serial_suites) {
+		  {"check-mecha-native": {depends_on: {replay: {condition: "process_completed_successfully"}}}}
+		} else { {} })
+		let group_deps = (if $shared {
+		  ($parallel_suites | append (if ($serial_suites | is-not-empty) { [($serial_suites | last)] } else { [] }))
+		  | reduce -f {} {|s, acc| $acc | merge {($s): {condition: "process_completed_successfully"}} }
+		} else { {} })
+		let group = (if $shared { {"host-cycle": {entrypoint: ["nu" "-c" "exit"], depends_on: $group_deps, availability: {exit_on_skipped: true}}} } else { {} })
 		let suites = (if $shared { ["host-cycle"] } else { $pending })
 		# Host integration polls promptly without shortening the startup failure window.
-		let probes = (open .bayt/process-compose.yaml | get processes | transpose name spec
+		let pc_raw = (open .bayt/process-compose.yaml)
+		let probes = ($pc_raw | get processes | transpose name spec
 		  | where {|p| \(B._hostProbeFilter)(($p.spec.readiness_probe?.period_seconds? | default 1) > 1) and ($p.spec.readiness_probe?.failure_threshold? != null) }
 		  | each {|p| {($p.name): {readiness_probe: ($p.spec.readiness_probe | merge {
 		      period_seconds: 1
@@ -663,7 +697,7 @@ _toolchainTrees: {
 		    let sdir_fwd = ($sdir | str replace -a (char -u 5c) '/')
 		    # One merged file: process-compose drops the environment of a process a
 		    # second config file touches, and the probes touch every service.
-		    (open .bayt/process-compose.yaml | merge deep {log_location: $"($sdir_fwd)/proc.log", processes: ($probes | merge deep $chain | merge deep $group)}) | to yaml | save -f ($sdir | path join "pc.yaml")
+		    ($pc_raw | merge deep {log_location: $"($sdir_fwd)/proc.log", processes: ($probes | merge deep $chain | merge deep $replay_after | merge deep $native_after | merge deep $group)}) | to yaml | save -f ($sdir | path join "pc.yaml")
 		    \(B._hostStart)let suite_err = (try {
 		      ^$pc_bin --no-server -L ($sdir | path join "pc.log") -f ($sdir | path join "pc.yaml") run $suite
 		      null
@@ -1169,13 +1203,14 @@ _toolchainTrees: {
 				"replay": {
 					activate: "mise x --"
 					entrypoint: {
-						do:    #"let pronto = (if (($env.PRONTO_DIR? | default '') != '') { $env.PRONTO_DIR } else { (^mise where github:bonisoft3/pronto | str trim) }); if (($env.BAYT_LOCAL_WORK_DIR? | default '') != '') { let work = $env.BAYT_LOCAL_WORK_DIR; let pgroll = ($work | path join 'pgroll'); if ('.bayt/bayt.migrate.json' | path exists) and (not ($pgroll | path exists)) { mkdir $pgroll; let m = (open .bayt/bayt.migrate.json | get dockerfile); ($m | get -o copy | default []) | each {|c| $c.srcs | each {|s| cp $s ($pgroll | path join (if ($c.dst | str ends-with '/') { $s | path basename } else { $c.dst | path basename })) } } | ignore; ($m | get -o epilogue | default []) | each {|e| let lines = ($e | lines); if ($lines.0 | str starts-with "COPY <<'PGROLL' /tmp/") { let name = ($lines.0 | parse "COPY <<'PGROLL' /tmp/{name}.parts" | get 0.name); ($lines | skip 1 | take while {|l| $l != "PGROLL" } | str join "" | decode base64) | save --raw -f ($pgroll | path join $name) } else if ($lines.0 | str starts-with "COPY <<'PGROLL' /pgroll/") { let name = ($lines.0 | parse "COPY <<'PGROLL' /pgroll/{name}" | get 0.name); $lines.1 | save --raw -f ($pgroll | path join $name) } else if ($lines.0 | str starts-with "COPY <<'RECONCILE' /pgroll/") { let name = ($lines.0 | parse "COPY <<'RECONCILE' /pgroll/{name}" | get 0.name); ($lines | skip 1 | drop 1 | str join "\n") | save --raw -f ($pgroll | path join $name) } } | ignore }; let os = (match $nu.os-info.name { 'macos' => 'macos', 'windows' => 'windows', _ => 'linux' }); let sh = (if ('services/migrate/migrate.nu' | path exists) { 'services/migrate/migrate.nu' } else if ('services/migrate/migrate.sh' | path exists) and ($os != 'windows') { 'services/migrate/migrate.sh' } else { ((^mise where github:bonisoft3/mecha | str trim) | path join 'services/migrate/migrate.nu') }); with-env { PRONTO_REPLAY_INITDB: ($work | path join 'initdb.d'), PRONTO_REPLAY_PGROLL_DIR: $pgroll, PRONTO_MIGRATE_SH: $sh } { ^deno run --config ($pronto | path join 'deno.json') --allow-read --allow-write --allow-run --allow-env ($pronto | path join 'check-replay.ts') . } } else { ^deno run --config ($pronto | path join 'deno.json') --allow-read --allow-write --allow-run --allow-env ($pronto | path join 'check-replay.ts') . }"#
+						do:    #"let pronto = (if (($env.PRONTO_DIR? | default '') != '') { $env.PRONTO_DIR } else { (^mise where github:bonisoft3/pronto | str trim) }); if (($env.BAYT_LOCAL_WORK_DIR? | default '') != '') { let work = $env.BAYT_LOCAL_WORK_DIR; let pgroll = ($work | path join 'replay-pgroll'); if ('.bayt/bayt.migrate.json' | path exists) { rm -rf $pgroll; mkdir $pgroll; let m = (open .bayt/bayt.migrate.json | get dockerfile); ($m | get -o copy | default []) | each {|c| $c.srcs | each {|s| cp $s ($pgroll | path join (if ($c.dst | str ends-with '/') { $s | path basename } else { $c.dst | path basename })) } } | ignore; ($m | get -o epilogue | default []) | each {|e| let lines = ($e | lines); if ($lines.0 | str starts-with "COPY <<'PGROLL' /tmp/") { let name = ($lines.0 | parse "COPY <<'PGROLL' /tmp/{name}.parts" | get 0.name); ($lines | skip 1 | take while {|l| $l != "PGROLL" } | str join "" | decode base64) | save --raw -f ($pgroll | path join $name) } else if ($lines.0 | str starts-with "COPY <<'PGROLL' /pgroll/") { let name = ($lines.0 | parse "COPY <<'PGROLL' /pgroll/{name}" | get 0.name); $lines.1 | save --raw -f ($pgroll | path join $name) } else if ($lines.0 | str starts-with "COPY <<'RECONCILE' /pgroll/") { let name = ($lines.0 | parse "COPY <<'RECONCILE' /pgroll/{name}" | get 0.name); ($lines | skip 1 | drop 1 | str join "\n") | save --raw -f ($pgroll | path join $name) } } | ignore }; let os = (match $nu.os-info.name { 'macos' => 'macos', 'windows' => 'windows', _ => 'linux' }); let sh = (if ('services/migrate/migrate.nu' | path exists) { 'services/migrate/migrate.nu' } else if ('services/migrate/migrate.sh' | path exists) and ($os != 'windows') { 'services/migrate/migrate.sh' } else { ((^mise where github:bonisoft3/mecha | str trim) | path join 'services/migrate/migrate.nu') }); with-env { PRONTO_REPLAY_INITDB: ($work | path join 'initdb.d'), PRONTO_REPLAY_PGROLL_DIR: $pgroll, PRONTO_MIGRATE_SH: $sh, PRONTO_REPLAY_ISOLATED_DIR: $work } { ^deno run --config ($pronto | path join 'deno.json') --allow-read --allow-write --allow-run --allow-env --allow-net=127.0.0.1 ($pronto | path join 'check-replay.ts') . } } else { ^deno run --config ($pronto | path join 'deno.json') --allow-read --allow-write --allow-run --allow-env ($pronto | path join 'check-replay.ts') . }"#
 						shell: "nu"
 						env: {
 							for k, v in B.cluster.surface.targets[schema.target].compose.environment {(k): v}
 							if schema.pgroll != _|_ for k, v in B.cluster.surface.targets[schema.pgroll.target].compose.environment if k != "DATABASE_URL" {(k): v}
-							PGHOST: {peer: schema.target, port: "pg", part: "host"}
-							PGPORT: {peer: schema.target, port: "pg", part: "port"}
+							PRONTO_REPLAY_PG_ARGS: json.Marshal(mecha.#PostgresArgs)
+							PGHOST:                {peer: schema.target, port: "pg", part: "host"}
+							PGPORT:                {peer: schema.target, port: "pg", part: "port"}
 						}
 						after: (schema.target): "healthy"
 					}

@@ -80,10 +80,23 @@ Deno.test("host integration can select several suites without changing the isola
       "26-12-18 00:00:01.000 INF Started command=[secret] process=visual",
       "\x1b[90m26-12-18 00:00:04.000\x1b[0m INF Exited exit_code=0 \x1b[36mprocess=\x1b[0mvisual",
     ];
-    for (const mode of ["ok", "failed", "truncated", "malformed"]) {
-      const failed = mode === "failed" || mode === "malformed";
+    const overlapLog = [
+      "26-12-17 23:59:58.000 INF Started command=[secret] process=database",
+      "26-12-17 23:59:59.000 INF Started command=[secret] process=replay",
+      "26-12-18 00:00:01.000 INF Started command=[secret] process=visual",
+      "26-12-18 00:00:03.000 INF Exited exit_code=0 process=replay",
+      "26-12-18 00:00:04.000 INF Exited exit_code=0 process=visual",
+    ];
+    const outOfOrderFailedLog = [
+      "26-12-17 23:59:58.000 INF Started command=[secret] process=database",
+      "26-12-17 23:59:59.000 INF Started command=[secret] process=replay",
+      "26-12-18 00:00:01.000 INF Started command=[secret] process=visual",
+      "26-12-18 00:00:04.000 INF Exited exit_code=0 process=visual",
+    ];
+    for (const mode of ["ok", "overlap", "failed", "out_of_order_failed", "truncated", "malformed"]) {
+      const failed = mode === "failed" || mode === "out_of_order_failed" || mode === "malformed";
       const records = mode === "malformed" ? ["bad stamp INF Started command=[] process=replay"]
-        : mode === "truncated" ? log.slice(2) : failed ? log.slice(0, 3) : log;
+        : mode === "truncated" ? log.slice(2) : mode === "overlap" ? overlapLog : mode === "out_of_order_failed" ? outOfOrderFailedLog : failed ? log.slice(0, 3) : log;
       await Deno.writeTextFile(sdir + "/pc.log", records.join("\n"));
       const script = `
         let shared = true
@@ -102,15 +115,126 @@ Deno.test("host integration can select several suites without changing the isola
         if (!result.success || !lines[0].startsWith("integrate@host timing unavailable:")) throw new Error(lines.join("\n"));
         continue;
       }
-      const expected = [
-        "integrate@host replay 2sec",
-        ...(failed ? [] : ["integrate@host visual 3sec"]),
-        `integrate@host stack and teardown ${failed ? 4 : 1}sec of 6sec`,
-      ];
+      const expected = mode === "overlap"
+        ? [
+          "integrate@host replay 4sec",
+          "integrate@host visual 3sec",
+          "integrate@host stack and teardown 1sec of 6sec",
+        ]
+        : mode === "out_of_order_failed"
+        ? [
+          "integrate@host visual 3sec",
+          "integrate@host stack and teardown 3sec of 6sec",
+        ]
+        : [
+          "integrate@host replay 2sec",
+          ...(failed ? [] : ["integrate@host visual 3sec"]),
+          `integrate@host stack and teardown ${failed ? 4 : 1}sec of 6sec`,
+        ];
       if (!result.success || lines.join(",") !== expected.join(",")) throw new Error(lines.join("\n"));
     }
   } finally {
     await Deno.remove(sdir, { recursive: true });
+  }
+});
+
+Deno.test("host integration overlaps replay with serial suites without indexing empty lists", async () => {
+  const got = await built(`#installedWithTerminal.out.project.targets.integrate.cmd.builtin.do`);
+  if (!got.ok) throw new Error(got.out);
+  const script: string = JSON.parse(got.out);
+  const start = script.indexOf("let parallel_suites =");
+  const end = script.indexOf("\n\t\t# Host integration", start);
+  const endAlt = script.indexOf("\n    # Host integration", start);
+  const stop = end >= 0 ? end : endAlt >= 0 ? endAlt : script.indexOf("# Host integration", start);
+  if (start < 0 || stop < 0) throw new Error("host integration suite graph block missing");
+  const block = script.slice(start, stop);
+  const cases = [
+    { shared: false, pending: ["replay", "visual"], chain: {}, group: {}, suites: ["replay", "visual"] },
+    {
+      shared: true,
+      pending: ["replay"],
+      chain: {},
+      group: { "host-cycle": { entrypoint: ["nu", "-c", "exit"], depends_on: { replay: { condition: "process_completed_successfully" } }, availability: { exit_on_skipped: true } } },
+      suites: ["host-cycle"],
+    },
+    {
+      shared: true,
+      pending: ["visual", "api"],
+      chain: { api: { depends_on: { visual: { condition: "process_completed_successfully" } } } },
+      group: { "host-cycle": { entrypoint: ["nu", "-c", "exit"], depends_on: { api: { condition: "process_completed_successfully" } }, availability: { exit_on_skipped: true } } },
+      suites: ["host-cycle"],
+    },
+    {
+      shared: true,
+      pending: ["replay", "visual", "api"],
+      chain: { api: { depends_on: { visual: { condition: "process_completed_successfully" } } } },
+      native_after: {},
+      group: { "host-cycle": { entrypoint: ["nu", "-c", "exit"], depends_on: { replay: { condition: "process_completed_successfully" }, api: { condition: "process_completed_successfully" } }, availability: { exit_on_skipped: true } } },
+      suites: ["host-cycle"],
+    },
+    {
+      shared: true,
+      pending: ["replay", "visual", "check-mecha-native"],
+      chain: { "check-mecha-native": { depends_on: { visual: { condition: "process_completed_successfully" } } } },
+      native_after: { "check-mecha-native": { depends_on: { replay: { condition: "process_completed_successfully" } } } },
+      group: { "host-cycle": { entrypoint: ["nu", "-c", "exit"], depends_on: { replay: { condition: "process_completed_successfully" }, "check-mecha-native": { condition: "process_completed_successfully" } }, availability: { exit_on_skipped: true } } },
+      suites: ["host-cycle"],
+    },
+    {
+      shared: true,
+      pending: ["replay", "check-renderer", "visual", "check-mecha-native"],
+      chain: {
+        visual: { depends_on: { "check-renderer": { condition: "process_completed_successfully" } } },
+        "check-mecha-native": { depends_on: { visual: { condition: "process_completed_successfully" } } },
+      },
+      replay_after: { replay: { depends_on: { "check-renderer": { condition: "process_completed_successfully" } } } },
+      native_after: { "check-mecha-native": { depends_on: { replay: { condition: "process_completed_successfully" } } } },
+      group: { "host-cycle": { entrypoint: ["nu", "-c", "exit"], depends_on: { replay: { condition: "process_completed_successfully" }, "check-mecha-native": { condition: "process_completed_successfully" } }, availability: { exit_on_skipped: true } } },
+      suites: ["host-cycle"],
+    },
+    {
+      shared: true,
+      pending: ["replay", "check-renderer", "visual"],
+      chain: { visual: { depends_on: { "check-renderer": { condition: "process_completed_successfully" } } } },
+      replay_after: { replay: { depends_on: { "check-renderer": { condition: "process_completed_successfully" } } } },
+      native_after: {},
+      group: { "host-cycle": { entrypoint: ["nu", "-c", "exit"], depends_on: { replay: { condition: "process_completed_successfully" }, visual: { condition: "process_completed_successfully" } }, availability: { exit_on_skipped: true } } },
+      suites: ["host-cycle"],
+    },
+    {
+      shared: true,
+      pending: ["replay", "check-mecha-native", "check-renderer"],
+      chain: { "check-renderer": { depends_on: { "check-mecha-native": { condition: "process_completed_successfully" } } } },
+      replay_after: {},
+      native_after: { "check-mecha-native": { depends_on: { replay: { condition: "process_completed_successfully" } } } },
+      group: { "host-cycle": { entrypoint: ["nu", "-c", "exit"], depends_on: { replay: { condition: "process_completed_successfully" }, "check-renderer": { condition: "process_completed_successfully" } }, availability: { exit_on_skipped: true } } },
+      suites: ["host-cycle"],
+    },
+  ];
+  for (const c of cases) {
+    const nuScript = [
+      `let shared = ${c.shared}`,
+      `let pending = ${JSON.stringify(c.pending)}`,
+      `let shared_suites = (if $shared { $pending } else { [] })`,
+      block,
+      `{ chain: $chain, replay_after: $replay_after, native_after: $native_after, group: $group, suites: $suites } | to json -r`,
+    ].join("\n");
+    const run = await new Deno.Command("nu", { args: ["--no-config-file", "-c", nuScript], stdout: "piped", stderr: "piped" }).output();
+    if (!run.success) throw new Error(new TextDecoder().decode(run.stderr));
+    const parsed = JSON.parse(new TextDecoder().decode(run.stdout));
+    const want = { chain: c.chain, replay_after: c.replay_after ?? {}, native_after: c.native_after ?? {}, group: c.group, suites: c.suites };
+    if (JSON.stringify(parsed) !== JSON.stringify(want)) {
+      throw new Error(`unexpected graph for ${JSON.stringify(c.pending)}: ${JSON.stringify(parsed)}`);
+    }
+  }
+  const replayGot = await built('#installedWithTerminal.out.project.targets.replay');
+  if (!replayGot.ok) throw new Error(replayGot.out);
+  const replayTarget = JSON.parse(replayGot.out) as { entrypoint: { do: string; env: Record<string, unknown> } };
+  if (!replayTarget.entrypoint.do.includes("PRONTO_REPLAY_ISOLATED_DIR: $work") || !replayTarget.entrypoint.do.includes("--allow-net=127.0.0.1")) {
+    throw new Error("host replay target must run against an isolated postgres cluster");
+  }
+  if (!String(replayTarget.entrypoint.env.PRONTO_REPLAY_PG_ARGS ?? "").includes("pg_ivm")) {
+    throw new Error("host replay target must forward mecha postgres args");
   }
 });
 
