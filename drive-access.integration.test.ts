@@ -4,7 +4,7 @@ import { driveEntities, driveProgram } from "./drive-access-fixture.ts";
 
 // Drive's roles and groups as the emitter writes them, on mecha's database.
 // Each request enters as PostgREST enters it.
-const DATABASE = "bonitao/mecha-database:0.75.0@sha256:4dbcd162f56f5233b4e799131f0f07b928fdefc8a7d6ef4deac4b00120b263fc";
+const DATABASE = "bonitao/mecha-database:0.77.0@sha256:f2c44deae8342eebbd60b824170fd709e1406927b4844da8ccc79b5fa1eff0b7";
 
 async function docker(args: string[], input?: string) {
   const child = new Deno.Command("docker", { args, stdin: input === undefined ? "null" : "piped", stdout: "piped", stderr: "piped" }).spawn();

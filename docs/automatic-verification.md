@@ -101,8 +101,8 @@ or Jessie implementations to manufacture application contracts.
 
 | Surface | Checker | Claim |
 | --- | --- | --- |
-| ARIA declarations | [omnishell/check-aria.ts](https://github.com/bonisoft3/omnishell/blob/v0.75.0/check-aria.ts) | Supported cardinality, required roles and references; dynamic ownership, fragment boundaries and ARIA inside mounted item templates remain explicitly unchecked. |
-| Presentation dependencies | [omnishell/check-presentation.ts](https://github.com/bonisoft3/omnishell/blob/v0.75.0/check-presentation.ts) | A supported reachable UI state has a declared presentation consumer or interaction. Declared CSS use does not prove computed visibility. |
+| ARIA declarations | [omnishell/check-aria.ts](https://github.com/bonisoft3/omnishell/blob/v0.76.0/check-aria.ts) | Supported cardinality, required roles and references; dynamic ownership, fragment boundaries and ARIA inside mounted item templates remain explicitly unchecked. |
+| Presentation dependencies | [omnishell/check-presentation.ts](https://github.com/bonisoft3/omnishell/blob/v0.76.0/check-presentation.ts) | A supported reachable UI state has a declared presentation consumer or interaction. Declared CSS use does not prove computed visibility. |
 | Source/outcome wiring | [[../check-outcomes.ts]] | Declared outcomes have dispositions, names/types agree, and attachment references match their declared hosts. |
 | Finite workflows | [[../check-workflows.ts]] | Completion and reachability in the supported projected host graph. Opaque guards branch nondeterministically; this is not data feasibility or eventual delivery. |
 
@@ -178,7 +178,7 @@ the framework correctly renders both apps.
 ### Recorded implementation candidates
 
 These are proposed oracle implementations, not completed verification gates.
-The [IVM/CDC spike](https://github.com/bonisoft3/mecha/blob/v0.75.0/docs/decisions/2026-11-23-ivm-oracles.md)
+The [IVM/CDC spike](https://github.com/bonisoft3/mecha/blob/v0.77.0/docs/decisions/2026-11-23-ivm-oracles.md)
 establishes a possible execution mechanism, not their application semantics.
 
 | Candidate | Framework obligation | Application-composition obligation |
@@ -268,7 +268,7 @@ process tree or implement deployment verification.
 ## Test paths
 
 Use [the shared
-machine battery](https://github.com/bonisoft3/mecha/blob/v0.75.0/docs/machine-testing.md#pronto-app-tests) first. Add authored scenarios when the business requirement
+machine battery](https://github.com/bonisoft3/mecha/blob/v0.77.0/docs/machine-testing.md#pronto-app-tests) first. Add authored scenarios when the business requirement
 needs a separate oracle. Keep direct tests for behavior outside the model,
 such as the planner's own failure handling.
 
@@ -332,6 +332,6 @@ when presentation recovers from failure. These are framework corrections; they
 must not be counted as newly discovered application bugs.
 
 The generated Mecha test and integration checks are described in
-[automated machine coverage](https://github.com/bonisoft3/mecha/blob/v0.75.0/docs/machine-testing.md).
+[automated machine coverage](https://github.com/bonisoft3/mecha/blob/v0.77.0/docs/machine-testing.md).
 They retain uncovered obligations and concrete replay histories; graph coverage
 alone is not an independent behavioral oracle.
