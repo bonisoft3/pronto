@@ -5,6 +5,7 @@ export function controlProfilesCue(
 		controls: Record<string, { entry: string; files: string[] }>;
 	},
 	localControls: readonly string[],
+	repeatedControls: readonly string[],
 ) {
 	const target = (file: string) =>
 		`shell/hatches/${
@@ -29,7 +30,7 @@ export function controlProfilesCue(
 		});
 	return `// Generated from the pinned UI SDK control registry.\npackage pronto\n\n#SDKRuntimeFiles: ${
 		JSON.stringify(assets.runtime.map(target))
-	}\n\n#SDKLocalControl: ${localControls.map(name => JSON.stringify(name)).join(" | ")}\n\n#SDKControlName: ${
+	}\n\n#SDKLocalControl: ${localControls.map(name => JSON.stringify(name)).join(" | ")}\n\n#SDKRepeatedControl: ${repeatedControls.map(name => JSON.stringify(name)).join(" | ")}\n\n#SDKControlName: ${
 		Object.keys(profiles).map((name) => JSON.stringify(name)).join(" | ")
 	}\n\n#SDKControlProfiles: {\n${
 		Object.entries(profiles).map(([name, profile]) => {

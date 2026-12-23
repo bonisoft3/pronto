@@ -374,3 +374,33 @@ Deno.test("SDK tag recognition requires a current, complete metadata snapshot", 
 		assert.throws(() => sdkMarkupTags(invalid, expected), /SDK/);
 	}
 });
+
+Deno.test("repeated owners authorize dynamic template subtrees while static owners still reject them", () => {
+	const { document } = parseHTML(
+		'<section><template data-item><form data-action="update"><ui-label>Date</ui-label></form></template></section>',
+	);
+	const screen = document.firstElementChild! as unknown as Element;
+	const label = document.querySelector("template")!.firstElementChild!.querySelector("ui-label")! as unknown as Element;
+	assert.throws(
+		() => validateSDKMarkupCoverage(screen, [], tags),
+		/ui-label has no declared interaction owner/,
+	);
+	assert.throws(
+		() => validateSDKMarkupCoverage(screen, [{ name: "l", element: label, parts: [] }], tags),
+		/requires static roots/,
+	);
+	validateSDKMarkupCoverage(screen, [{ name: "l", element: label, parts: [], repeated: true }], tags);
+	assert.throws(
+		() => validateSDKMarkupCoverage(
+			parseHTML('<section><ui-label>Static</ui-label></section>').document.firstElementChild! as unknown as Element,
+			[{
+				name: "l",
+				element: parseHTML('<section><ui-label>Static</ui-label></section>').document.querySelector("ui-label")! as unknown as Element,
+				parts: [],
+				repeated: true,
+			}],
+			tags,
+		),
+		/requires repeated roots inside a template or dynamic region/,
+	);
+});

@@ -1041,6 +1041,7 @@ Deno.test("control registry generates the exact closed CUE catalog and read/writ
 				),
 			),
 			(await import("../omnishell/components/ui-sdk/src/native-controls.js")).localControls,
+			(await import("../omnishell/components/ui-sdk/src/native-controls.js")).repeatedControls,
 		),
 	);
 	const controls = await exportedControls();
@@ -3598,6 +3599,203 @@ Deno.test("SDK combobox and token-editor forward where filters and preserve scro
 		assert.match(tokenEmitted, /data-reads="people"/);
 		assert.match(tokenEmitted, /data-on-scrollend="more"/);
 		assert.match(tokenEmitted, /data-filter="shown=eq\.yes&limit=7"/);
+	} finally {
+		await Deno.remove(subject.root, { recursive: true });
+	}
+});
+
+Deno.test("repeated Vercel row controls compile with data-sdk-repeated, no static IDs, and support headless mode", async () => {
+	const { discoverNativeComponents } = await import("./native-component-catalogs.ts");
+	const subject = await fixture();
+	try {
+		await Deno.writeTextFile(
+			join(subject.app, "program.cue"),
+			'package test\nimport "github.com/bonisoft3/pronto"\n',
+		);
+		const htmlPath = join(subject.app, "shell/screens/compose.html");
+		const cssPath = join(subject.app, "shell/screens/compose.css");
+		const markup =
+			'<section class="screen" data-screen="compose"><div data-live="items"><template data-item><form data-action="update" data-entity="item">' +
+			'<ui-date-picker name="expense_date" locale="pt-BR" data-value="{expense_date}" required>' +
+			'<ui-date-picker-input><input type="text"></ui-date-picker-input>' +
+			'<ui-date-picker-trigger><button type="button">Pick</button></ui-date-picker-trigger>' +
+			'<ui-date-picker-content hidden></ui-date-picker-content>' +
+			'</ui-date-picker>' +
+			'<ui-select name="kind" data-value="{kind}">' +
+			'<ui-select-trigger><button type="button"><ui-select-value></ui-select-value></button></ui-select-trigger>' +
+			'<ui-select-content hidden><ui-select-list><ui-select-item value="a"><ui-select-item-text>A</ui-select-item-text></ui-select-item></ui-select-list></ui-select-content>' +
+			'</ui-select>' +
+			'<ui-input><input type="text" name="note" data-value="{note}"></ui-input>' +
+			'<ui-textarea><textarea name="details" data-value="{details}"></textarea></ui-textarea>' +
+			'<ui-password-input name="secret" data-value="{secret}"><input type="password"></ui-password-input>' +
+			'<ui-otp-input name="code" max-length="4" data-value="{code}"><ui-otp-input-group><ui-otp-input-slot index="0"></ui-otp-input-slot><ui-otp-input-slot index="1"></ui-otp-input-slot><ui-otp-input-slot index="2"></ui-otp-input-slot><ui-otp-input-slot index="3"></ui-otp-input-slot></ui-otp-input-group></ui-otp-input>' +
+			'<ui-slider name="range" min="0" max="100" data-value="{range}"><ui-slider-control><ui-slider-track><ui-slider-indicator></ui-slider-indicator></ui-slider-track><ui-slider-thumb index="0"></ui-slider-thumb></ui-slider-control><ui-slider-value></ui-slider-value></ui-slider>' +
+			'<ui-tooltip><ui-tooltip-trigger><button type="button">Info</button></ui-tooltip-trigger><ui-tooltip-content hidden>Note</ui-tooltip-content></ui-tooltip>' +
+			'<ui-button><button type="submit">Save</button></ui-button>' +
+			'</form></template></div></section>';
+		await Deno.writeTextFile(htmlPath, markup);
+		assert.equal(await discoverNativeComponents(subject.app, [], ["compose"], {}, false, ["compose"]), true);
+		const generatedCue = await Deno.readTextFile(join(subject.app, "program_native_components.cue"));
+		assert.match(generatedCue, /"repeated": "pronto-date-picker-row-1"/);
+		assert.match(generatedCue, /"repeated": "pronto-select-row-1"/);
+		assert.match(generatedCue, /"repeated": "pronto-input-row-1"/);
+		assert.match(generatedCue, /"repeated": "pronto-textarea-row-1"/);
+		assert.match(generatedCue, /"repeated": "pronto-password-input-row-1"/);
+		assert.match(generatedCue, /"repeated": "pronto-otp-input-row-1"/);
+		assert.match(generatedCue, /"repeated": "pronto-slider-row-1"/);
+		assert.match(generatedCue, /"repeated": "pronto-tooltip-row-1"/);
+		assert.doesNotMatch(generatedCue, /"element":/);
+
+		const interactions = JSON.parse(
+			new TextDecoder().decode(
+				(await new Deno.Command("cue", {
+					args: ["export", "program_native_components.cue", "-e", "code.surface.interactions", "--out", "json"],
+					cwd: subject.app,
+					stdout: "piped",
+					stderr: "inherit",
+				})).outputSync().stdout,
+			),
+		);
+		const declarations = await exportedSDKComponents(interactions);
+		await materializeSDKComponents(subject.app, declarations, {}, ["compose"], [], ["compose"]);
+		const compiled = await Deno.readTextFile(htmlPath);
+		assert.match(compiled, /data-sdk-repeated="pronto-date-picker-row-1"/);
+		assert.match(compiled, /<ui-select[^>]*presentation="popover"/);
+		assert.match(compiled, /<ui-select[^>]*modal="false"/);
+		assert.match(compiled, /data-host-dom="interaction_native_/);
+		assert.doesNotMatch(compiled, /\bid="/);
+		assert.doesNotMatch(compiled, /data-ui-sdk-style/);
+		assert.doesNotMatch(compiled, /ui-button/);
+		await assert.rejects(() => Deno.stat(join(subject.app, "shell/shared/ui-sdk.css")), Deno.errors.NotFound);
+
+		const dpEntry = Object.entries(declarations).find(([, spec]: any) => spec.control === "date-picker")!;
+		const hatch = await Deno.readTextFile(join(subject.app, `shell/hatches/interaction_${dpEntry[0]}.js`));
+		assert.match(hatch, /ui-sdk\/controls\/date-picker\.js/);
+		assert.match(hatch, /"repeated":"pronto-date-picker-row-1"/);
+		assert.match(hatch, /"local":true/);
+
+		// Styled pass adds data-ui-sdk-style and stylesheet; switching back to headless strips them.
+		await materializeSDKComponents(subject.app, declarations, {}, ["compose"], [], []);
+		assert.match(await Deno.readTextFile(htmlPath), /data-ui-sdk-style-generated/);
+		assert((await Deno.stat(join(subject.app, "shell/shared/ui-sdk.css"))).isFile);
+		await materializeSDKComponents(subject.app, declarations, {}, ["compose"], [], ["compose"]);
+		assert.doesNotMatch(await Deno.readTextFile(htmlPath), /data-ui-sdk-style/);
+		await assert.rejects(() => Deno.stat(join(subject.app, "shell/shared/ui-sdk.css")), Deno.errors.NotFound);
+		assert.doesNotMatch(await Deno.readTextFile(cssPath), /ui-sdk\.css/);
+
+		// Second discovery pass is idempotent.
+		assert.equal(await discoverNativeComponents(subject.app, [], ["compose"], {}, true, ["compose"]), true);
+		assert.equal(await Deno.readTextFile(join(subject.app, "program_native_components.cue")), generatedCue);
+	} finally {
+		await Deno.remove(subject.root, { recursive: true });
+	}
+});
+
+Deno.test("repeated Vercel row controls reject missing forms, static IDs, forbidden attributes, and modal overlays", async () => {
+	const { discoverNativeComponents } = await import("./native-component-catalogs.ts");
+	const subject = await fixture();
+	try {
+		await Deno.writeTextFile(
+			join(subject.app, "program.cue"),
+			'package test\nimport "github.com/bonisoft3/pronto"\n',
+		);
+		const dp = '<ui-date-picker name="d"><ui-date-picker-input><input type="text"></ui-date-picker-input><ui-date-picker-trigger><button type="button">Pick</button></ui-date-picker-trigger><ui-date-picker-content hidden></ui-date-picker-content></ui-date-picker>';
+		for (const [markup, pattern] of [
+			[`<section class="screen" data-screen="compose"><div data-live="items"><template data-item>${dp}</template></div></section>`, /enclosing form\[data-action\]/],
+			[`<section class="screen" data-screen="compose"><form data-action="update"><div data-live="items"><template data-item>${dp}</template></div></form></section>`, /enclosing form\[data-action\]/],
+			[`<section class="screen" data-screen="compose"><div data-live="items"><template data-item><form data-action="update">${dp.replace("<ui-date-picker ", '<ui-date-picker form="external" ')}</form></template></div></section>`, /form attribute/],
+			[`<section class="screen" data-screen="compose"><div data-live="items"><template data-item><form data-action="update">${dp.replace("<ui-date-picker ", '<ui-date-picker id="dup" ')}</form></template></div></section>`, /static id/],
+			[`<section class="screen" data-screen="compose"><div data-live="items"><template data-item><form data-action="update">${dp.replace('<input type="text">', '<input id="dup" type="text">')}</form></template></div></section>`, /static id/],
+		] as const) {
+			await Deno.writeTextFile(join(subject.app, "shell/screens/compose.html"), markup);
+			await assert.rejects(() => discoverNativeComponents(subject.app, [], ["compose"], {}, false, ["compose"]), pattern);
+		}
+		// Explicit repeated owners are honored without duplicate discovery, and materialize effective config.
+		const explicitHtml = `<section class="screen" data-screen="compose"><div data-live="items"><template data-item><form data-action="update">${dp.replace("<ui-date-picker name=\"d\"", '<ui-date-picker data-sdk-repeated="dates"')}</form></template></div></section>`;
+		await Deno.writeTextFile(join(subject.app, "shell/screens/compose.html"), explicitHtml);
+		const explicitOwner = { dates: { kind: "sdk-control", control: "date-picker", screen: "compose", repeated: "dates", local: true, config: { name: "due", locale: "pt-BR", required: true } } };
+		assert.equal(await discoverNativeComponents(subject.app, [], ["compose"], explicitOwner, false, ["compose"]), false);
+		await materializeSDKComponents(subject.app, await exportedSDKComponents(explicitOwner), {}, ["compose"], [], ["compose"]);
+		const materializedExplicit = await Deno.readTextFile(join(subject.app, "shell/screens/compose.html"));
+		assert.match(materializedExplicit, /name="due"/);
+		assert.match(materializedExplicit, /locale="pt-BR"/);
+		assert.match(materializedExplicit, /\brequired(?:="")?(?=[\s>])/);
+		// Second pass with generated config attributes already on the template is idempotent.
+		await materializeSDKComponents(subject.app, await exportedSDKComponents(explicitOwner), {}, ["compose"], [], ["compose"]);
+		assert.equal(await Deno.readTextFile(join(subject.app, "shell/screens/compose.html")), materializedExplicit);
+		// Explicit repeated control outside form[data-action] and external form attribute fail in materialization.
+		await Deno.writeTextFile(
+			join(subject.app, "shell/screens/compose.html"),
+			`<section class="screen" data-screen="compose"><div data-live="items"><template data-item>${dp.replace('<ui-date-picker name="d"', '<ui-date-picker data-sdk-repeated="dates"')}</template></div></section>`,
+		);
+		await assert.rejects(
+			async () => materializeSDKComponents(subject.app, await exportedSDKComponents(explicitOwner), {}, ["compose"], [], ["compose"]),
+			/enclosing form\[data-action\]/,
+		);
+		await Deno.writeTextFile(
+			join(subject.app, "shell/screens/compose.html"),
+			`<section class="screen" data-screen="compose"><div data-live="items"><template data-item><form data-action="update">${dp.replace('<ui-date-picker name="d"', '<ui-date-picker data-sdk-repeated="dates" form="other"')}</form></template></div></section>`,
+		);
+		await assert.rejects(
+			async () => materializeSDKComponents(subject.app, await exportedSDKComponents(explicitOwner), {}, ["compose"], [], ["compose"]),
+			/form attribute|attribute form/,
+		);
+		await Deno.writeTextFile(
+			join(subject.app, "shell/screens/compose.html"),
+			'<section class="screen" data-screen="compose"><div data-live="items"><template data-item><form data-action="update"><ui-select data-sdk-repeated="dates"><ui-select-trigger><button type="button"><ui-select-value></ui-select-value></button></ui-select-trigger><ui-select-content hidden><ui-select-list><ui-select-item value="a"><ui-select-item-text>A</ui-select-item-text></ui-select-item></ui-select-list></ui-select-content></ui-select></form></template></div></section>',
+		);
+		await assert.rejects(
+			async () => materializeSDKComponents(
+				subject.app,
+				await exportedSDKComponents({
+					dates: {
+						...explicitOwner.dates,
+						control: "select",
+						config: { name: "kind", form: "other" },
+					},
+				}),
+				{},
+				["compose"],
+				[],
+				["compose"],
+			),
+			/form attribute/,
+		);
+		// Forbidden attribute & missing required part fail in materialization.
+		for (const bad of [
+			dp.replace("<ui-date-picker ", '<ui-date-picker default-open '),
+			dp.replace("<ui-date-picker-content hidden></ui-date-picker-content>", ""),
+		]) {
+			await Deno.writeTextFile(
+				join(subject.app, "shell/screens/compose.html"),
+				`<section class="screen" data-screen="compose"><div data-live="items"><template data-item><form data-action="update">${bad}</form></template></div></section>`,
+			);
+			await discoverNativeComponents(subject.app, [], ["compose"], {}, false, ["compose"]);
+			const interactions = JSON.parse(
+				new TextDecoder().decode(
+					(await new Deno.Command("cue", {
+						args: ["export", "program_native_components.cue", "-e", "code.surface.interactions", "--out", "json"],
+						cwd: subject.app,
+						stdout: "piped",
+						stderr: "inherit",
+					})).outputSync().stdout,
+				),
+			);
+			await assert.rejects(
+				async () => materializeSDKComponents(subject.app, await exportedSDKComponents(interactions), {}, ["compose"], [], ["compose"]),
+				/does not support|requires exactly one static/,
+			);
+		}
+		// Modal overlays inside repeated rows remain rejected.
+		await Deno.writeTextFile(
+			join(subject.app, "shell/screens/compose.html"),
+			'<section class="screen" data-screen="compose"><div data-live="items"><template data-item><ui-dialog><ui-dialog-trigger><button type="button">Open</button></ui-dialog-trigger><ui-dialog-content hidden></ui-dialog-content></ui-dialog></template></div></section>',
+		);
+		await discoverNativeComponents(subject.app, [], ["compose"], {}, false, ["compose"]);
+		await assert.rejects(
+			() => materializeSDKComponents(subject.app, {}, {}, ["compose"], [], ["compose"]),
+			/ui-dialog has no declared interaction owner/,
+		);
 	} finally {
 		await Deno.remove(subject.root, { recursive: true });
 	}

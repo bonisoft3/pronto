@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 
 const file = "program_native_components.cue";
 const header = "// Generated from library-native screen markup by Pronto.\n";
-type Owner = { screen: string; element?: string; control?: string };
+type Owner = { screen: string; element?: string; repeated?: string; control?: string };
 type Profile = {
 	tag: string;
 	entry: string;
@@ -96,6 +96,38 @@ export function projectRowControls(section: Element, styled = true) {
 	return changed;
 }
 
+const templateChildren = (node: Element) =>
+	node.children.length > 0 ? node.children : (node as HTMLTemplateElement).content?.children ?? [];
+
+function walkSection(root: Element) {
+	const entries: {
+		element: Element;
+		itemTemplate: Element | null;
+		anyTemplate: Element | null;
+		liveRegion: Element | null;
+	}[] = [];
+	const seen = new Set<Element>();
+	const visit = (
+		node: Element,
+		itemTemplate: Element | null,
+		anyTemplate: Element | null,
+		liveRegion: Element | null,
+	) => {
+		if (seen.has(node)) return;
+		seen.add(node);
+		entries.push({ element: node, itemTemplate, anyTemplate, liveRegion });
+		const nextItem = node.matches("template[data-item]") ? node : itemTemplate;
+		const nextAny = node.localName === "template" ? node : anyTemplate;
+		const nextLive = node.hasAttribute("data-live") ? node : liveRegion;
+		const children = node.localName === "template" ? templateChildren(node) : node.children;
+		for (const child of children) {
+			visit(child, nextItem, nextAny, nextLive);
+		}
+	};
+	visit(root, null, null, null);
+	return entries;
+}
+
 export async function discoverNativeComponents(
 	app: string,
 	basecoat: string[],
@@ -114,13 +146,13 @@ export async function discoverNativeComponents(
 			).href
 		)).controlProfiles
 		: {};
-	const localControls: readonly string[] = vercel.length
-		? (await import(
+	const { localControls, repeatedControls, repeatedFormControls } = vercel.length
+		? await import(
 			pathToFileURL(
 				await terminalPath("components/ui-sdk/src/native-controls.js", app),
 			).href
-		)).localControls
-		: [];
+		)
+		: { localControls: [], repeatedControls: [], repeatedFormControls: [] };
 	const basecoatCatalog = basecoat.length
 		? (await import(
 			pathToFileURL(await terminalPath("components/basecoat/catalog.js", app))
@@ -198,10 +230,13 @@ export async function discoverNativeComponents(
 			}
 		}
 		if (vercel.includes(name)) {
+			const entries = walkSection(section);
 			// Pin the vendor-created wrapper before ownership and focus targets are resolved.
-			for (const root of section.querySelectorAll("ui-drawer,ui-otp-input")) {
-				if (root.closest("template,[data-live]")) continue;
+			for (const { element: root, itemTemplate, liveRegion } of entries) {
+				if (root.localName !== "ui-drawer" && root.localName !== "ui-otp-input") continue;
+				const dynamic = Boolean(itemTemplate || liveRegion);
 				if (
+					!dynamic &&
 					root.localName === "ui-drawer" &&
 					!root.querySelector("ui-drawer-viewport")
 				) {
@@ -215,7 +250,8 @@ export async function discoverNativeComponents(
 				if (
 					root.localName === "ui-otp-input" &&
 					!root.querySelector("ui-otp-input-control,input") &&
-					root.querySelector("ui-otp-input-slot")
+					root.querySelector("ui-otp-input-slot") &&
+					(!dynamic || root.closest("form[data-action]"))
 				) {
 					const wrapper = document.createElement("ui-otp-input-control");
 					wrapper.append(document.createElement("input"));
@@ -310,6 +346,77 @@ export async function discoverNativeComponents(
 						? { local: true }
 						: {}),
 				};
+			}
+		}
+		if (vercel.includes(name)) {
+			const entries = walkSection(section);
+			const usedMarkers = new Set(
+				entries
+					.map(({ element }) => element.getAttribute("data-sdk-repeated"))
+					.filter((marker): marker is string => Boolean(marker)),
+			);
+			for (const control of repeatedControls) {
+				const profile = profiles[control];
+				if (!profile) continue;
+				let ordinal = 0;
+				const requiresForm = repeatedFormControls.includes(control);
+				for (const { element, itemTemplate, anyTemplate, liveRegion } of entries) {
+					if (element.localName !== profile.tag || embedded.has(element)) continue;
+					if (!itemTemplate && !liveRegion) continue;
+					if (anyTemplate && anyTemplate !== itemTemplate) continue;
+					if (element.hasAttribute("id") || element.querySelector("[id]")) {
+						throw Error(
+							`Repeated ${profile.tag} cannot declare static id attributes`,
+						);
+					}
+					if (requiresForm) {
+						if (element.hasAttribute("form")) {
+							throw Error(
+								`Repeated ${profile.tag} cannot redirect form ownership via the form attribute`,
+							);
+						}
+						const form = element.closest("form[data-action]");
+						if (
+							!form ||
+							form.closest("template[data-item]") !== itemTemplate ||
+							form.closest("[data-live]") !== element.closest("[data-live]")
+						) {
+							throw Error(
+								`Repeated ${profile.tag} requires an enclosing form[data-action] in the same row`,
+							);
+						}
+					}
+					let marker = element.getAttribute("data-sdk-repeated");
+					if (!marker) {
+						do {
+							marker = `pronto-${control}-row-${++ordinal}`;
+						} while (usedMarkers.has(marker));
+						usedMarkers.add(marker);
+						element.setAttribute("data-sdk-repeated", marker);
+						changed = true;
+					}
+					if (
+						Object.values(explicit).some((owner) =>
+							owner.screen === name && owner.repeated === marker
+						)
+					) continue;
+					const key = "native_" +
+						createHash("sha256")
+							.update(JSON.stringify([name, marker, "sdk-control", "repeated"]))
+							.digest("hex").slice(0, 24);
+					if (Object.hasOwn(explicit, key) || Object.hasOwn(generated, key)) {
+						throw Error(
+							"Ambiguous repeated native component on " + name + ": " + marker,
+						);
+					}
+					generated[key] = {
+						kind: "sdk-control",
+						control,
+						screen: name,
+						repeated: marker,
+						...(localControls.includes(control) ? { local: true } : {}),
+					};
+				}
 			}
 		}
 		if (changed) await Deno.writeTextFile(path, document.toString());

@@ -1,4 +1,4 @@
-import { localControls } from "../../omnishell/components/ui-sdk/src/native-controls.js";
+import { localControls, repeatedControls } from "../../omnishell/components/ui-sdk/src/native-controls.js";
 import { fileURLToPath } from "node:url";
 
 import { controlProfilesCue } from "../sdk-control-profiles.ts";
@@ -18,7 +18,7 @@ if (import.meta.main) {
 			),
 		),
 	);
-	const expected = controlProfilesCue(controlProfiles, assets, localControls);
+	const expected = controlProfilesCue(controlProfiles, assets, localControls, repeatedControls);
 	if (Deno.args.includes("--check")) {
 		if (await Deno.readTextFile(path) !== expected) {
 			throw Error(

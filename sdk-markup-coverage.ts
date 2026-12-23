@@ -6,7 +6,33 @@ export type SDKMarkupOwner = {
 	parts: readonly string[];
 	embedded?: readonly Element[];
 	forbiddenAttributes?: readonly string[];
+	repeated?: boolean;
 };
+
+const templateChildren = (node: Element) =>
+	node.children.length > 0 ? node.children : (node as HTMLTemplateElement).content?.children ?? [];
+
+function findRootContext(container: Element | Document, target: Element) {
+	const seen = new Set<Element>();
+	const walk = (node: Element, dynamic: boolean): { found: boolean; dynamic: boolean } => {
+		if (seen.has(node)) return { found: false, dynamic: false };
+		seen.add(node);
+		const currentDynamic = dynamic || node.localName === "template" || node.hasAttribute("data-live");
+		if (node === target) return { found: true, dynamic: currentDynamic };
+		const children = node.localName === "template" ? templateChildren(node) : node.children;
+		for (const child of children) {
+			const hit = walk(child, currentDynamic);
+			if (hit.found) return hit;
+		}
+		return { found: false, dynamic: false };
+	};
+	if (container.nodeType === 1) return walk(container as Element, false);
+	for (const child of container.children) {
+		const hit = walk(child, false);
+		if (hit.found) return hit;
+	}
+	return { found: false, dynamic: false };
+}
 
 export function sdkMarkupTags(
 	value: unknown,
@@ -90,8 +116,19 @@ export function validateSDKMarkupCoverage(
 					`SDK interaction ${owner.name} has an unknown root ${root.localName}`,
 				);
 			}
-			if (
-				!screen.contains(root) || root.closest("template,[data-live]") ||
+			const context = findRootContext(screen, root);
+			if (owner.repeated) {
+				if (
+					!context.found ||
+					!context.dynamic ||
+					(root !== owner.element && !owner.element.contains(root))
+				) {
+					throw Error(
+						`SDK interaction ${owner.name} requires repeated roots inside a template or dynamic region`,
+					);
+				}
+			} else if (
+				!context.found || context.dynamic ||
 				(root !== owner.element && !owner.element.contains(root))
 			) {
 				throw Error(
@@ -154,10 +191,10 @@ export function validateSDKMarkupCoverage(
 		}
 		// Template children have a fragment parent; their owner is lexical markup context.
 		const children = element.localName === "template"
-			? (element as HTMLTemplateElement).content.children
+			? templateChildren(element)
 			: element.children;
 		for (const child of children) visit(child, owner);
 	};
-	if ("localName" in screen) visit(screen);
+	if (screen.nodeType === 1) visit(screen as Element);
 	else for (const child of screen.children) visit(child);
 }

@@ -29,7 +29,8 @@ type Component = {
 	name: string;
 	state?: { table: string; id: string };
 	screen: string;
-	element: string;
+	element?: string;
+	repeated?: string;
 	dom: Record<string, unknown>;
 	output?: { table: string; id: string; field: string };
 };
@@ -39,11 +40,13 @@ type SDKComponent =
 	& (
 		| {
 			kind: "token-editor";
+			element: string;
 			options: { table: string };
 			mentions: Query & { element: string; char: string; type: string };
 		}
 		| {
 			kind: "sdk-calendar";
+			element: string;
 			calendar: Record<string, unknown> & {
 				unavailable?: { src: string; inputs: [] };
 			};
@@ -65,6 +68,7 @@ type SDKComponent =
 		}
 		| {
 			kind: "sdk-combobox";
+			element: string;
 			options: Query & { table: string };
 			dialog: { element: string };
 		}
@@ -72,6 +76,47 @@ type SDKComponent =
 
 const styleImport =
 	'/* pronto:ui-sdk-style */\n@import url("shared/ui-sdk.css");\n';
+
+const templateChildren = (node: Element) =>
+	node.children.length > 0 ? node.children : (node as HTMLTemplateElement).content?.children ?? [];
+
+function allScreenElements(container: Element | Document) {
+	const result: Element[] = [];
+	const seen = new Set<Element>();
+	const walk = (node: Element) => {
+		if (seen.has(node)) return;
+		seen.add(node);
+		result.push(node);
+		const children = node.localName === "template" ? templateChildren(node) : node.children;
+		for (const child of children) walk(child);
+	};
+	if (container.nodeType === 1) walk(container as Element);
+	else for (const child of container.children) walk(child);
+	return result;
+}
+
+function findRepeatedRoot(section: Element, name: string, marker: string, tag: string) {
+	const matches: { element: Element; dynamic: boolean }[] = [];
+	const seen = new Set<Element>();
+	const walk = (node: Element, dynamic: boolean) => {
+		if (seen.has(node)) return;
+		seen.add(node);
+		const currentDynamic = dynamic || node.localName === "template" || node.hasAttribute("data-live");
+		if (node.getAttribute("data-sdk-repeated") === marker) {
+			matches.push({ element: node, dynamic: currentDynamic });
+		}
+		const children = node.localName === "template" ? templateChildren(node) : node.children;
+		for (const child of children) walk(child, currentDynamic);
+	};
+	walk(section, false);
+	if (matches.length !== 1 || matches[0].element.localName !== tag) {
+		throw Error(`SDK component ${name} needs one repeated ${tag}[data-sdk-repeated="${marker}"]`);
+	}
+	if (!matches[0].dynamic) {
+		throw Error(`SDK component ${name} repeated root ${marker} must be inside a template or dynamic region`);
+	}
+	return matches[0].element;
+}
 
 async function clearGeneratedStyles(
 	appDir: string,
@@ -83,9 +128,10 @@ async function clearGeneratedStyles(
 		const spec = value as SDKComponent;
 		if (headless.has(spec.screen)) continue;
 		const elements = roots.get(spec.screen) ?? new Set<string>();
-		elements.add(
-			spec.kind === "sdk-combobox" ? spec.dialog.element : spec.element,
-		);
+		const key = spec.kind === "sdk-combobox"
+			? spec.dialog.element
+			: spec.repeated ?? spec.element;
+		if (key) elements.add(key);
 		roots.set(spec.screen, elements);
 	}
 	const directory = join(appDir, "shell/screens");
@@ -116,10 +162,11 @@ async function clearGeneratedStyles(
 				part.removeAttribute("data-sdk-shortcut");
 				for (const hint of part.querySelectorAll(":scope > button > ui-dialog-shortcut, :scope > ui-command-shortcut")) hint.removeAttribute("shortcut");
 			}
-			for (
-				const root of document.querySelectorAll("[data-ui-sdk-style-generated]")
-			) {
-				if (roots.get(entry.name.slice(0, -5))?.has(root.id)) continue;
+			const keep = roots.get(entry.name.slice(0, -5));
+			for (const root of allScreenElements(document)) {
+				if (!root.hasAttribute("data-ui-sdk-style-generated")) continue;
+				const key = root.id || root.getAttribute("data-sdk-repeated") || "";
+				if (keep?.has(key)) continue;
 				root.removeAttribute("data-ui-sdk-style");
 				root.removeAttribute("data-ui-sdk-style-generated");
 			}
@@ -183,7 +230,13 @@ function authoredControlConfig(
 	declared: Record<string, unknown>,
 ) {
 	const config = { ...declared };
+	const generated = new Set(
+		(root.getAttribute("data-ui-sdk-config-generated") ?? "")
+			.split(/\s+/)
+			.filter(Boolean),
+	);
 	for (const [key, rule] of Object.entries(rules)) {
+		if (generated.has(key)) continue;
 		const raw = root.getAttribute(key);
 		if (raw === null) continue;
 		if (Object.hasOwn(config, key)) {
@@ -255,7 +308,7 @@ export async function materializeSDKComponents(
 			? [spec.element, spec.mentions.element]
 			: spec.kind === "sdk-combobox"
 			? [spec.element, spec.dialog.element]
-			: [spec.element];
+			: [spec.repeated ? `repeated:${spec.repeated}` : spec.element!];
 		for (const element of elements) {
 			const key = `${spec.screen}:${element}`;
 			if (owners.has(key)) {
@@ -346,8 +399,10 @@ export async function materializeSDKComponents(
 	const catalog = await Deno.readTextFile(
 		new URL("./sdk-control-profiles.cue", import.meta.url),
 	);
-	const { localControls } = await import(pathToFileURL(join(runtime, "src/native-controls.js")).href);
-	if (catalog !== controlProfilesCue(controlProfiles, assets, localControls)) {
+	const { localControls, repeatedControls, repeatedFormControls } = await import(
+		pathToFileURL(join(runtime, "src/native-controls.js")).href
+	);
+	if (catalog !== controlProfilesCue(controlProfiles, assets, localControls, repeatedControls)) {
 		throw Error(
 			"SDK control profiles or assets changed; run deno run -A plugins/pronto/maintenance/refresh-sdk-control-profiles.ts",
 		);
@@ -374,13 +429,17 @@ export async function materializeSDKComponents(
 			};
 			if (spec.kind === "sdk-control") {
 				const profile = controlProfile(spec.control);
-				const element = root(spec.element, profile.tag);
+				const repeated = spec.repeated !== undefined;
+				const element = repeated
+					? findRepeatedRoot(section, name, spec.repeated!, profile.tag)
+					: root(spec.element!, profile.tag);
 				roots.push({
 					name,
 					element,
 					parts: controlAuthoredParts[spec.control],
+					repeated,
 					embedded: profile.state?.part
-						? [controlStateElement(element, profile)]
+						? [controlStateElement(element, profile, { repeated })]
 						: [],
 				});
 			} else if (spec.kind === "sdk-calendar") {
@@ -526,9 +585,16 @@ export async function materializeSDKComponents(
 			const screen = authoredScreens.find((screen) =>
 				screen.name === spec.screen
 			);
-			const root = screen?.document.getElementById(spec.element);
+			const section = screen?.document.querySelector(
+				`section.screen[data-screen="${spec.screen}"]`,
+			);
+			const root = spec.repeated !== undefined
+				? section
+					? findRepeatedRoot(section, name, spec.repeated, profile.tag)
+					: undefined
+				: screen?.document.getElementById(spec.element!);
 			if (!root || root.localName !== profile.tag) {
-				throw Error("Missing SDK control: " + spec.element);
+				throw Error("Missing SDK control: " + (spec.repeated ?? spec.element));
 			}
 			// Later validation and runtime mounting must see the same effective configuration.
 			spec.config = authoredControlConfig(root, profile.static, spec.config);
@@ -655,8 +721,11 @@ export async function materializeSDKComponents(
 		};
 		let list: Element | null = null;
 		if (control) {
-			const root = one(spec.element, profile.tag);
-			validateControlStructure(root, profile);
+			const repeated = spec.repeated !== undefined;
+			const root = repeated
+				? findRepeatedRoot(section, name, spec.repeated!, profile.tag)
+				: one(spec.element!, profile.tag);
+			validateControlStructure(root, profile, { authored: true, repeated });
 			if (profile.notifications) {
 				for (const button of notificationSources(section,root)) markCommandOwner(button,name,"data-sdk-command-generated");
 			}
@@ -667,7 +736,12 @@ export async function materializeSDKComponents(
 					node && node !== root;
 					node = node.parentElement
 				) {
-					const owner = owners.get(`${spec.screen}:${node.id}`);
+					const marker = node.getAttribute("data-sdk-repeated");
+					const owner = node.id
+						? owners.get(`${spec.screen}:${node.id}`)
+						: marker
+						? owners.get(`${spec.screen}:repeated:${marker}`)
+						: undefined;
 					if (owner && owner !== name) return false;
 				}
 				return true;
@@ -749,8 +823,8 @@ export async function materializeSDKComponents(
 				}
 			}
 			if (!stateless) validateControlAdmission(root, profile, controlValue);
-			resolveControlTargets(section, root, profile, spec.targets);
-			const stateElement = controlStateElement(root, profile);
+			if (!repeated) resolveControlTargets(section, root, profile, spec.targets);
+			const stateElement = controlStateElement(root, profile, { repeated });
 			const property = profile.state?.property.replace(
 				/[A-Z]/g,
 				(letter: string) => `-${letter.toLowerCase()}`,
@@ -877,7 +951,7 @@ export async function materializeSDKComponents(
 					}
 				}
 				if (
-					part === root || part.id || part.closest("template,[data-live]") ||
+					repeated || part === root || part.id || part.closest("template,[data-live]") ||
 					!declaredParts.some((selector) => part.matches(selector))
 				) continue;
 				const path: number[] = [];
@@ -901,6 +975,57 @@ export async function materializeSDKComponents(
 					throw Error(`SDK component ${name} needs ${profile.modalPart}`);
 				}
 				content.setAttribute("data-host-modal", `interaction_${name}`);
+			}
+			if (repeated) {
+				if (root.hasAttribute("form") || spec.config.form !== undefined) {
+					throw Error(
+						`Repeated ${profile.tag} cannot redirect form ownership via the form attribute`,
+					);
+				}
+				if (repeatedFormControls.includes(spec.control)) {
+					const form = root.closest("form[data-action]");
+					if (
+						!form ||
+						form.closest("template[data-item]") !== root.closest("template[data-item]") ||
+						form.closest("[data-live]") !== root.closest("[data-live]")
+					) {
+						throw Error(
+							`Repeated ${profile.tag} requires an enclosing form[data-action] in the same row`,
+						);
+					}
+				}
+				const previousGenerated = (root.getAttribute("data-ui-sdk-config-generated") ?? "")
+					.split(/\s+/)
+					.filter(Boolean);
+				const previousSet = new Set(previousGenerated);
+				const effective = { ...(profile.defaults ?? {}), ...(spec.config ?? {}) };
+				for (const key of previousGenerated) {
+					if (!Object.hasOwn(effective, key)) root.removeAttribute(key);
+				}
+				const generatedKeys: string[] = [];
+				for (const [key, value] of Object.entries(effective)) {
+					if (root.hasAttribute(key) && !previousSet.has(key)) continue;
+					generatedKeys.push(key);
+					if (profile.static[key]?.type === "boolean") {
+						if (value) {
+							if (root.getAttribute(key) !== "") root.setAttribute(key, "");
+						} else if (key === "disabled" || key === "required") {
+							root.removeAttribute(key);
+						} else if (root.getAttribute(key) !== "false") {
+							root.setAttribute(key, "false");
+						}
+					} else if (root.getAttribute(key) !== String(value)) {
+						root.setAttribute(key, String(value));
+					}
+				}
+				const marker = generatedKeys.sort().join(" ");
+				if (marker) {
+					if (root.getAttribute("data-ui-sdk-config-generated") !== marker) {
+						root.setAttribute("data-ui-sdk-config-generated", marker);
+					}
+				} else {
+					root.removeAttribute("data-ui-sdk-config-generated");
+				}
 			}
 			if (!headless.has(spec.screen)) markStyleRoot(root);
 		} else if (calendar) {
@@ -1105,13 +1230,12 @@ export async function materializeSDKComponents(
 				version: 1,
 				kind: spec.kind,
 				name,
-				element: spec.element,
-				binding,
+				...(spec.repeated !== undefined
+					? { repeated: spec.repeated }
+					: { element: spec.element, binding, targets: spec.targets, commands: spec.commands }),
 				control: spec.control,
 				...(local ? { local: true } : {}),
 				config: spec.config,
-				targets: spec.targets,
-				commands: spec.commands,
 			}
 			: calendar
 			? {
@@ -1212,7 +1336,7 @@ export async function materializeSDKComponents(
 		);
 		for (const value of Object.values(declarations)) {
 			const spec = value as SDKComponent;
-			if (spec.screen !== screen || spec.kind !== "sdk-control") continue;
+			if (spec.screen !== screen || spec.kind !== "sdk-control" || spec.repeated !== undefined) continue;
 			const root = section!.querySelector(`[id="${spec.element}"]`)!;
 			const targets = resolveControlTargets(
 				section,

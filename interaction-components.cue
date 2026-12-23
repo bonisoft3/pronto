@@ -117,11 +117,12 @@ package pronto
 }
 
 #InteractionDOMTarget: {
-	root:   string & =~"^[a-z][a-z0-9_-]*$"
-	part?:  string
-	scope?: string & !=""
+	root?:     string & =~"^[a-z][a-z0-9_-]*$"
+	repeated?: string & =~"^[a-z][a-z0-9_-]*$"
+	part?:     string
+	scope?:    string & !=""
 	...
-}
+} & ({root: _, repeated?: _|_} | {repeated: _, root?: _|_})
 
 #InteractionDOM: {
 	profile: string
@@ -203,18 +204,11 @@ package pronto
 	kind:    "sdk-control"
 	control: #SDKControlName
 	screen:  string & =~"^[a-z][a-z0-9_-]*$"
-	element: string & =~"^[a-z][a-z0-9_-]*$"
 	config:  P.config
-	if control == "menu" || control == "command" || control == "dialog" || control == "alert-dialog" || control == "drawer" {commands?: #ItemCommands}
-	if control == "button" || control == "toolbar" || control == "field-set" || control == "field-group" {commands?: #ComponentCommands}
-	local: *false | bool
+	local:   *false | bool
 	let mode = [if C.local {"none"}, P.bindingMode][0]
 	bindingMode: mode
 	if C.local {control: #SDKLocalControl}
-	if len(P.targets) == 0 {targets?: _|_}
-	if len(P.targets) > 0 {
-		targets: close({for slot, _ in P.targets {(slot): string & =~"^[a-z][a-z0-9_-]*$"}})
-	}
 	if mode == "none" {input?: _|_, output?: _|_, state?: _|_}
 	if mode == "read" {input: {table: string, id: string, field: string}, output?: _|_, state?: _|_}
 	if mode == "write" {
@@ -224,10 +218,28 @@ package pronto
 	}
 	dom: #InteractionDOM & {
 		profile: "ui-sdk/control-\(C.control)-v1"
-		opaque:  [for target in P.dom.opaque {close({root: C.element, for key, value in target {(key): value}})}]
 		effects: {
 			if C.commands != _|_ {commands: [for key, command in C.commands {close({name: key, for k, v in command {(k): v}})}]}
 			if C.commands == _|_ {commands?: _|_}
+			if mode != "write" {output: []}
+			if mode == "write" {output: [{C.output, bridge: "interaction-\(C.name)-commit"}]}
+			document: P.dom.document
+		}
+	}
+} & ({
+	let C = self
+	let P = #SDKControlProfiles[C.control]
+	element:   string & =~"^[a-z][a-z0-9_-]*$"
+	repeated?: _|_
+	if C.control == "menu" || C.control == "command" || C.control == "dialog" || C.control == "alert-dialog" || C.control == "drawer" {commands?: #ItemCommands}
+	if C.control == "button" || C.control == "toolbar" || C.control == "field-set" || C.control == "field-group" {commands?: #ComponentCommands}
+	if len(P.targets) == 0 {targets?: _|_}
+	if len(P.targets) > 0 {
+		targets: close({for slot, _ in P.targets {(slot): string & =~"^[a-z][a-z0-9_-]*$"}})
+	}
+	dom: {
+		opaque: [for target in P.dom.opaque {close({root: C.element, for key, value in target {(key): value}})}]
+		effects: {
 			presentation: [
 				for target in P.dom.presentation {close({root: C.element, for key, value in target {(key): value}})},
 				for slot, target in P.targets {close({root: C.targets[slot], for key, value in target.presentation {(key): value}})},
@@ -238,12 +250,27 @@ package pronto
 			]
 			selection: [for target in P.dom.selection {close({root: C.element, for key, value in target {(key): value}})}]
 			scroll:    [for target in P.dom.scroll {close({root: C.element, for key, value in target {(key): value}})}]
-			if mode != "write" {output: []}
-			if mode == "write" {output: [{C.output, bridge: "interaction-\(C.name)-commit"}]}
-			document: P.dom.document
 		}
 	}
-}
+} | {
+	let C = self
+	let P = #SDKControlProfiles[C.control]
+	repeated:  string & =~"^[a-z][a-z0-9_-]*$"
+	element?:  _|_
+	control:   #SDKRepeatedControl
+	commands?: _|_
+	targets?:  _|_
+	if P.bindingMode != "none" {local: true}
+	dom: {
+		opaque: [for target in P.dom.opaque {close({repeated: C.repeated, for key, value in target {(key): value}})}]
+		effects: {
+			presentation: [for target in P.dom.presentation {close({repeated: C.repeated, for key, value in target {(key): value}})}]
+			focus:        [for target in P.dom.focus {close({repeated: C.repeated, for key, value in target {(key): value}})}]
+			selection:    [if C.control != "input" && C.control != "textarea" for target in P.dom.selection {close({repeated: C.repeated, for key, value in target {(key): value}})}]
+			scroll:       [for target in P.dom.scroll {close({repeated: C.repeated, for key, value in target {(key): value}})}]
+		}
+	}
+})
 
 #BasecoatNativeCommand: "button" | "button-group" | "dialog" | "alert-dialog"
 
