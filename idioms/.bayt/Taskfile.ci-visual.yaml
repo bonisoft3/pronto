@@ -3,7 +3,8 @@ tasks:
   default:
     cmds:
     - |-
-      sh -c "if [ -n \"\$BUILDKIT_SYNTAX\" ]; then
+      sh -c "set -e
+      if [ -n \"\$BUILDKIT_SYNTAX\" ]; then
         # depot frontend-pin workaround (full rationale in stacks/sayt/sayt.cue)
         find /monorepo -path '*/.bayt/Dockerfile.*' -type f -exec sed -i \"1i # syntax=\$BUILDKIT_SYNTAX\" {} \\;
       fi
@@ -11,10 +12,69 @@ tasks:
       p=\"\${BKID_PROJECT}_visual\"
       f=.bayt/compose.integrate.closure.yaml
       [ -n \"\$DEPOT_TOKEN\" ] && bake=\"depot bake --project \$DEPOT_PROJECT_ID\" || bake=\"docker buildx bake\"
-      docker compose -p \"\$p\" --profile '*' -f \"\$f\" config | docker buildx bake --allow=fs.read=/monorepo -f - --print bayt | \$bake -f - --set \"*.output=type=cacheonly\" \${SAYT_NO_CACHE:+--no-cache --set \"*.cache-from=\" --set \"*.cache-to=\"} \${SAYT_NO_CACHE_FROM:+--set \"*.cache-from=\"} \${SAYT_NO_CACHE_TO:+--set \"*.cache-to=\"} bayt
+      tmp=\$(mktemp -d)
+      trap 'rm -rf \"\$tmp\"' EXIT
+      docker compose -p \"\$p\" --profile '*' -f \"\$f\" config > \"\$tmp/compose.yaml\"
+      rt=\$(awk '
+        /^ *(#|\$)/ { next }
+        /^[^ ]/ {
+          sec = \$1; sub(/:\$/, \"\", sec); svc = \"\"; subsec = \"\"
+          if (sec == \"name\" && NF >= 2) { proj = \$2; gsub(/^[\"\\047]|[\"\\047]\$/, \"\", proj) }
+          next
+        }
+        sec == \"services\" && /^  [^ ]/ { svc = \$1; sub(/:\$/, \"\", svc); gsub(/^[\"\\047]|[\"\\047]\$/, \"\", svc); subsec = \"\"; next }
+        sec == \"services\" && svc != \"\" && /^    [^ ]/ {
+          subsec = \$1; sub(/:\$/, \"\", subsec)
+          if (subsec == \"build\") b[svc] = 1
+          if (subsec == \"image\" && NF >= 2) {
+            v = \$2; gsub(/^[\"\\047]|[\"\\047]\$/, \"\", v)
+            if (v != \"\") img[svc] = 1
+          }
+          if (subsec == \"network_mode\" && NF >= 2) {
+            nm = \$2; gsub(/^[\"\\047]|[\"\\047]\$/, \"\", nm)
+            if (sub(/^service:/, \"\", nm)) d[svc] = d[svc] \" \" nm
+          }
+          next
+        }
+        sec == \"services\" && svc != \"\" && subsec == \"depends_on\" && /^      [^ ]/ {
+          dep = (\$1 == \"-\" ? \$2 : \$1); sub(/:\$/, \"\", dep); gsub(/^[\"\\047]|[\"\\047]\$/, \"\", dep)
+          if (dep != \"\") d[svc] = d[svc] \" \" dep
+          next
+        }
+        sec == \"services\" && svc != \"\" && subsec == \"volumes_from\" && /^      - / {
+          dep = \$2; gsub(/^[\"\\047]|[\"\\047]\$/, \"\", dep)
+          if (dep != \"\" && dep !~ /^container:/) { sub(/:.*\$/, \"\", dep); d[svc] = d[svc] \" \" dep }
+          next
+        }
+        END {
+          q[1] = \"bayt\"; seen[\"bayt\"] = 1; h = 1; n = 1
+          while (h <= n) {
+            c = q[h++]
+            if (b[c]) {
+              if (!img[c] && proj == \"\") { print \"bkid: compose config missing name for imageless service \" c > \"/dev/stderr\"; exit 1 }
+              print (img[c] ? c : c \" \" proj \"-\" c)
+            }
+            m = split(d[c], a, \" \")
+            for (i = 1; i <= m; i++) if (a[i] != \"\" && !seen[a[i]]) { seen[a[i]] = 1; q[++n] = a[i] }
+          }
+        }
+      ' \"\$tmp/compose.yaml\")
+      t=\"\"
+      set --
+      while read -r s tag; do
+        [ -n \"\$s\" ] || continue
+        t=\"\$t \$s\"
+        [ -n \"\$tag\" ] && set -- \"\$@\" --set \"\$s.tags=\$tag\"
+      done <<EOF
+      \$rt
+      EOF
+      if [ -n \"\$t\" ]; then
+        docker buildx bake --allow=fs.read=/monorepo -f - --load \"\$@\" --print \$t < \"\$tmp/compose.yaml\" > \"\$tmp/plan.json\"
+        \$bake -f - \${SAYT_NO_CACHE:+--no-cache --set \"*.cache-from=\" --set \"*.cache-to=\"} \${SAYT_NO_CACHE_FROM:+--set \"*.cache-from=\"} \${SAYT_NO_CACHE_TO:+--set \"*.cache-to=\"} \$t < \"\$tmp/plan.json\"
+      fi
       docker compose -p \"\$p\" --profile '*' -f \"\$f\" down -v --timeout 0 --remove-orphans
       s=0
-      docker compose -p \"\$p\" --profile '*' -f \"\$f\" up bayt --build --abort-on-container-failure --exit-code-from bayt --remove-orphans --attach-dependencies || s=\$?
+      docker compose -p \"\$p\" --profile '*' -f \"\$f\" up bayt --no-build --abort-on-container-failure --exit-code-from bayt --remove-orphans --attach-dependencies || s=\$?
       docker compose -p \"\$p\" --profile '*' -f \"\$f\" down -v --timeout 0 --remove-orphans
       exit \"\$s\""
     env:
