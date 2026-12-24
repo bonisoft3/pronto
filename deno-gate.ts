@@ -94,7 +94,7 @@ export async function gate([tier, command, ...args]: string[]): Promise<number> 
     const read = nodeConfig || args.includes("--allow-ffi") ? "--allow-read" :
       "--allow-read=" + readRoots(args, scratch);
     const flags = [
-      ...common, ...defaultV8Flags(args), "--allow-env", read, "--allow-write=" + scratch.replaceAll(",", ",,"),
+      ...common, ...defaultV8Flags(args), "--allow-env", "--allow-sys=systemMemoryInfo", read, "--allow-write=" + scratch.replaceAll(",", ",,"),
       integrate ? "--allow-net=localhost,127.0.0.1,[::1],database:5432" : "--deny-net",
     ];
     const declared = new Set<string>();

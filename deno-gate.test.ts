@@ -24,6 +24,8 @@ async function probe(tier: string, exit: number) {
         loopback: await can({name:"net",host:"127.0.0.1:8080"}),
         database: await can({name:"net",host:"database:5432"}),
         external: await can({name:"net",host:"example.org:443"}),
+        memory: Deno.systemMemoryInfo().total > 0,
+        hostname: await can({name:"sys", kind:"hostname"}),
         process: await can({name:"run",command:"deno"}),
         inherited: Deno.env.has("PRIVATE_PROBE"),
         seed: Deno.env.get("BATTERY_SEED"),
@@ -45,7 +47,7 @@ async function probe(tier: string, exit: number) {
     await assertRejects(() => Deno.stat(tmp), Deno.errors.NotFound);
     assertEquals(permissions, {
       denied: true, loopback: tier === "integrate", database: tier === "integrate",
-      external: false, process: false, inherited: false, seed: "42",
+      external: false, memory: true, hostname: false, process: false, inherited: false, seed: "42",
     });
     return tmp;
   } finally {
