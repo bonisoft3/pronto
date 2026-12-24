@@ -89,7 +89,7 @@ existing observations.
   the global event allocation. Compare partial runs with clean runs after
   edits, including allocation changes, before enabling skips.
 * **Refine dependencies.** Lift the proven parts of
-  [Snapcards' in-process Cortex revisions](https://github.com/bonisoft3/mecha/blob/v0.77.0/docs/machine-testing.md#incremental-cortex-revisions)
+  [Snapcards' in-process Cortex revisions](https://github.com/bonisoft3/mecha/blob/v0.78.0/docs/machine-testing.md#incremental-cortex-revisions)
   into the shared host contract. Track reads including absence. A changed
   CEL predicate may reuse sufficient observations. SQL assertions and opaque
   callbacks execute live. Require explicit invalidation for schema, migrations,
