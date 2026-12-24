@@ -44,6 +44,7 @@ export async function interactionSchema(
 				spec,
 			) => [
 				...(spec.options ? [spec.options.table] : []),
+				...(spec.query ? [spec.query.table] : []),
 				...((spec.input ?? spec.output)
 					? [(spec.input ?? spec.output).table]
 					: []),
@@ -117,10 +118,31 @@ export async function interactionSchema(
 				`interaction ${name} must bind declared option and output entities`,
 			);
 		}
-		const initial = output.seed.find((row: any) => row.id === binding.id)
+		const queryEntity = spec.query
+			? Object.values(entities).find((entity) =>
+				entity.table === spec.query.table
+			)
+			: undefined;
+		if (spec.query && !queryEntity) {
+			throw new Error(
+				`interaction ${name} must bind declared query entity`,
+			);
+		}
+		const initial = output.seed?.find((row: any) => row.id === binding.id)
 			?.[binding.field];
-		if (initial === undefined) {
+		if (
+			initial === undefined &&
+			(spec.kind !== "sdk-combobox" || output.durability === "tab")
+		) {
 			throw new Error(`interaction ${name} output needs its initial seed row`);
+		}
+		if (spec.query && queryEntity.durability === "tab") {
+			const queryInitial = queryEntity.seed?.find((row: any) =>
+				row.id === spec.query.id
+			)?.[spec.query.field];
+			if (queryInitial === undefined) {
+				throw new Error(`interaction ${name} query needs its initial seed row`);
+			}
 		}
 		if (spec.kind === "basecoat-control" && (output.durability !== "tab" || binding.field === "id" || !output.fields.some((f:any)=>f.name===binding.field && f.type==="string"))) {
 			throw Error("Bound Basecoat control needs a non-key string field on a tab row");

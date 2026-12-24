@@ -35,6 +35,16 @@ type Component = {
 	output?: { table: string; id: string; field: string };
 };
 type Query = { filter: { src: string }; limit: number; where?: string };
+type ComboboxOptions = {
+	table: string;
+	filter?: { src: string } | "contains" | "startsWith" | false;
+	where?: string;
+	emptyWhere?: string;
+	order?: string;
+	labelField?: string;
+	limit?: number;
+	overflow?: "error" | "truncate";
+};
 type SDKComponent =
 	& Component
 	& (
@@ -69,8 +79,11 @@ type SDKComponent =
 		| {
 			kind: "sdk-combobox";
 			element: string;
-			options: Query & { table: string };
-			dialog: { element: string };
+			options: ComboboxOptions;
+			multiple?: boolean;
+			maxSelected?: number;
+			query?: { table: string; id: string; field: string };
+			dialog?: { element: string };
 		}
 	);
 
@@ -129,7 +142,7 @@ async function clearGeneratedStyles(
 		if (headless.has(spec.screen)) continue;
 		const elements = roots.get(spec.screen) ?? new Set<string>();
 		const key = spec.kind === "sdk-combobox"
-			? spec.dialog.element
+			? spec.dialog?.element ?? spec.element
 			: spec.repeated ?? spec.element;
 		if (key) elements.add(key);
 		roots.set(spec.screen, elements);
@@ -307,7 +320,7 @@ export async function materializeSDKComponents(
 		const elements = spec.kind === "token-editor"
 			? [spec.element, spec.mentions.element]
 			: spec.kind === "sdk-combobox"
-			? [spec.element, spec.dialog.element]
+			? [spec.element, ...(spec.dialog ? [spec.dialog.element] : [])]
 			: [spec.repeated ? `repeated:${spec.repeated}` : spec.element!];
 		for (const element of elements) {
 			const key = `${spec.screen}:${element}`;
@@ -467,12 +480,15 @@ export async function materializeSDKComponents(
 					element: root(spec.element, "ui-combobox"),
 					parts: packageAuthoredParts.combobox,
 					forbiddenAttributes: ["for", "as-child"],
-				}, {
-					name,
-					element: root(spec.dialog.element, "ui-dialog"),
-					parts: packageAuthoredParts.dialog,
-					forbiddenAttributes: ["for", "as-child"],
 				});
+				if (spec.dialog) {
+					roots.push({
+						name,
+						element: root(spec.dialog.element, "ui-dialog"),
+						parts: packageAuthoredParts.dialog,
+						forbiddenAttributes: ["for", "as-child"],
+					});
+				}
 			}
 		}
 		validateSDKMarkupCoverage(document, roots, knownTags);
@@ -602,63 +618,164 @@ export async function materializeSDKComponents(
 
 		const token = spec.kind === "token-editor";
 		const calendar = spec.kind === "sdk-calendar";
+		const combobox = spec.kind === "sdk-combobox";
 		const query = token
 			? spec.mentions
-			: spec.kind === "sdk-combobox"
+			: combobox
 			? spec.options
+			: undefined;
+		const filterCallback = token
+			? spec.mentions.filter
+			: combobox && spec.options.filter && typeof spec.options.filter === "object"
+			? spec.options.filter
 			: undefined;
 		const input = !calendar && !control
 				? entitiesByTable.get(spec.options.table)
 				: undefined,
 			output = spec.output
 				? entitiesByTable.get(spec.output!.table)
+				: undefined,
+			queryEntity = combobox && spec.query
+				? entitiesByTable.get(spec.query.table)
 				: undefined;
-		let controlValue: unknown;
-		if (!stateless) {
-			if (
-				!output ||
-				(!calendar && !control && (!input || input.durability !== "tab")) ||
-				output.durability !== "tab"
-			) {
-				throw Error(
-					`SDK component ${name} requires declared tab input and output tables`,
-				);
+		const writableDurabilities = new Set(["tab", "device", "live", "offline"]);
+		const validateSelectionSeed = (raw: unknown, multiple?: boolean, maxSelected?: number) => {
+			if (typeof raw !== "string") {
+				throw Error(`SDK component ${name} needs a string output value`);
 			}
-			if (input) {
-				for (const field of ["id", "label", "badge"]) {
-					if (
-						!input.fields.some((f) => f.name === field && f.type === "string")
-					) {
-						throw Error(`SDK component ${name} input requires string ${field}`);
-					}
+			if (multiple) {
+				let parsed: unknown;
+				try {
+					parsed = JSON.parse(raw);
+				} catch {
+					throw Error(`SDK component ${name} needs a JSON string array output seed`);
+				}
+				if (
+					!Array.isArray(parsed) ||
+					parsed.some((item) => typeof item !== "string") ||
+					new Set(parsed).size !== parsed.length ||
+					(maxSelected !== undefined && parsed.length > maxSelected)
+				) {
+					throw Error(`SDK component ${name} needs distinct string array output seed within maxSelected`);
 				}
 			}
-			if (
-				spec.output!.field === "id" ||
-				!output.fields.some((f) =>
-					f.name === spec.output!.field && f.type === "string"
-				)
-			) {
-				throw Error(
-					`SDK component ${name} output must name a non-key string field`,
-				);
-			}
-			const row = output.seed?.find((row) => row.id === spec.output!.id);
-			if (
-				!row || typeof row[spec.output!.field] !== "string" ||
-				(token && !Array.isArray(JSON.parse(row[spec.output!.field] as string)))
-			) {
-				throw Error(
-					`SDK component ${name} needs a seeded string output row (a JSON token array for token editors)`,
-				);
-			}
-			if (calendar) calendarCodec(spec.calendar).parse(row[spec.output!.field]);
-			if (control) {
-				controlValue = parseControlValue(
-					spec.control,
-					row[spec.output!.field],
-					spec.config,
-				);
+		};
+		let controlValue: unknown;
+		if (!stateless) {
+			if (combobox) {
+				if (!input || !output || !writableDurabilities.has(output.durability)) {
+					throw Error(
+						`SDK component ${name} requires declared option table and writable output table`,
+					);
+				}
+				const labelField = spec.options.labelField ?? "label";
+				if (!input.fields.some((f) => f.name === "id" && (f.type === "string" || f.type === "uuid"))) {
+					throw Error(`SDK component ${name} input requires string or uuid id`);
+				}
+				if (!input.fields.some((f) => f.name === labelField && f.type === "string")) {
+					throw Error(`SDK component ${name} input requires string ${labelField}`);
+				}
+				if (
+					spec.output!.field === "id" ||
+					!output.fields.some((f) => f.name === spec.output!.field && f.type === "string")
+				) {
+					throw Error(`SDK component ${name} output must name a non-key string field`);
+				}
+				const row = output.seed?.find((candidate) => candidate.id === spec.output!.id);
+				if (output.durability === "tab") {
+					if (!row) {
+						throw Error(`SDK component ${name} needs a seeded string output row`);
+					}
+					validateSelectionSeed(row[spec.output!.field], spec.multiple, spec.maxSelected);
+				} else if (row && Object.hasOwn(row, spec.output!.field)) {
+					validateSelectionSeed(row[spec.output!.field], spec.multiple, spec.maxSelected);
+				}
+				if (spec.query) {
+					if (!queryEntity || !writableDurabilities.has(queryEntity.durability)) {
+						throw Error(`SDK component ${name} requires a declared writable query table`);
+					}
+					if (
+						spec.query.field === "id" ||
+						!queryEntity.fields.some((f) => f.name === spec.query!.field && f.type === "string")
+					) {
+						throw Error(`SDK component ${name} query must name a non-key string field`);
+					}
+					if (
+						spec.query.table === spec.output!.table &&
+						spec.query.id === spec.output!.id &&
+						spec.query.field === spec.output!.field
+					) {
+						throw Error(`SDK component ${name} query field cannot alias output field`);
+					}
+					if (
+						spec.query.table === spec.output!.table &&
+						spec.query.id === spec.output!.id &&
+						output.durability !== "tab"
+					) {
+						const sharedSeed = output.seed?.find((candidate) => candidate.id === spec.output!.id);
+						if (
+							!sharedSeed ||
+							typeof sharedSeed[spec.output!.field] !== "string" ||
+							typeof sharedSeed[spec.query.field] !== "string"
+						) {
+							throw Error(`SDK component ${name} query and output cannot share an unseeded non-tab row; use separate tables/rows or seed both fields`);
+						}
+					}
+					const queryRow = queryEntity.seed?.find((candidate) => candidate.id === spec.query!.id);
+					if (queryEntity.durability === "tab") {
+						if (!queryRow || typeof queryRow[spec.query.field] !== "string") {
+							throw Error(`SDK component ${name} needs a seeded string query row`);
+						}
+					} else if (queryRow && Object.hasOwn(queryRow, spec.query.field) && typeof queryRow[spec.query.field] !== "string") {
+						throw Error(`SDK component ${name} query seed must be a string`);
+					}
+				}
+			} else {
+				if (
+					!output ||
+					(!calendar && !control && (!input || input.durability !== "tab")) ||
+					output.durability !== "tab"
+				) {
+					throw Error(
+						`SDK component ${name} requires declared tab input and output tables`,
+					);
+				}
+				if (input) {
+					for (const field of ["id", "label", "badge"]) {
+						if (
+							!input.fields.some((f) => f.name === field && f.type === "string")
+						) {
+							throw Error(`SDK component ${name} input requires string ${field}`);
+						}
+					}
+				}
+				if (
+					spec.output!.field === "id" ||
+					!output.fields.some((f) =>
+						f.name === spec.output!.field && f.type === "string"
+					)
+				) {
+					throw Error(
+						`SDK component ${name} output must name a non-key string field`,
+					);
+				}
+				const row = output.seed?.find((row) => row.id === spec.output!.id);
+				if (
+					!row || typeof row[spec.output!.field] !== "string" ||
+					(token && !Array.isArray(JSON.parse(row[spec.output!.field] as string)))
+				) {
+					throw Error(
+						`SDK component ${name} needs a seeded string output row (a JSON token array for token editors)`,
+					);
+				}
+				if (calendar) calendarCodec(spec.calendar).parse(row[spec.output!.field]);
+				if (control) {
+					controlValue = parseControlValue(
+						spec.control,
+						row[spec.output!.field],
+						spec.config,
+					);
+				}
 			}
 		}
 		if (control) validateControlConfig(spec.control, spec.config);
@@ -671,8 +788,8 @@ export async function materializeSDKComponents(
 			}
 			return Deno.readTextFile(callbackPath);
 		};
-		if (query) {
-			const source = await readCallback(query.filter.src);
+		if (filterCallback) {
+			const source = await readCallback(filterCallback.src);
 			const facts = jessieFacts(source, "callback");
 			const denied = new Set(
 				DENIED.filter((rule) => rule.exceptRole !== "callback").map((rule) =>
@@ -1071,31 +1188,42 @@ export async function materializeSDKComponents(
 			);
 		} else {
 			const combo = one(spec.element, "ui-combobox");
-			const dialog = one(spec.dialog.element, "ui-dialog");
-			if (!headless.has(spec.screen)) markStyleRoot(dialog);
-			if (
-				!dialog.contains(combo) ||
-				!dialog.querySelector("ui-dialog-content")?.contains(combo)
-			) {
-				throw Error(
-					`SDK component ${name} must be inside its declared dialog content`,
-				);
-			}
-			dialog.querySelector("ui-dialog-content")!.setAttribute(
-				"data-host-modal",
-				`interaction_${name}`,
-			);
-			for (
-				const selector of [
-					"ui-dialog-trigger button",
-					"ui-dialog-backdrop",
-					"ui-dialog-title",
-					"ui-dialog-close button",
-				]
-			) {
-				if (!dialog.querySelector(selector)) {
-					throw Error(`SDK component ${name} needs ${selector}`);
+			if (spec.dialog) {
+				const dialog = one(spec.dialog.element, "ui-dialog");
+				if (!headless.has(spec.screen)) markStyleRoot(dialog);
+				if (
+					!dialog.contains(combo) ||
+					!dialog.querySelector("ui-dialog-content")?.contains(combo)
+				) {
+					throw Error(
+						`SDK component ${name} must be inside its declared dialog content`,
+					);
 				}
+				dialog.querySelector("ui-dialog-content")!.setAttribute(
+					"data-host-modal",
+					`interaction_${name}`,
+				);
+				for (
+					const selector of [
+						"ui-dialog-trigger button",
+						"ui-dialog-backdrop",
+						"ui-dialog-title",
+						"ui-dialog-close button",
+					]
+				) {
+					if (!dialog.querySelector(selector)) {
+						throw Error(`SDK component ${name} needs ${selector}`);
+					}
+				}
+				for (
+					const button of dialog.querySelectorAll(
+						"ui-dialog-trigger button, ui-dialog-close button",
+					)
+				) {
+					button.setAttribute("data-host-dom", `interaction_${name}`);
+				}
+			} else if (!headless.has(spec.screen)) {
+				markStyleRoot(combo);
 			}
 			for (
 				const selector of [
@@ -1110,18 +1238,23 @@ export async function materializeSDKComponents(
 				}
 			}
 			for (
-				const button of dialog.querySelectorAll(
-					"ui-dialog-trigger button, ui-dialog-close button",
+				const button of combo.querySelectorAll(
+					"ui-combobox-trigger button, ui-combobox-clear button, ui-combobox-chip-remove button",
 				)
 			) {
 				button.setAttribute("data-host-dom", `interaction_${name}`);
 			}
-			if (combo.hasAttribute("multiple")) {
+			const hasMultiple = combo.hasAttribute("multiple") && combo.getAttribute("multiple") !== "false";
+			if (!spec.multiple && hasMultiple) {
 				throw Error(`SDK component ${name} requires single selection`);
 			}
-			list = combo.querySelector(
-				"ui-combobox-content ui-combobox-list[data-live]",
-			);
+			if (spec.multiple && !hasMultiple) {
+				throw Error(`SDK component ${name} requires the multiple attribute on ui-combobox`);
+			}
+			const queryFilter = Boolean(combobox && spec.options.where && /\{query\}/.test(spec.options.where));
+			list = queryFilter
+				? combo.querySelector("ui-combobox-content ui-combobox-list")
+				: combo.querySelector("ui-combobox-content ui-combobox-list[data-live]");
 		}
 
 		const popupOverrides = [
@@ -1147,50 +1280,143 @@ export async function materializeSDKComponents(
 			}
 		}
 
+		const hasQueryPlaceholder = Boolean(combobox && spec.options.where && /\{query\}/.test(spec.options.where));
+		const effectiveFilter = combobox
+			? (spec.options.filter !== undefined ? spec.options.filter : (spec.query ? false : "contains"))
+			: undefined;
+		const clientFiltered = combobox && !spec.query && effectiveFilter !== false;
+		const comboboxLimit = combobox ? (spec.options.limit ?? 40) : undefined;
+		const comboboxOverflow = combobox
+			? (spec.options.overflow ?? (clientFiltered ? "error" : "truncate"))
+			: "error";
+		const comboboxOrder = combobox ? (spec.options.order ?? "id.asc") : "id.asc";
+		const comboboxLabelField = combobox ? (spec.options.labelField ?? "label") : "label";
+
 		if (!calendar && !control) {
-			if (!list || list.getAttribute("data-live") !== input!.table) {
-				throw Error(
-					`SDK component ${name} needs an IVM list of ${input!.table}`,
-				);
+			const isLocalOptions = input!.durability === "tab" || input!.durability === "device";
+			const validateWhere = (clause: string, allowQuery: boolean) => {
+				if (/(?:^|&)(?:limit|offset|order)=/.test(clause)) {
+					throw Error(`SDK component ${name} where clause cannot specify limit, offset, or order`);
+				}
+				const sample = allowQuery ? clause.replaceAll("{query}", "sample") : clause;
+				if (PLACEHOLDER.test(sample)) {
+					throw Error(`SDK component ${name} where clause cannot contain placeholders: ${clause}`);
+				}
+				if (isLocalOptions) {
+					if (parseFilterSpec(sample) === null) {
+						throw Error(`SDK component ${name} where clause is invalid: ${clause}`);
+					}
+				} else {
+					const parts = sample.split("&");
+					if (
+						!parts.length ||
+						parts.some((part) => !/^[a-z_][a-z0-9_.]*=(?:not\.)?[a-z]+(?:\([^)]*\))?\./i.test(part))
+					) {
+						throw Error(`SDK component ${name} where clause is invalid: ${clause}`);
+					}
+				}
+			};
+			if (hasQueryPlaceholder && !(spec.kind === "sdk-combobox" && spec.query)) {
+				throw Error(`SDK component ${name} where clause with {query} requires a query row binding`);
 			}
-			if (query?.where && /(?:^|&)(?:limit|offset|order)=/.test(query.where)) {
-				throw Error(`SDK component ${name} where clause cannot specify limit, offset, or order`);
+			if (query?.where) {
+				validateWhere(query.where, spec.kind === "sdk-combobox" && Boolean(spec.query));
 			}
-			if (query?.where && PLACEHOLDER.test(query.where)) {
-				throw Error(`SDK component ${name} where clause cannot contain placeholders: ${query.where}`);
+			if (spec.kind === "sdk-combobox" && spec.options.emptyWhere) {
+				if (!hasQueryPlaceholder) {
+					throw Error(`SDK component ${name} emptyWhere requires {query} in where`);
+				}
+				validateWhere(spec.options.emptyWhere, false);
 			}
-			if (query?.where && parseFilterSpec(query.where) === null) {
-				throw Error(`SDK component ${name} where clause is invalid: ${query.where}`);
+			if (hasQueryPlaceholder) {
+				if (!list || list.hasAttribute("data-live")) {
+					throw Error(`SDK component ${name} query-filtered list cannot carry data-live`);
+				}
+				if (list.children.length > 0 || list.textContent?.trim()) {
+					throw Error(`SDK component ${name} query-filtered list must be empty`);
+				}
+			} else {
+				if (!list || list.getAttribute("data-live") !== input!.table) {
+					throw Error(
+						`SDK component ${name} needs an IVM list of ${input!.table}`,
+					);
+				}
+				const limit = combobox ? comboboxLimit : query!.limit;
+				const filterParts = [
+					...(query?.where ? [query.where] : []),
+					...(limit !== undefined ? [`limit=${limit}`] : []),
+				];
+				const filter = filterParts.join("&");
+				const previousFilter = list.getAttribute("data-token-editor-filter");
+				if (filter) {
+					if (
+						list.hasAttribute("data-filter") &&
+						list.getAttribute("data-filter") !== filter &&
+						list.getAttribute("data-filter") !== previousFilter
+					) {
+						throw Error(
+							`SDK component ${name} list must match the declared limit and id.asc order`,
+						);
+					}
+					list.setAttribute("data-filter", filter);
+					list.setAttribute("data-token-editor-filter", filter);
+				} else if (previousFilter !== null) {
+					if (list.getAttribute("data-filter") === previousFilter) {
+						list.removeAttribute("data-filter");
+					}
+					list.removeAttribute("data-token-editor-filter");
+				} else if (list.hasAttribute("data-filter")) {
+					throw Error(
+						`SDK component ${name} list must match the declared filter and limit`,
+					);
+				}
+				const effectiveOrder = combobox ? comboboxOrder : "id.asc";
+				const previousOrder = list.getAttribute("data-token-editor-order");
+				if (effectiveOrder) {
+					if (
+						list.hasAttribute("data-order") &&
+						list.getAttribute("data-order") !== effectiveOrder &&
+						list.getAttribute("data-order") !== previousOrder
+					) {
+						throw Error(
+							`SDK component ${name} list must match the declared ${effectiveOrder} order`,
+						);
+					}
+					list.setAttribute("data-order", effectiveOrder);
+					list.setAttribute("data-token-editor-order", effectiveOrder);
+				} else if (previousOrder !== null) {
+					if (list.getAttribute("data-order") === previousOrder) {
+						list.removeAttribute("data-order");
+					}
+					list.removeAttribute("data-token-editor-order");
+				} else if (list.hasAttribute("data-order")) {
+					throw Error(
+						`SDK component ${name} list has an undeclared data-order`,
+					);
+				}
 			}
-			const filter = query?.where ? `${query.where}&limit=${query.limit}` : `limit=${query!.limit}`;
-			const previousFilter = list.getAttribute("data-token-editor-filter");
-			if (
-				(list.hasAttribute("data-filter") &&
-					list.getAttribute("data-filter") !== filter &&
-					list.getAttribute("data-filter") !== previousFilter) ||
-				(list.hasAttribute("data-order") &&
-					list.getAttribute("data-order") !== "id.asc")
-			) {
-				throw Error(
-					`SDK component ${name} list must match the declared limit and id.asc order`,
-				);
-			}
-			list.setAttribute("data-filter", filter);
-			list.setAttribute("data-token-editor-filter", filter);
-			list.setAttribute("data-order", "id.asc");
 		}
 		const bridgeId = `interaction-${name}-commit`,
+			queryBridgeId = `interaction-${name}-query`,
 			errorId = `interaction-${name}-error`;
 		for (
 			const owned of section.querySelectorAll(
 				`[data-token-editor-generated="${name}"]`,
 			)
 		) owned.remove();
-		if (document.getElementById(bridgeId) || document.getElementById(errorId)) {
+		if (
+			document.getElementById(bridgeId) ||
+			(combobox && spec.query && document.getElementById(queryBridgeId)) ||
+			document.getElementById(errorId)
+		) {
 			throw Error(
 				`SDK component ${name} generated IDs collide with authored markup`,
 			);
 		}
+		const compensable = combobox && (
+			["live", "offline"].includes(output!.durability) ||
+			Boolean(queryEntity && ["live", "offline"].includes(queryEntity.durability))
+		);
 		if (!readOnly && !stateless) {
 			appendCommitBridge(
 				section,
@@ -1198,6 +1424,7 @@ export async function materializeSDKComponents(
 				spec.state!,
 				spec.output!,
 				"data-token-editor-generated",
+				combobox ? { query: spec.query, compensable } : {},
 			);
 		}
 		if (!stateless) {
@@ -1210,6 +1437,17 @@ export async function materializeSDKComponents(
 				`id=eq.${encodeURIComponent(spec.output!.id)}&limit=1`,
 			);
 			section.append(admission);
+			if (combobox && spec.query) {
+				const queryAdmission = document.createElement("div");
+				queryAdmission.hidden = true;
+				queryAdmission.setAttribute("data-token-editor-generated", name);
+				queryAdmission.setAttribute("data-live", spec.query.table);
+				queryAdmission.setAttribute(
+					"data-filter",
+					`id=eq.${encodeURIComponent(spec.query.id)}&limit=1`,
+				);
+				section.append(queryAdmission);
+			}
 			const error = document.createElement("p");
 			error.id = errorId;
 			error.setAttribute("data-token-editor-generated", name);
@@ -1224,6 +1462,7 @@ export async function materializeSDKComponents(
 			table: output!.table,
 			key: spec.output!.id,
 			field: spec.output!.field,
+			...(combobox && output!.durability !== "tab" ? { durability: output!.durability } : {}),
 		};
 		const contract = control
 			? {
@@ -1272,12 +1511,30 @@ export async function materializeSDKComponents(
 				name,
 				element: spec.element,
 				binding,
+				...(compensable ? { state: { table: spec.state!.table, key: spec.state!.id } } : {}),
+				...(spec.multiple ? { multiple: true } : {}),
+				...(spec.maxSelected !== undefined ? { maxSelected: spec.maxSelected } : {}),
+				...(spec.query ? {
+					query: {
+						table: spec.query.table,
+						key: spec.query.id,
+						field: spec.query.field,
+						durability: queryEntity!.durability,
+					},
+				} : {}),
 				options: {
 					table: input!.table,
-					limit: query!.limit,
+					durability: input!.durability,
+					...(comboboxLabelField !== "label" ? { labelField: comboboxLabelField } : {}),
+					...(comboboxLimit !== undefined ? { limit: comboboxLimit } : {}),
+					...(comboboxOrder ? { order: comboboxOrder } : {}),
 					...(query!.where ? { filter: query!.where } : {}),
+					...(spec.options.emptyWhere ? { emptyFilter: spec.options.emptyWhere } : {}),
+					...(hasQueryPlaceholder ? { queryFilter: true } : {}),
+					...(comboboxOverflow !== "error" ? { overflow: comboboxOverflow } : {}),
+					...(typeof effectiveFilter === "string" ? { filterMode: effectiveFilter } : {}),
 				},
-				dialog: spec.dialog,
+				...(spec.dialog ? { dialog: spec.dialog } : {}),
 			};
 
 		const factory = profile?.controllerFactory;

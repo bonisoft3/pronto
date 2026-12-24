@@ -541,12 +541,13 @@ Omnishell distribution using Mise, including monorepo source overrides.
 
 The public adoption fixture is [Margin](https://github.com/bonisoft3/pronto/blob/main/apps/ui-sdk/README.md).
 
-## SDK combobox inside a dialog
+## SDK combobox (standalone or inside a dialog)
 
-Use `kind: "sdk-combobox"` for a single-value UI SDK combobox composed inside
-an SDK dialog. This is distinct from the restricted-machine `combobox` above:
-SDK focus, popup state and keyboard interaction stay inside the trusted tab-local
-inner loop. Only selection crosses the declared output boundary.
+Use `kind: "sdk-combobox"` for UI SDK's `ui-combobox` either standalone on a
+screen or composed inside an SDK dialog. This is distinct from the
+restricted-machine `combobox` above: SDK focus, popup state and keyboard
+interaction stay inside the trusted inner loop, while selection and optional
+search query text cross the declared output boundaries.
 
 ```cue
 surface: interactions: reviewer: {
@@ -559,14 +560,69 @@ surface: interactions: reviewer: {
 }
 ```
 
-Options use the same tab-local string `id`, `label`, and `badge` fields and
-confined filter as the token editor. Seed the non-key string output field with `""`
-for no selection, or an option ID. Selection commits immediately; dismissing
-the dialog is not a Save/Cancel transaction. External row changes update the
-controlled value. Do not use `multiple` with this scalar contract.
+### Options, placement, and server-backed search
 
-Place `data-live` on the combobox list itself so its item elements are direct
-children, as required by SDK authored-list membership. Author the SDK composition directly:
+- **Placement (`dialog`)**: omit `dialog` for an inline/standalone combobox
+  (`ui-sdk/combobox-v1`, without modal inertness or scroll lock), or declare
+  `dialog: element: "<id>"` to compose it inside `ui-dialog-content`
+  (`ui-sdk/combobox-dialog-v1`).
+- **Cardinality (`multiple`, `maxSelected`)**: default `multiple: false` binds a
+  scalar string field (`""` for empty, or an option ID). Set `multiple: true`
+  with the `multiple` attribute on `ui-combobox` to bind a JSON string array of
+  distinct IDs, optionally capped by `maxSelected`. Render selected chips with
+  `ui-combobox-chips`, `ui-combobox-chip`, `ui-combobox-chip-remove`, and
+  optional `ui-combobox-chips-overflow`; the SDK owns generated chips inside
+  `ui-combobox-chips`.
+- **Search query row (`query`)**: bind `query: {table, id, field}` to a writable
+  non-key string field (`tab`, `device`, `live`, or `offline`). Typing commits
+  search text to `interaction-<name>-query` on each keystroke (skipping IME
+  composition), so prefer `tab` durability unless a server-side view needs a
+  persisted `live` query row; for single-value mode, non-typing resets
+  (`item-press`, close) clear the query row without wiping the displayed
+  selected label.
+- **Durability**: `output` and `query` accept `tab`, `device`, `live`, or
+  `offline` entities (`tab` entities require seeded rows; `live`/`offline`
+  bridges emit a `refused` arrow automatically). `options.table` accepts any
+  entity durability (`tab`, `device`, `live`, `offline`, or `server`).
+- **Label and option fields**: `options.labelField` defaults to `"label"` and
+  must name a string field on `options.table`. `id` may be `string` or `uuid`.
+  `badge` is optional. Selected IDs missing from the current result set resolve
+  their labels via an `id=in.(...)` lookup.
+- **Filtering, ordering, and bounds**: `options.filter` may be a confined
+  callback `{src: "..."}`, `"contains"`, `"startsWith"`, or `false` (defaults to
+  `"contains"` when `query` is omitted and `false` when `query` is bound).
+  `options.order` defaults to `"id.asc"` and accepts any PostgREST order (e.g.
+  `"rank.desc,name.asc"`). `options.limit` defaults to `40` with no 100-row cap
+  (`>=1`). `options.overflow` defaults to `"error"` for client-filtered
+  declarations without `query` and `"truncate"` otherwise.
+- **Parameterized server filters (`{query}`)**: `options.where` may contain
+  `{query}` (with optional `emptyWhere` when the query text is empty) when
+  `query` is bound. The list element carries no `data-live` and starts empty so
+  the SDK renders rows returned by the store query.
+
+```cue
+surface: interactions: tags: {
+ kind: "sdk-combobox"
+ screen: "expense"
+ element: "tags-picker"
+ multiple: true
+ maxSelected: 10
+ options: {
+  table: "tags"
+  labelField: "name"
+  where: "name=ilike.*{query}*"
+  emptyWhere: "active=is.true"
+  order: "name.asc"
+  limit: 200
+ }
+ query: {table: "tag_search", id: "main", field: "q"}
+ output: {table: "expense_draft", id: "main", field: "tag_ids"}
+}
+```
+
+For IVM-backed lists (without `{query}`), place `data-live` on the combobox
+list itself so its item elements are direct children, as required by SDK
+authored-list membership. Author the SDK composition directly:
 
 ```html
 <ui-dialog id="reviewer-dialog">

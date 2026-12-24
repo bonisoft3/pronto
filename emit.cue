@@ -3850,7 +3850,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	// Development admits declared capabilities before markup first uses them.
 	_collections: {
 		if !S.development {for t, n in S.code.#collections {(t): n}}
-		for _, component in S.code.surface.interactions for table in [if component.state != _|_ {component.state.table}, if component.options != _|_ {component.options.table}, if component.output != _|_ {component.output.table}, if component.input != _|_ {component.input.table}] {(table): S.code._entityByTable[table]}
+		for _, component in S.code.surface.interactions for table in [if component.state != _|_ {component.state.table}, if component.options != _|_ {component.options.table}, if component.output != _|_ {component.output.table}, if component.query != _|_ {component.query.table}, if component.input != _|_ {component.input.table}] {(table): S.code._entityByTable[table]}
 		for _, p in S.code.surface.preferences {(p.table): S.code._entityByTable[p.table]}
 		if S.development {for n, e in S.code.state.entities {(e.table): n}}
 	}

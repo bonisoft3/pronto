@@ -3604,6 +3604,221 @@ Deno.test("SDK combobox and token-editor forward where filters and preserve scro
 	}
 });
 
+Deno.test("SDK combobox supports standalone multiple chips, query row, remote durability, custom order, limit > 100, and {query} server filters", async () => {
+	const subject = await fixture();
+	try {
+		const remoteEntities = {
+			tags: {
+				table: "tags",
+				durability: "server",
+				fields: [
+					{ name: "id", type: "uuid" },
+					{ name: "name", type: "string" },
+				],
+			},
+			search: {
+				table: "search",
+				durability: "tab",
+				fields: [
+					{ name: "id", type: "string" },
+					{ name: "q", type: "string" },
+				],
+				seed: [{ id: "main", q: "" }],
+			},
+			expense_draft: {
+				table: "expense_draft",
+				durability: "live",
+				fields: [
+					{ name: "id", type: "string" },
+					{ name: "tag_ids", type: "string" },
+				],
+			},
+		};
+		const multiHtml =
+			'<section class="screen" data-screen="compose"><ui-combobox id="tags" multiple><ui-combobox-label>Tags</ui-combobox-label><ui-combobox-chips><ui-combobox-input><input></ui-combobox-input><ui-combobox-chips-overflow></ui-combobox-chips-overflow></ui-combobox-chips><ui-combobox-trigger><button type="button">Open</button></ui-combobox-trigger><ui-combobox-clear><button type="button">Clear</button></ui-combobox-clear><ui-combobox-content><ui-combobox-empty>None</ui-combobox-empty><ui-combobox-list data-live="tags"><template data-item><ui-combobox-item value="{id}" label="{name}"></ui-combobox-item></template></ui-combobox-list></ui-combobox-content></ui-combobox></section>';
+		const multiSpec = {
+			name: "tags",
+			kind: "sdk-combobox",
+			screen: "compose",
+			element: "tags",
+			state: { table: "interaction_tags_state", id: "main" },
+			multiple: true,
+			maxSelected: 5,
+			query: { table: "search", id: "main", field: "q" },
+			output: { table: "expense_draft", id: "main", field: "tag_ids" },
+			options: {
+				table: "tags",
+				labelField: "name",
+				order: "name.asc",
+				limit: 250,
+				overflow: "truncate",
+			},
+			dom: {
+				profile: "ui-sdk/combobox-v1",
+				opaque: [{ root: "tags", part: "ui-combobox-chips", optional: true }],
+				effects: {
+					presentation: [{ root: "tags" }],
+					focus: [{ root: "tags" }],
+					selection: [{ root: "tags", part: "ui-combobox-input input" }],
+				},
+			},
+		};
+		await Deno.writeTextFile(join(subject.app, "shell/screens/compose.html"), multiHtml);
+		await materializeSDKComponents(subject.app, { tags: multiSpec }, remoteEntities);
+		const multiGenerated = await Deno.readTextFile(join(subject.app, "shell/hatches/interaction_tags.js"));
+		assert.match(multiGenerated, /"multiple":true/);
+		assert.match(multiGenerated, /"maxSelected":5/);
+		assert.match(multiGenerated, /"labelField":"name"/);
+		assert.match(multiGenerated, /"order":"name\.asc"/);
+		assert.match(multiGenerated, /"limit":250/);
+		assert.match(multiGenerated, /"overflow":"truncate"/);
+		assert.match(multiGenerated, /"durability":"live"/);
+		assert.match(multiGenerated, /"state":\{"table":"interaction_tags_state","key":"main"\}/);
+		assert.match(multiGenerated, /"query":\{"table":"search","key":"main","field":"q","durability":"tab"\}/);
+		const multiEmitted = await Deno.readTextFile(join(subject.app, "shell/screens/compose.html"));
+		assert.match(multiEmitted, /id="interaction-tags-query"/);
+		assert.match(multiEmitted, /change@interaction-tags-query/);
+		const machineAttr = parseHTML(multiEmitted).document.querySelector("[data-machine]")!.getAttribute("data-machine")!;
+		const machine = JSON.parse(machineAttr);
+		assert.equal(machine.states.ready.on.refused, "refused");
+		assert.equal(machine.states.refused.on["change@interaction-tags-commit"].target, "ready");
+		assert.equal(machine.states.refused.on["change@interaction-tags-query"].target, "ready");
+		assert.equal(machine.states.refused.on.refused, "refused");
+		assert.match(multiEmitted, /data-order="name\.asc"/);
+		assert.match(multiEmitted, /data-filter="limit=250"/);
+		assert.equal((multiEmitted.match(/data-host-dom="interaction_tags"/g) ?? []).length, 2);
+		assert.deepEqual(
+			[...parseHTML(multiEmitted).document.querySelectorAll("[data-ui-sdk-style]")].map((el) => el.id),
+			["tags"],
+		);
+
+		// Direct {query} parameterized server filter mode.
+		const queryHtml =
+			'<section class="screen" data-screen="compose"><ui-combobox id="tags" multiple><ui-combobox-label>Tags</ui-combobox-label><ui-combobox-input><input></ui-combobox-input><ui-combobox-content><ui-combobox-empty>None</ui-combobox-empty><ui-combobox-list></ui-combobox-list></ui-combobox-content></ui-combobox></section>';
+		const querySpec = {
+			...multiSpec,
+			options: { ...multiSpec.options, where: "name=ilike.*{query}*", emptyWhere: "active=is.true" },
+			dom: {
+				...multiSpec.dom,
+				opaque: [
+					{ root: "tags", part: "ui-combobox-chips", optional: true },
+					{ root: "tags", part: "ui-combobox-list" },
+				],
+			},
+		};
+		await Deno.writeTextFile(join(subject.app, "shell/screens/compose.html"), queryHtml);
+		await materializeSDKComponents(subject.app, { tags: querySpec }, remoteEntities);
+		const queryGenerated = await Deno.readTextFile(join(subject.app, "shell/hatches/interaction_tags.js"));
+		assert.match(queryGenerated, /"queryFilter":true/);
+		assert.match(queryGenerated, /"filter":"name=ilike\.\*\{query\}\*"/);
+		assert.match(queryGenerated, /"emptyFilter":"active=is\.true"/);
+
+		// Standalone combobox without query/filter/order/limit defaults to contains, id.asc, and limit 40.
+		const defaultComboHtml =
+			'<section class="screen" data-screen="compose"><ui-combobox id="tags"><ui-combobox-label>Tags</ui-combobox-label><ui-combobox-input><input></ui-combobox-input><ui-combobox-content><ui-combobox-empty>None</ui-combobox-empty><ui-combobox-list data-live="tags"><template data-item><ui-combobox-item value="{id}" label="{name}"></ui-combobox-item></template></ui-combobox-list></ui-combobox-content></ui-combobox></section>';
+		await Deno.writeTextFile(join(subject.app, "shell/screens/compose.html"), defaultComboHtml);
+		await materializeSDKComponents(subject.app, {
+			tags: {
+				...multiSpec,
+				multiple: false,
+				maxSelected: undefined,
+				query: undefined,
+				options: { table: "tags", labelField: "name" },
+				dom: {
+					profile: "ui-sdk/combobox-v1",
+					opaque: [],
+					effects: multiSpec.dom.effects,
+				},
+			},
+		}, remoteEntities);
+		const defaultGenerated = await Deno.readTextFile(join(subject.app, "shell/hatches/interaction_tags.js"));
+		assert.match(defaultGenerated, /"filterMode":"contains"/);
+		assert.match(defaultGenerated, /"order":"id\.asc"/);
+		assert.match(defaultGenerated, /"limit":40/);
+
+		// Rejection cases.
+		await Deno.writeTextFile(join(subject.app, "shell/screens/compose.html"), multiHtml);
+		await assert.rejects(
+			() => materializeSDKComponents(subject.app, { tags: { ...querySpec, query: undefined } }, remoteEntities),
+			/requires a query row binding/,
+		);
+		await assert.rejects(
+			() =>
+				materializeSDKComponents(
+					subject.app,
+					{ tags: { ...multiSpec, options: { ...multiSpec.options, where: "active=is.true", emptyWhere: "shown=eq.yes" } } },
+					remoteEntities,
+				),
+			/emptyWhere requires \{query\} in where/,
+		);
+		await assert.rejects(
+			() =>
+				materializeSDKComponents(
+					subject.app,
+					{ tags: { ...multiSpec, query: { table: "expense_draft", id: "main", field: "tag_ids" } } },
+					remoteEntities,
+				),
+			/cannot alias output field/,
+		);
+		const unseededSharedEntities = {
+			...remoteEntities,
+			expense_draft: {
+				table: "expense_draft",
+				durability: "live",
+				fields: [
+					{ name: "id", type: "string" },
+					{ name: "tag_ids", type: "string" },
+					{ name: "q", type: "string" },
+				],
+			},
+		};
+		await assert.rejects(
+			() =>
+				materializeSDKComponents(
+					subject.app,
+					{ tags: { ...multiSpec, query: { table: "expense_draft", id: "main", field: "q" } } },
+					unseededSharedEntities,
+				),
+			/cannot share an unseeded non-tab row/,
+		);
+		const seededSharedEntities = {
+			...unseededSharedEntities,
+			expense_draft: {
+				...unseededSharedEntities.expense_draft,
+				seed: [{ id: "main", tag_ids: "[]", q: "" }],
+			},
+		};
+		await materializeSDKComponents(
+			subject.app,
+			{ tags: { ...multiSpec, query: { table: "expense_draft", id: "main", field: "q" } } },
+			seededSharedEntities,
+		);
+		await Deno.writeTextFile(
+			join(subject.app, "shell/screens/compose.html"),
+			multiHtml.replace("<ui-combobox id=\"tags\" multiple>", "<ui-combobox id=\"tags\">"),
+		);
+		await assert.rejects(
+			() => materializeSDKComponents(subject.app, { tags: multiSpec }, remoteEntities),
+			/requires the multiple attribute/,
+		);
+		const badSeedEntities = {
+			...remoteEntities,
+			expense_draft: {
+				...remoteEntities.expense_draft,
+				durability: "tab",
+				seed: [{ id: "main", tag_ids: '["dup","dup"]' }],
+			},
+		};
+		await Deno.writeTextFile(join(subject.app, "shell/screens/compose.html"), multiHtml);
+		await assert.rejects(
+			() => materializeSDKComponents(subject.app, { tags: multiSpec }, badSeedEntities),
+			/distinct string array output seed/,
+		);
+	} finally {
+		await Deno.remove(subject.root, { recursive: true });
+	}
+});
+
 Deno.test("repeated Vercel row controls compile with data-sdk-repeated, no static IDs, and support headless mode", async () => {
 	const { discoverNativeComponents } = await import("./native-component-catalogs.ts");
 	const subject = await fixture();

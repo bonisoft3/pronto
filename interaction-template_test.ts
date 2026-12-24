@@ -129,7 +129,7 @@ Deno.test("token editor declarations default bounded mentions and refuse invalid
 	}
 });
 
-Deno.test("SDK combobox declarations require a dialog and bound their option query", async () => {
+Deno.test("SDK combobox declarations support standalone, dialog, multiple, query rows, and unbounded options", async () => {
 	const directory = await Deno.makeTempDir();
 	try {
 		await Deno.copyFile(
@@ -140,20 +140,26 @@ Deno.test("SDK combobox declarations require a dialog and bound their option que
 			new URL("./sdk-control-profiles.cue", import.meta.url),
 			`${directory}/sdk-control-profiles.cue`,
 		);
-		const base =
+		const legacyBase =
 			'package pronto\nvalue: #InteractionComponent & {name:"reviewer",kind:"sdk-combobox",screen:"compose",element:"picker",output:{table:"draft",id:"main",field:"reviewer"},options:{table:"people",filter:{src:"shell/callbacks/people.js"}},';
 		for (
-			const [declaration, valid] of [
-				['dialog:element:"chooser"}', true],
-				['dialog:element:"chooser", options:where:"shown=eq.yes"}', true],
-				['dialog:element:"chooser", options:where:""}', false],
-				["}", false],
-				['dialog:element:"chooser", options:limit:101}', false],
-				['dialog:element:"chooser", options:limit:0}', false],
-				['dialog:element:"chooser", options:filter:src:"../people.js"}', false],
+			const [declaration, valid, expectedLimit] of [
+				['dialog:element:"chooser"}', true, 40],
+				['dialog:element:"chooser", options:where:"shown=eq.yes"}', true, 40],
+				['dialog:element:"chooser", options:where:""}', false, undefined],
+				['}', true, 40],
+				['dialog:element:"chooser", options:limit:101}', true, 101],
+				['dialog:element:"chooser", options:limit:0}', false, undefined],
+				['dialog:element:"chooser", options:filter:src:"../people.js"}', false, undefined],
+				['multiple:true, maxSelected:5}', true, 40],
+				['maxSelected:5}', false, undefined],
+				['options:order:"rank.desc,name.asc", options:overflow:"truncate"}', true, 40],
+				['options:order:"bad order"}', false, undefined],
+				['options:emptyWhere:"active=is.true"}', false, undefined],
+				['options:where:"active=is.true", options:emptyWhere:"shown=eq.yes"}', false, undefined],
 			] as const
 		) {
-			await Deno.writeTextFile(`${directory}/fixture.cue`, base + declaration);
+			await Deno.writeTextFile(`${directory}/fixture.cue`, legacyBase + declaration);
 			const result = await new Deno.Command("mise", {
 				args: [
 					"exec",
@@ -173,15 +179,70 @@ Deno.test("SDK combobox declarations require a dialog and bound their option que
 			assert.equal(
 				result.success,
 				valid,
-				new TextDecoder().decode(result.stderr),
+				`${declaration}: ${new TextDecoder().decode(result.stderr)}`,
 			);
 			if (valid) {
 				assert.equal(
 					JSON.parse(new TextDecoder().decode(result.stdout)).options.limit,
-					40,
+					expectedLimit,
 				);
 			}
 		}
+		const serverBase =
+			'package pronto\nvalue: #InteractionComponent & {name:"tags",kind:"sdk-combobox",screen:"compose",element:"tags",multiple:true,output:{table:"draft",id:"main",field:"tags"},query:{table:"search",id:"main",field:"q"},options:{table:"tags",labelField:"name",where:"name=ilike.*{query}*",emptyWhere:"active=is.true",order:"name.asc"}}';
+		await Deno.writeTextFile(`${directory}/fixture.cue`, serverBase);
+		const serverResult = await new Deno.Command("mise", {
+			args: [
+				"exec",
+				"--",
+				"cue",
+				"export",
+				`${directory}/component.cue`,
+				`${directory}/sdk-control-profiles.cue`,
+				`${directory}/fixture.cue`,
+				"-e",
+				"value",
+			],
+			cwd: pronto,
+			stdout: "piped",
+			stderr: "piped",
+		}).output();
+		assert.equal(serverResult.success, true, new TextDecoder().decode(serverResult.stderr));
+		const parsed = JSON.parse(new TextDecoder().decode(serverResult.stdout));
+		assert.equal(parsed.dom.profile, "ui-sdk/combobox-v1");
+		assert.equal(parsed.options.overflow, "truncate");
+		assert.equal(parsed.options.limit, 40);
+		assert.equal(parsed.options.filter, false);
+		assert.equal(parsed.options.order, "name.asc");
+		assert.deepEqual(parsed.dom.opaque, [
+			{ root: "tags", part: "ui-combobox-chips", optional: true },
+			{ root: "tags", part: "ui-combobox-list" },
+		]);
+		const defaultBase =
+			'package pronto\nvalue: #InteractionComponent & {name:"cat",kind:"sdk-combobox",screen:"compose",element:"cat",output:{table:"draft",id:"main",field:"cat"},options:{table:"cats"}}';
+		await Deno.writeTextFile(`${directory}/fixture.cue`, defaultBase);
+		const defaultResult = await new Deno.Command("mise", {
+			args: [
+				"exec",
+				"--",
+				"cue",
+				"export",
+				`${directory}/component.cue`,
+				`${directory}/sdk-control-profiles.cue`,
+				`${directory}/fixture.cue`,
+				"-e",
+				"value",
+			],
+			cwd: pronto,
+			stdout: "piped",
+			stderr: "piped",
+		}).output();
+		assert.equal(defaultResult.success, true, new TextDecoder().decode(defaultResult.stderr));
+		const defaultParsed = JSON.parse(new TextDecoder().decode(defaultResult.stdout));
+		assert.equal(defaultParsed.options.filter, "contains");
+		assert.equal(defaultParsed.options.order, "id.asc");
+		assert.equal(defaultParsed.options.limit, 40);
+		assert.equal(defaultParsed.options.overflow, "error");
 	} finally {
 		await Deno.remove(directory, { recursive: true });
 	}
