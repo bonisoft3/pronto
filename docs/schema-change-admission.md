@@ -41,7 +41,12 @@ reducers' step, the schedule table and its seed (`800_schedule.sql`,
 field's column to a table that stands without it. The external-database appliance
 also applies the migrations its ledger lacks, each after the re-runnable steps listed
 before the first that sorts at or past it, so a step never replays ahead of one it
-follows (validations after the machines). Carry changes to an applied baseline in a forward `state.migrations`
+follows (validations after the machines). The replay runs beside whatever else holds the
+database: each step is one transaction (a declared replacement may not use `CONCURRENTLY` or its own
+`COMMIT`), runs with pgroll's migration inference off, waits at most 5 s for a lock, and a lock timeout or deadlock reruns the whole set, up to
+five attempts with backoff. A changed set clears the recorded digest before its first step and
+records its own only when every step committed, so a start after a partial replay, a rollback's
+included, replays again. Carry changes to an applied baseline in a forward `state.migrations`
 pgroll migration; the ledger still refuses a changed digest. A machine added
 after `010_machines.sql` was pinned takes its guard from the same generator,
 never a copy: `(pronto.#mechaMachineSql & {machine, entities, effects, signals,

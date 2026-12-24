@@ -2,6 +2,14 @@ package initdb
 
 // The caller supplies pronto_initdb_psql with its database connection and the
 // ordered replay list. All initialization inputs participate in invalidation.
+// Steps run beside live sessions on a retained database. Each step is one
+// transaction, so a lock timeout never leaves its DROP without its CREATE
+// (a trigger, a policy) for writers to slip past; a lock timeout or deadlock
+// reruns the whole re-runnable bundle. A changed bundle clears the recorded
+// digest first, so a partial replay never passes for the set an earlier digest
+// names, as on a rollback to that release. pgroll's DDL event trigger would
+// read every schema per replayed statement and record it as an inferred
+// migration; restated steps are no migration.
 #Functions: #"""
 pronto_generated_set() (
   set -eu
@@ -25,13 +33,15 @@ DECLARE deadline timestamptz := clock_timestamp() + interval '60 seconds';
 BEGIN
   WHILE NOT pg_try_advisory_lock(hashtextextended('pronto:initdb:generated', 0)) LOOP
     IF clock_timestamp() >= deadline THEN
-      RAISE EXCEPTION 'initdb: another initializer is running (waited 60 seconds)' USING ERRCODE = '55P03';
+      RAISE EXCEPTION 'initdb: another initializer is running (waited 60 seconds)' USING ERRCODE = '55006';
     END IF;
     PERFORM pg_sleep(0.1);
   END LOOP;
 END $$;
 RESET statement_timeout;
 SET client_min_messages = warning;
+SET lock_timeout = '5s';
+SET pgroll.no_inferred_migrations = 'TRUE';
 CREATE SCHEMA IF NOT EXISTS _pronto_initdb;
 CREATE TABLE IF NOT EXISTS _pronto_initdb.bundle (singleton boolean PRIMARY KEY CHECK (singleton), sha256 text NOT NULL);
 DO $$
@@ -86,12 +96,13 @@ PRONTO_TIMER_SQL
   cat >> "$work/apply.sql" <<'PRONTO_BUNDLE_SQL'
 SELECT :'pronto_mode' = 'apply' AND NOT EXISTS (SELECT 1 FROM _pronto_initdb.bundle WHERE sha256 = :'pronto_digest') AS pronto_apply \gset
 \if :pronto_apply
+DELETE FROM _pronto_initdb.bundle;
 PRONTO_BUNDLE_SQL
   for file in "$@"; do
     base=${file##*/}
     sq_file=$(printf "%s" "$file" | sed "s/'/''/g")
     sq_base=$(printf "%s" "$base" | sed "s/'/''/g")
-    printf '%s\n' "\i '$sq_file'" 'RESET ROLE; RESET ALL; SET client_min_messages = warning;' "DO \$\$ BEGIN IF to_regclass('public._pronto_migrations') IS NOT NULL THEN INSERT INTO public._pronto_migrations (name) VALUES ('$sq_base') ON CONFLICT DO NOTHING; END IF; END \$\$;" >> "$work/apply.sql"
+    printf '%s\n' 'BEGIN;' "\i '$sq_file'" "RESET ROLE; RESET ALL; SET client_min_messages = warning; SET lock_timeout = '5s'; SET pgroll.no_inferred_migrations = 'TRUE';" "DO \$\$ BEGIN IF to_regclass('public._pronto_migrations') IS NOT NULL THEN INSERT INTO public._pronto_migrations (name) VALUES ('$sq_base') ON CONFLICT DO NOTHING; END IF; END \$\$;" 'COMMIT;' >> "$work/apply.sql"
   done
   cat >> "$work/apply.sql" <<'PRONTO_BUNDLE_SQL'
 \endif
@@ -105,7 +116,18 @@ END $$;
 INSERT INTO _pronto_initdb.bundle (singleton, sha256) VALUES (true, :'pronto_digest')
 ON CONFLICT (singleton) DO UPDATE SET sha256 = EXCLUDED.sha256 WHERE bundle.sha256 <> EXCLUDED.sha256;
 PRONTO_BUNDLE_SQL
-  (pronto_initdb_psql -Xq -v ON_ERROR_STOP=1 -v pronto_digest="$digest" -v pronto_mode="$mode" -f "$work/apply.sql")
+  attempt=1
+  until pronto_initdb_psql -Xq -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -v pronto_digest="$digest" -v pronto_mode="$mode" -f "$work/apply.sql" 2> "$work/stderr"; do
+    cat "$work/stderr" >&2
+    grep -Eq 'ERROR:  (55P03|40P01): ' "$work/stderr" || exit 1
+    if [ "$attempt" -ge 5 ]; then
+      echo "initdb: lock contention persisted through $attempt attempts" >&2
+      exit 1
+    fi
+    sleep $((1 << (attempt - 1)))
+    attempt=$((attempt + 1))
+  done
+  cat "$work/stderr" >&2
   recorded=$(pronto_initdb_psql -XqAt -v ON_ERROR_STOP=1 -c 'SELECT sha256 FROM _pronto_initdb.bundle WHERE singleton')
   if [ "$recorded" != "$digest" ]; then
     echo 'initdb: initialization digest was not committed' >&2

@@ -141,6 +141,7 @@ Deno.test({ name: "unchanged generated initdb steps do not lock a live table", s
       await Deno.writeTextFile(`${dir}/${name}`, sql);
       await must(run("docker", ["cp", `${dir}/${name}`, `${db}:/docker-entrypoint-initdb.d/${name}`]));
     };
+    const unwrapped = "SET lock_timeout='250ms'; INSERT INTO executions VALUES (2); ALTER TABLE item ENABLE ROW LEVEL SECURITY;";
     const step = (version: number) => `BEGIN; SET LOCAL lock_timeout='250ms'; ALTER TABLE item ENABLE ROW LEVEL SECURITY; INSERT INTO executions VALUES (${version}); COMMIT;`;
     try {
       await must(run("docker", ["run", "-d", "--rm", "--name", db, "-e", "POSTGRES_PASSWORD=pw", POSTGRES]));
@@ -176,10 +177,13 @@ Deno.test({ name: "unchanged generated initdb steps do not lock a live table", s
         }
         await must(job());
         assertEquals(await psql("SELECT count(*) FROM executions"), "1", platform);
-        await copy(step(2));
+        // Regression: a step's statements committed one by one, so each timed-out
+        // attempt left its INSERT behind, as a DROP TRIGGER without its CREATE.
+        await copy(unwrapped);
         const changed = await job();
         assertEquals(changed.ok, false, platform);
         assertStringIncludes(changed.err, "lock timeout");
+        assertStringIncludes(changed.err, "initdb: lock contention persisted through 5 attempts");
       } finally {
         await psql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name='initdb-lock-test'");
         await blocker;
@@ -190,18 +194,37 @@ Deno.test({ name: "unchanged generated initdb steps do not lock a live table", s
       const beforeFailure = await psql("SELECT sha256 FROM _pronto_initdb.bundle");
       await copy(step(3).replace("COMMIT;", "SELECT 1/0; COMMIT;"));
       assertEquals((await job()).ok, false, platform);
+      assertEquals(await psql("SELECT count(*) FROM _pronto_initdb.bundle"), "0", platform);
+      await copy(unwrapped);
+      await must(job());
       assertEquals(await psql("SELECT sha256 FROM _pronto_initdb.bundle"), beforeFailure, platform);
+      assertEquals(await psql("SELECT count(*) FROM executions WHERE version=2"), "2", platform);
       await copy(step(3));
       await must(job());
-      assertEquals(await psql("SELECT string_agg(version::text, ',' ORDER BY version) FROM executions"), "1,2,3", platform);
-      assertEquals(await psql("SELECT count(*) FROM policy_executions"), "3", platform);
+      assertEquals(await psql("SELECT string_agg(version::text, ',' ORDER BY version) FROM executions"), "1,2,2,3", platform);
+      assertEquals(await psql("SELECT count(*) FROM policy_executions"), "4", platform);
+      // Regression: a deploy replaying changed steps beside a live writer
+      // waited on its locks until ECS killed the task; a writer that lets go
+      // within the retry window must not fail the boot.
+      await copy(step(30));
+      const brief = run("docker", ["exec", db, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-c", "SET application_name='initdb-brief-lock'; BEGIN; LOCK TABLE item IN ROW EXCLUSIVE MODE; SELECT pg_sleep(6); COMMIT;"]);
+      for (let i = 0; ; i++) {
+        if (await psql("SELECT count(*) FROM pg_stat_activity WHERE application_name='initdb-brief-lock' AND wait_event='PgSleep'") === "1") break;
+        if (i > 60) throw new Error("writer did not acquire the lock");
+        await new Promise(r => setTimeout(r, 100));
+      }
+      const retried = await job();
+      await must(brief);
+      assertEquals(retried.ok, true, retried.err);
+      assertStringIncludes(retried.err, "55P03");
+      assertEquals(await psql("SELECT count(*) FROM executions WHERE version=30"), "1", platform);
       await copy(step(4).replace("INSERT INTO", "SELECT pg_sleep(6) WHERE NOT EXISTS (SELECT 1 FROM executions WHERE version=4); INSERT INTO"));
       for (const result of await Promise.all([run("docker", ["exec", db, "sh", "-c", concurrent]), run("docker", ["exec", db, "sh", "-c", concurrent])])) await must(Promise.resolve(result));
       assertEquals(await psql("SELECT count(*) FROM executions WHERE version=4"), "1", platform);
       await copy(floor + "\n-- updated initialization input\n", "003_rls.sql");
       await must(job());
       assertEquals(await psql("SELECT count(*) FROM executions WHERE version=4"), "2", platform);
-      assertEquals(await psql("SELECT count(*) FROM policy_executions"), "5", platform);
+      assertEquals(await psql("SELECT count(*) FROM policy_executions"), "7", platform);
       await psql("DROP SCHEMA _pronto_initdb CASCADE");
       await must(job());
       await must(job());
@@ -209,22 +232,18 @@ Deno.test({ name: "unchanged generated initdb steps do not lock a live table", s
       // Raw replay steps previously had separate sessions; their role and search
       // path must not redirect the next step or prevent recording the bundle.
       await copy(step(5) + " SET statement_timeout='7s'; SET lock_timeout='3s'; SET search_path = pg_catalog; SET ROLE anon;");
-      await copy("DO $$ BEGIN IF current_setting('statement_timeout') <> '0' OR current_setting('lock_timeout') <> '0' THEN RAISE EXCEPTION 'replay step inherited SQL timeouts'; END IF; END $$; BEGIN; INSERT INTO policy_executions VALUES (1); COMMIT;", "006_policies.sql");
+      await copy("DO $$ BEGIN IF current_setting('statement_timeout') <> '0' OR current_setting('lock_timeout') <> '5s' OR current_setting('pgroll.no_inferred_migrations', true) IS DISTINCT FROM 'TRUE' THEN RAISE EXCEPTION 'replay step inherited SQL timeouts or pgroll inference'; END IF; END $$; BEGIN; INSERT INTO policy_executions VALUES (1); COMMIT;", "006_policies.sql");
       await must(job());
       assertEquals(await psql("SELECT count(*) FROM executions WHERE version=5"), "1", platform);
-      assertEquals(await psql("SELECT count(*) FROM policy_executions"), "7", platform);
+      assertEquals(await psql("SELECT count(*) FROM policy_executions"), "9", platform);
       // psql exits successfully at EOF even when it rolls back an open
-      // transaction. A raw final step must not turn that into a successful job.
-      const beforeUncommitted = await psql("SELECT sha256 FROM _pronto_initdb.bundle");
+      // transaction; a raw step left open commits with the step around it.
       await copy("BEGIN; INSERT INTO policy_executions VALUES (99);", "006_policies.sql");
-      const uncommitted = await run("docker", ["exec", db, "sh", "-c", concurrent]);
-      assertEquals(uncommitted.ok, false, platform);
-      assertStringIncludes(uncommitted.err, "initdb: initialization digest was not committed");
-      assertEquals(await psql("SELECT sha256 FROM _pronto_initdb.bundle"), beforeUncommitted, platform);
-      assertEquals(await psql("SELECT count(*) FROM policy_executions WHERE version=99"), "0", platform);
+      await must(run("docker", ["exec", db, "sh", "-c", concurrent]));
+      assertEquals(await psql("SELECT count(*) FROM policy_executions WHERE version=99"), "1", platform);
       await copy("BEGIN; INSERT INTO policy_executions VALUES (99); COMMIT;", "006_policies.sql");
       await must(job());
-      assertEquals(await psql("SELECT count(*) FROM policy_executions WHERE version=99"), "1", platform);
+      assertEquals(await psql("SELECT count(*) FROM policy_executions WHERE version=99"), "2", platform);
       if (platform === "k8s") {
         const owner = run("docker", ["exec", db, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-c", "SET application_name='initdb-owner-test'; SELECT pg_advisory_lock(hashtextextended('pronto:initdb:generated', 0)); SELECT pg_sleep(90);"]);
         try {
