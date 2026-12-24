@@ -542,6 +542,7 @@ body > nav .shell-me [hidden] { display: none; }
 :where(body > nav .shell-auth-feedback) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-sm, 8px);
   font-size: var(--type-caption, 0.875rem); }
 :where(body > nav .shell-auth-error) { margin: 0; }
+:where(.shell-auth-open-tab) { color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 :where(body > nav .shell-signin-panel .shell-auth-error) { flex: 1 0 100%; }
 :where(body > nav .shell-auth-taken) { margin: 0; flex: 1 0 100%; font-size: var(--type-body, 1rem); font-weight: 700; overflow-wrap: anywhere; }
 :where(body > nav .shell-signin-panel .shell-auth-choice) { flex: 1 0 100%; min-height: 44px; padding: 0 var(--sp-sm, 8px);
@@ -674,6 +675,7 @@ body:has(.shell-login) { background: var(--login-surface, var(--surface)); }
 .shell-login .login-guest:hover { color: var(--primary, var(--shell-fg)); background: var(--surface-muted, var(--surface)); }
 .shell-login :is(button, a):focus-visible { outline: 3px solid var(--accent, var(--shell-fg)); outline-offset: 4px; }
 .shell-login .login-error { color: var(--danger); margin: 0 0 20px; font-size: .9375rem; }
+.shell-login .login-error .shell-auth-open-tab { display: inline-block; margin-block-start: 8px; }
 @media (max-width: 700px) {
   .shell-login { grid-template-columns: minmax(0, 1fr); align-content: center; gap: 40px; padding: 48px 28px; }
   .shell-login .login-intro { padding: 0; }
