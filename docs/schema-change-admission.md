@@ -33,8 +33,9 @@ validations', functions' or flags' step at other digits than the program places 
 or replacing the generated flags step when `flagDefinitions` is declared, is
 refused. Each name may be declared once; its source is copied
 without regenerating it. Omitted entries keep the current generated or mecha-provided
-scripts, and a k8s, gcp or external-database appliance release runs the re-runnable ones again when the
-initialization set changes on a database it already built: extensions, tables, policies,
+scripts, and when the initialization set changes on a database it already built, a k8s, gcp or
+external-database appliance release runs the re-runnable ones again, from the first the change reaches
+([release targets](release-targets.md) says which): extensions, tables, policies,
 txid, publication, database functions, validations, the row machines, the
 reducers' step, the schedule table and its seed (`800_schedule.sql`,
 `801_schedule_seed.sql`) and `802_signals.sql`. The tables step adds a

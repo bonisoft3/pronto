@@ -148,24 +148,25 @@ Deno.test({ name: "unchanged generated initdb steps do not lock a live table", s
         if (i > 60) throw new Error("postgres did not start");
         await new Promise(r => setTimeout(r, 500));
       }
-      await psql("CREATE ROLE anon; CREATE ROLE app_user; CREATE ROLE service; CREATE TABLE item(id int); CREATE TABLE executions(version int); CREATE TABLE policy_executions(version int); ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO app_user;");
+      await psql("CREATE ROLE anon; CREATE ROLE app_user; CREATE ROLE service; CREATE TABLE item(id int); CREATE TABLE executions(version int); CREATE TABLE policy_executions(version int); ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO app_user, PUBLIC;");
       await must(run("docker", ["exec", db, "mkdir", "-p", "/docker-entrypoint-initdb.d"]));
       const floor = await Deno.readTextFile(new URL("../../libraries/mecha/services/database/rls/rls.sql", import.meta.url));
       await copy(floor, "003_rls.sql");
       await copy("BEGIN; INSERT INTO policy_executions VALUES (1); COMMIT;", "006_policies.sql");
       await copy(step(1));
       await must(job());
-      assertEquals(await psql("SELECT count(*) FROM mecha.rls_unprotected WHERE table_name = '_pronto_initdb.bundle'"), "0", platform);
+      assertEquals(await psql("SELECT count(*) FROM mecha.rls_unprotected WHERE table_name LIKE '\\_pronto\\_initdb.%'"), "0", platform);
       await psql("CREATE TABLE _pronto_initdb.unreviewed (id int)");
       assertEquals(await psql("SELECT count(*) FROM mecha.rls_unprotected WHERE table_name = '_pronto_initdb.unreviewed'"), "1", platform);
       await psql("DROP TABLE _pronto_initdb.unreviewed");
       for (const role of ["anon", "app_user", "service"]) {
-        for (const sql of ["SELECT * FROM _pronto_initdb.bundle", "UPDATE _pronto_initdb.bundle SET sha256='forged'", "DELETE FROM _pronto_initdb.bundle", "INSERT INTO _pronto_initdb.bundle VALUES (true, 'forged')"]) {
+        for (const sql of ["SELECT * FROM _pronto_initdb.bundle", "UPDATE _pronto_initdb.bundle SET sha256='forged'", "DELETE FROM _pronto_initdb.bundle", "INSERT INTO _pronto_initdb.bundle VALUES (true, 'forged')",
+          "SELECT * FROM _pronto_initdb.input", "UPDATE _pronto_initdb.input SET sha256='forged'", "DELETE FROM _pronto_initdb.input", "INSERT INTO _pronto_initdb.input VALUES ('forged', 'forged', 'forged')"]) {
           const denied = await run("docker", ["exec", "-i", db, "psql", "-qtAX", "-v", "ON_ERROR_STOP=1", "-U", "postgres"], `SET ROLE ${role}; ${sql}`);
           assertEquals(denied.ok, false, `${platform}: ${role}: ${sql}`);
           assertStringIncludes(denied.err, "permission denied");
         }
-        assertEquals(await psql(`SELECT has_table_privilege('${role}', '_pronto_initdb.bundle', 'SELECT,INSERT,UPDATE,DELETE')`), "f", platform);
+        for (const table of ["bundle", "input"]) assertEquals(await psql(`SELECT has_table_privilege('${role}', '_pronto_initdb.${table}', 'SELECT,INSERT,UPDATE,DELETE')`), "f", `${platform}: ${role}: ${table}`);
       }
       const blocker = run("docker", ["exec", db, "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-c", "SET application_name='initdb-lock-test'; BEGIN; LOCK TABLE item IN ROW EXCLUSIVE MODE; SELECT pg_sleep(60); COMMIT;"]);
       try {
@@ -247,6 +248,97 @@ Deno.test({ name: "unchanged generated initdb steps do not lock a live table", s
       await run("docker", ["rm", "-f", db]);
       await Deno.remove(dir, { recursive: true });
     }
+  }
+} });
+
+// One changed input used to replay every generated step, so almost every release
+// took the policies' table locks. Skipping only the unchanged ones is not enough:
+// 008 grants what a later step takes back, so the steps past a change run too.
+Deno.test({ name: "a changed initdb input replays the generated steps from the first it reaches", sanitizeOps: false, sanitizeResources: false, fn: async () => {
+  const helper = await cue(["export", "-", "-e", "out"], 'package probe\nimport "github.com/bonisoft3/pronto/initdb"\nout: initdb.#Functions');
+  if (!helper.success) throw new Error(helper.stderr);
+  const db = `initdb-from-${crypto.randomUUID().slice(0, 8)}`;
+  const psql = (sql: string) => must(run("docker", ["exec", "-i", db, "psql", "-qtAX", "-v", "ON_ERROR_STOP=1", "-U", "postgres"], sql));
+  const dir = "/docker-entrypoint-initdb.d";
+  const write = (name: string, sql: string) => must(run("docker", ["exec", "-i", db, "sh", "-c", `cat > ${dir}/${name}`], sql));
+  const remove = (name: string) => must(run("docker", ["exec", db, "rm", `${dir}/${name}`]));
+  const step = (name: string, bytes: string) => write(name, `INSERT INTO ran (step) VALUES ('${name.slice(0, 3)}${bytes}');\n`);
+  const call = (mode: string, steps: string[]) => run("docker", ["exec", db, "sh", "-c",
+    `pronto_initdb_psql() { psql -U postgres "$@"; }\n${JSON.parse(helper.stdout)}\npronto_generated_set ${mode} ${steps.map((s) => `${dir}/${s}`).join(" ")}`]);
+  const ran = async () => (await psql("WITH gone AS (DELETE FROM ran RETURNING *) SELECT coalesce(string_agg(step, ' ' ORDER BY at), '') FROM gone"));
+  const all = ["005_create_tables.sql", "006_policies.sql", "008_publication.sql", "016_mecha_actors.sql"];
+  const release = async (steps = all) => (await must(call("apply", steps)), await ran());
+  try {
+    await must(run("docker", ["run", "-d", "--rm", "--name", db, "-e", "POSTGRES_PASSWORD=pw", POSTGRES]));
+    for (let i = 0; !(await run("docker", ["exec", db, "pg_isready", "-q", "-h", "127.0.0.1", "-U", "postgres"])).ok; i++) {
+      if (i > 60) throw new Error("postgres did not start");
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    await psql("CREATE TABLE ran (at int GENERATED ALWAYS AS IDENTITY, step text)");
+    for (const name of all) await step(name, "a");
+    for (const name of ["003_rls.sql", "007_app.sql", "717_app.sql"]) await step(name, "a");
+    assertEquals(await release(), "005a 006a 008a 016a", "a database with no record");
+    assertEquals(await release(), "", "the same set");
+
+    await step("008_publication.sql", "b");
+    assertEquals(await release(), "008b 016a", "a changed step, and those past it");
+    await step("007_app.sql", "b");
+    assertEquals(await release(), "008b 016a", "a changed input outside the list: the steps sorting past it");
+    await step("717_app.sql", "b");
+    assertEquals(await release(), "", "a changed input past every step");
+    await step("003_rls.sql", "b");
+    assertEquals(await release(), "005a 006a 008b 016a", "a changed input before every step");
+    await remove("007_app.sql");
+    assertEquals(await release(), "008b 016a", "a removed input");
+    assertEquals(await release([all[1], all[0], all[2], all[3]]), "006a 005a 008b 016a", "the same inputs in another order");
+    assertEquals(await release(), "005a 006a 008b 016a");
+
+    // the list reordered and a file changed in one release: 006 now runs past 008, whose bytes did not change
+    await step("016_mecha_actors.sql", "x");
+    const reordered = [all[0], all[2], all[1], all[3]];
+    assertEquals(await release(reordered), "008b 006a 016x", "from the first step that moved, not the one that changed");
+    // a step held as applied moves those after it
+    assertEquals(await release([all[0], all[1], all[3]]), "006a 016x", "008 held, 006 back before it");
+    assertEquals(await release(reordered), "008b 006a 016x", "008 no longer held");
+    await step("016_mecha_actors.sql", "a");
+    assertEquals(await release(), "006a 008b 016a");
+
+    // held as applied, then not: its bytes never ran here
+    await step("016_mecha_actors.sql", "b");
+    assertEquals(await release(all.slice(0, 3)), "", "a held step's change");
+    assertEquals(await release(), "016b", "the step no longer held, its bytes unchanged");
+
+    // a release that stops halfway, then the one before it again
+    await step("006_policies.sql", "c");
+    await write("008_publication.sql", "INSERT INTO ran (step) VALUES ('008c');\nSELECT 1/0;\n");
+    assertEquals((await call("apply", all)).ok, false);
+    assertEquals(await ran(), "006c 008c");
+    await step("006_policies.sql", "a");
+    await step("008_publication.sql", "b");
+    assertEquals(await release(), "006a 008b 016b", "every step the failed run may have reached, back to the earlier bytes");
+    assertEquals(await release(), "");
+
+    // The appliance replays the steps below a pending migration, then the rest, then records the whole set.
+    await step("005_create_tables.sql", "d");
+    await step("016_mecha_actors.sql", "d");
+    assertEquals(await release(all.slice(0, 2)), "005d 006a", "the steps of the first call alone");
+    assertEquals(await release(), "008b 016d", "stopped after the first call: the steps left to the second still run, 008 with its bytes unchanged");
+    await step("005_create_tables.sql", "e");
+    assertEquals(await release(all.slice(0, 2)), "005e 006a");
+    assertEquals(await release(all.slice(2)), "008b 016d", "the second call, past what the first changed");
+    await must(call("record", all));
+    assertEquals(await release(), "", "the whole set recorded");
+
+    // an earlier framework version records the set and not its inputs
+    await step("016_mecha_actors.sql", "f");
+    await psql("UPDATE _pronto_initdb.bundle SET sha256 = 'an earlier version ran another set'");
+    assertEquals(await release(), "005e 006a 008b 016f", "digests kept beside another set do not count");
+    await psql("DROP TABLE _pronto_initdb.input");
+    assertEquals(await release(), "", "the set matches: its inputs are recorded and nothing runs");
+    await step("016_mecha_actors.sql", "g");
+    assertEquals(await release(), "016g");
+  } finally {
+    await run("docker", ["rm", "-f", db]);
   }
 } });
 

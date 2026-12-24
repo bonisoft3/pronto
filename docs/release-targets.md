@@ -1183,27 +1183,55 @@ What bit on a real instance:
   keeping their instances, and refuses a new protocol `version`, whose
   instances need a migration. The initdb jobs and the Docker appliance with an
   external database hash the names and contents of every file in
-  `/docker-entrypoint-initdb.d`, plus the ordered generated-step replay list. If that set changes, the whole
-  replay list runs in its existing order; otherwise those scripts are skipped.
+  `/docker-entrypoint-initdb.d`, plus the ordered generated-step replay list. If that set changes, the
+  replay list runs in its existing order from the first step a change reaches: a step whose bytes or place in the list changed, or, for
+  a file outside the list that is added, changed or removed, the first step sorting past it. Every step after
+  that one runs too, since a later step may take back what an earlier one grants. The steps before it are
+  skipped, and so is the whole list when nothing changed.
   This avoids their application-table locks on unchanged inputs, not locks
   taken by later migration or reconciliation steps.
 
-  `_pronto_initdb.bundle` records the last successful set. Its schema and table
-  are restricted to the migration owner, and this single table is registered
+  `_pronto_initdb.bundle` records the last successful set, and `_pronto_initdb.input` each of its files. The
+  schema and both tables are restricted to the migration owner, and the two tables are registered
   in `mecha.rls_exempt` when the tenancy audit is installed. Other tables in
   that schema remain subject to auditing. The hash check, replay and ledger
   update share a session advisory lock. Another initializer waits up to
   60 seconds before failing with an explicit contention error. Each script
   retains its own transaction and table-lock timeouts. A failed replay does
-  not advance the hash, though earlier scripts may have committed; a retry
-  replays the idempotent set. This serializes generated replay, not whole
+  not advance the hash, though earlier scripts may have committed: the files'
+  hashes are cleared before the first script runs, so a retry, or a return to
+  the earlier release, replays from there again, if both releases keep file hashes. A pronto version that
+  keeps only the set's (v1.62.1 and before) does not. When such a release fails halfway, or follows one that
+  did, a step the failed release applied can stay: run `DROP SCHEMA _pronto_initdb CASCADE` before the next
+  release, which then replays everything. This serializes generated replay, not whole
   deployments or fresh database initialization.
 
   Fresh initialization records the set after all initialization files succeed.
   Existing databases without a set hash must apply it once; installed bytes
-  cannot be inferred safely. That first run and later changed inputs may need
+  cannot be inferred safely. One with a set hash and no file hashes (built by
+  an earlier version) records them if the set is the same, and applies the
+  whole list if it is not. That first run and later changed inputs may need
   a maintenance window. Hashes describe inputs, not database drift: a manual
-  database edit does not cause replay. Authored migrations must explicitly
+  database edit does not cause replay, and one to what a skipped step states
+  stays until that step runs again. A table or view that an authored file makes
+  gets `008_publication`'s grants only when that step runs again; before,
+  almost any later release gave them.
+
+  **A later file or step that stops undoing an earlier step does not bring back what it undid**, since the
+  earlier step is skipped. If `008_publication` grants `anon` a table and `016_mecha_actors` revokes it, a
+  release that takes that `REVOKE` out of `016_mecha_actors` leaves `anon` without the grant. The reverse
+  leaves access more open: if a later one stops granting what an earlier step revokes, the grant stays. Both
+  hold for an authored file and for a step of the list, and whether it is changed, removed, held as applied or
+  put back after a failed release. Change the earlier step too, or run `DROP SCHEMA _pronto_initdb CASCADE`,
+  after which the next release replays everything once.
+
+  **A migration can leave a table more open than before.** pgroll's migrations run after this replay and are
+  not in the hashed folder, so the replay does not see what one undoes. If it recreates a table or turns row
+  security off, roles with a grant on the table read every row; if it drops a restrictive policy, they read
+  the rows that policy held back. This lasts until `005_create_tables` or `006_policies` runs again.
+  When any changed file replayed the whole list, almost any later release repaired it. Restate the row
+  security, policies and grants in that migration, or run `DROP SCHEMA _pronto_initdb CASCADE`, after which
+  the next release replays everything. Authored migrations must explicitly
   update dependent objects when changing a database function or schema;
   they must not rely on a later release replaying unchanged generated SQL.
   A column added to an existing entity is still
