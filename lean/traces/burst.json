@@ -1,0 +1,38 @@
+{
+  "format": "ledger_item/v1",
+  "steps": [
+    [
+      "BEGIN; INSERT INTO ledger_item (id,n) VALUES (1,0),(2,0); COMMIT",
+      "BEGIN; UPDATE ledger_item SET n=99; ROLLBACK",
+      "UPDATE ledger_item SET n=1 WHERE id=1",
+      "DELETE FROM ledger_item WHERE id=2"
+    ]
+  ],
+  "receipts": [
+    [
+      {
+        "tx": 1,
+        "op": "insert",
+        "pk": "1",
+        "n": "0"
+      },
+      {
+        "tx": 1,
+        "op": "insert",
+        "pk": "2",
+        "n": "0"
+      },
+      {
+        "tx": 2,
+        "op": "update",
+        "pk": "1",
+        "n": "1"
+      },
+      {
+        "tx": 3,
+        "op": "delete",
+        "pk": "2"
+      }
+    ]
+  ]
+}

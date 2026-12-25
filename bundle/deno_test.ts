@@ -32,6 +32,11 @@ Deno.test({ name: 'a deno release serves its cluster and its page from one datab
     await write('m/001.sql', [
       'CREATE TABLE app_user (id uuid PRIMARY KEY, handle text NOT NULL);',
       "CREATE TABLE tally (id text PRIMARY KEY, n int NOT NULL, scope_id text GENERATED ALWAYS AS ('public:') STORED);",
+      'CREATE ROLE service BYPASSRLS; CREATE TABLE fired (id text PRIMARY KEY, schedule text, tick_at timestamptz, late boolean, caller text); GRANT INSERT, SELECT ON fired TO service;',
+      await Deno.readTextFile(path.join(repo, 'libraries/mecha/services/ticker/schedule.sql')),
+      `CREATE FUNCTION arm_tally() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+        BEGIN INSERT INTO schedule(name, due_at, emits_entity) VALUES (NEW.id, current_setting('mecha.clock')::timestamptz + interval '5 seconds', 'fired'); RETURN NULL; END $$;
+        CREATE TRIGGER arm AFTER INSERT ON tally FOR EACH ROW WHEN (NEW.id = 'timed') EXECUTE FUNCTION arm_tally();`,
       // The role the door writes as, which an emitted app's migrations create.
       'CREATE ROLE anon NOLOGIN; CREATE ROLE app_user NOLOGIN; GRANT USAGE ON SCHEMA public TO app_user; GRANT SELECT, INSERT ON tally TO app_user;',
     ].join('\n'))
@@ -62,6 +67,44 @@ Deno.test({ name: 'a deno release serves its cluster and its page from one datab
     // migrations ran at release, so the server carries none.
     assert.deepEqual(JSON.parse(await Deno.readTextFile(path.join(out, 'payload.json'))).sql, [])
     assert.ok((await Deno.stat(path.join(out, 'snapshot.tar.gz'))).size > 0)
+    const plan = path.join(app, 'plan.json'), traceFile = path.join(app, 'trace.json')
+    const at = (seconds: string) => `2030-01-01T00:00:${seconds}.000Z`
+    await Deno.writeTextFile(plan, JSON.stringify({
+      start: at('00'), observe: ['tally', 'schedule', 'fired'],
+      steps: [{ post: 'tally', body: { id: 'timed', n: 9 } }, { advanceTo: at('04') }, { advanceTo: at('05') }],
+    }))
+    const run = async (...args: string[]) => {
+      const r = await new Deno.Command(Deno.execPath(), { args: ['run', '-A', '--no-config', path.join(out, 'server.js'), ...args],
+        env: { PRONTO_DEPLOYMENT: 'demo' } }).output()
+      return { code: r.code, output: new TextDecoder().decode(r.stdout), error: new TextDecoder().decode(r.stderr) }
+    }
+    const recorded = await run('--record', plan, traceFile)
+    assert.equal(recorded.code, 0, recorded.error)
+    const trace = JSON.parse(await Deno.readTextFile(traceFile))
+    const [posted, early, due] = trace.receipts
+    assert.equal(posted.status, 201)
+    assert.deepEqual(posted.commits.map((tx: { table: string }[]) => tx.map(r => r.table)), [['tally', 'schedule']])
+    assert.equal(JSON.parse(posted.commits[0][0].after).n, 9)
+    assert.deepEqual(early.commits, [])
+    assert.deepEqual(due.commits.map((tx: { table: string }[]) => tx.map(r => r.table)), [['fired'], ['schedule']])
+    assert.equal(Date.parse(JSON.parse(due.commits[0][0].after).tick_at), Date.parse(at('05')))
+    const prefix = await run('--replay', traceFile, '--through=2')
+    assert.equal(prefix.code, 0, prefix.error)
+    assert.deepEqual(JSON.parse(prefix.output).receipts, [posted, early])
+    const replayed = await run('--replay', traceFile)
+    assert.equal(replayed.code, 0, replayed.error)
+    const tickImage = due.commits[0][0].after
+    due.commits[0][0].after = JSON.stringify({ ...JSON.parse(tickImage), late: true })
+    await Deno.writeTextFile(traceFile, JSON.stringify(trace))
+    const wrongValue = await run('--replay', traceFile)
+    assert.notEqual(wrongValue.code, 0)
+    assert.match(wrongValue.error, /replay diverged at step 3/)
+    due.commits[0][0].after = tickImage
+    due.commits = [due.commits.flat()]
+    await Deno.writeTextFile(traceFile, JSON.stringify(trace))
+    const divergent = await run('--replay', traceFile)
+    assert.notEqual(divergent.code, 0)
+    assert.match(divergent.error, /replay diverged at step 3/)
     const html = await Deno.readTextFile(path.join(out, 'public/index.html'))
     // The page boots no cluster of its own: its door is the server's.
     const payload = JSON.parse(atob(/id="pronto-payload">([^<]+)</.exec(html)![1]))

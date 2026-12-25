@@ -1,3 +1,4 @@
+import CountFold
 import Pronto
 import Lean.Data.Json
 
@@ -766,6 +767,9 @@ def main (args : List String) : IO UInt32 := do
   match args with
   | ["--stream", path] => do
       let evidence ← IO.ofExcept (Json.parse (← IO.FS.readFile path))
+      if let some fold := jObjVal? evidence "countFold" then
+        let history : CountFold.History ← IO.ofExcept (Lean.fromJson? fold)
+        unless CountFold.agrees history do throw (IO.userError "count fold disagrees with logical intents")
       let commits ← IO.ofExcept (optEx "missing commits" (jArr? evidence "commits"))
       let deliveries ← IO.ofExcept (optEx "missing deliveries" (jArr? evidence "deliveries"))
       let expected ← IO.ofExcept (readDeliveries commits)

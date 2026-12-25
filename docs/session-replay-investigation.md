@@ -1,15 +1,102 @@
 ---
 type: investigation
 title: Session replay
-description: How a reader's session reaches the backend, and how one link boots an app at its version and replays it, from a manager outside the app that every app gets by default.
+description: Committed backend replay in Docker Ping and Deno releases, and the proposed manager for replaying reader sessions.
 status: open
 ---
 
 # Session replay — investigation
 
-Status: **open**. Nothing here is decided or built. It records what the owner has
-set as constraints, what a recording already is in omnishell's design, and the
-options found for the manager that browses and replays sessions.
+Status: **open** for reader sessions. The Docker Ping fixture and the Deno release implement
+committed backend replay. The session manager and the upload of terminal
+recordings remain proposals.
+
+## Replaying committed backend steps
+
+The Ping fixture answers a narrower question than terminal replay. Starting from
+the same appliance image and seed, can a sequence of successful inputs produce
+the same committed changes? One step can change several rows. A recorded effect
+answer is a separate input, so a replay can stop with work outstanding.
+
+Ping starts in a fresh database with an empty Ping table and a count of zero.
+One transaction creates the row and moves it to `sending`. The machine claims
+an Airlock request. The recording keeps the row ID, request key, effect name,
+instance, frozen payload and settled outcome. A separate logical decoding slot
+observes the ordered changes to `ping` and `ping_count`, grouped by transaction.
+The comparison omits the per-run transaction IDs and keeps row values and commit
+boundaries. Worker metadata and the rest of the appliance database are outside
+this fixture's comparison.
+
+Replay starts the recorded image by digest in a fresh container. It holds the
+Airlock worker, executes the initiating write, and compares the pending request
+and first commit. At the next step it supplies the recorded outcome to the
+pending ledger entry. Airlock's normal redelivery path advances the row; the
+drain computes its count. The fixture compares both resulting commits and
+checks the embedded bridge observed zero calls. A terminal gesture, a clock
+input or a second concurrent request would need its own recording boundary.
+
+From `plugins/pronto`, with the locally built Ping appliance image and its
+database name, run:
+
+```sh
+deno run -A ping-replay.ts record "$image" "$database" ping.json
+deno run -A ping-replay.ts replay ping.json --through=request
+deno run -A ping-replay.ts replay ping.json
+```
+
+Each replay prints its reached state and removes its scratch container. The
+recording and local image can be reused. The `test:lean-diff:appliance` task
+builds the fixture, exercises both replay positions and checks that changing
+the recorded reply makes the commit comparison fail.
+[[decisions/2026-11-21-time-machine|The time machine]] covers the larger design.
+
+## Replaying a Deno release
+
+A release can run a local test plan against its own PGlite snapshot. Each
+`post` submits one row to the cluster's CRUD handler as the session guest.
+Each `advanceTo` runs due cluster timers in deadline order. The same guest
+and starting instant are restored on replay. A plan for the tally fixture in
+`bundle/deno_test.ts` looks like this:
+
+```json
+{
+  "start": "2030-01-01T00:00:00.000Z",
+  "observe": ["tally", "schedule", "fired"],
+  "steps": [
+    {"post": "tally", "body": {"id": "timed", "n": 9}},
+    {"advanceTo": "2030-01-01T00:00:04.000Z"},
+    {"advanceTo": "2030-01-01T00:00:05.000Z"}
+  ]
+}
+```
+
+From the built release directory, with the same deployment selected each time:
+
+```sh
+deno run -A server.js --record plan.json trace.json
+deno run -A server.js --replay trace.json --through=2
+deno run -A server.js --replay trace.json
+```
+
+Each invocation opens a fresh in-memory database. Recording writes a new trace
+file after every step succeeds. Replay checks the release files and deployment,
+then prints the verified receipts through the requested step. In this example
+the POST and its trigger commit the tally and schedule together. At four seconds
+there are no further changes. At five seconds the ticker inserts the tick and
+updates the schedule watermark in separate transactions.
+
+Transactional row triggers observe inserts, updates and deletes on the named
+public tables after cluster boot. The receipts keep operation order, before and
+after images as PostgreSQL JSON text (preserving numeric precision), and
+transaction boundaries. The held clock drives cluster timers and
+`machine_clock()`. App code that reads wall time directly or generates random
+values can still diverge. This driver covers scripted backend tests. Capturing
+live traffic, replaying Airlock outcomes on Deno, and driving Cloudflare or
+Pages remain separate work.
+
+The [[../LEAN|differential stream suite]] runs portable SQL traces on both Deno
+and Docker with the same step comparison and prefix debugging. Its fixture
+records shape deliveries and verifies them against each database’s commits.
 
 ## Constraints set by the owner
 

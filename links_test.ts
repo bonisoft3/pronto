@@ -56,7 +56,7 @@ function land(file: string, target: string): { path: string; sibling?: string; c
 function markdownFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) return entry.name === "node_modules" ? [] : markdownFiles(path);
+    if (entry.isDirectory()) return ["node_modules", ".lake"].includes(entry.name) ? [] : markdownFiles(path);
     return entry.isFile() && entry.name.endsWith(".md") ? [relative(ROOT, path).split(sep).join("/")] : [];
   });
 }

@@ -176,11 +176,174 @@ the reference engine. The generic ledger verifier also accepts four recordings
 from a driver: OTLP spans, committed row changes, transaction markers and
 client observations. Its strict verdict requires all six checks to pass.
 
-For the Docker sync path, run `deno task test:lean-diff:docker` from
-`plugins/pronto` with the pinned Lean on `PATH` (or set `LEAN_BIN`). The test
-compares PostgreSQL logical decoding with Electric deliveries by transaction,
-operation and primary key. It checks order across commits and within a commit,
-including a rolled-back write, and exercises the verifier with a dropped delivery.
+Run `deno task test:lean-diff` from `plugins/pronto` with the pinned Lean on
+`PATH` (or set `LEAN_BIN`). Every JSON trace under `lean/traces` runs on fresh
+Deno and Docker hosts. Both use the replay debugger's step comparison, the
+same shape client and the same Lean verifier. The verifier compares each
+delivery's transaction ID, operation and key against PostgreSQL logical
+decoding on Docker and transactional row triggers on PGlite. Across hosts,
+receipts number transactions by first appearance and compare the published
+row values selected by the fixture. A step may submit several SQL commands
+before reading the shape, so burst delivery and stepping between transactions
+are both covered.
+
+To inspect the commit-order case immediately after rollback, run
+`deno task debug:lean-diff --replay lean/traces/commit-order.json --through=2`.
+Both hosts print their verified receipts through that checkpoint. To capture
+another case against the same fixture, put its `format` and `steps` in a plan
+and run `deno task debug:lean-diff --record plan.json trace.json`. Deno
+records the receipts and Docker independently reproduces them before the file
+is written. See [[docs/session-replay-investigation|Session replay]] for release replay.
+
+The machine debugger opens an existing Mecha SQL coverage report, including
+its shared-prefix histories. From `plugins/pronto`, for an Apex Run report
+generated with seed `replay-demo`:
+
+```sh
+deno task debug:machine ../../apps/apexrun /path/to/mecha-sql-coverage.json apexrun_presence 0 0 apexrun_presence_public --through=4
+```
+
+The two indices select the root and case, both starting at zero.
+`--through` counts steps from that root. Omitting it replays the full case.
+Mecha restores the selected root and checks code identity, the initial
+observation, and each recorded outcome on both hosts. Each host runs on a
+disposable database with real commits so a live shape can observe the changes.
+The JSON result includes each stimulus, phase, committed before/after values
+and shape deliveries for one public-scope table with a declared single-column primary key.
+The Lean verifier compares local transaction IDs before the debugger numbers
+transactions for cross-host comparison.
+
+`deno task test:machine-replay` generates the Apex Run report, exercises a
+prefix on both hosts, checks the public listing through expiry, and changes a
+recorded outcome to exercise divergence detection. A recorded timer stimulus
+tests timer delivery. The host scheduler and opaque authored callbacks keep
+their own tests. Report generation is described in
+[Machine testing](https://github.com/bonisoft3/mecha/blob/v0.79.0/docs/machine-testing.md).
+
+From `plugins/pronto`, run the generated app battery through the same debugger:
+
+```sh
+deno task replay:battery ../../apps/realworld
+```
+
+An optional second argument supplies an existing SQL battery report. The runner
+replays every recorded case for a row machine's public table and public pipeline
+targets, or a reducer's declared public surface. A selected projection must produce
+at least one delivery over the battery. RealWorld supplies a withdrawn favorite as
+a root. Its chart supplies the commands, and the generated history exercises the
+count and index on both Deno/PGlite and PostgreSQL/Electric.
+
+At each checkpoint the debugger calls the app's declared SQL drains for the changed
+source as the service role. Physical source transaction IDs in a projection watermark
+are compared by their observed source write. For a comparison through the deployed write and projection paths, run
+`deno task test:deployed-favorite` from `plugins/pronto`. It builds both releases
+and starts an isolated Compose project. The SQL battery supplies the activation and
+withdrawal commands. The runner records one plan from that report, marks the first
+activation with `drop-committed-reply`, and replays the file on both hosts. They
+exercise Omnishell's `upsertBy` over authenticated CRUD. The transport consumes
+the successful POST response and raises a network error before the store sees it.
+The store confirms the generated key with an uncached read. The trace then repeats
+activation and withdraws the same favorite. A fixture supplies
+a second reader's active favorite because the Deno release has one guest per boot.
+
+Each accepted write must produce the expected public count and source watermark.
+Lean folds the logical intents into a set of (reader, group) pairs and checks
+the settled count and every delivered count through each checkpoint. A test-only
+trigger independently records the public sink writes. Lean compares their transaction
+IDs, operations, keys and order with the shape stream. Deno runs its normal drain.
+Docker runs Conduit and the emitted Bloblang
+worker. The gate repeats the first activation with only the recount stream removed
+and requires the public-count assertion to fail.
+
+### What a count proves about a reader
+
+Run `deno task test:snapshot` with the deployed favorite prerequisites and
+Python 3. It checks the [[lean/Snapshot.lean|snapshot model]] against real
+PostgreSQL reads. Use `deno task hunt:favorite` separately to check the
+deployed client and worker.
+
+For a top-level transaction known to have committed eventually, the model
+tests whether its full transaction ID lies below the snapshot's exclusive
+upper bound and outside its in-progress set. The visibility theorem assumes
+a unique commit time per ID and an upper bound above every committed ID
+at the read. It covers other transactions observed by a reader. It does
+not infer commit from an arbitrary ID or cover aborted writes, subtransaction
+IDs, own writes or wrapped 32-bit IDs.
+
+Visibility alone does not select a row. For a complete history of one key
+in newest-first version order, the first visible version wins. A tombstone
+suppresses the older active version. The [[lean/SnapshotReplay.lean|checker]]
+compares both versions of the delayed reader with `pg_visible_in_snapshot`,
+the version selected by SQL and its actual contribution. It checks four
+reads, before either write, during the delay, after both commits and after
+both withdrawals. The fixture captures the snapshot and aggregates together
+in one SQL statement. These are diagnostic reads, independent of the worker's
+own snapshots.
+
+**A public count and maximum ID cannot decide inclusion.** Suppose three
+readers each insert once. A read seeing IDs 102 and 103 and one seeing 101
+and 103 both report two favorites and maximum 103. For reader 101, overlaying
+an active intent must give three in the first case and two in the second.
+`no_public_decider` and `no_public_overlay` rule out every function of these
+public fields and the acknowledged ID, including a different comparator.
+
+**A matching private contribution is sufficient.** For a unique reader/group
+key, `overlay_correct` proves that subtracting the reader's contribution from
+the total and adding the intent agrees with updating and recounting the same
+snapshot. Use the private pair's own total with its own contribution. To use a
+newer public total exactly, the producer needs evidence from that specific
+read. A separately refreshed pair and an equal maximum ID cannot certify
+that match. A consistent older answer can still be stale. This applies to
+both RealWorld article and Snapcards deck counts. Only RealWorld is exercised
+by this fixture. Snapshot metadata stays inside the test.
+
+**The write's own read is such a receipt.** `CountFold.others` is the count of
+the group's other rows, and `others_receipt` shows it equals the receipt of
+that read with the reader's contribution taken out, so `others_correct` gives
+the exact count under the reader's intent. The emitted
+`evidence_<pipeline>` trigger stamps it on the source row inside the writing
+transaction, and `othersFor` reads it off the acknowledged row until a pair
+describes that version (`asOf` equals the row's txid). The deployed fold test
+checks the stamped value against the model's other readers on both hosts, and
+`hunt:favorite` checks the unpaired display against it.
+
+### RealWorld failure reproduction
+
+Run `deno task hunt:favorite` from `plugins/pronto` with the deployed favorite
+prerequisites and Python 3. The [[cli/lean/hunt_favorite.py|diagnostic]] uses
+fresh releases and reports disagreements with a nonzero exit after both probes.
+It leaves the production pipelines intact. The following cases reproduce on
+the release built from `5c8b76afd4`.
+
+* **Move an active favorite.** The reducer replays candidates with fresh
+  readers and articles. Its minimum is a POST of one favorite on A followed
+  by a PATCH of the same row's `article_id` to B. Both releases accept the
+  move. Deno and Lean give counts `[0, 1]`. Docker gives `[1, 1]`. An unrelated
+  write advances the worker, yet A's public count, profile entry and private
+  contribution still indicate an active favorite. The source has none on A.
+  Each affected Bloblang mapping targets the new article from the event.
+  The API must either keep the pair immutable or arrange to invalidate both
+  the old and new pairs, including the case where a group becomes empty.
+* **Commit a lower transaction ID last.** The probe holds a reader's parent
+  row lock so a second reader can commit and be counted first. It pauses
+  the worker, releases the lock and captures the acknowledged row with the
+  earlier public count. After resuming, the count changes from one to two
+  with the same maximum source transaction ID. The
+  [[lean/favorite-observation.ts|client arithmetic replay]] feeds captured
+  inputs to OmniShell's `othersFor` in both cross-table orders. With the
+  watermark comparator, source first gave `[1, 2]` and sink first `[2, 2]`
+  against Lean's two committed readers: a high transaction ID alone cannot
+  establish which versions a snapshot included. With the row's evidence,
+  both paired orders give `[2, 2]`, and unpaired the delayed reader shows
+  `[1, 1]`: their write saw nobody, which the probe asserts of
+  `others_at_write` directly. This tests projection arithmetic, without
+  measuring browser delivery order.
+
+The same run disconnects the transform worker from its Compose network,
+withdraws both favorites concurrently, reconnects and kills the worker,
+then restarts it. It checks the recorded sink writes against Lean, allowing
+adjacent identical deliveries. Recovery to zero passed in the reproductions.
+
 The full `test:lean-diff:appliance` task builds the Yogurt release fixture and
 compares an inserted row's PostgreSQL transaction ID with the live shape the
 appliance serves. The [[docs/decisions/2026-11-21-proven-cortex|decision record]]

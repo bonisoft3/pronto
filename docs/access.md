@@ -542,12 +542,14 @@ write's acknowledgement and its pair the terminal holds a public total it
 cannot pair with anything: whether that read counted this reader is not a
 function of the total, its watermark and the reader's txid. Three readers
 each insert once; a read that saw 102 and 103 and one that saw 101 and 103
-both report two with maximum 103, and disagree about reader 101. So the write
+both report two with maximum 103, and disagree about reader 101
+([`no_public_overlay`](../lean/Snapshot.lean)). So the write
 carries its own read: a trigger the emitter writes stamps
 `fold.evidence.column` on the row with what the writing transaction saw of
 the group's other rows (`others_at_write`), a receipt from that read — the
-total with the reader's own contribution taken out — that reaches the
-terminal with the acknowledgement itself.
+total with the reader's own contribution taken out
+([`others_receipt`](../lean/CountFold.lean)) — that reaches the terminal
+with the acknowledgement itself.
 
 The store evaluates one read's view of the others from synced collections, so
 the value is there at boot and offline (`othersFor` in omnishell's

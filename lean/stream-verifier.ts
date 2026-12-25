@@ -26,14 +26,13 @@ export async function run(
 }
 
 export type StreamEvent = { txid: number; op: string; pk: string };
-export async function withStreamVerifier(
-  test: (
-    verify: (
-      commits: StreamEvent[],
-      deliveries: StreamEvent[],
-    ) => Promise<string>,
-  ) => Promise<void>,
-) {
+type Pair = { reader: string; group: string };
+export type CountHistory = {
+  initial: Pair[];
+  steps: (Pair & { active: boolean; settled: number; delivered: number[] })[];
+};
+export type VerifyStream = (commits: StreamEvent[], deliveries: StreamEvent[], countFold?: CountHistory) => Promise<string>;
+export async function withStreamVerifier(test: (verify: VerifyStream) => Promise<void>) {
   const lean = Deno.env.get("LEAN_BIN") ?? "lean";
   const pin = (await Deno.readTextFile(new URL("lean-toolchain", proof))).trim().split(
     ":v",
@@ -44,8 +43,8 @@ export async function withStreamVerifier(
   );
   const tmp = await Deno.makeTempDir();
   const evidence = `${tmp}/stream.json`;
-  const verify = async (commits: StreamEvent[], deliveries: StreamEvent[]) => {
-    await Deno.writeTextFile(evidence, JSON.stringify({ commits, deliveries }));
+  const verify: VerifyStream = async (commits, deliveries, countFold) => {
+    await Deno.writeTextFile(evidence, JSON.stringify({ commits, deliveries, countFold }));
     return run(lean, [
       "--run",
       "ProntoLedgerVerifier.lean",
@@ -61,6 +60,7 @@ export async function withStreamVerifier(
       `${tmp}/Pronto.olean`,
       fileURLToPath(new URL("Pronto.lean", proof)),
     ]);
+    await run(lean, ["-o", `${tmp}/CountFold.olean`, "CountFold.lean"]);
     await test(verify);
   } finally {
     await Deno.remove(tmp, { recursive: true });

@@ -2,6 +2,8 @@
 
 # Entry points
 
+* [[verified-machine-handover|Verified machine handover]] — start here for the snapshot evidence work, live failures and independent Lean and Rust replay.
+
 Writing an app needs these entries; the rest of this index is for when a gate or a lint names a document.
 
 * [Agents](../AGENTS.md) - howto: Start here — time travel, the five languages, the lineage, the stack, the component split, machines, and the loop, in one screen.
@@ -117,7 +119,7 @@ How pronto works inside, what it decided and what it superseded.
 * [Telemetry, tags and consent](decisions/2026-11-22-telemetry-tags-and-consent.md) - decision, accepted, building in slices: One first-party collection path routed by Vector to stores that differ in retention, DuckLake for product events read by Rill and VictoriaMetrics and Jaeger for operations, dashboarded by Perses; tags are server-side destinations or run in an isolated tag frame, never in the app's document, and consent is a framework screen and a row checked at every send, failing closed; built: the tag frame, the consent bar, the click and consent rows, the declared conversions, events at `/e` into the lake and the Rill project with its funnels.
 * [Jessie in the database](decisions/2026-11-05-database-jessie.md) - decision, partially built: Where app Jessie runs inside a transaction — validations, Mecha reducer steps and `state.functions`, pure fuel-bounded transformations a commit needs on plv8 and `pgl_step` — and the validation trigger's guarantees; asynchronous derivations stay computations.
 * [The deno target](decisions/2026-11-26-deno-target.md) - decision, accepted, partially built: The browser tier outside the browser — the page's cluster under Deno behind a real port, HTTP/2 given a certificate, as a layered image, so a program stands in for a service in another stack's dev environment and tests; `deno compile` rejected for cache granularity; boot memory, persistence, rewrites and `verify@deno` open.
-* [Session replay](session-replay-investigation.md) - investigation, open: How a reader's session reaches the backend, and how one link boots an app at its version and replays it, from a manager outside the app that every app gets by default.
+* [Session replay](session-replay-investigation.md) - investigation, open: Committed backend replay in the Docker Ping fixture, and the proposed manager for replaying reader sessions.
 * [[archive/2026-11-28-feature-flags|Feature flags decision]] — built. Evaluator placement, store selection and rejected alternatives.
 
 ## Archive

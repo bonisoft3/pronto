@@ -927,7 +927,8 @@ import (
 		// evidence for the replay verifiers (a projection never regresses to
 		// an older read), not for the terminal: whether a read counted this
 		// reader is not a function of the total, this mark and the reader's
-		// txid: two reads can agree on both and disagree about the reader.
+		// txid: two reads can agree on both and disagree about the reader
+		// (lean/Snapshot.lean, no_public_overlay).
 		watermark: string
 		// Source columns uniquely identifying one contribution (the table's
 		// composite unique). The projection reads `key`, not these, to hold the
@@ -963,7 +964,8 @@ import (
 		// insert and update of the source with the sum of `worth` over the
 		// group's OTHER rows, as the writing transaction sees them: a receipt
 		// from that read, the group's total with the reader's own contribution
-		// taken out, sound whatever commits after it. It reaches the terminal
+		// taken out (lean/CountFold.lean, others_receipt), sound whatever
+		// commits after it. It reaches the terminal
 		// with the acknowledgement itself. `worth` is one source row's
 		// contribution to `projects`, in SQL — the fold's `step` for one row,
 		// stated for the database that holds the other readers' rows.

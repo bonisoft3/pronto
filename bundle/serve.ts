@@ -10,17 +10,18 @@
 import { deploymentNamed, parseConfig } from 'mecha-airlock/config.ts'
 import { installFlags, installFlagHost } from 'mecha-edge/machines.ts'
 import { flagHost } from 'mecha-flagd/host.ts'
-import { createCluster, type Time } from 'mecha-browser/cluster.ts'
+import { createCluster, type ClusterConfig, type Time } from 'mecha-browser/cluster.ts'
 import { browserTier } from 'mecha-browser/fence.ts'
 import { createTelemetry } from 'mecha-browser/telemetry.ts'
 import { createOtlpSinkFromEndpoint } from 'mecha-browser/telemetry-deno.ts'
 import { createWalFileSink } from 'mecha-browser/wal-deno.ts'
+import { runRecording } from './recording.ts'
 import { exact, openDatabase } from './database.ts'
 import { ASSET_FILES, type DatabaseBytes } from './database-assets.ts'
 import type { ClusterPayload } from './cluster-payload.ts'
 
 const root = new URL('.', import.meta.url)
-const payload = JSON.parse(await Deno.readTextFile(new URL('payload.json', root))) as ClusterPayload & { flagDocument?: { flags: Record<string, unknown> }; schema: Record<string, { durability?: string }> }
+const payload = JSON.parse(await Deno.readTextFile(new URL('payload.json', root))) as Omit<ClusterPayload, 'drains'> & Pick<ClusterConfig, 'drains'> & { flagDocument?: { flags: Record<string, unknown> }; schema: Record<string, { durability?: string }> }
 const bytes = Object.fromEntries(await Promise.all(Object.entries(ASSET_FILES).map(async ([k, { file }]) =>
   [k, exact(await Deno.readFile(new URL(`assets/${file}`, root)))]))) as DatabaseBytes
 
@@ -68,15 +69,24 @@ if (payload.flagDocument) {
   const deployment = deploymentNamed(config, Deno.env.get('PRONTO_DEPLOYMENT'), 'deno')
   await db.query('SELECT pronto_flags.seed($1,$2,$3)', [deployment.name, payload.flagDocument, deployment.section.flags])
 }
-const cluster = await createCluster({
+const config = {
   db, sql: [], tables: payload.tables, schema: payload.schema, drains: payload.drains, clock: payload.clock,
   time: heldTime, telemetry, wal, seed,
   log: console.error,
-  fail: (e) => {
+  fail: (e: Error) => {
     console.error(`serve: ${e.message}`)
     Deno.exit(1)
   },
-})
+}
+if (Deno.args[0] === '--record' || Deno.args[0] === '--replay') {
+  try {
+    await runRecording(config, root, Deno.args, payload.flagDocument !== undefined)
+  } finally {
+    await db.close()
+  }
+  Deno.exit(0)
+}
+const cluster = await createCluster(config)
 
 const MIME: Record<string, string> = { html: 'text/html; charset=utf-8', css: 'text/css', js: 'text/javascript', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp', woff2: 'font/woff2' }
 // The page and the CSS assets the bundler copied beside it; any other path is
