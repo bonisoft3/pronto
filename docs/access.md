@@ -294,7 +294,7 @@ Migrations continue to manage tables, policies, table grants and default privile
 | Memberships | Each declared membership permits `SET`, has the expected inheritance and lacks `ADMIN`. Runtime roles have only their declared memberships. Grants of `authenticator`, RLS-bypassing roles and replication roles are restricted to declared members. PostgreSQL's admin-only grants to a delegated database owner can remain when issued by a superuser. |
 | Role settings | Timeout values match the model's spelling and have no override for this database. |
 | Schema privileges | Roles hold the declared privileges on `public`. Neither runtime roles nor `PUBLIC` have a grant of `CREATE` there. |
-| Migration login | A separate login can bypass RLS, has `CREATE` on the database and has `USAGE` and `CREATE` on `public`, the first schema in its effective search path. |
+| Migration login | A separate login can bypass RLS, has `CREATE` on the database and has `USAGE` and `CREATE` on `public`, the first schema in its effective search path. `read_reach.sql` also needs `TEMPORARY` on the database, which `PUBLIC` holds by default, and checks it itself. |
 
 **Requirements.** Membership options require PostgreSQL 16 or later. The
 migration login needs ownership of the app's tables for subsequent migrations.
@@ -389,7 +389,25 @@ a hashed subplan on large top-level scans. `006_policies.sql` keeps its
 `IN (SELECT ...)` bytes so released baselines and the edge script ledger hold,
 while `806_read_reach.sql` (and `read_reach.sql` in native `migrate`
 reconciliation) replaces those `SELECT` policies over installed and fresh
-databases alike, keeping any whole-key branch first before `OR`. Entities added
+databases alike, keeping any whole-key branch first before `OR`. Native
+`migrate` runs `read_reach.sql` on every release, over a database that is
+serving, so it first compares each table with what the step states: the policy
+whole (expression, roles, command, permissive or restrictive), row security on,
+the child's index present and valid. A table that matches is not locked. Those
+that differ are locked in `ACCESS EXCLUSIVE` with `NOWAIT`, all or none, tried
+ten times a second apart with no table held in between; if one stays in use the
+release stops, names it, and has changed nothing.
+
+Two cases still lock. Where an init file changed, the Kubernetes and Cloud Run
+targets and the docker appliance on an external database replay
+`006_policies.sql` before `migrate` runs: that replay drops and creates every
+policy itself, and leaves the `IN` predicates, so `read_reach.sql` then finds
+every shared table different. And a missing child index is built
+under the locks: every table that differs waits for every build, and the tries
+and builds share the step's one `statement_timeout` of 60 s. Before upgrading a
+database with large child tables, build each index first with
+`CREATE INDEX CONCURRENTLY <child>_<on> ON <child> (<on>)`; the step accepts a
+valid index of that name. Entities added
 after a baseline emit correlated `EXISTS` and the child index in their own
 migration from the start without rewriting `806_read_reach.sql`
 ([[archive/2026-12-21-reach-reads-by-exists|the decision record]]). The

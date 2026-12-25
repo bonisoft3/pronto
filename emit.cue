@@ -3252,11 +3252,12 @@ _sqlType: {
 	}
 }
 
-// Each entity of a program read through a reach table, by name: its EXISTS
-// read policy, for 806_read_reach.sql and (its server entities') the native
-// reconcile. Each policy is handed only what its predicate reads, the folder
-// parent's table and key type and the entities its fields name, since an
-// instance handed every entity copies them all. A program the group or grant
+// Each entity of a program read through a reach table, by name: its table, the
+// reach table and EXISTS predicate its read policy asks, and the folder child's
+// column to index ("" where one serves), for 806_read_reach.sql and (its server
+// entities') the native reconcile. Each is handed only what its predicate reads,
+// the folder parent's table and key type and the entities its fields name, since
+// an instance handed every entity copies them all. A program the group or grant
 // refusals name is refused by them, not here.
 #readReach: {
 	let C = self
@@ -3264,33 +3265,122 @@ _sqlType: {
 	out: {if len(C.code._groupViolations)+len(C.code._grantViolations) == 0
 		for n, e in C.code.state.entities if e.access != _|_
 		if (#isReadReach & {"e": e, if e.access.scope == "folder" {parent: C.code.state.entities[e.access.parent].access}}).out {
-			(n): (#readReachSql & {
+			let read = #reachRead & {
 				"e": e
 				parent: [if e.access.scope == "folder" {
 					table: C.code.state.entities[e.access.parent].table
 					pkType: [for f in C.code.state.entities[e.access.parent].fields if f.pk != _|_ if f.pk {f.type}][0]
 				}, null][0]
 				entities: {for f in e.fields if f.ref != _|_ for rn, r in C.code.state.entities if r.table == f.ref {(rn): r}}
-			}).out
+				reachExists: true
+			}
+			(n): {
+				table:  e.table
+				reach:  "\([if read.parent != null {read.parent.table}, e.table][0])_reach"
+				index:  [if read.childKeyIndex != "" {e.access.on}, ""][0]
+				policy: "FOR SELECT TO app_user USING (\(read.read))"
+			}
 		}
 	}
 }
 
 // Replaces 006_policies.sql's IN reach predicate with correlated EXISTS in
-// 806_read_reach.sql and native migrate's read_reach.sql, preserving whole-key
-// order and indexing an unindexed folder child's parent key.
+// 806_read_reach.sql, preserving whole-key order and indexing an unindexed
+// folder child's parent key. An applied step: a kept edge directory refuses it
+// changed.
 #readReachSql: {
-	let R = self
-	e: {access: #Access, ...}
-	parent!:  null | {table: string, pkType: string}
-	entities: _
-	_r:       #reachRead & {"e": R.e, "parent": R.parent, "entities": R.entities, reachExists: true}
+	read: {table: string, index: string, policy: string, ...}
 	out: strings.Join(list.Concat([
-		[if R._r.childKeyIndex != "" {R._r.childKeyIndex}],
+		[if read.index != "" {"CREATE INDEX IF NOT EXISTS \(read.table)_\(read.index) ON \(read.table) (\(read.index));"}],
 		// Stated whole, not through #grantPolicy: its USING is optional, and a
 		// read policy without one reads every row.
-		[(#policy & {name: "\(R.e.table)_app_user_select", table: R.e.table, rest: "FOR SELECT TO app_user USING (\(R._r.read))"}).out],
+		[(#policy & {name: "\(read.table)_app_user_select", table: read.table, rest: read.policy}).out],
 	]), "\n")
+}
+
+// The same policies and indexes for native migrate's read_reach.sql, which runs
+// on every release of a serving database: a table that stands as stated is left
+// alone. Each policy is compared, whole, with the same policy made on an empty
+// temporary copy of its table, which PostgreSQL prints the same way; the copies
+// and every lock they took are rolled back with the block that made them. The
+// tables that differ, and the reach tables their policies name, are locked
+// together or not at all: a DROP POLICY per table would hold the first ones
+// against every reader while it waits for a reader of the next.
+#readReachReconcileSql: {
+	reads: [...{table: string, reach: string, index: string, policy: string}]
+	out: """
+		DO $$
+		DECLARE
+		  -- table, its reach table, column to index, read policy
+		  wants text[] := ARRAY[
+		\(strings.Join([for r in reads {"    ARRAY[\(strings.Join([for v in [r.table, r.reach, r.index, r.policy] {(#sqlLit & {"v": v}).out}], ", "))]"}], ",\n"))
+		  ];
+		  want text[];
+		  stale text[] := '{}';
+		  reaches text[] := '{}';
+		  indexed regclass;
+		BEGIN
+		  IF NOT has_database_privilege(current_database(), 'TEMPORARY') THEN
+		    RAISE EXCEPTION 'read_reach: % may not create temporary tables, which the comparison needs', current_user
+		      USING ERRCODE = 'insufficient_privilege', HINT = format('GRANT TEMPORARY ON DATABASE %I TO %I;', current_database(), current_user);
+		  END IF;
+		  BEGIN
+		    FOREACH want SLICE 1 IN ARRAY wants LOOP
+		      EXECUTE format('CREATE TEMP TABLE %1$I (LIKE public.%1$I)', want[1]);
+		      EXECUTE format('CREATE POLICY %I ON pg_temp.%I %s', want[1] || '_app_user_select', want[1], want[4]);
+		      IF NOT EXISTS (
+		        SELECT FROM pg_policy p
+		        JOIN pg_policy w ON w.polname = p.polname AND w.polrelid = to_regclass(format('pg_temp.%I', want[1]))
+		        JOIN pg_class c ON c.oid = p.polrelid
+		        WHERE p.polrelid = to_regclass(format('public.%I', want[1])) AND c.relrowsecurity
+		          AND (p.polcmd, p.polpermissive, p.polroles) = (w.polcmd, w.polpermissive, w.polroles)
+		          AND pg_get_expr(p.polqual, p.polrelid) = pg_get_expr(w.polqual, w.polrelid)
+		      ) OR want[3] <> '' AND NOT EXISTS (
+		        SELECT FROM pg_index
+		        WHERE indexrelid = to_regclass(format('public.%I', want[1] || '_' || want[3])) AND indisvalid
+		      ) THEN
+		        stale := stale || want[1];
+		        reaches := reaches || want[2];
+		      END IF;
+		      -- The next predicate must not find this copy.
+		      EXECUTE format('DROP TABLE pg_temp.%I', want[1]);
+		    END LOOP;
+		    RAISE EXCEPTION USING ERRCODE = 'PR001';
+		  EXCEPTION WHEN SQLSTATE 'PR001' THEN
+		    NULL;
+		  END;
+		  IF stale = '{}' THEN
+		    RETURN;
+		  END IF;
+		  FOR attempt IN 1..10 LOOP
+		    BEGIN
+		      EXECUTE 'LOCK TABLE ' || (SELECT string_agg(format('public.%I', t), ', ') FROM unnest(stale) t) || ' IN ACCESS EXCLUSIVE MODE NOWAIT';
+		      EXECUTE 'LOCK TABLE ' || (SELECT string_agg(DISTINCT format('public.%I', t), ', ') FROM unnest(reaches) t) || ' IN ACCESS SHARE MODE NOWAIT';
+		      EXIT;
+		    EXCEPTION WHEN lock_not_available THEN
+		      IF attempt = 10 THEN
+		        RAISE EXCEPTION 'read_reach: % in 10 tries a second apart; nothing was changed on %', SQLERRM, array_to_string(stale, ', ')
+		          USING ERRCODE = 'lock_not_available', HINT = 'End the transaction that holds it, then release again.';
+		      END IF;
+		    END;
+		    PERFORM pg_sleep(1);
+		  END LOOP;
+		  FOREACH want SLICE 1 IN ARRAY wants LOOP
+		    CONTINUE WHEN want[1] <> ALL (stale);
+		    IF want[3] <> '' THEN
+		      SELECT indexrelid INTO indexed FROM pg_index
+		        WHERE indexrelid = to_regclass(format('public.%I', want[1] || '_' || want[3])) AND NOT indisvalid;
+		      IF FOUND THEN
+		        EXECUTE format('DROP INDEX %s', indexed);
+		      END IF;
+		      EXECUTE format('CREATE INDEX IF NOT EXISTS %I ON public.%I (%I)', want[1] || '_' || want[3], want[1], want[3]);
+		    END IF;
+		    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', want[1]);
+		    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', want[1] || '_app_user_select', want[1]);
+		    EXECUTE format('CREATE POLICY %I ON public.%I %s', want[1] || '_app_user_select', want[1], want[4]);
+		  END LOOP;
+		END $$;
+		"""
 }
 
 // An entity's field behaviour (#Field.outputOnly, #Field.immutable), as
@@ -5197,11 +5287,11 @@ _pgrollDir: ".pronto/database/pgroll"
 					public_access: strings.Join([for n in updateOnlyNames {(#publicUpdateSql & {"e": D.code.state.entities[n]}).out}], "\n\n")
 				}
 
-				// Correlated EXISTS reach policies, reapplied on every native
+				// Correlated EXISTS reach policies, compared on every native
 				// release so an existing database drops its IN (SELECT ...) sublink
 				// policy without rewriting 006_policies.sql.
-				let reachSql = [for n, sql in D._readReach if D.code.state.entities[n].server {sql}]
-				if len(reachSql) > 0 {read_reach: strings.Join(reachSql, "\n\n")}
+				let reachReads = [for n, r in D._readReach if D.code.state.entities[n].server {r}]
+				if len(reachReads) > 0 {read_reach: (#readReachReconcileSql & {reads: reachReads}).out}
 
 				// Field behaviour, reapplied on every release as the update-only
 				// restrictions are, so a database whose initdb ran before a field
@@ -5233,7 +5323,7 @@ _pgrollDir: ".pronto/database/pgroll"
 				let isChecked = _model._checked
 				let tokenSql = [if len(declared) > 0 {(#tokenRolesSql & {roles: declared, "checked": isChecked}).out}, (#tokenRolesPrune & {restate: true, "checked": isChecked}).out][0]
 				let rolesReconcile = {roles: [if isChecked {(#accessCheckSql & {access: _model.out}).out}, ""][0] + tokenSql}
-				let migrating = len(declared) > 0 || (_model._serverOn && (isChecked || D.code.state.tokenRoles != _|_ || len(appendTables) > 0 || len(updateOnlyNames) > 0 || len(reachSql) > 0 || len(behavedNames) > 0 || len([if D.code.state.migrations != _|_ for _, m in D.code.state.migrations {m}])+len(_appMigrations.later) > 0))
+				let migrating = len(declared) > 0 || (_model._serverOn && (isChecked || D.code.state.tokenRoles != _|_ || len(appendTables) > 0 || len(updateOnlyNames) > 0 || len(reachReads) > 0 || len(behavedNames) > 0 || len([if D.code.state.migrations != _|_ for _, m in D.code.state.migrations {m}])+len(_appMigrations.later) > 0))
 				if migrating {rolesReconcile}
 				// The telemetry tables and RPCs, restated on every release: a live
 				// database's initdb ran before the program declared privacy.
@@ -7782,7 +7872,7 @@ _pgrollDir: ".pronto/database/pgroll"
 				".pronto/database/migrations/806_read_reach.sql": {
 					format: "sql"
 					text: strings.Join([for ent in E._appMigrations.readReach {
-						E._readReach[ent.name]
+						(#readReachSql & {read: E._readReach[ent.name]}).out
 					}], "\n\n") + "\n"
 				}
 			}

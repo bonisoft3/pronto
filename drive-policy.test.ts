@@ -1,7 +1,7 @@
 import { assertEquals } from "jsr:@std/assert@1.0.11";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { driveProgram } from "./drive-access-fixture.ts";
+import { driveProgram, wholeEntities } from "./drive-access-fixture.ts";
 import { emitFiles } from "./effects-fixtures.ts";
 import { compileDrive } from "./drive/compile.ts";
 import { opaCommand } from "./rego.ts";
@@ -38,11 +38,21 @@ Deno.test("the shipped Drive predicates and role order match the policy", async 
 	}
 });
 
-Deno.test("the Drive fixture retains its released policy migration checksum", async () => {
+Deno.test("the Drive fixture retains its released policy migration checksums", async () => {
 	const files = await emitFiles(driveProgram());
 	const sql = files[".pronto/database/migrations/006_policies.sql"].text;
 	assertEquals(
 		createHash("sha256").update(sql).digest("hex"),
 		"74a6095117ff2e618870df70d56ad7a68d1d2b3e7a4dd396c4b20c502efdcce2",
+	);
+	// A kept edge directory refuses a release whose applied script changed.
+	assertEquals(
+		createHash("sha256").update(files[".pronto/database/migrations/806_read_reach.sql"].text).digest("hex"),
+		"b91779b71d17577080c6cb668d5f4cb86cd261ad150f24c6c159f360c399055f",
+	);
+	const wholes = await emitFiles(driveProgram(wholeEntities));
+	assertEquals(
+		createHash("sha256").update(wholes[".pronto/database/migrations/806_read_reach.sql"].text).digest("hex"),
+		"df0d963cf56dd8e178420ca87691262335bda12a4845688460977d86c611fdb3",
 	);
 });

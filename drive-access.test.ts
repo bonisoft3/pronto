@@ -246,7 +246,12 @@ _cluster: surface: targets: sidecar: {
   assert(cluster.success, cluster.stderr);
   const parsedCluster = JSON.parse(cluster.stdout);
   assertEquals(parsedCluster.migrations.includes(".pronto/database/migrations/806_read_reach.sql"), true);
-  assertEquals(parsedCluster.read_reach, readReach.trimEnd());
+  for (const want of [
+    "ARRAY['company', 'company_reach', '', 'FOR SELECT TO app_user USING (company.owner_id = auth_uid() OR EXISTS (SELECT 1 FROM company_reach pronto_reach WHERE pronto_reach.row_id = company.id))']",
+    "ARRAY['advance_grant', 'advance_reach', 'advance_id', 'FOR SELECT TO app_user USING (EXISTS (SELECT 1 FROM advance_reach pronto_reach WHERE pronto_reach.row_id = advance_grant.advance_id))']",
+  ]) {
+    assertStringIncludes(parsedCluster.read_reach, want);
+  }
   assertEquals(
     parsedCluster.epilogue.some((line: string) => line.startsWith("COPY <<'RECONCILE' /pgroll/read_reach.sql\n")),
     true,
