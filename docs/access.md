@@ -537,20 +537,36 @@ discloses nobody, only the acting reader's row is written, and `total` rides
 in the same row because Electric streams per shape: two tables never arrive
 together, even from one transaction.
 
-The store evaluates three cases from synced collections, so the value is
-there at boot and offline (`othersFor` in omnishell's `data-sync.js`):
+The pair arrives on another shape than the row it describes, so between a
+write's acknowledgement and its pair the terminal holds a public total it
+cannot pair with anything: whether that read counted this reader is not a
+function of the total, its watermark and the reader's txid. Three readers
+each insert once; a read that saw 102 and 103 and one that saw 101 and 103
+both report two with maximum 103, and disagree about reader 101. So the write
+carries its own read: a trigger the emitter writes stamps
+`fold.evidence.column` on the row with what the writing transaction saw of
+the group's other rows (`others_at_write`), a receipt from that read — the
+total with the reader's own contribution taken out — that reaches the
+terminal with the acknowledgement itself.
 
-1. **The sink's watermark covers the reader's acknowledged row**: the read saw
-   that version, so `mine_counted` is its state.
-2. **Otherwise the pair's own read**: `total − counted` is older but never
-   wrong.
-3. **No pair was ever written**: no read counted this reader.
+The store evaluates one read's view of the others from synced collections, so
+the value is there at boot and offline (`othersFor` in omnishell's
+`data-sync.js`):
 
-`others` cannot change under the reader's own writes, so nothing is held or
-reconciled, and offline is not a special case. The pair is a table because
-logical replication publishes tables only; a per-reader view would not sync.
-When testing optimistic UI, the converged database is the oracle, not the
-frames on screen.
+1. **No row of the reader's**: no read has counted them, `others = total`.
+2. **A pair whose `asOf` is the row's txid**: its read saw this version, so it
+   is at least as recent as the write's own; `total − counted`.
+3. **Otherwise the row's own evidence**, kept through a pending write, since
+   no uncommitted write can have been counted by anyone.
+4. **A first write still in flight**: `others = total`.
+
+An acknowledged row without evidence is a broken deployment and is refused.
+Each answer is older than the sink and never wrong; the public total is never
+paired with the reader's row. `others` cannot change under the reader's own
+writes, so nothing is held or reconciled, and offline is not a special case.
+The pair is a table because logical replication publishes tables only; a
+per-reader view would not sync. When testing optimistic UI, the converged
+database is the oracle, not the frames on screen.
 
 ## Private blob reads
 
@@ -589,7 +605,10 @@ is refused on `cloudflare`.
   lives in the generator is weaker than one that holds when it is bypassed.
 - **Declaring `private` and widening SELECT in SQL** — the browser keeps
   believing the declared mode, so one table means two things.
-- **Inferring `mine_counted` locally.** From the sink's `txid`: stamped when
+- **Inferring `mine_counted` locally.** From the sink's watermark against the
+  reader's acknowledged txid: a lower txid can commit after a higher one was
+  counted, and `hunt:favorite` showed one reader of two; the proof says no
+  comparator can be right. From the sink's `txid`: stamped when
   the sink is written, after the read, so rows committed in between look
   counted. From last-assertion and last-retraction txids: wrong at the third
   unseen change. From parity: two changes look like none, and the guess moves

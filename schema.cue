@@ -923,7 +923,11 @@ import (
 		projects: string
 		// Sink column holding the newest source txid the count includes. NOT
 		// the sink's own txid, which is stamped when the sink row is written —
-		// strictly after the read, so it counts rows it never saw.
+		// strictly after the read, so it counts rows it never saw. It is
+		// evidence for the replay verifiers (a projection never regresses to
+		// an older read), not for the terminal: whether a read counted this
+		// reader is not a function of the total, this mark and the reader's
+		// txid: two reads can agree on both and disagree about the reader.
 		watermark: string
 		// Source columns uniquely identifying one contribution (the table's
 		// composite unique). The projection reads `key`, not these, to hold the
@@ -949,6 +953,23 @@ import (
 			counted: string
 			total:   string
 			asOf:    string
+		}
+		// The write's own read of everyone else, stamped on the reader's row.
+		//
+		// The pair arrives on another shape than the row, so between a write's
+		// acknowledgement and its pair the terminal would hold a total it
+		// cannot pair with anything. A step the emitter writes adds `column`
+		// where a held baseline lacks it, and a trigger fills it on every
+		// insert and update of the source with the sum of `worth` over the
+		// group's OTHER rows, as the writing transaction sees them: a receipt
+		// from that read, the group's total with the reader's own contribution
+		// taken out, sound whatever commits after it. It reaches the terminal
+		// with the acknowledgement itself. `worth` is one source row's
+		// contribution to `projects`, in SQL — the fold's `step` for one row,
+		// stated for the database that holds the other readers' rows.
+		evidence: {
+			column: string
+			worth:  string
 		}
 	}
 	if fold != _|_ {
@@ -3255,6 +3276,16 @@ import (
 		])
 	}])
 	_sinkColumnRefusal: [if len(_sinkColumnViolations) == 0 {true}, error(_sinkColumnViolations[0])][0]
+
+	// A fold's evidence is an int32 field of its source: the emitted trigger
+	// fills it and the terminal adds it to the reader's intent as a number,
+	// which int64 and decimal are not on the client, where they are text.
+	_foldEvidenceViolations: [for name, p in A.state.pipelines if p.fold != _|_
+		let fields = [for f in A.state.entities[p.from].fields if f.name == p.fold.evidence.column {f}]
+		if len(fields) == 0 || !list.Contains(["int", "int32"], fields[0].type) {
+			"pipeline \(name) fold evidence column \(p.fold.evidence.column) is not an int32 field of \(p.from)"
+		}]
+	_foldEvidenceRefusal: [if len(_foldEvidenceViolations) == 0 {true}, error(_foldEvidenceViolations[0])][0]
 
 	// Static proof of the mutation loop: a cold pipeline cannot feed an active screen mutation loop D(E)
 	_hotViolations: [

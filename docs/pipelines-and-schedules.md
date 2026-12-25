@@ -47,11 +47,13 @@ Four are `#Pipeline`s, one a `#DuckStreamPipeline`, one a `#Drain` and one a `#S
   associative with `empty` as identity, and the accumulator is the sink row,
   so an average stores sum and count rather than the quotient. It names the
   sink column the terminal re-projects optimistically (`projects`), the newest
-  source txid the sink's read covered (`watermark`), the columns of one
-  contribution (`dedupe`), the source column that retracts one (`retracted`)
-  and the private `pair` table it writes for the acting reader
-  ([access](access.md#a-count-the-reader-is-inside-of)). The container keeps
-  its bloblang.
+  source txid the sink's read covered (`watermark`, for the replay verifiers),
+  the columns of one contribution (`dedupe`), the source column that retracts
+  one (`retracted`), the private `pair` table it writes for the acting reader
+  and the `evidence` column the emitted trigger stamps on each source write
+  with that write's own read of the other rows, from `worth`, one row's SQL
+  contribution ([access](access.md#a-count-the-reader-is-inside-of)). The
+  container keeps its bloblang.
 - **A raw stream**: the whole rpk YAML under `pipelines/`, copied verbatim.
   It is a hatch with a required non-empty `note` and unspecified delivery.
   The emitter cannot inspect its writes, so loop prevention is the author's.

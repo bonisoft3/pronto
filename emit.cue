@@ -4385,6 +4385,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 					dedupe:    p.fold.dedupe
 					retracted: p.fold.retracted
 					pair:      p.fold.pair
+					evidence:  p.fold.evidence
 				}
 				if p.key != _|_ {key: p.key}
 			}
@@ -4510,6 +4511,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		if len([for r in M.raw if r.name == "005_create_tables.sql" {r}]) == 0 {".pronto/database/migrations/005_create_tables.sql"},
 		if len(M.accessed) > 0 if len([for r in M.raw if r.name == "006_policies.sql" {r}]) == 0 {".pronto/database/migrations/006_policies.sql"},
 		".pronto/database/migrations/007_txid.sql",
+		if len([for _, p in M.code.state.pipelines if p.fold != _|_ if M._base[p.from] != _|_ {p}]) > 0 {".pronto/database/migrations/807_fold_evidence.sql"},
 		if len([for r in M.raw if r.name == "008_publication.sql" {r}]) == 0 {".pronto/database/migrations/008_publication.sql"},
 		if M.code.flagDefinitions != _|_ {".pronto/database/migrations/\(M._steps.flags)"},
 		if M.code.state.functions != _|_ if !M._functionsHeld {".pronto/database/migrations/\(M._steps.functions)"},
@@ -4531,6 +4533,41 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		if len(M.code.state.schedules) > 0 {".pronto/database/migrations/801_schedule_seed.sql"},
 		if M._seedFile {".pronto/database/migrations/900_seed.sql"},
 	]
+}
+
+// The write's own read of the other readers, stamped on a fold's source row
+// (#Pipeline.fold.evidence). One re-runnable step, so a database that holds
+// the table without the column never holds the trigger without it either:
+// the column where a held baseline lacks it, the trigger, and a stamp on
+// every row still without one, which the trigger itself computes.
+// SECURITY DEFINER because the source is private per reader: the writer's
+// own role sees no other row of the group. The search path puts pg_temp
+// last and names the schema, so a caller's temporary table cannot stand in
+// for the source. The row excludes itself by the key it is stored under:
+// OLD's on an update that changes it.
+#foldEvidenceSql: {
+	let F = self
+	pipeline!: _
+	entities!: _
+	_from:  F.entities[F.pipeline.from]
+	_pk:    [for f in F._from.fields if f.pk {f.name}][0]
+	_field: [for f in F._from.fields if f.name == F.pipeline.fold.evidence.column {f}][0]
+	_name:  "evidence_\(strings.Replace(F.pipeline.name, "-", "_", -1))"
+	out: """
+		ALTER TABLE public.\(F._from.table) ADD COLUMN IF NOT EXISTS \((#colSql & {f: F._field, table: F._from.table}).out);
+		CREATE OR REPLACE FUNCTION "\(F._name)"() RETURNS trigger
+		LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+		BEGIN
+		  SELECT coalesce(sum(\(F.pipeline.fold.evidence.worth)), 0) INTO NEW."\(F.pipeline.fold.evidence.column)"
+		    FROM public.\(F._from.table) WHERE "\(F.pipeline.key)" = NEW."\(F.pipeline.key)"
+		    AND "\(F._pk)" <> CASE WHEN TG_OP = 'UPDATE' THEN OLD."\(F._pk)" ELSE NEW."\(F._pk)" END;
+		  RETURN NEW;
+		END $$;
+		DROP TRIGGER IF EXISTS "\(F._name)" ON \(F._from.table);
+		CREATE TRIGGER "\(F._name)" BEFORE INSERT OR UPDATE ON \(F._from.table)
+		  FOR EACH ROW EXECUTE FUNCTION "\(F._name)"();
+		UPDATE public.\(F._from.table) SET "\(F.pipeline.fold.evidence.column)" = NULL WHERE "\(F.pipeline.fold.evidence.column)" IS NULL;
+		"""
 }
 
 // Each server entity an app's applied baseline lacks, as one pgroll
@@ -4603,6 +4640,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				CREATE TRIGGER restamp_txid BEFORE UPDATE ON \(e.table)
 				  FOR EACH ROW EXECUTE FUNCTION restamp_txid();
 				"""],
+			[for _, pl in L.code.state.pipelines if pl.fold != _|_ if pl.from == e.name {(#foldEvidenceSql & {pipeline: pl, entities: L.code.state.entities}).out}],
 			["-- tier: container\n" + [if !list.Contains((#offFeed & {code: L.code}).out, e.table) {(#publication & {name: L._pub, tables: [e.table]}).out + [if marked {"\n" + marker}, ""][0] + "\n"}, ""][0] +
 				(#publication & {name: "electric_publication_default", tables: [e.table]}).out + "\nALTER TABLE \(e.table) REPLICA IDENTITY FULL;\n-- tier: any"],
 			[[if L._authOn {"GRANT SELECT ON \(e.table) TO anon;"}, "GRANT SELECT, INSERT, UPDATE, DELETE ON \(e.table) TO anon;"][0]],
@@ -5811,6 +5849,7 @@ _pgrollDir: ".pronto/database/pgroll"
 	// What the baseline scripts hold: every server entity, or those an app's
 	// applied baseline already has (#appMigrations.held).
 	_baseServer: [for e in E._serverEntities if E._appMigrations.held[e.name] != _|_ {e}]
+	_evidenceFolds: [for _, p in E.code.state.pipelines if p.fold != _|_ if E._appMigrations.held[p.from] != _|_ {p}]
 	// Whether a baseline entity's default reads the machine's clock or mints
 	// its id, which the roles inserting then run. A later entity's migration
 	// grants its own.
@@ -7996,6 +8035,14 @@ _pgrollDir: ".pronto/database/pgroll"
 							  emits_entity = EXCLUDED.emits_entity, emits_values = EXCLUDED.emits_values;
 							"""
 					}], "\n") + "\n"
+				}
+			}
+			// Baseline sources take their fold's evidence trigger here; a later
+			// source carries it in its own migration (#laterEntityMigrations).
+			if len(E._evidenceFolds) > 0 {
+				".pronto/database/migrations/807_fold_evidence.sql": {
+					format: "sql"
+					text:   strings.Join([for p in E._evidenceFolds {(#foldEvidenceSql & {pipeline: p, entities: E.code.state.entities}).out}], "\n") + "\n"
 				}
 			}
 			".pronto/database/migrations/007_txid.sql": {
