@@ -29,6 +29,19 @@
   }
 }
 
+# The development door's files as a shape: plugins/pronto/source-shape.ts.
+(sources-development) {
+  handle /pronto/source {
+    reverse_proxy {$PRONTO_UPSTREAM_SOURCE:source:8080} {
+      header_up dapr-app-id source
+      flush_interval -1
+    }
+  }
+}
+
+(sources-release) {
+}
+
 (files-release) {
   file_server {
     etag_file_extensions .etag
@@ -343,6 +356,7 @@
       import bounded-blobs
     }
   }
+  import sources-{$PRONTO_FILE_MODE:release}
   handle /health {
     respond "ok" 200
   }

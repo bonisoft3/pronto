@@ -184,6 +184,13 @@ say:
         priority: -1
         cmds:
           - do: "mise exec -- deno test --parallel --no-config --allow-read --allow-write --allow-run --allow-env replay.test.ts withheld.test.ts proto-baseline.test.ts check-inputs_test.ts"
+      # The launcher over stand-ins for Docker and sayt, and the served tree it
+      # keeps in step. launch runs git, mise and shell stubs of its own.
+      launch:
+        unit: {seeded: false}
+        priority: -1
+        cmds:
+          - do: "mise exec -- deno test --parallel --config deno.json -A launch-watch.test.ts live-tree_test.ts source-shape_test.ts"
       machines-coverage:
         unit: {seeded: true}
         priority: -1

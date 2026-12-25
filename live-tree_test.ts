@@ -10,6 +10,7 @@ Deno.test("development compose uses Bayt HMR without bind mounts or changing rel
         image: "release",
         environment: { ORIGIN: "https://localhost" },
       },
+      "app-launch": {},
       "app-render": {
         build: { additional_contexts: { door: "service:app-caddy" } },
         environment: { ENTRY: "/render/entry.html" },
@@ -42,8 +43,9 @@ Deno.test("development compose uses Bayt HMR without bind mounts or changing rel
     target: "caddy",
   });
   assertEquals(dev.services["app-caddy"].image, "release-presentation");
-  assertEquals(dev.services["app-caddy"].volumes, undefined);
+  assertEquals(dev.services["app-caddy"].volumes, [{ type: "volume", target: "/pronto/.pronto/live" }]);
   assertEquals(dev.services["app-render"].volumes, undefined);
+  assertEquals(dev.services["app-source"].volumes_from, ["app-caddy:ro"]);
   assertEquals(dev.services["app-caddy"].develop, {
     watch: [{
       action: "sync",
@@ -87,7 +89,7 @@ Deno.test("Compose preparation replaces stale links and removes obsolete targets
 
 Deno.test("Compose synchronizes authored sources directly to served paths", () => {
   const dev = developmentCompose(
-    { services: { "app-caddy": {} } },
+    { services: { "app-caddy": {}, "app-launch": {} } },
     "app",
     "/app",
     {
@@ -116,7 +118,7 @@ Deno.test("Compose synchronizes authored sources directly to served paths", () =
     dev.services["app-caddy"].environment?.PRONTO_FILE_MODE,
     "development",
   );
-  assertEquals(dev.services["app-caddy"].volumes, undefined);
+  assertEquals(dev.services["app-caddy"].volumes, [{ type: "volume", target: "/pronto/.pronto/live" }]);
 });
 
 Deno.test("directory sync groups preserve aliases and restrict initial sync to declared files", () => {

@@ -10,7 +10,7 @@ const ADDRESSED_CACHE = "pronto-addressed-v1";
 const ENTRY_CACHE = "pronto-entries-v2";
 
 const ADDRESSED = /\/_immutable-([0-9a-f]{64})-[^/]*$/;
-const BYPASS_PREFIXES = ["/electric/", "/crud/", "/auth/", "/events/", "/blobs/", "/img/"];
+const BYPASS_PREFIXES = ["/electric/", "/crud/", "/auth/", "/events/", "/blobs/", "/img/", "/pronto/"];
 
 // A document's request-only reads are current only as it arrives
 // (interpreter/data-sync.js), so the copy kept for a later paint goes

@@ -1,5 +1,6 @@
 import { developmentDoor } from "./development-door.ts";
 import { assertEquals, assertStringIncludes, assertThrows } from "jsr:@std/assert@1.0.11";
+import { LAUNCH, SOURCE_IMAGE } from "./launch-watch.ts";
 import { delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,7 +9,7 @@ Deno.test("non-watch launch invokes the sayt nu tool-stub with the caller's lock
   const root = await Deno.makeTempDir();
   try {
     await Deno.mkdir(`${root}/bin`, { recursive: true });
-    for (const file of ["launch-watch.ts", "development-door.ts", "missing.ts", "live-tree.ts"]) {
+    for (const file of ["launch-watch.ts", "development-door.ts", "missing.ts", "live-tree.ts", "source-shape.ts"]) {
       await Deno.copyFile(
         fileURLToPath(new URL(file, import.meta.url)),
         `${root}/${file}`,
@@ -54,12 +55,17 @@ case "$1:$3" in
   *) exit 2 ;;
 esac
 `);
+    const { CI: _, ...person } = Deno.env.toObject();
     const https = await new Deno.Command(Deno.execPath(), {
       args: ["run", "-A", `${root}/launch-watch.ts`],
       cwd: root,
-      env: { PATH: `${root}/bin:${Deno.env.get("PATH")}`, PRONTO_DEV_HTTPS: "1" },
+      clearEnv: true,
+      env: { ...person, PATH: `${root}/bin:${Deno.env.get("PATH")}`, PRONTO_DEV_HTTPS: "1" },
     }).output();
-    assertEquals(https.code, 0, new TextDecoder().decode(https.stderr));
+    const said = new TextDecoder().decode(https.stderr);
+    assertEquals(https.code, 0, said);
+    assertStringIncludes(said, "pronto launch: ready at https://localhost:17995/");
+    assertStringIncludes(said, "./saytw launch --watch");
   } finally {
     await Deno.remove(root, { recursive: true });
   }
@@ -80,7 +86,7 @@ for (const mode of ["cancel", "recover", "fail"]) Deno.test({
     for (const dir of ["bin", ".bayt", ".pronto/live", ".pronto/shell"]) {
       await Deno.mkdir(`${root}/${dir}`, { recursive: true });
     }
-    for (const file of ["launch-watch.ts", "development-door.ts", "missing.ts", "live-tree.ts"]) {
+    for (const file of ["launch-watch.ts", "development-door.ts", "missing.ts", "live-tree.ts", "source-shape.ts"]) {
       await Deno.copyFile(
         fileURLToPath(new URL(file, import.meta.url)),
         `${root}/${file}`,
@@ -115,7 +121,7 @@ if [ -n "$COMPOSE_FILE" ]; then
   grep -Fq '127.0.0.1:17995:8080' .task/launch-http.yaml || exit 74
 fi
 shift 2
-if [ "$1" = config ]; then printf '%s' '{"services":{"app-caddy":{"image":"test","ports":[{"protocol":"tcp","target":8443,"published":"17995"}]}}}'; exit 0; fi
+if [ "$1" = config ]; then printf '%s' '{"services":{"app-caddy":{"image":"test","ports":[{"protocol":"tcp","target":8443,"published":"17995"}]},"app-launch":{}}}'; exit 0; fi
 shift 2
 case "$1" in
   down) exit 0 ;;
@@ -149,7 +155,7 @@ esac
         WEBAUTHN_ORIGINS: "https://support.localhost",
       },
       stdout: "null",
-      stderr: failure ? "piped" : "null",
+      stderr: failure || recovery ? "piped" : "null",
     }).spawn();
     const status = child.status.then((s) => {
       finished = true;
@@ -177,6 +183,15 @@ esac
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     assertEquals(finished, false, "launch exited before the readiness deadline");
+    if (recovery) {
+      let said = "";
+      for await (const text of child.stderr.pipeThrough(new TextDecoderStream())) {
+        said += text;
+        if (said.includes("Ctrl-C")) break;
+      }
+      assertStringIncludes(said, "pronto launch: Compose HMR ready at http://localhost:17995/");
+      assertStringIncludes(said, "foreground");
+    }
     child.kill("SIGTERM");
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -206,6 +221,22 @@ esac
     }
     await Deno.remove(root, { recursive: true });
   }
+});
+
+Deno.test("the source shape runs in the Deno image the compiler pins", async () => {
+  assertStringIncludes(await Deno.readTextFile(new URL("emit.cue", import.meta.url)), `_denoImage: "${SOURCE_IMAGE}"`);
+});
+
+// Nushell binds a flag spread from a list as a plain argument, so a forwarded
+// --down reached `docker compose up`, which refuses it.
+Deno.test("launch --down reaches sayt as its flag", async () => {
+  const run = await new Deno.Command("mise", {
+    args: ["tool-stub", fileURLToPath(new URL("../sayt/nu.toml", import.meta.url)), "-c",
+      `def --wrapped launch [--down, ...args] { print ({down: $down, args: $args} | to json -r) }; ${LAUNCH}`],
+    env: { PRONTO_LAUNCH_ARGS: '["--down","--quiet"]' },
+  }).output();
+  assertEquals(run.code, 0, new TextDecoder().decode(run.stderr));
+  assertEquals(JSON.parse(new TextDecoder().decode(run.stdout)), { down: true, args: ["--quiet"] });
 });
 
 Deno.test("native HTTP keeps application routes and publishes one loopback listener without certificates", async () => {

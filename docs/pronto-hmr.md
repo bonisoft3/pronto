@@ -45,15 +45,24 @@ Set `PRONTO_DEV_HTTPS=1 sayt launch@host` to use a certificate on the native sta
 2. The editor saves a declared HTML or CSS source. Compose Watch copies it to its
    served target. The save does not invoke Pronto, evaluate CUE, or inspect the
    meaning of the edit.
-3. A browser reload requests those bytes. Runtime SSR reads the updated
-   presentation on its next request. Neither Caddy nor the renderer needs to
-   restart for these edits.
+3. The open page takes the change in place, keeping its typed text, focus and
+   open overlays. Runtime SSR reads the updated presentation on its next request.
+   Neither Caddy nor the renderer needs to restart for these edits.
 
-There is no resident compiler, custom semantic watcher, or Compose host bind
-mount. Bayt's watch metadata describes file actions; ordinary stack tools own
+The page hears of a save as it hears of any row: [[../source-shape.ts|the source shape]] watches
+the served tree and answers `/pronto/source` as an Electric shape, a
+`source(path, hash)` row per file, which the terminal long-polls while its tab is
+visible. Screens, screen styles and shared stylesheets update in place; any
+other file, such as a message catalogue, reloads the page, and so does a
+relaunched stack. The tree is its own database here: writing each save to a
+Postgres row would need a writer that watches the same files, and an app without
+a server has no Postgres. Watchman and osquery keep a queryable view of a tree,
+but neither answers a browser, so each would add a daemon beside this server.
+
+There is no resident compiler, watcher that reads an edit's meaning, or Compose
+host bind mount. Bayt's watch metadata describes file actions; ordinary stack tools own
 restart/rebuild actions where needed. The Compose readiness message confirms
-transport is working, not that every screen is valid. This is file synchronization,
-not automatic browser module replacement: browser refresh is currently manual.
+transport is working, not that every screen is valid.
 
 Independently edited presentation must live in files. CUE `markup` still needs
 generation. Named actor charts remain program declarations referenced by HTML;

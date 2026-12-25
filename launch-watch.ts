@@ -63,6 +63,10 @@ export function sourceSyncRules(sources: LiveStatic[]) {
   return [...directories, ...files];
 }
 
+/** The image `emit.cue` pins for Deno services. */
+export const SOURCE_IMAGE = "denoland/deno:debian-2.9.7@sha256:fa335acdf6b72106eda2cb6a8cb5f4187e7630e357467489db4b2e7352d5e432";
+const LIVE = "/pronto/.pronto/live";
+
 export function developmentCompose(
   config: Compose,
   app: string,
@@ -70,6 +74,7 @@ export function developmentCompose(
   presentation: PresentationConfig,
   certificates: boolean,
   sources: LiveStatic[] = [],
+  shape = "",
 ): Compose {
   const out = structuredClone(config);
   const door = out.services[`${app}-caddy`];
@@ -119,6 +124,24 @@ export function developmentCompose(
     timeout: "5s",
     retries: 30,
   };
+  // The door's tree is a volume, so the shape's server watches the files the
+  // door answers with, and hears of one no sooner than the door has it. It has
+  // no name, so a teardown that never read this file removes it too.
+  door.volumes = [...door.volumes ?? [], { type: "volume", target: LIVE }];
+  const stack = out.services[`${app}-launch`];
+  if (stack === undefined) throw new Error(`compose has no ${app}-launch service`);
+  stack.depends_on = { ...stack.depends_on as Record<string, unknown>, [`${app}-source`]: { condition: "service_started" } };
+  // Compose interpolates a config's content.
+  out.configs = { ...out.configs as Record<string, unknown>, source: { content: shape.replaceAll("$", "$$$$") } };
+  out.services[`${app}-source`] = {
+    // Built, as the door is: `up` pulls an image through the login keychain,
+    // which a session without a person cannot open.
+    build: { context: root, dockerfile_inline: `FROM ${SOURCE_IMAGE}\n` },
+    command: ["run", "--no-config", `--allow-read=${LIVE}`, "--allow-net=0.0.0.0:8080", "/source-shape.ts", LIVE],
+    configs: [{ source: "source", target: "/source-shape.ts" }],
+    volumes_from: [`${app}-caddy:ro`],
+    networks: { default: { aliases: ["source"] } },
+  };
   const render = out.services[`${app}-render`];
   if (render !== undefined) {
     render.environment = {
@@ -130,6 +153,10 @@ export function developmentCompose(
   }
   return out;
 }
+
+/** A flag inside a spread list is a plain argument to Nushell, so `--down` is named. */
+export const LAUNCH =
+  "let args = ($env.PRONTO_LAUNCH_ARGS | from json); launch --down=('--down' in $args) ...($args | where $it != '--down')";
 
 async function launch(args: string[]): Promise<void> {
   const where = await new Deno.Command("mise", {
@@ -157,6 +184,7 @@ async function launch(args: string[]): Promise<void> {
       stdout: piped ? "piped" : "inherit",
       stderr: piped ? "piped" : "inherit",
     });
+  let origin: string | undefined;
   const manifestPath = ".bayt/bayt.caddy.json";
   if (await exists(manifestPath) && !args.includes("--down")) {
     const manifest = JSON.parse(await Deno.readTextFile(manifestPath));
@@ -174,7 +202,9 @@ async function launch(args: string[]): Promise<void> {
     const resolvedOrigin = door.environment?.ORIGIN;
     const customOrigin = Deno.env.get("ORIGIN") ||
       (resolvedOrigin !== `https://localhost:${mapping.published}` ? resolvedOrigin : undefined);
-    const { https, env, origin, subdomains } = developmentDoor(shell, mapping.published, customOrigin, auth);
+    const local = developmentDoor(shell, mapping.published, customOrigin, auth);
+    const { https, env, subdomains } = local;
+    origin = local.origin;
     Object.assign(launchEnv, env);
     if (!https) {
       const path = resolve(".task/launch-http.yaml");
@@ -212,13 +242,21 @@ async function launch(args: string[]): Promise<void> {
         "-I",
         sayt,
         "-c",
-        "use launch.nu; launch ...($env.PRONTO_LAUNCH_ARGS | from json)",
+        `use launch.nu; ${LAUNCH}`,
       ],
       env: { ...launchEnv, MISE_TRUSTED_CONFIG_PATHS: trusted, PRONTO_LAUNCH_ARGS: JSON.stringify(args) },
       stdin: "inherit",
       stdout: "inherit",
       stderr: "inherit",
     }).output();
+    if (run.success && origin !== undefined && !Deno.env.has("CI")) {
+      console.error(`
+pronto launch: ready at ${origin}/
+  This is a snapshot: later edits will not show.
+  For HMR over Docker Compose Watch (saved HTML and CSS reach the open page without a rebuild), run:
+    ./saytw launch --watch
+  It stays in the foreground; agents: run it as a background task.`);
+    }
     Deno.exit(run.code);
   }
   const resolved = await compose(["config", "--format", "json"], true).output();
@@ -244,6 +282,7 @@ async function launch(args: string[]): Promise<void> {
     JSON.parse(await Deno.readTextFile(".bayt/presentation.json")),
     certificates,
     sources,
+    await Deno.readTextFile(new URL("source-shape.ts", import.meta.url)),
   );
   const path = resolve(".pronto/live/compose.json");
   await Deno.writeTextFile(path, JSON.stringify(config));
@@ -327,7 +366,10 @@ async function launch(args: string[]): Promise<void> {
             await Deno.writeTextFile(tokenFile, crypto.randomUUID());
             continue;
           }
-          console.error("pronto launch: presentation sync ready");
+          console.error(`
+pronto launch: Compose HMR ready at ${origin}/
+  Saved HTML and CSS reach the open page without a rebuild or a reload.
+  Running in the foreground; Ctrl-C stops the stack.`);
           return null;
         }
       }

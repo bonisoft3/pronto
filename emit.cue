@@ -4030,6 +4030,8 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	}
 	out: {
 		app: S.code.meta.name
+		// The development door's files as a shape (source-shape.ts).
+		if S.development {sources: "/pronto/source"}
 		if S.code.meta.title != S.code.meta.name {title: S.code.meta.title}
 		if S.code.surface.design.shell.nav == "none" {
 			nav: "none"

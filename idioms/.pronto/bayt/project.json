@@ -717,6 +717,11 @@
           "watch": true
         },
         {
+          "file": "interpreter/source-sync.js",
+          "target": "/omnishell/interpreter/source-sync.js",
+          "watch": true
+        },
+        {
           "file": "interpreter/host-dom.js",
           "target": "/omnishell/interpreter/host-dom.js",
           "watch": true
