@@ -94,7 +94,7 @@ export async function interactionSchema(
 		owned.push({ name, id: prior?.id, table, fields: next, seed });
 	};
 	for (const [name, spec] of Object.entries(declarations)) {
-		if ((spec.kind === "basecoat-control" && !spec.output) || (spec.kind === "sdk-control" && spec.bindingMode === "none")) {
+		if ((spec.kind === "basecoat-control" && !spec.output) || (spec.kind === "sdk-control" && spec.bindingMode === "none") || (spec.kind === "sdk-combobox" && spec.repeated !== undefined)) {
 			if (spec.input || spec.output || spec.state) {
 				throw Error(`interaction ${name} cannot bind stateless control data`);
 			}

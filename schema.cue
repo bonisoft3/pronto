@@ -2378,12 +2378,13 @@ import (
 	for name, component in A.surface.interactions if (component.kind == "token-editor" || component.kind == "sdk-combobox" || component.kind == "sdk-calendar" || component.kind == "sdk-control") {
 		capabilities: hatches: "interaction_\(name)": {kind: "host-dom", note: "Packaged SDK interaction with declared tab bindings and DOM effects. The SDK owns transient browser interaction.", dom: component.dom, src: "shell/hatches/interaction_\(name).js", files: ["shell/hatches/interaction_\(name).js", if component.kind == "sdk-control" for file in #SDKControlProfiles[component.control].files {file}, if component.kind != "sdk-control" for file in #SDKRuntimeFiles {file}]}
 	}
-	for screenName, _ in A.surface.screens if len([for _, c in A.surface.interactions if c.screen == screenName {c.name}]) > 0 {
-		surface: screens: (screenName): hatches: [
+	_screenHatches: {for screenName, screen in A.surface.screens {
+		let _packaged = [
 			if len([for _, c in A.surface.interactions if c.screen == screenName if c.kind != "basecoat-control" && c.kind != "token-editor" && c.kind != "sdk-combobox" && c.kind != "sdk-calendar" && c.kind != "sdk-control" {c.name}]) > 0 {"interactions"},
 			for name, c in A.surface.interactions if c.screen == screenName if (c.kind == "basecoat-control" || c.kind == "token-editor" || c.kind == "sdk-combobox" || c.kind == "sdk-calendar" || c.kind == "sdk-control") {"interaction_\(name)"},
 		]
-	}
+		(screenName): list.Concat([screen.hatches, [for h in _packaged if !list.Contains(screen.hatches, h) {h}]])
+	}}
 
 	_vercelHeadless: {for name, screen in A.surface.screens if screen.options != _|_ if screen.options.vercel != _|_ if !screen.options.vercel.style {(name): true}}
 	_screenShared: {for name, screen in A.surface.screens {
@@ -3282,16 +3283,16 @@ import (
 	_hotRefusal: [if len(_hotViolations) == 0 {true}, "cold pipeline cannot feed an active screen mutation loop: \(_hotViolations[0].pipeline) feeds \(_hotViolations[0].sink) on screen \(_hotViolations[0].screen)"][0] & true
 
 	_hostDomViolations: list.Concat([
-		[for sn, screen in A.surface.screens for hn in screen.hatches if A.capabilities.hatches[hn] == _|_ {
+		[for sn, hatches in A._screenHatches for hn in hatches if A.capabilities.hatches[hn] == _|_ {
 			"screen \(sn) names undeclared host-DOM hatch: \(hn)"
 		}],
-		[for sn, screen in A.surface.screens for hn in screen.hatches if A.capabilities.hatches[hn] != _|_ if A.capabilities.hatches[hn].kind != "host-dom" {
+		[for sn, hatches in A._screenHatches for hn in hatches if A.capabilities.hatches[hn] != _|_ if A.capabilities.hatches[hn].kind != "host-dom" {
 			"screen \(sn) names hatch \(hn), which is not host-dom"
 		}],
 		[for hn, h in A.capabilities.hatches if h.kind == "host-dom" if !list.Contains(h.files, h.src) {
 			"host-DOM hatch \(hn) must serve its src in files"
 		}],
-		[for sn, screen in A.surface.screens if len([for hn, _ in {for h in screen.hatches {(h): true}} {hn}]) != len(screen.hatches) {
+		[for sn, hatches in A._screenHatches if len([for hn, _ in {for h in hatches {(h): true}} {hn}]) != len(hatches) {
 			"screen \(sn) repeats a host-DOM hatch"
 		}],
 	])

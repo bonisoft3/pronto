@@ -354,7 +354,8 @@ Deno.test("a screen's host-DOM authority is visible even without entity reads", 
     await Deno.writeTextFile(`${appDir}/ir.html`, htmlIn);
     const p: Program = {
       state: { entities: {} },
-      surface: { screens: { board: { ir: "board", title: "Board", reads: [], hatches: ["dealer"] } } },
+      surface: { screens: { board: { ir: "board", title: "Board", reads: [] } } },
+      screenHatches: { board: ["dealer"] },
       capabilities: { hatches: { dealer: { ir: "dealer", kind: "host-dom", note: "full browser <authority>" } } },
     };
     const draw = () => { throw new Error("a hatch is not an entity graph"); };

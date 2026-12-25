@@ -42,7 +42,7 @@ type ComboboxOptions = {
 	emptyWhere?: string;
 	order?: string;
 	labelField?: string;
-	limit?: number;
+	limit?: number | string;
 	overflow?: "error" | "truncate";
 };
 type SDKComponent =
@@ -78,7 +78,8 @@ type SDKComponent =
 		}
 		| {
 			kind: "sdk-combobox";
-			element: string;
+			element?: string;
+			repeated?: string;
 			options: ComboboxOptions;
 			multiple?: boolean;
 			maxSelected?: number;
@@ -108,7 +109,7 @@ function allScreenElements(container: Element | Document) {
 	return result;
 }
 
-function findRepeatedRoot(section: Element, name: string, marker: string, tag: string) {
+function findRepeatedRoots(section: Element, name: string, marker: string, tag: string) {
 	const matches: { element: Element; dynamic: boolean }[] = [];
 	const seen = new Set<Element>();
 	const walk = (node: Element, dynamic: boolean) => {
@@ -122,13 +123,34 @@ function findRepeatedRoot(section: Element, name: string, marker: string, tag: s
 		for (const child of children) walk(child, currentDynamic);
 	};
 	walk(section, false);
-	if (matches.length !== 1 || matches[0].element.localName !== tag) {
-		throw Error(`SDK component ${name} needs one repeated ${tag}[data-sdk-repeated="${marker}"]`);
+	if (!matches.length || matches.some(({ element }) => element.localName !== tag)) {
+		throw Error(`SDK component ${name} needs a repeated ${tag}[data-sdk-repeated="${marker}"]`);
 	}
-	if (!matches[0].dynamic) {
+	if (matches.some(({ dynamic }) => !dynamic)) {
 		throw Error(`SDK component ${name} repeated root ${marker} must be inside a template or dynamic region`);
 	}
-	return matches[0].element;
+	return matches.map(({ element }) => element);
+}
+
+function findRepeatedRoot(section: Element, name: string, marker: string, tag: string) {
+	const roots = findRepeatedRoots(section, name, marker, tag);
+	if (roots.length !== 1) {
+		throw Error(`SDK component ${name} needs one repeated ${tag}[data-sdk-repeated="${marker}"]`);
+	}
+	return roots[0];
+}
+
+function requireRowForm(root: Element) {
+	const form = root.closest("form[data-action]");
+	if (
+		!form ||
+		form.closest("template[data-item]") !== root.closest("template[data-item]") ||
+		form.closest("[data-live]") !== root.closest("[data-live]")
+	) {
+		throw Error(
+			`Repeated ${root.localName} requires an enclosing form[data-action] in the same row`,
+		);
+	}
 }
 
 async function clearGeneratedStyles(
@@ -142,7 +164,7 @@ async function clearGeneratedStyles(
 		if (headless.has(spec.screen)) continue;
 		const elements = roots.get(spec.screen) ?? new Set<string>();
 		const key = spec.kind === "sdk-combobox"
-			? spec.dialog?.element ?? spec.element
+			? spec.repeated ?? spec.dialog?.element ?? spec.element
 			: spec.repeated ?? spec.element;
 		if (key) elements.add(key);
 		roots.set(spec.screen, elements);
@@ -322,7 +344,7 @@ export async function materializeSDKComponents(
 		const elements = spec.kind === "token-editor"
 			? [spec.element, spec.mentions.element]
 			: spec.kind === "sdk-combobox"
-			? [spec.element, ...(spec.dialog ? [spec.dialog.element] : [])]
+			? spec.repeated ? [`repeated:${spec.repeated}`] : [spec.element!, ...(spec.dialog ? [spec.dialog.element] : [])]
 			: [spec.repeated ? `repeated:${spec.repeated}` : spec.element!];
 		for (const element of elements) {
 			const key = `${spec.screen}:${element}`;
@@ -363,6 +385,7 @@ export async function materializeSDKComponents(
 	const { notificationSources } = await import(pathToFileURL(join(runtime, "../interaction-adapter.js")).href);
 	const { insideHostDom, prepareHostDomOwnership } = await import(pathToFileURL(join(runtime, "../../interpreter/dom-ownership.js")).href);
 	const { parseFilterSpec, PLACEHOLDER } = await import(pathToFileURL(join(runtime, "../../interpreter/fragment.js")).href);
+	const WHOLE_PLACEHOLDER = new RegExp(`^${PLACEHOLDER.source}$`);
 	const { controlAuthoredParts, packageAuthoredParts } = await import(
 		pathToFileURL(join(runtime, "src/authored-parts.js")).href
 	);
@@ -484,12 +507,18 @@ export async function materializeSDKComponents(
 					forbiddenAttributes: ["for", "as-child"],
 				});
 			} else if (spec.kind === "sdk-combobox") {
-				roots.push({
-					name,
-					element: root(spec.element, "ui-combobox"),
-					parts: packageAuthoredParts.combobox,
-					forbiddenAttributes: ["for", "as-child"],
-				});
+				const elements = spec.repeated !== undefined
+					? findRepeatedRoots(section, name, spec.repeated, "ui-combobox")
+					: [root(spec.element!, "ui-combobox")];
+				for (const element of elements) {
+					roots.push({
+						name,
+						element,
+						parts: packageAuthoredParts.combobox,
+						repeated: spec.repeated !== undefined,
+						forbiddenAttributes: ["for", "as-child"],
+					});
+				}
 				if (spec.dialog) {
 					roots.push({
 						name,
@@ -585,7 +614,8 @@ export async function materializeSDKComponents(
 			? controlProfile(authored.control)
 			: undefined;
 		const local = authored.kind === "sdk-control" && authored.local === true;
-		const stateless = profile?.state === null || local;
+		const repeatedCombobox = authored.kind === "sdk-combobox" && authored.repeated !== undefined;
+		const stateless = profile?.state === null || local || repeatedCombobox;
 		const readOnly = profile?.state?.readOnly === true;
 		if (
 			authored.kind === "sdk-control" &&
@@ -669,6 +699,9 @@ export async function materializeSDKComponents(
 				}
 			}
 		};
+		if (repeatedCombobox && !input) {
+			throw Error(`SDK component ${name} requires a declared option table`);
+		}
 		let controlValue: unknown;
 		if (!stateless) {
 			if (combobox) {
@@ -845,7 +878,7 @@ export async function materializeSDKComponents(
 			}
 			return elements[0];
 		};
-		let list: Element | null = null;
+		let lists: (Element | null)[] = [];
 		if (control) {
 			const repeated = spec.repeated !== undefined;
 			const root = repeated
@@ -1109,16 +1142,7 @@ export async function materializeSDKComponents(
 					);
 				}
 				if (repeatedFormControls.includes(spec.control)) {
-					const form = root.closest("form[data-action]");
-					if (
-						!form ||
-						form.closest("template[data-item]") !== root.closest("template[data-item]") ||
-						form.closest("[data-live]") !== root.closest("[data-live]")
-					) {
-						throw Error(
-							`Repeated ${profile.tag} requires an enclosing form[data-action] in the same row`,
-						);
-					}
+					requireRowForm(root);
 				}
 				const previousGenerated = (root.getAttribute("data-ui-sdk-config-generated") ?? "")
 					.split(/\s+/)
@@ -1192,11 +1216,38 @@ export async function materializeSDKComponents(
 				throw Error(`SDK component ${name} needs a token template`);
 			}
 			validateSlot(template);
-			list = menu.querySelector(
+			lists = [menu.querySelector(
 				"ui-trigger-menu-content ui-trigger-menu-list [data-live]",
-			);
-		} else {
-			const combo = one(spec.element, "ui-combobox");
+			)];
+		} else for (
+			const combo of repeatedCombobox
+				? findRepeatedRoots(section, name, spec.repeated!, "ui-combobox")
+				: [one(spec.element!, "ui-combobox")]
+		) {
+			if (repeatedCombobox) {
+				if (allScreenElements(combo).some((part) => part.hasAttribute("id"))) {
+					throw Error("Repeated ui-combobox cannot declare static id attributes");
+				}
+				if (combo.hasAttribute("form")) {
+					throw Error("Repeated ui-combobox cannot redirect form ownership via the form attribute");
+				}
+				if (!combo.getAttribute("name") || !combo.hasAttribute("data-value")) {
+					throw Error(`SDK component ${name} needs name and data-value on its repeated ui-combobox`);
+				}
+				// The terminal leaves a value it cannot bind unset, and an untouched submit would store that.
+				if (!WHOLE_PLACEHOLDER.test(combo.getAttribute("data-value")!)) {
+					throw Error(`SDK component ${name} data-value must be one row placeholder`);
+				}
+				const labels = combo.getAttribute("data-value-label");
+				if (labels !== null && !WHOLE_PLACEHOLDER.test(labels)) {
+					throw Error(`SDK component ${name} data-value-label must be one row placeholder`);
+				}
+				for (const attribute of ["value", "default-value"]) {
+					if (combo.hasAttribute(attribute)) throw Error(`SDK component ${name} ${attribute} belongs to its row binding`);
+				}
+				requireRowForm(combo);
+				combo.setAttribute("filter", String(spec.options.filter));
+			}
 			if (spec.dialog) {
 				const dialog = one(spec.dialog.element, "ui-dialog");
 				if (!headless.has(spec.screen)) markStyleRoot(dialog);
@@ -1260,10 +1311,10 @@ export async function materializeSDKComponents(
 			if (spec.multiple && !hasMultiple) {
 				throw Error(`SDK component ${name} requires the multiple attribute on ui-combobox`);
 			}
-			const queryFilter = Boolean(combobox && spec.options.where && /\{query\}/.test(spec.options.where));
-			list = queryFilter
+			const queryFilter = Boolean(combobox && !repeatedCombobox && spec.options.where && /\{query\}/.test(spec.options.where));
+			lists.push(queryFilter
 				? combo.querySelector("ui-combobox-content ui-combobox-list")
-				: combo.querySelector("ui-combobox-content ui-combobox-list[data-live]");
+				: combo.querySelector("ui-combobox-content ui-combobox-list[data-live]"));
 		}
 
 		const popupOverrides = [
@@ -1289,25 +1340,27 @@ export async function materializeSDKComponents(
 			}
 		}
 
-		const hasQueryPlaceholder = Boolean(combobox && spec.options.where && /\{query\}/.test(spec.options.where));
+		const hasQueryPlaceholder = Boolean(combobox && !repeatedCombobox && spec.options.where && /\{query\}/.test(spec.options.where));
 		const effectiveFilter = combobox
 			? (spec.options.filter !== undefined ? spec.options.filter : (spec.query ? false : "contains"))
 			: undefined;
 		const clientFiltered = combobox && !spec.query && effectiveFilter !== false;
-		const comboboxLimit = combobox ? (spec.options.limit ?? 40) : undefined;
+		const comboboxLimit = combobox ? (spec.options.limit ?? (repeatedCombobox ? undefined : 40)) : undefined;
 		const comboboxOverflow = combobox
 			? (spec.options.overflow ?? (clientFiltered ? "error" : "truncate"))
 			: "error";
 		const comboboxOrder = combobox ? (spec.options.order ?? "id.asc") : "id.asc";
 		const comboboxLabelField = combobox ? (spec.options.labelField ?? "label") : "label";
 
-		if (!calendar && !control) {
+		if (!calendar && !control) for (const list of lists) {
 			const isLocalOptions = input!.durability === "tab" || input!.durability === "device";
 			const validateWhere = (clause: string, allowQuery: boolean) => {
 				if (/(?:^|&)(?:limit|offset|order)=/.test(clause)) {
 					throw Error(`SDK component ${name} where clause cannot specify limit, offset, or order`);
 				}
-				const sample = allowQuery ? clause.replaceAll("{query}", "sample") : clause;
+				const sample = repeatedCombobox
+					? clause.replaceAll(/\{[a-z_][a-z0-9_]*\}/g, "1")
+					: allowQuery ? clause.replaceAll("{query}", "sample") : clause;
 				if (PLACEHOLDER.test(sample)) {
 					throw Error(`SDK component ${name} where clause cannot contain placeholders: ${clause}`);
 				}
@@ -1422,7 +1475,7 @@ export async function materializeSDKComponents(
 				`SDK component ${name} generated IDs collide with authored markup`,
 			);
 		}
-		const compensable = combobox && (
+		const compensable = combobox && !repeatedCombobox && (
 			["live", "offline"].includes(output!.durability) ||
 			Boolean(queryEntity && ["live", "offline"].includes(queryEntity.durability))
 		);
@@ -1485,6 +1538,8 @@ export async function materializeSDKComponents(
 				...(local ? { local: true } : {}),
 				config: spec.config,
 			}
+			: repeatedCombobox
+			? { version: 1, kind: spec.kind, name, repeated: spec.repeated }
 			: calendar
 			? {
 				version: 1,

@@ -69,6 +69,7 @@ export type Program = {
     effects?: Record<string, Effect>;
   };
   surface: { screens: Record<string, Screen> };
+  screenHatches?: Record<string, string[]>;
   capabilities: { auth?: unknown; vendored?: Record<string, Unit>; hatches?: Record<string, { ir: string; kind: string; note: string }> };
 };
 
@@ -893,7 +894,7 @@ export async function renderIr(
     }
     const graph = screenNeighbourhood(program, screenName, screen, fields);
     graphs.set(screen.ir, graph);
-    const hatches = (screen.hatches ?? []).map(name => {
+    const hatches = (program.screenHatches?.[screenName] ?? []).map(name => {
       const hatch = program.capabilities.hatches?.[name];
       if (hatch?.kind !== "host-dom") throw new Error(`screen ${screenName} names undeclared host-DOM hatch ${name}`);
       return `<p class="why">Host-DOM hatch <a href="#${esc(hatch.ir)}">${esc(name)}</a> · ${chip("delivery", "unspecified", true)} · <span class="note">${esc(hatch.note)}</span></p>`;

@@ -4139,7 +4139,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 						}]
 					}
 				}
-				if len(s.hatches) > 0 {hatches: s.hatches}
+				if len(S.code._screenHatches[n]) > 0 {hatches: S.code._screenHatches[n]}
 				if s.commands != _|_ {commands: s.commands}
 				files: {
 					for k, v in s.files if k != "handlers" && k != "adapters" && k != "shared" {(k): v}
@@ -5764,6 +5764,8 @@ _pgrollDir: ".pronto/database/pgroll"
 	// evaluation of unrelated build/migration keys in `files`.
 	designCss:  E._designCss
 	shellCss:   E.terminal.surface.assets.css
+	// The IR's drawing names each screen's hatches, the packaged ones included.
+	screenHatches: E.code._screenHatches
 	endowments: [if E._shell.endowments != _|_ {E._shell.endowments}, {}][0]
 	// Every vocabulary REGISTERED under scales/. An imported package's
 	// unreferenced fields are never evaluated, so scales/vocabulary.cue would

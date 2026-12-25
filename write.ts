@@ -153,7 +153,7 @@ function cortexSql(value: unknown): void {
 
 /** What ir.html's cards are drawn from: Program's slices of the program. */
 type Drawing = { program: Program; ir: string };
-const DRAWING = "program: {state: code.state, surface: code.surface, capabilities: code.capabilities, if code.flagDefinitions != _|_ {hasFlags: true}}, ir: code.meta.ir.source";
+const DRAWING = "program: {state: code.state, surface: code.surface, capabilities: code.capabilities, screenHatches: out.screenHatches, if code.flagDefinitions != _|_ {hasFlags: true}}, ir: code.meta.ir.source";
 
 /** The emission, and the drawing read in the same evaluation: each export of a
  * program evaluates it whole. */

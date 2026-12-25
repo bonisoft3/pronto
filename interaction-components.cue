@@ -73,10 +73,23 @@ import "strings"
 	let C = self
 	name:     string & =~"^[a-z][a-z0-9_]*$"
 	kind:     "sdk-combobox"
-	state:    {table: "interaction_\(name)_state", id: "main"}
 	screen:   string & =~"^[a-z][a-z0-9_-]*$"
-	element:  string & =~"^[a-z][a-z0-9_-]*$"
-	output:   {table: string, id: string, field: string}
+	// A repeated combobox is a field of its row's form, which carries the value.
+	repeated?: string & =~"^[a-z][a-z0-9_-]*$"
+	if repeated != _|_ {
+		element?:     _|_
+		state?:       _|_
+		output?:      _|_
+		query?:       _|_
+		dialog?:      _|_
+		maxSelected?: _|_
+		options: {filter: "contains" | "startsWith" | false, overflow: "truncate", labelField: "label"}
+	}
+	if repeated == _|_ {
+		element: string & =~"^[a-z][a-z0-9_-]*$"
+		state: {table: "interaction_\(name)_state", id: "main"}
+		output: {table: string, id: string, field: string}
+	}
 	multiple: *false | bool
 	if !multiple {maxSelected?: _|_}
 	if multiple {maxSelected?: int & >=1}
@@ -88,7 +101,8 @@ import "strings"
 		emptyWhere?: string & !=""
 		order:       *"id.asc" | string & =~"^[a-z_][a-z0-9_]*\\.(?:asc|desc)(?:,[a-z_][a-z0-9_]*\\.(?:asc|desc))*$"
 		labelField:  *"label" | string & =~"^[a-z_][a-z0-9_]*$"
-		limit:       *40 | int & >=1
+		if C.repeated == _|_ {limit: *40 | int & >=1}
+		if C.repeated != _|_ {limit?: int & >=1 | =~"^\\{[a-z_][a-z0-9_]*\\}$"}
 		overflow:    "error" | "truncate"
 	}
 	if C.query == _|_ {
@@ -98,7 +112,7 @@ import "strings"
 		options: filter: *false | _
 	}
 	let _hasQueryPlaceholder = [
-		if C.options.where != _|_ if strings.Contains(C.options.where, "{query}") {true},
+		if C.repeated == _|_ if C.options.where != _|_ if strings.Contains(C.options.where, "{query}") {true},
 		false,
 	][0]
 	if !_hasQueryPlaceholder {
@@ -108,36 +122,40 @@ import "strings"
 		if C.query == _|_ if C.options.filter != false {true},
 		false,
 	][0]
-	if _clientFiltered {
+	if _clientFiltered if C.repeated == _|_ {
 		options: overflow: *"error" | "truncate"
 	}
 	if !_clientFiltered {
 		options: overflow: *"truncate" | "error"
 	}
 	dialog?: element: string & =~"^[a-z][a-z0-9_-]*$"
+	let Root = {
+		if C.repeated != _|_ {repeated: C.repeated}
+		if C.repeated == _|_ {root: C.element}
+	}
 	dom: #InteractionDOM & {
 		if C.dialog != _|_ {profile: "ui-sdk/combobox-dialog-v1"}
 		if C.dialog == _|_ {profile: "ui-sdk/combobox-v1"}
 		opaque: [
-			if C.multiple {close({root: C.element, part: "ui-combobox-chips", optional: true})},
-			if _hasQueryPlaceholder {close({root: C.element, part: "ui-combobox-list"})},
+			if C.multiple {close({Root, part: "ui-combobox-chips", optional: true})},
+			if _hasQueryPlaceholder {close({Root, part: "ui-combobox-list"})},
 		]
 		effects: {
 			presentation: [
-				close({root: C.element, writes: ["input-value", "combobox-state"], attributes: ["data-package-ready", "data-slot", "data-open", "data-closed", "data-disabled", "data-readonly", "data-focused", "multiple"]}),
-				close({root: C.element, part: "ui-combobox-input input", writes: ["input-accessibility"], attributes: ["data-slot", "role", "id", "aria-expanded", "aria-controls", "aria-activedescendant", "aria-autocomplete", "aria-haspopup", "autocomplete", "spellcheck", "autocapitalize", "aria-disabled", "aria-readonly", "aria-labelledby", "aria-required", "readonly", "disabled", "data-open", "data-closed", "data-disabled", "data-readonly", "data-required"]}),
+				close({Root, writes: ["input-value", "combobox-state"], attributes: ["data-package-ready", "data-slot", "data-open", "data-closed", "data-disabled", "data-readonly", "data-focused", "multiple"]}),
+				close({Root, part: "ui-combobox-input input", writes: ["input-accessibility"], attributes: ["data-slot", "role", "id", "aria-expanded", "aria-controls", "aria-activedescendant", "aria-autocomplete", "aria-haspopup", "autocomplete", "spellcheck", "autocapitalize", "aria-disabled", "aria-readonly", "aria-labelledby", "aria-required", "readonly", "disabled", "data-open", "data-closed", "data-disabled", "data-readonly", "data-required"]}),
 				for selector in ["ui-combobox-input", "ui-combobox-label"] {
-					close({root: C.element, part: selector, writes: ["input-label-accessibility"], attributes: ["data-slot", "id", "for", "data-disabled", "data-readonly", "data-required"]})
+					close({Root, part: selector, writes: ["input-label-accessibility"], attributes: ["data-slot", "id", "for", "data-disabled", "data-readonly", "data-required"]})
 				},
 				for selector in ["ui-combobox-trigger", "ui-combobox-trigger button", "ui-combobox-clear", "ui-combobox-clear button"] {
-					close({root: C.element, part: selector, writes: ["combobox-control-accessibility"], attributes: ["data-slot", "id", "type", "tabindex", "disabled", "hidden", "aria-expanded", "aria-controls", "data-open", "data-closed", "data-disabled", "data-readonly", "data-required"]})
+					close({Root, part: selector, writes: ["combobox-control-accessibility"], attributes: ["data-slot", "id", "type", "tabindex", "disabled", "hidden", "aria-expanded", "aria-controls", "data-open", "data-closed", "data-disabled", "data-readonly", "data-required"]})
 				},
 				for selector in ["ui-combobox-chips", "ui-combobox-chip", "ui-combobox-chip-remove", "ui-combobox-chip-remove button", "ui-combobox-chips-overflow"] {
-					close({root: C.element, part: selector, writes: ["combobox-chips-accessibility"], attributes: ["data-slot", "id", "role", "hidden", "tabindex", "disabled", "aria-label", "aria-labelledby", "aria-orientation", "aria-disabled", "data-disabled", "data-value", "data-readonly", "data-required"]})
+					close({Root, part: selector, writes: ["combobox-chips-accessibility"], attributes: ["data-slot", "id", "role", "hidden", "tabindex", "disabled", "aria-label", "aria-labelledby", "aria-orientation", "aria-disabled", "data-disabled", "data-value", "data-readonly", "data-required"]})
 				},
-				close({root: C.element, part: "ui-combobox-content", writes: ["popup-position"], attributes: #SDKPopupAttributes}),
+				close({Root, part: "ui-combobox-content", writes: ["popup-position"], attributes: #SDKPopupAttributes}),
 				for selector in ["ui-combobox-list", "ui-combobox-item", "ui-combobox-item-text", "ui-combobox-item-indicator", "ui-combobox-item-icon", "ui-combobox-empty", "ui-combobox-status", "ui-combobox-group", "ui-combobox-group-label", "ui-combobox-separator", "ui-combobox-arrow"] {
-					close({root: C.element, part: selector, writes: ["option-accessibility"], attributes: #SDKOptionAttributes})
+					close({Root, part: selector, writes: ["option-accessibility"], attributes: #SDKOptionAttributes})
 				},
 				if C.dialog != _|_ {close({root: C.dialog.element, writes: ["dialog-state"], attributes: ["data-slot", "data-open", "data-closed"]})},
 				if C.dialog != _|_ for selector in ["ui-dialog-content", "ui-dialog-backdrop"] {
@@ -149,13 +167,13 @@ import "strings"
 				if C.dialog != _|_ for selector in ["ui-dialog-trigger", "ui-dialog-trigger button"] {
 					close({root: C.dialog.element, part: selector, writes: ["dialog-trigger-accessibility"], attributes: ["data-slot", "id", "aria-haspopup", "aria-controls", "aria-expanded", "data-open", "data-closed"]})
 				},
-				close({root: "interaction-\(C.name)-error", writes: ["hidden", "textContent"]}),
+				if C.repeated == _|_ {close({root: "interaction-\(C.name)-error", writes: ["hidden", "textContent"]})},
 			]
 			if C.dialog != _|_ {focus: [close({root: C.dialog.element, restore: "previous-connected"})]}
-			if C.dialog == _|_ {focus: [close({root: C.element})]}
-			selection: [close({root: C.element, part: "ui-combobox-input input"})]
+			if C.dialog == _|_ {focus: [close({Root})]}
+			selection: [close({Root, part: "ui-combobox-input input"})]
 			output: [
-				{C.output, bridge: "interaction-\(C.name)-commit"},
+				if C.repeated == _|_ {{C.output, bridge: "interaction-\(C.name)-commit"}},
 				if C.query != _|_ {C.query, bridge: "interaction-\(C.name)-query"},
 			]
 			if C.dialog != _|_ {document: ["ui-sdk-shared-styles", "ui-sdk-live-announcer", "modal-outside-inert", "modal-scroll-lock"]}

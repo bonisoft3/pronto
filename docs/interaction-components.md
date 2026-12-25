@@ -620,6 +620,79 @@ surface: interactions: tags: {
 }
 ```
 
+### Inside a row template
+
+Pickers in a drawer, an edit form or any other `template[data-item]` take
+`repeated` in place of `element`. The combobox is then a field of its row's
+form: `data-value` loads the column and the form's submit writes it, so there
+is no `output`, `query` or `dialog`. One declaration covers every template on
+the screen that carries the marker, so create and edit can share a fragment.
+
+```cue
+surface: interactions: category: {
+ kind: "sdk-combobox"
+ screen: "expenses"
+ repeated: "category"
+ options: table: "category"
+}
+```
+
+```html
+<form data-action="update" data-entity="expense">
+ <ui-combobox data-sdk-repeated="category" name="category_id" data-value="{category_id}"
+              data-on-valuechange="pick-category" data-on-openchange="category-popup">
+  <!-- label, input, content and the data-live list, as below, without ids -->
+ </ui-combobox>
+</form>
+```
+
+- **Reacting to a selection**: `data-on-valuechange` names a handler that
+  receives the row as `event.id` and the choice as `event.detail.value` (`null`
+  when cleared). It fires for the reader's choice and stays silent when the row
+  loads its stored value.
+- **Reaching a machine**: `data-on-openchange` reports the popup in
+  `event.detail.value`. Write it to a row field when a chart or a visual check
+  needs that phase; otherwise it stays inside the SDK.
+- **Options**: the live list renders them and the SDK filters by each item's
+  `label` attribute (`"contains"` or `"startsWith"`), so any column can supply it. `options.limit` is unset by default. A limit
+  makes the options past it unreachable without an error unless the list pages.
+  `multiple` submits an array, so its column must hold one.
+- **Naming an unloaded selection**: `data-value-label="{category_name}"` states
+  the label from the row, or an array in step with the values under `multiple`.
+  Without it a value outside the list shows its ID. Whatever writes the value
+  writes the label with it: a screen rebuilt from a row that pairs a new value
+  with the old label shows the old label.
+
+A catalog too large to load searches and pages through the row. `where` and
+`limit` take the row's fields as placeholders, and `filter: false` leaves the
+matching to the server:
+
+```cue
+options: {
+ table: "cost_center"
+ filter: false
+ where: "name=ilike.*{cc_query}*"
+ order: "name.asc"
+ limit: "{cc_page}"
+}
+```
+
+`data-on-querychange` on the `ui-combobox` names the handler that writes the
+search text and resets the page. The event also fires when a choice or a close
+rewrites the input, so take the text only from typing:
+
+```js
+({ context, event }) => {
+  const typed = event.detail.reason === "input-change" ? event.detail.value : "";
+  return { updates: [{ op: "patch", id: event.id, row: { cc_query: typed, cc_page: 50 } }] };
+}
+```
+
+To load more, make `ui-combobox-content` the scroller and put
+`data-on-scrollend` there, where `event.id` is still the row, and raise the page
+field when `event.atEnd`. Keep both fields on a `tab` draft: on a live row every
+keystroke is a server write.
+
 For IVM-backed lists (without `{query}`), place `data-live` on the combobox
 list itself so its item elements are direct children, as required by SDK
 authored-list membership. Author the SDK composition directly:

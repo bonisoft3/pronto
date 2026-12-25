@@ -3530,6 +3530,51 @@ out: {screens: terminal.surface.screens, statics: [for s in terminal.surface.sta
 	}
 });
 
+Deno.test("interaction hatches join the hatches a screen declares", async () => {
+	const source = `package test
+import "github.com/bonisoft3/pronto"
+#Case: {
+	declared: [...string]
+	app: pronto.#App & {
+		meta: {name: "screen-hatches", description: "Screen hatches", ir: sha256: "", targets: [], clocks: [], decisions: {}, tests: {}}
+		state: {entities: {}, pipelines: {}}
+		capabilities: {hatches: dealer: {kind: "host-dom", note: "Third-party widget", src: "shell/hatches/dealer.js", files: ["shell/hatches/dealer.js"]}, vendored: {}}
+		surface: {
+			screens: {
+				compose: {title: "Compose", route: "/", ssr: "ssr", markup: "<main></main>", reads: [], forms: [], states: [], hatches: declared}
+				plain: {title: "Plain", route: "/plain", markup: "<main></main>", reads: [], forms: [], states: [], hatches: ["dealer"]}
+			}
+			interactions: message: {kind: "sdk-combobox", screen: "compose", element: "picker", options: table: "people", output: {table: "draft", id: "main", field: "content"}}
+			handlers: {}, flows: {}
+		}
+	}
+	routes: {for r in (pronto.#shellConfig & {code: app}).out.routes {(r.screen): r.hatches}}
+}
+out: {
+	none: (#Case & {declared: []}).routes
+	own: (#Case & {declared: ["dealer"]}).routes
+	explicit: (#Case & {declared: ["interaction_message", "dealer"]}).routes
+}
+`;
+	const child = new Deno.Command("cue", {
+		args: ["export", "-", "-e", "out", "--out", "json"],
+		cwd: fileURLToPath(new URL("../..", import.meta.url)),
+		stdin: "piped",
+		stdout: "piped",
+		stderr: "piped",
+	}).spawn();
+	const writer = child.stdin.getWriter();
+	await writer.write(new TextEncoder().encode(source));
+	await writer.close();
+	const result = await child.output();
+	assert.equal(result.success, true, new TextDecoder().decode(result.stderr));
+	assert.deepEqual(JSON.parse(new TextDecoder().decode(result.stdout)), {
+		none: { compose: ["interaction_message"], plain: ["dealer"] },
+		own: { compose: ["dealer", "interaction_message"], plain: ["dealer"] },
+		explicit: { compose: ["interaction_message", "dealer"], plain: ["dealer"] },
+	});
+});
+
 Deno.test("SDK combobox and token-editor forward where filters and preserve scroll-observation attributes", async () => {
 	const subject = await fixture();
 	const rows = {
@@ -3817,6 +3862,76 @@ Deno.test("SDK combobox supports standalone multiple chips, query row, remote du
 			() => materializeSDKComponents(subject.app, { tags: multiSpec }, badSeedEntities),
 			/distinct string array output seed/,
 		);
+	} finally {
+		await Deno.remove(subject.root, { recursive: true });
+	}
+});
+
+Deno.test("a repeated combobox is a field of each row form that shares its fragment", async () => {
+	const subject = await fixture();
+	const path = join(subject.app, "shell/screens/compose.html");
+	const field =
+		'<ui-combobox data-sdk-repeated="category" name="category_id" data-value="{category_id}" data-on-valuechange="pick-category"><ui-combobox-label>Category</ui-combobox-label><ui-combobox-input><input></ui-combobox-input><ui-combobox-trigger><button type="button">Open</button></ui-combobox-trigger><ui-combobox-content hidden><ui-combobox-empty>No match</ui-combobox-empty><ui-combobox-list data-live="people"><template data-item><ui-combobox-item value="{id}" label="{label}"></ui-combobox-item></template></ui-combobox-list></ui-combobox-content></ui-combobox>';
+	const row = (action: string, body: string) =>
+		`<div data-live="draft"><template data-item data-when="mode=eq.${action}"><form data-action="${action}" data-entity="expense">${body}</form></template></div>`;
+	const page = (body: string) => `<section class="screen" data-screen="compose">${body}</section>`;
+	const component = { kind: "sdk-combobox", screen: "compose", repeated: "category", options: { table: "people" } };
+	try {
+		const declarations = await exportedSDKComponents({ category: component });
+		const contract = declarations.category as any;
+		assert.equal(contract.state, undefined);
+		assert.deepEqual(contract.dom.effects.output, []);
+		assert(!JSON.stringify(contract.dom).includes('"root"'));
+
+		await Deno.writeTextFile(path, page(row("create", field) + row("update", field)));
+		await materializeSDKComponents(subject.app, declarations, entities, [], [], ["compose"]);
+		const compiled = await Deno.readTextFile(path);
+		assert.equal(compiled.match(/<ui-combobox [^>]*filter="contains"/g)?.length, 2);
+		assert.equal(compiled.match(/<button[^>]*data-host-dom="interaction_category"/g)?.length, 2);
+		assert.equal(compiled.match(/data-order="id\.asc"/g)?.length, 2);
+		// A silent cap would make later options unreachable: nothing reports overflow in a row.
+		assert.doesNotMatch(compiled, /limit=/);
+		assert.doesNotMatch(compiled, /\bid="|data-token-editor-generated/);
+		assert.match(
+			await Deno.readTextFile(join(subject.app, "shell/hatches/interaction_category.js")),
+			/\{"version":1,"kind":"sdk-combobox","name":"category","repeated":"category"\}/,
+		);
+		await materializeSDKComponents(subject.app, declarations, entities, [], [], ["compose"]);
+		assert.equal(await Deno.readTextFile(path), compiled);
+
+		for (
+			const [body, pattern] of [
+				[row("create", "") + field, /inside a template or dynamic region/],
+				[row("create", field) + field, /inside a template or dynamic region/],
+				[`<div data-live="draft"><template data-item>${field}</template></div>`, /enclosing form\[data-action\]/],
+				[row("create", field.replace("<input>", '<input id="dup">')), /static id/],
+				[row("create", field.replace(' name="category_id"', "")), /needs name and data-value/],
+				...["", "category_id", "id-{category_id}", "{category-id}", "{ category_id }"].map((value) => [row("create", field.replace('data-value="{category_id}"', `data-value="${value}"`)), /data-value must be one row placeholder/] as const),
+				[row("create", field.replace(" data-value=", ' data-value-label="{category-name}" data-value=')), /data-value-label must be one row placeholder/],
+				[row("create", field.replace(" data-value=", ' value="x" data-value=')), /value belongs to its row binding/],
+				[row("create", field.replace(" name=", ' form="other" name=')), /form attribute/],
+			] as const
+		) {
+			await Deno.writeTextFile(path, page(body));
+			await assert.rejects(() => materializeSDKComponents(subject.app, declarations, entities, [], [], ["compose"]), pattern);
+		}
+		const search = await exportedSDKComponents({
+			category: { ...component, options: { table: "people", filter: false, where: "label=ilike.*{q}*", order: "label.asc", limit: "{page}" } },
+		});
+		await Deno.writeTextFile(path, page(row("update", field.replace(" name=", ' data-value-label="{category_name}" data-on-querychange="search" name='))));
+		await materializeSDKComponents(subject.app, search, entities, [], [], ["compose"]);
+		const searching = await Deno.readTextFile(path);
+		assert.match(searching, /data-filter="label=ilike\.\*\{q\}\*&(?:amp;)?limit=\{page\}"/);
+		assert.match(searching, /<ui-combobox [^>]*filter="false"/);
+		assert.match(searching, /data-value-label="\{category_name\}"/);
+		await assert.rejects(() => exportedSDKComponents({ category: { ...component, options: { table: "people", limit: "{page}0" } } }));
+
+		await assert.rejects(
+			() => materializeSDKComponents(subject.app, declarations, { draft: entities.draft }, [], [], ["compose"]),
+			/requires a declared option table/,
+		);
+		await assert.rejects(() => exportedSDKComponents({ category: { ...component, output: { table: "draft", id: "main", field: "content" } } }));
+		await assert.rejects(() => exportedSDKComponents({ category: { ...component, element: "picker" } }));
 	} finally {
 		await Deno.remove(subject.root, { recursive: true });
 	}
