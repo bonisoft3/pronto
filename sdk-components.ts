@@ -153,6 +153,65 @@ function requireRowForm(root: Element) {
 	}
 }
 
+/** A row states whether its overlay is open, so rebuilding the rows rebuilds
+ * the screen. The state is one reader's, never a replicated column. */
+function validateOpenBinding(
+	element: Element,
+	elements: readonly Element[],
+	overlays: readonly string[],
+	entitiesByTable: Map<string, Entity>,
+) {
+	const tag = element.localName;
+	const overlay = overlays.some((name) => tag === `ui-${name}`);
+	const binding = element.getAttribute("data-bind-open");
+	const holder = element.closest("template[data-item], [data-live]");
+	if (binding === null) {
+		if (overlay && holder) {
+			throw Error(`${tag} in a row needs data-bind-open="{field}" naming the row's boolean open state`);
+		}
+		return;
+	}
+	if (!overlay && tag !== "ui-combobox") throw Error(`${tag} does not support data-bind-open`);
+	if (!holder) throw Error(`${tag} data-bind-open belongs in a row; a static ${tag} declares an output`);
+	const field = /^\{([a-z_][a-z0-9_]*)\}$/.exec(binding)?.[1];
+	const ownerOf = (item: Element) => item.parentElement?.closest("[data-live]");
+	const regions: Element[] = [];
+	if (holder.localName === "template") {
+		const owner = ownerOf(holder);
+		if (owner && !owner.hasAttribute("data-template")) regions.push(owner);
+		const name = holder.getAttribute("data-name");
+		if (name !== null) regions.push(...elements.filter((region) => region.hasAttribute("data-live") && region.getAttribute("data-template") === name));
+		const list = regions.find((region) => region.hasAttribute("data-empty-row"));
+		if (list) {
+			throw Error(`${tag} data-bind-open="${binding}": ${list.getAttribute("data-live")} is a list, which never shows its data-empty-row; a slot holds its markup without a template`);
+		}
+	} else {
+		// A list renders its items alone and sweeps the markup beside them.
+		if (holder.hasAttribute("data-template") || elements.some((item) => item.matches("template[data-item]") && ownerOf(item) === holder)) {
+			throw Error(`${tag} must be inside an item of ${holder.getAttribute("data-live")}`);
+		}
+		const fallback = holder.getAttribute("data-empty-row");
+		if (fallback !== null) {
+			const row = JSON.parse(fallback);
+			if (!row.id) throw Error(`${tag} data-bind-open="${binding}": data-empty-row needs an id, which its first open creates the row under`);
+			if (field && typeof row[field] !== "boolean") {
+				throw Error(`${tag} data-bind-open="${binding}": data-empty-row must state ${field} as a boolean`);
+			}
+		}
+		regions.push(holder);
+	}
+	for (const region of regions) {
+		const table = region.getAttribute("data-live")!;
+		const entity = entitiesByTable.get(table);
+		if (!field || !entity?.fields.some((candidate) => candidate.name === field && candidate.type === "bool")) {
+			throw Error(`${tag} data-bind-open="${binding}" must name a bool field of ${table}`);
+		}
+		if (entity.durability !== "tab" && entity.durability !== "device") {
+			throw Error(`${tag} data-bind-open="${binding}" needs a tab or device table; ${table} is ${entity.durability}`);
+		}
+	}
+}
+
 async function clearGeneratedStyles(
 	appDir: string,
 	declarations: Record<string, unknown>,
@@ -437,7 +496,7 @@ export async function materializeSDKComponents(
 	const catalog = await Deno.readTextFile(
 		new URL("./sdk-control-profiles.cue", import.meta.url),
 	);
-	const { localControls, repeatedControls, repeatedFormControls } = await import(
+	const { localControls, repeatedControls, repeatedFormControls, repeatedOverlays } = await import(
 		pathToFileURL(join(runtime, "src/native-controls.js")).href
 	);
 	if (catalog !== controlProfilesCue(controlProfiles, assets, localControls, repeatedControls)) {
@@ -536,6 +595,10 @@ export async function materializeSDKComponents(
 	const entitiesByTable = new Map(
 		Object.values(entities).map((entity) => [entity.table, entity]),
 	);
+	for (const { document } of authoredScreens) {
+		const elements = allScreenElements(document);
+		for (const element of elements) validateOpenBinding(element, elements, repeatedOverlays, entitiesByTable);
+	}
 	await Deno.mkdir(join(appDir, "shell/hatches"), { recursive: true });
 	const selectedAssets = new Set<string>();
 	for (const control of pageControls) {
@@ -1331,6 +1394,8 @@ export async function materializeSDKComponents(
 				"ui-dialog, ui-dialog-content, ui-combobox-content, ui-trigger-menu-content",
 			)
 		) {
+			// A repeated control's attributes are its own profile's, defaults written here included.
+			if (part.hasAttribute("data-sdk-repeated")) continue;
 			for (const attribute of popupOverrides) {
 				if (part.hasAttribute(attribute)) {
 					throw Error(

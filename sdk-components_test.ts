@@ -4024,7 +4024,7 @@ Deno.test("repeated Vercel row controls compile with data-sdk-repeated, no stati
 	}
 });
 
-Deno.test("repeated Vercel row controls reject missing forms, static IDs, forbidden attributes, and modal overlays", async () => {
+Deno.test("repeated Vercel row controls reject missing forms, static IDs, and forbidden attributes", async () => {
 	const { discoverNativeComponents } = await import("./native-component-catalogs.ts");
 	const subject = await fixture();
 	try {
@@ -4119,15 +4119,98 @@ Deno.test("repeated Vercel row controls reject missing forms, static IDs, forbid
 				/does not support|requires exactly one static/,
 			);
 		}
-		// Modal overlays inside repeated rows remain rejected.
-		await Deno.writeTextFile(
-			join(subject.app, "shell/screens/compose.html"),
-			'<section class="screen" data-screen="compose"><div data-live="items"><template data-item><ui-dialog><ui-dialog-trigger><button type="button">Open</button></ui-dialog-trigger><ui-dialog-content hidden></ui-dialog-content></ui-dialog></template></div></section>',
-		);
+	} finally {
+		await Deno.remove(subject.root, { recursive: true });
+	}
+});
+
+Deno.test("overlays in a row compile from plain Vercel markup plus the field that holds their open state", async () => {
+	const { discoverNativeComponents } = await import("./native-component-catalogs.ts");
+	const subject = await fixture();
+	const path = join(subject.app, "shell/screens/compose.html");
+	const drafts = (durability: string) => ({
+		draft: { ...entities.draft, table: "draft", durability, fields: [{ name: "id", type: "string" }, { name: "editing", type: "bool" }, { name: "title", type: "string" }] },
+		shared: { ...entities.draft, table: "shared", durability: "live", fields: [{ name: "id", type: "string" }, { name: "editing", type: "bool" }, { name: "title", type: "string" }] },
+	}) as any;
+	const select =
+		'<form data-action="update" data-entity="draft"><ui-select name="title" data-value="{title}"><ui-select-trigger><button type="button"><ui-select-value></ui-select-value></button></ui-select-trigger><ui-select-content hidden><ui-select-list><ui-select-item value="a"><ui-select-item-text>A</ui-select-item-text></ui-select-item></ui-select-list></ui-select-content></ui-select></form>';
+	const overlay = (name: string, attributes = ' data-bind-open="{editing}"') => {
+		const content = `<ui-${name}-content hidden><ui-${name}-title>Edit</ui-${name}-title>${select}<ui-${name}-close><button type="button">Close</button></ui-${name}-close></ui-${name}-content>`;
+		return `<ui-${name}${attributes}><ui-${name}-trigger><button type="button">Edit</button></ui-${name}-trigger>${name === "drawer" ? `<ui-drawer-viewport hidden>${content}</ui-drawer-viewport>` : content}</ui-${name}>`;
+	};
+	const page = (body: string) => `<section class="screen" data-screen="compose"><div data-live="draft"><template data-item><article>${body}</article></template></div></section>`;
+	const compile = async (body: string, durability = "tab") => {
+		await Deno.writeTextFile(path, body);
 		await discoverNativeComponents(subject.app, [], ["compose"], {}, false, ["compose"]);
+		const exported = new Deno.Command("cue", {
+			args: ["export", "program_native_components.cue", "-e", "code.surface.interactions", "--out", "json"],
+			cwd: subject.app,
+			stdout: "piped",
+			stderr: "inherit",
+		}).outputSync();
+		const declarations = await exportedSDKComponents(JSON.parse(new TextDecoder().decode(exported.stdout)));
+		await materializeSDKComponents(subject.app, declarations, drafts(durability), ["compose"], [], ["compose"]);
+		return Deno.readTextFile(path);
+	};
+	try {
+		await Deno.writeTextFile(join(subject.app, "program.cue"), 'package test\nimport "github.com/bonisoft3/pronto"\n');
+		for (const name of ["dialog", "alert-dialog", "popover", "drawer"]) {
+			const compiled = await compile(page(overlay(name)));
+			assert.match(compiled, new RegExp(`<ui-${name} [^>]*data-sdk-repeated="pronto-${name}-row-1"[^>]* data-bind-open="\\{editing\\}"`));
+			assert.match(compiled, new RegExp(`<ui-${name}-content[^>]*data-host-modal="interaction_native_`));
+			assert.match(compiled, /data-sdk-repeated="pronto-select-row-1"/);
+			assert.doesNotMatch(compiled, /\bid="/);
+			assert.equal(await compile(compiled, "device"), compiled);
+		}
+		for (
+			const [attributes, durability, pattern] of [
+				["", "tab", /ui-dialog in a row needs data-bind-open/],
+				[' data-bind-open="{title}"', "tab", /must name a bool field of draft/],
+				[' data-bind-open="{missing}"', "tab", /must name a bool field of draft/],
+				[' data-bind-open="open {editing}"', "tab", /must name a bool field of draft/],
+				[' data-bind-open="{editing}" default-open', "tab", /default-open belongs to its row binding/],
+				// A replicated column would open the panel on every reader's screen.
+				[' data-bind-open="{editing}"', "live", /needs a tab or device table; draft is live/],
+			] as const
+		) await assert.rejects(() => compile(page(overlay("dialog", attributes)), durability), pattern);
 		await assert.rejects(
-			() => materializeSDKComponents(subject.app, {}, {}, ["compose"], [], ["compose"]),
-			/ui-dialog has no declared interaction owner/,
+			() => compile(page(select.replace("<ui-select ", '<ui-select data-bind-open="{editing}" '))),
+			/ui-select does not support data-bind-open/,
+		);
+		await assert.rejects(
+			() => compile(`<section class="screen" data-screen="compose">${overlay("dialog")}</section>`),
+			/a static ui-dialog declares an output/,
+		);
+		await assert.rejects(
+			() => compile(page("").replace("<template", overlay("dialog") + "<template")),
+			/ui-dialog must be inside an item of draft/,
+		);
+		const slot = `<section class="screen" data-screen="compose"><div data-live="draft">${overlay("dialog")}</div></section>`;
+		assert.match(await compile(slot), /data-sdk-repeated="pronto-dialog-row-1"/);
+		const fallback = (row: string) => slot.replace('data-live="draft"', `data-live="draft" data-empty-row='${row}'`);
+		assert.match(await compile(fallback('{"id":"the","editing":false}')), /data-sdk-repeated="pronto-dialog-row-1"/);
+		// The first open creates the fallback row, which needs its key.
+		for (const row of ['{"editing":false}', '{"id":"","editing":false}']) {
+			await assert.rejects(() => compile(fallback(row)), /data-empty-row needs an id/);
+		}
+		// The empty slot draws the fallback row, where "false" is a true string.
+		for (const row of ['{"id":"the"}', '{"id":"the","editing":"false"}', '{"id":"the","editing":"{title}"}']) {
+			await assert.rejects(() => compile(fallback(row)), /data-empty-row must state editing as a boolean/);
+		}
+		// A template makes the slot a list, which would show nothing until a row exists.
+		await assert.rejects(
+			() => compile(page(overlay("dialog")).replace('data-live="draft"', `data-live="draft" data-empty-row='{"id":"the","editing":false}'`)),
+			/draft is a list, which never shows its data-empty-row/,
+		);
+		// A named template's rows are those of every list that renders it.
+		const named = (body: string, lists: string) => `<section class="screen" data-screen="compose"><template data-item data-name="card"><article>${body}</article></template>${lists}</section>`;
+		const list = (table: string) => `<div data-live="${table}" data-template="card"></div>`;
+		assert.match(await compile(named(overlay("dialog"), list("draft"))), /data-sdk-repeated="pronto-dialog-row-1"/);
+		await assert.rejects(() => compile(named(overlay("dialog", ""), list("draft"))), /ui-dialog in a row needs data-bind-open/);
+		await assert.rejects(() => compile(named(overlay("dialog"), list("draft") + list("shared"))), /needs a tab or device table; shared is live/);
+		await assert.rejects(
+			() => compile(page(overlay("dialog")).replace("<template data-item", '<template data-item data-name="card"').replace("</section>", `${list("shared")}</section>`)),
+			/needs a tab or device table; shared is live/,
 		);
 	} finally {
 		await Deno.remove(subject.root, { recursive: true });

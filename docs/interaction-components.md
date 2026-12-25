@@ -651,8 +651,8 @@ surface: interactions: category: {
   when cleared). It fires for the reader's choice and stays silent when the row
   loads its stored value.
 - **Reaching a machine**: `data-on-openchange` reports the popup in
-  `event.detail.value`. Write it to a row field when a chart or a visual check
-  needs that phase; otherwise it stays inside the SDK.
+  `event.detail.value`. To hold the phase in the row, where a chart can also set
+  it, use [`data-bind-open`](#overlays-in-a-row).
 - **Options**: the live list renders them and the SDK filters by each item's
   `label` attribute (`"contains"` or `"startsWith"`), so any column can supply it. `options.limit` is unset by default. A limit
   makes the options past it unreachable without an error unless the list pages.
@@ -772,7 +772,48 @@ In a repeated `template data-item` form, `<ui-button><button type="submit">Send<
 
 In a repeated row, a plain `ui-collapsible` with `ui-collapsible-trigger > button` and `ui-collapsible-panel` compiles to a native disclosure styled with the SDK trigger slot. Each row opens independently. Give the wrapper a class for styling. A shared ID, controlled open state or disabled trigger fails generation.
 
-Other verified self-contained Vercel controls inside `template[data-item]` (or `[data-live]` slots) compile as repeated local SDK controls keyed by `repeated` (`data-sdk-repeated`), with no shared static `id`, no store output bridge, effective static config materialized onto the template for late-stamped rows, and screen-wide transient cleanup on pause/dispose. Form-associated controls (`ui-date-picker`, `ui-select`, `ui-password-input`, `ui-otp-input`, `ui-slider`, `ui-input`, `ui-textarea`) require an enclosing row `<form data-action>` using `name`, `data-value="{field}"`, and optional `locale`/`required`; `ui-tooltip` works anywhere in a row. Static `id` attributes inside repeated controls, external `form` attributes, orphan form controls outside `form[data-action]`, modal overlays, and controller-backed controls remain rejected. Headless screens (`options: vercel: style: false`) omit `shell/shared/ui-sdk.css` and `data-ui-sdk-style` on repeated controls as well.
+Other verified self-contained Vercel controls inside `template[data-item]` (or `[data-live]` slots) compile as repeated local SDK controls keyed by `repeated` (`data-sdk-repeated`), with no shared static `id`, no store output bridge, effective static config materialized onto the template for late-stamped rows, and screen-wide transient cleanup on pause/dispose. Form-associated controls (`ui-date-picker`, `ui-select`, `ui-password-input`, `ui-otp-input`, `ui-slider`, `ui-input`, `ui-textarea`) require an enclosing row `<form data-action>` using `name`, `data-value="{field}"`, and optional `locale`/`required`; `ui-tooltip` works anywhere in a row, and so do overlays that [bind their open state](#overlays-in-a-row). Static `id` attributes inside repeated controls, external `form` attributes, orphan form controls outside `form[data-action]`, and controller-backed controls are rejected. Headless screens (`options: vercel: style: false`) omit `shell/shared/ui-sdk.css` and `data-ui-sdk-style` on repeated controls as well.
+
+### Overlays in a row
+
+`ui-dialog`, `ui-alert-dialog`, `ui-popover` and `ui-drawer` keep their Vercel
+markup inside a row. `data-bind-open` names the row's `bool` field that holds
+whether the overlay is open:
+
+```html
+<template data-item>
+  <article>
+    <ui-popover data-bind-open="{editing}">
+      <ui-popover-trigger><button type="button">Edit</button></ui-popover-trigger>
+      <ui-popover-content hidden>…</ui-popover-content>
+    </ui-popover>
+  </article>
+</template>
+```
+
+The terminal writes the field when the reader opens or closes the overlay, and
+moves the overlay when the field changes: a handler or chart closes a drawer by
+patching the row, and rebuilding a screen from its rows reopens what was open.
+A `data-on-openchange` handler reads the new state from `event.detail.value`,
+since `context.items` can still hold the row as last rendered; what it writes
+lands after the terminal's own write. A refused write returns the overlay to the
+row's value.
+
+An overlay in a row needs the binding, since state the store never sees cannot
+be replayed. The table must be `tab` or `device`: a replicated column would open
+the overlay for every reader. A named template's binding must hold for every
+list that renders it. For rows of a replicated table, put the overlay in
+a nested tab-local slot, directly and without a template:
+
+```html
+<div data-live="expense_ui" data-filter="id=eq.{id}" data-empty-row='{"id":"{id}","editing":false}'>
+  <ui-popover data-bind-open="{editing}">…</ui-popover>
+</div>
+```
+
+Its row is created on the first open, under the `id` the fallback row states
+beside a literal `true` or `false` for the open field. A row's `ui-combobox` accepts the same attribute.
+A static overlay declares an `output` instead.
 
 For standalone documents, `code.surface.vercelAssets: ["button", "collapsible"]` packages the pinned modules and stylesheet. Import `/shell/hatches/ui-sdk/controls/collapsible.js` from the page and link `/shell/shared/ui-sdk.css`. This list serves files only. It grants no host access or state binding to a screen.
 

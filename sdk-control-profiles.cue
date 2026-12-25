@@ -5,7 +5,7 @@ package pronto
 
 #SDKLocalControl: "date-picker" | "field-input" | "checkbox" | "checkbox-group" | "switch" | "toggle" | "toggle-group" | "stepper" | "input" | "textarea" | "password-input" | "otp-input" | "radio-group" | "segmented-control" | "tabs" | "accordion" | "collapsible" | "number-input" | "dialog" | "alert-dialog" | "popover" | "tooltip" | "hover-card" | "drawer" | "autocomplete" | "carousel" | "resizable" | "color-picker" | "tree" | "slider" | "rating" | "pagination" | "listbox" | "select" | "progress" | "meter"
 
-#SDKRepeatedControl: "date-picker" | "select" | "password-input" | "otp-input" | "slider" | "input" | "textarea" | "tooltip"
+#SDKRepeatedControl: "date-picker" | "select" | "password-input" | "otp-input" | "slider" | "input" | "textarea" | "dialog" | "alert-dialog" | "popover" | "drawer" | "tooltip"
 
 #SDKControlName: "checkbox" | "checkbox-group" | "switch" | "toggle" | "toggle-group" | "stepper" | "radio-group" | "segmented-control" | "tabs" | "accordion" | "collapsible" | "number-input" | "slider" | "rating" | "pagination" | "input" | "textarea" | "password-input" | "otp-input" | "listbox" | "select" | "progress" | "meter" | "button" | "avatar" | "separator" | "toolbar" | "scroll-area" | "preferences" | "file-input" | "waterfall" | "image-cropper" | "toast" | "overlays" | "input-group" | "color-picker" | "tree" | "navigation-menu" | "dialog" | "alert-dialog" | "popover" | "tooltip" | "hover-card" | "drawer" | "date-input" | "time-input" | "field-input" | "date-picker" | "timeline" | "label" | "carousel" | "resizable" | "autocomplete" | "menu" | "menubar" | "command" | "field-group" | "field-set"
 
