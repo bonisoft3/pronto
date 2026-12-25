@@ -11,6 +11,7 @@ type Profile = {
 	tag: string;
 	entry: string;
 	state: { part?: string } | null;
+	embeddedPart?: string;
 	targets?: Record<string, unknown>;
 };
 
@@ -213,19 +214,34 @@ export async function discoverNativeComponents(
 		const embedded = new Set();
 		for (const owner of Object.values(explicit)) {
 			if (owner.screen !== name || !owner.element || !owner.control) continue;
-			const part = profiles[owner.control]?.state?.part;
+			const profile = profiles[owner.control];
 			const root = document.getElementById(owner.element);
-			if (part && root) {
-				for (const child of root.querySelectorAll(part)) embedded.add(child);
+			if (!root) continue;
+			if (profile?.state?.part) {
+				for (const child of root.querySelectorAll(profile.state.part)) embedded.add(child);
+			}
+			if (profile?.embeddedPart) {
+				for (const child of root.querySelectorAll(profile.embeddedPart)) {
+					if (child.closest(profile.tag) === root) embedded.add(child);
+				}
 			}
 		}
 		let changed = vercel.includes(name) && projectRowControls(section, !vercelHeadless.includes(name));
 		for (const { kind, control, selector } of controls) {
-			const part = kind === "sdk-control" && profiles[control]?.state?.part;
-			if (!part) continue;
+			if (kind !== "sdk-control") continue;
+			const part = profiles[control]?.state?.part;
+			const embeddedPart = profiles[control]?.embeddedPart;
+			if (!part && !embeddedPart) continue;
 			for (const root of section.querySelectorAll(selector)) {
-				for (const child of root.querySelectorAll(part)) {
-					if (child.closest(selector) === root) embedded.add(child);
+				if (part) {
+					for (const child of root.querySelectorAll(part)) {
+						if (child.closest(selector) === root) embedded.add(child);
+					}
+				}
+				if (embeddedPart) {
+					for (const child of root.querySelectorAll(embeddedPart)) {
+						if (child.closest(selector) === root) embedded.add(child);
+					}
 				}
 			}
 		}

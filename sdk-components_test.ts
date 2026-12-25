@@ -2765,7 +2765,10 @@ Deno.test("autocomplete exposes text state and closed nonmodal configuration inc
 		...fieldInputDeclaration.output,
 		bridge: "interaction-destination-commit",
 	}]);
-	assert.deepEqual(controls.destination.dom.opaque, []);
+	assert.deepEqual(controls.destination.dom.opaque, [
+		{ root: "destination", part: "ui-autocomplete-empty", optional: true },
+		{ root: "destination", part: "ui-autocomplete-item-text", optional: true, many: true },
+	]);
 	for (
 		const config of [
 			{ presentation: "sheet" },
@@ -4011,6 +4014,93 @@ Deno.test("repeated Vercel row controls reject missing forms, static IDs, forbid
 			() => materializeSDKComponents(subject.app, {}, {}, ["compose"], [], ["compose"]),
 			/ui-dialog has no declared interaction owner/,
 		);
+	} finally {
+		await Deno.remove(subject.root, { recursive: true });
+	}
+});
+
+Deno.test("stepper, checkbox-group, toggle-group, and companion parts materialize without duplicate child ownership and reject unsafe replay markup", async () => {
+	const { discoverNativeComponents } = await import("./native-component-catalogs.ts");
+	const subject = await fixture();
+	try {
+		await Deno.writeTextFile(
+			join(subject.app, "program.cue"),
+			'package test\nimport "github.com/bonisoft3/pronto"\n',
+		);
+		const htmlPath = join(subject.app, "shell/screens/compose.html");
+		const markup =
+			'<section class="screen" data-screen="compose">' +
+			'<ui-stepper id="wizard"><ui-stepper-list><ui-stepper-item value="one"><ui-stepper-trigger><button type="button"><ui-stepper-indicator>1</ui-stepper-indicator><ui-stepper-title>One</ui-stepper-title></button></ui-stepper-trigger></ui-stepper-item></ui-stepper-list><ui-stepper-panel value="one">Body</ui-stepper-panel></ui-stepper>' +
+			'<ui-checkbox-group id="picks"><ui-checkbox value="a"><ui-checkbox-indicator>✓</ui-checkbox-indicator></ui-checkbox><ui-checkbox value="b"><ui-checkbox-indicator>✓</ui-checkbox-indicator></ui-checkbox></ui-checkbox-group>' +
+			'<ui-toggle-group id="fmt"><ui-toggle value="bold"><button type="button"><ui-toggle-icon aria-hidden="true">B</ui-toggle-icon>Bold</button></ui-toggle></ui-toggle-group>' +
+			'<ui-date-picker id="due"><ui-date-picker-input><input aria-label="Due"></ui-date-picker-input><ui-date-picker-hint></ui-date-picker-hint><ui-date-picker-trigger><button type="button">Open</button></ui-date-picker-trigger><ui-date-picker-clear><button type="button">Clear</button></ui-date-picker-clear><ui-date-picker-content hidden><ui-date-picker-preset value="2026-12-25"><button type="button">Dec 25</button></ui-date-picker-preset></ui-date-picker-content></ui-date-picker>' +
+			'<ui-menu id="ctx"><ui-menu-context-trigger><div>Zone</div></ui-menu-context-trigger><ui-menu-content hidden><ui-menu-arrow></ui-menu-arrow><ui-menu-item value="open">Open<ui-menu-shortcut>O</ui-menu-shortcut></ui-menu-item></ui-menu-content></ui-menu>' +
+			'<ui-select id="fruit" multiple><ui-select-trigger><button type="button"><ui-select-value>Pick</ui-select-value></button></ui-select-trigger><ui-select-clear><button type="button">Clear</button></ui-select-clear><ui-select-content hidden><ui-select-input><input></ui-select-input><ui-select-empty>None</ui-select-empty><ui-select-list><ui-select-select-all>All</ui-select-select-all><ui-select-item value="a" label="Apple">Apple</ui-select-item></ui-select-list></ui-select-content></ui-select>' +
+			'<ui-tabs id="views"><ui-tabs-list><ui-tabs-indicator></ui-tabs-indicator><ui-tabs-tab value="a"><button type="button"><ui-tabs-tab-icon aria-hidden="true">*</ui-tabs-tab-icon>A</button></ui-tabs-tab></ui-tabs-list><ui-tabs-panel value="a">Body</ui-tabs-panel></ui-tabs>' +
+			'<ui-listbox id="items"><ui-listbox-group><ui-listbox-group-label>Group</ui-listbox-group-label><ui-listbox-item value="a" label="Alpha"><ui-listbox-item-icon aria-hidden="true">*</ui-listbox-item-icon>Alpha</ui-listbox-item></ui-listbox-group></ui-listbox>' +
+			'<ui-autocomplete id="search"><ui-autocomplete-input><input aria-label="Search"></ui-autocomplete-input><ui-autocomplete-clear><button type="button">Clear</button></ui-autocomplete-clear><ui-autocomplete-content hidden><ui-autocomplete-empty>None</ui-autocomplete-empty><ui-autocomplete-list><ui-autocomplete-item value="a" label="Alpha">Alpha</ui-autocomplete-item></ui-autocomplete-list></ui-autocomplete-content></ui-autocomplete>' +
+			'<ui-field-set id="details"><fieldset><ui-field-legend>Details</ui-field-legend></fieldset></ui-field-set>' +
+			'<ui-color-picker id="tint"><ui-color-picker-area><ui-color-picker-area-canvas></ui-color-picker-area-canvas><ui-color-picker-area-thumb></ui-color-picker-area-thumb></ui-color-picker-area><ui-color-picker-input><input aria-label="Color"></ui-color-picker-input><ui-color-picker-swatches><ui-color-picker-swatch-item value="#ff00aa"></ui-color-picker-swatch-item></ui-color-picker-swatches></ui-color-picker>' +
+			`<div id="target" data-live="items" data-machine='{"on":{"command-open":{}}}'></div>` +
+			"</section>";
+		await Deno.writeTextFile(htmlPath, markup);
+		await discoverNativeComponents(subject.app, [], ["compose"], {}, false, ["compose"]);
+		const cue = await Deno.readTextFile(join(subject.app, "program_native_components.cue"));
+		assert.match(cue, /"control": "stepper"/);
+		assert.match(cue, /"control": "checkbox-group"/);
+		assert.match(cue, /"control": "toggle-group"/);
+		assert.doesNotMatch(cue, /"control": "checkbox"/);
+		assert.doesNotMatch(cue, /"control": "toggle"/);
+
+		const interactions = JSON.parse(
+			new TextDecoder().decode(
+				(await new Deno.Command("cue", {
+					args: ["export", "program_native_components.cue", "-e", "code.surface.interactions", "--out", "json"],
+					cwd: subject.app,
+					stdout: "piped",
+					stderr: "inherit",
+				})).outputSync().stdout,
+			),
+		);
+		// Wire the menu command before materialization.
+		const ctxKey = Object.keys(interactions).find((k) => interactions[k].control === "menu")!;
+		interactions[ctxKey].commands = { open: { value: "open", target: "target" } };
+		await materializeSDKComponents(subject.app, await exportedSDKComponents(interactions), {}, ["compose"], [], ["compose"]);
+
+		// Non-ISO relative date-picker preset fails loudly to preserve deterministic replay.
+		const badPreset = markup.replace('value="2026-12-25"', 'value="today"');
+		await Deno.writeTextFile(htmlPath, badPreset);
+		await assert.rejects(
+			async () => materializeSDKComponents(subject.app, await exportedSDKComponents(interactions), {}, ["compose"], [], ["compose"]),
+			/does not support ui-date-picker-preset attribute value/,
+		);
+
+		// Uncontrolled menu checkbox item remains excluded.
+		const badMenu = markup.replace('<ui-menu-item value="open">Open<ui-menu-shortcut>O</ui-menu-shortcut></ui-menu-item>', '<ui-menu-checkbox-item value="flag">Flag</ui-menu-checkbox-item>');
+		await Deno.writeTextFile(htmlPath, badMenu);
+		await assert.rejects(
+			async () => materializeSDKComponents(subject.app, await exportedSDKComponents(interactions), {}, ["compose"], [], ["compose"]),
+			/does not allow authored ui-menu-checkbox-item/,
+		);
+
+		// Non-hex color swatch and non-replayable eye-dropper remain rejected.
+		const badSwatch = markup.replace('value="#ff00aa"', 'value="rebeccapurple"');
+		await Deno.writeTextFile(htmlPath, badSwatch);
+		await assert.rejects(
+			async () => materializeSDKComponents(subject.app, await exportedSDKComponents(interactions), {}, ["compose"], [], ["compose"]),
+			/does not support ui-color-picker-swatch-item attribute value/,
+		);
+		const badEyeDropper = markup.replace("</ui-color-picker>", "<ui-color-picker-eye-dropper></ui-color-picker-eye-dropper></ui-color-picker>");
+		await Deno.writeTextFile(htmlPath, badEyeDropper);
+		await assert.rejects(
+			async () => materializeSDKComponents(subject.app, await exportedSDKComponents(interactions), {}, ["compose"], [], ["compose"]),
+			/does not allow authored ui-color-picker-eye-dropper/,
+		);
+
+		// Optional select search input may be omitted cleanly under the optional selection target.
+		const noSearchSelect = markup.replace("<ui-select-input><input></ui-select-input>", "");
+		await Deno.writeTextFile(htmlPath, noSearchSelect);
+		await materializeSDKComponents(subject.app, await exportedSDKComponents(interactions), {}, ["compose"], [], ["compose"]);
 	} finally {
 		await Deno.remove(subject.root, { recursive: true });
 	}

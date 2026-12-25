@@ -195,9 +195,11 @@ function markStyleRoot(root: Element) {
 	}
 }
 
-function partAttributeAccepts(rule: any, value: string) {
+function partAttributeAccepts(rule: any, value: string, isCalendarDate: (v: string) => boolean) {
 	if (/\{[^{}]+\}/.test(value)) return true;
 	if (rule.type === "string") return true;
+	if (rule.type === "calendar-date") return isCalendarDate(value);
+	if (rule.type === "color-hex") return /^#[a-f0-9]{6}([a-f0-9]{2})?$/i.test(value);
 	if (rule.type === "boolean") return ["", "true", "false"].includes(value);
 	if (rule.type === "number") {
 		return value.trim() !== "" && Number.isFinite(Number(value));
@@ -389,7 +391,7 @@ export async function materializeSDKComponents(
 	const { validateSlot } = await import(
 		pathToFileURL(join(runtime, "src/slot.js")).href
 	);
-	const { calendarCodec } = await import(
+	const { calendarCodec, isCalendarDate } = await import(
 		pathToFileURL(join(runtime, "src/calendar.js")).href
 	);
 	const {
@@ -451,9 +453,16 @@ export async function materializeSDKComponents(
 					element,
 					parts: controlAuthoredParts[spec.control],
 					repeated,
-					embedded: profile.state?.part
-						? [controlStateElement(element, profile, { repeated })]
-						: [],
+					embedded: [
+						...(profile.state?.part
+							? [controlStateElement(element, profile, { repeated })]
+							: []),
+						...(profile.embeddedPart
+							? [...element.querySelectorAll(profile.embeddedPart)].filter(
+								(node) => node.closest(profile.tag) === element,
+							)
+							: []),
+					],
 				});
 			} else if (spec.kind === "sdk-calendar") {
 				roots.push({
@@ -1007,7 +1016,7 @@ export async function materializeSDKComponents(
 					);
 					if (
 						rules.length &&
-						rules.every((rule) => partAttributeAccepts(rule, attribute.value))
+						rules.every((rule) => partAttributeAccepts(rule, attribute.value, isCalendarDate))
 					) continue;
 					throw Error(
 						`SDK component ${name} does not support ${element.localName} attribute ${attribute.name}`,
