@@ -45,6 +45,7 @@
     "globs": [
       "*.ts",
       "opa.toml",
+      "rego-reach.cue",
       "mecha*.js",
       "effects/*.js",
       "scales/*.ts",
@@ -140,6 +141,7 @@
         "globs": [
           "*.ts",
           "opa.toml",
+          "rego-reach.cue",
           "mecha*.js",
           "effects/*.js",
           "scales/*.ts",
@@ -189,6 +191,7 @@
         "globs": [
           "*.ts",
           "opa.toml",
+          "rego-reach.cue",
           "mecha*.js",
           "effects/*.js",
           "scales/*.ts",

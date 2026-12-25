@@ -30,7 +30,7 @@ _pronto: bayt.#project & {
 		// against it, and a context without it resolves something else.
 		"setup": sayt.setup & mise.install & {
 			visibility: "public"
-			srcs: globs: ["*.ts", "opa.toml", "mecha*.js", "effects/*.js", "scales/*.ts", "deno.json", "deno.lock"]
+			srcs: globs: ["*.ts", "opa.toml", "rego-reach.cue", "mecha*.js", "effects/*.js", "scales/*.ts", "deno.json", "deno.lock"]
 			dockerfile: bayt.nubox
 		}
 		"doctor": sayt.doctor & mise.doctor

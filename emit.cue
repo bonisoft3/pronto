@@ -4614,6 +4614,15 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	}
 }
 
+#SqlBattery: {
+	let B = self
+	code!: _
+	let rows = [if B.code.state.mecha.rows != _|_ for _, r in B.code.state.mecha.rows {true}]
+	let guards = [if B.code.state.guardBoundaries != _|_ for g in B.code.state.guardBoundaries if g.screen == _|_ {true}]
+	let synced = [for _, e in B.code.state.entities if e.durability == "live" || e.durability == "offline" if e.access != _|_ if e.access.scope != "internal" {true}]
+	out: len(B.code.state.mecha.reducers) + len(rows) + len(guards) + len(synced) > 0
+}
+
 // Default runtime instances, parameterized by the code. program.cue wires
 // them; overrides land in bayt.cue by unification.
 //
@@ -4623,6 +4632,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 // #emit keeps cluster and loop typed because it declares fields into them.
 #DefaultLoop: {
 	let D = self
+	let sqlBattery = (#SqlBattery & {code: D.code}).out
 	code!:     _
 	cluster!:  _
 	terminal!: _
@@ -4765,9 +4775,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 					mechaCoverage: {verb: "test", unit: {files: [], env: ["MECHA_GENERATED_FUEL", "NATIVE_Z3_VERSION"]}, priority: -2, cmds: [_distribution.checks.mechaCoverage, ...string], note: *"chart-derived Mecha transition cases" | string}
 				}
 
-				let sqlGuardCases = [if D.code.state.guardBoundaries != _|_ for g in D.code.state.guardBoundaries if g.screen == _|_ {g.id}]
-				let rowMachines = [if D.code.state.mecha.rows != _|_ for n, _ in D.code.state.mecha.rows {n}]
-				if len(D.code.state.mecha.reducers) + len(rowMachines) + len(sqlGuardCases) > 0 {
+				if sqlBattery {
 					mechaLocalCoverage: {verb: "test", unit: {files: [], env: ["MECHA_GENERATED_FUEL", "NATIVE_Z3_VERSION", "MECHA_SQL_SOURCE"]}, priority: -1, cmds: [_distribution.checks.mechaLocalCoverage, ...string], note: "chart edges on the in-process SQL host"}
 				}
 
@@ -4871,7 +4879,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 					}
 				}
 			}
-			if len(D.code.surface.screens) + len(D.code.state.mecha.reducers) + len([if D.code.state.mecha.rows != _|_ for _, r in D.code.state.mecha.rows {r}]) > 0 {
+			if len(D.code.surface.screens) > 0 || sqlBattery {
 				// Sayt's default setup stops before the battery prerequisites.
 				sayYaml: say: setup: rulemap: builtin: {
 					priority: -1
@@ -4880,7 +4888,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				}
 				sayYaml: say: setup: rulemap: "machine-test-dependencies": {priority: 2, cmds: [{do: _distribution.prepareMachineTests}]}
 			}
-			if len(D.code.state.mecha.reducers) > 0 || len([if D.code.state.mecha.rows != _|_ for _, r in D.code.state.mecha.rows {r}]) > 0 {
+			if sqlBattery {
 				sayYaml: say: setup: rulemap: "mecha-pglite": cmds: [{do: _distribution.prepareMechaPglite}]
 			}
 			sayYaml: _distribution.say
@@ -4920,17 +4928,15 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			// replay, and each migration the shell index names. Globs, so an app
 			// that emits no effects or skips replay still builds.
 			srcs: list.Concat([
-				[".pronto/*.json", ".pronto/verification/**", ".pronto/shell/index.json", ".pronto/airlock/*.json", ".pronto/database/**", ".pronto/development/[m]echa-local-coverage.json"],
+				(#ScreenBattery & {code: D.code}).srcs,
+				[".pronto/*.json", ".pronto/verification/**", ".pronto/airlock/*.json", ".pronto/database/**", ".pronto/development/[m]echa-local-coverage.json"],
 				["tests/[m]echa-seed.sql", "tests/[m]echa-roots.json", "tests/[m]echa-corpus.json", "tests/[m]achine-scenarios.json"],
 				D.cluster.state.migrations,
 			])
 			cmds: ["\(#Platforms.check); let z3 = (^mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); let replay = (if ($env.MECHA_GENERATED_FUEL? | default '') == 'max' { [] } else { ['--replay', '.pronto/development/mecha-local-coverage.json'] }); with-env {MECHA_Z3_EXECUTABLE: $z3} { \(#DenoGate) integrate run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) $'--allow-run=cue,($z3)' ($mecha | path join packages machine-test check-sql.ts) . $pronto $omnishell @report/mecha-native-coverage.json --native ...$replay }"]
 			note: "Mecha cases through generated SQL on the cluster's PostgreSQL, under the migrations' own engines"
 		}
-		if len(D.code.state.mecha.reducers) > 0 {
-			checks: "mecha-native": _mechaNative
-		}
-		if len(D.code.state.mecha.reducers) == 0 if D.code.state.mecha.rows != _|_ if len(D.code.state.mecha.rows) > 0 {
+		if (#SqlBattery & {code: D.code}).out {
 			checks: "mecha-native": _mechaNative
 		}
 		meta: {

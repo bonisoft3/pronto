@@ -73,3 +73,27 @@ Deno.test("failed compilation or schema verification leaves versioned predicates
 		await Deno.remove(root, { recursive: true });
 	}
 });
+
+Deno.test("reach accepts row-local filters and refuses request-dependent SQL", async () => {
+	const cwd = import.meta.dirname!;
+	const compile = (filter: string) =>
+		new Deno.Command("cue", {
+			cwd,
+			args: [
+				"export",
+				"rego-reach.cue",
+				"-e",
+				`(#RegoReachPolicy & {table: "doc", members: "members", grants: [{folder: "folder_id", group: "team", filter: ${JSON.stringify(filter)}}]}).sql`,
+				"--out",
+				"text",
+			],
+		}).output();
+	const valid = await compile("resource.published_at IS NOT NULL");
+	if (!valid.success) throw Error(new TextDecoder().decode(valid.stderr));
+	const sql = new TextDecoder().decode(valid.stdout);
+	assertEquals(sql.includes("public.pronto_doc_groups(doc)"), true);
+	assertEquals(sql.includes("public.pronto_doc_groups(NEW)"), true);
+	const invalid = await compile("resource.owner = pronto_actor.id");
+	assertEquals(invalid.success, false);
+	assertEquals(new TextDecoder().decode(invalid.stderr).includes("resource.owner = pronto_actor.id"), true);
+});

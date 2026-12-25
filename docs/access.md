@@ -614,4 +614,34 @@ Embed the dictionary in CUE and supply the four `app_user` predicates and the an
 
 The migration author binds additional relational inputs in the surrounding SQL. A shared document can admit its owner directly or admit a group member through a correlated `EXISTS` over the grant and membership tables. Those relations must be readable in the caller’s security context. The [[../testdata/rego-drive/policy.cue|Drive fixture]] builds that predicate in CUE. Before shipping a migration, freeze the emitted pgroll JSON and embed it by revision, as the monorepo’s `apps/realworld/access.cue` does. Later template changes then apply only to new migrations.
 
-This integration controls database access. The existing sync declaration still determines which whole shapes the app serves. Preserve the read contract on a port or implement the corresponding whole-shape gate before exposing the resource through sync. [[decisions/2026-12-09-opa-authorization|Design and verification]]
+`#RegoResourcePolicy` controls database access. The existing sync declaration still determines which whole shapes the app serves. Preserve the read contract on a port or implement the corresponding whole-shape gate before exposing the resource through sync. [[decisions/2026-12-09-opa-authorization|Design and verification]]
+
+
+### Shared read policy for reach shapes
+
+Use `#RegoReachPolicy` when a row grants access to a fixed set of audiences.
+Map OPA’s unknown `input.row` to `resource`. Each grant pairs one compiled
+filter with a direct UUID subject, a UUID folder and group name, or a UUID
+folder and owner column. Filters accept constants and single-column
+`IS NULL` or `IS NOT NULL` checks. A predicate that depends on the caller
+cannot be materialized on a row change. Generation rejects other filter forms.
+
+The generated function returns group IDs. The restrictive SELECT policy calls
+it on the candidate row, including during INSERT RETURNING. A trigger stores
+the same IDs in the reach table and the migration reconciles existing rows.
+The audience relation resolves current membership at read time. Reserve
+`sqlOnly` for transaction-local checks or principals outside live sync.
+
+The migration expects existing RLS and permissive read grants, immutable
+`id` keys, a protected audience table with `group_id` and `user_id`, and
+protected, published `<table>_reach(row_id, group_id)` tables with composite
+primary keys and cascading foreign keys. Use `#ReachChild` for a leaf that
+inherits its parent's grants through a foreign key. Use `#ReachBranch` for
+an intermediate table with its own reach table. Propagation listens for
+parent grant inserts and deletes. Install parents before children in one
+transaction and preserve the installed revision.
+
+Kandor uses a joined group for organization names, an active team for
+paired machines, administrators for pending machines and an active owner
+or administrator for agents. Turns inherit from agents and stream events
+inherit from turns. Whole-shape admission remains a separate contract.

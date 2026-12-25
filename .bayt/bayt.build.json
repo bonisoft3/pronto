@@ -159,6 +159,7 @@
           "lean/stream-verifier.ts",
           "deno.json",
           "deno.lock",
+          "rego-reach.cue",
           "effects/*.js",
           "[m]ise.toml",
           "[.]mise.toml",
@@ -236,6 +237,7 @@
             "globs": [
               "*.ts",
               "opa.toml",
+              "rego-reach.cue",
               "mecha*.js",
               "effects/*.js",
               "scales/*.ts",

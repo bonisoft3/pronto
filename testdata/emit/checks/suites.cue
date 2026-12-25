@@ -48,3 +48,15 @@ _suiteRender: bayt.#render & {
 terminalBatteryOptions: [for name in ["machines", "battery"] {
 	len(_terminal.surface.checks[name].unit.env) & 0
 }]
+
+sqlBatteryWithoutMachines: [for c in [
+	{durability: "live", scope: "private", expected: true},
+	{durability: "offline", scope: "public", expected: true},
+	{durability: "server", scope: "private", expected: false},
+	{durability: "live", scope: "internal", expected: false},
+] {
+	(pronto.#SqlBattery & {code: state: {
+		mecha: reducers: {}
+		entities: Note: {durability: c.durability, access: scope: c.scope}
+	}}).out & c.expected
+}]
