@@ -4,17 +4,17 @@ import { LAUNCH, SOURCE_IMAGE } from "./launch-watch.ts";
 import { delimiter } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const copyLauncher = (root: string) =>
+  Promise.all(["launch-watch.ts", "development-door.ts", "missing.ts", "live-tree.ts", "source-shape.ts", "watch-lint.ts"].map((file) =>
+    Deno.copyFile(fileURLToPath(new URL(file, import.meta.url)), `${root}/${file}`)
+  ));
+
 Deno.test("non-watch launch invokes the sayt nu tool-stub with the caller's locking", async () => {
   if (Deno.build.os === "windows") return;
   const root = await Deno.makeTempDir();
   try {
     await Deno.mkdir(`${root}/bin`, { recursive: true });
-    for (const file of ["launch-watch.ts", "development-door.ts", "missing.ts", "live-tree.ts", "source-shape.ts"]) {
-      await Deno.copyFile(
-        fileURLToPath(new URL(file, import.meta.url)),
-        `${root}/${file}`,
-      );
-    }
+    await copyLauncher(root);
     await Deno.writeTextFile(`${root}/deno.json`, "{}");
     await Deno.writeTextFile(
       `${root}/bin/mise`,
@@ -86,12 +86,7 @@ for (const mode of ["cancel", "recover", "fail"]) Deno.test({
     for (const dir of ["bin", ".bayt", ".pronto/live", ".pronto/shell"]) {
       await Deno.mkdir(`${root}/${dir}`, { recursive: true });
     }
-    for (const file of ["launch-watch.ts", "development-door.ts", "missing.ts", "live-tree.ts", "source-shape.ts"]) {
-      await Deno.copyFile(
-        fileURLToPath(new URL(file, import.meta.url)),
-        `${root}/${file}`,
-      );
-    }
+    await copyLauncher(root);
     await Deno.writeTextFile(`${root}/deno.json`, "{}");
     await Deno.writeTextFile(`${root}/.pronto/shell/index.json`, "{}");
     await Deno.writeTextFile(

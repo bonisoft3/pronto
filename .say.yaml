@@ -190,7 +190,7 @@ say:
         unit: {seeded: false}
         priority: -1
         cmds:
-          - do: "mise exec -- deno test --parallel --config deno.json -A launch-watch.test.ts live-tree_test.ts source-shape_test.ts"
+          - do: "mise exec -- deno test --parallel --config deno.json -A launch-watch.test.ts live-tree_test.ts source-shape_test.ts watch-lint_test.ts"
       machines-coverage:
         unit: {seeded: true}
         priority: -1

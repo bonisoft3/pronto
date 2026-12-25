@@ -64,6 +64,16 @@ host bind mount. Bayt's watch metadata describes file actions; ordinary stack to
 restart/rebuild actions where needed. The Compose readiness message confirms
 transport is working, not that every screen is valid.
 
+Nothing checks a save before it is served. A second after the last one, lint's
+markup and handler checks (`omnishell check markup` and `check handlers`) run
+beside the stack. The wait is deliberate: Compose Watch syncs once its files have
+been quiet for half a second, so findings written sooner would hold back the save
+they are about. Errors print in the terminal and reach the page as one more
+served file, `/shell/findings.json`, which lists them
+in a panel over the screen until they are fixed. It is a hint, not the gate: the
+other lint rules run only in `lint`, and none of them parses CSS, so a
+stylesheet the browser cannot read still shows only as missing style.
+
 Independently edited presentation must live in files. CUE `markup` still needs
 generation. Named actor charts remain program declarations referenced by HTML;
 see [[screens]] for the binding syntax. `ir.html` and `program_derived.cue` are

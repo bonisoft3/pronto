@@ -2,6 +2,7 @@ import { developmentDoor, issueLocalCertificate } from "./development-door.ts";
 import { basename, delimiter, dirname, resolve } from "node:path";
 import { exists, ifMissing } from "./missing.ts";
 import { type LiveStatic, prepareLiveTree } from "./live-tree.ts";
+import { type Finding, followEdits, lint, report } from "./watch-lint.ts";
 
 type Service = Record<string, unknown> & {
   environment?: Record<string, string>;
@@ -274,6 +275,21 @@ pronto launch: ready at ${origin}/
   const sources: LiveStatic[] = JSON.parse(
     await Deno.readTextFile(".pronto/live/sources.json"),
   );
+  // What lint finds is a served file like the ones it is about, so the open
+  // page hears of it as it hears of them.
+  const authored = sources.map(({ source }) => source).filter((source) => source.startsWith(`${Deno.cwd()}/`));
+  const findingsFile = resolve(".pronto/live/findings/findings.json");
+  await Deno.mkdir(dirname(findingsFile), { recursive: true });
+  let found = "[]";
+  await Deno.writeTextFile(findingsFile, found);
+  const tell = async (findings: Finding[]) => {
+    const now = JSON.stringify(findings);
+    if (now === found) return;
+    found = now;
+    console.error(report(findings));
+    await Deno.writeTextFile(findingsFile, now);
+  };
+  sources.push({ source: findingsFile, target: "/srv/shell/findings.json" });
   await prepareLiveTree(resolve(".pronto/live"), sources);
   const config = developmentCompose(
     JSON.parse(new TextDecoder().decode(resolved.stdout)),
@@ -385,15 +401,15 @@ pronto launch: Compose HMR ready at ${origin}/
     if (probeStop.signal.aborted) return null;
     throw error;
   });
+  // Once saves are known to arrive: lint holds back neither the stack nor a
+  // save. Only its failure ends the launch; a finished watch has been stopped.
+  const checkFailed = new Promise<never>((_, reject) =>
+    synchronized.then(() => followEdits(authored, lint, tell, probeStop.signal)).catch(reject)
+  );
+  const ended = Promise.race([...children.map((c) => c.status), checkFailed]);
   let failure: unknown;
   try {
-    let first = await Promise.race([
-      ...children.map((c) => c.status),
-      synchronized,
-    ]);
-    if (first === null) {
-      first = await Promise.race(children.map((c) => c.status));
-    }
+    const first = await Promise.race([ended, synchronized]) ?? await ended;
     const interrupted = stopping;
     stop();
     await Promise.all(children.map((c) => c.status));
