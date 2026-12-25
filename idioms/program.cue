@@ -189,8 +189,7 @@ loop:     (pronto.#DefaultLoop & {"code": code, "cluster": cluster, "terminal": 
 loop: surface: checks: _testSuites.checks
 build: project: targets: _testSuites.targets
 _testSuites: pronto.#TestSuites & {tests: unit: {
-	files: ["tests/handlers.test.ts"]
-	srcs: ["shell/handlers/**"]
+	srcs: [{private: "tests/handlers.test.ts"}, "shell/handlers/**"]
 	seeded: false
 	do: "deno test --no-config --no-lock --allow-read tests/handlers.test.ts"
 	note: "each handler file is a value: evaluated, called with rows and an event, and its updates compared"

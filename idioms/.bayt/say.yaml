@@ -11,13 +11,13 @@ say:
       builtin:
         stop: true
         cmds:
-        - use: ./bayt-task.nu
+        - use: mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu
           do: bayt-task launch-action --generate
       host:
         platform: host
         stop: true
         cmds:
-        - use: ./bayt-task.nu
+        - use: mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu
           do: "def --wrapped host-verb [...args] { if (\"--watch\" in $args) or (\"-w\" in $args) { error make {msg: \"Native watch is disabled; use sayt launch --watch for Docker\"} }; with-env { MISE_ENV: 'host' } { ^mise install; bayt-task launch --generate ...$args } }; host-verb"
       omnishell-bundle:
         priority: -2
@@ -38,7 +38,7 @@ say:
       builtin:
         stop: true
         cmds:
-        - use: ./bayt-task.nu
+        - use: mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu
           do: >-
             def --wrapped run-integration [...args] { if '--no-cache' in $args {
             $env.BAYT_CACHE_ENABLED = 'false' }; if ($env.BATTERY_SEED? | is-empty) and
@@ -48,7 +48,7 @@ say:
         platform: host
         stop: true
         cmds:
-        - use: ./bayt-task.nu
+        - use: mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu
           do: "def --wrapped host-verb [...args] { if (\"--watch\" in $args) or (\"-w\" in $args) { error make {msg: \"Native watch is disabled; use sayt launch --watch for Docker\"} }; if '--no-cache' in $args { $env.BAYT_CACHE_ENABLED = 'false' }; if ($env.BATTERY_SEED? | is-empty) and ($env.GITHUB_SHA? | is-not-empty) { $env.BATTERY_SEED = $env.GITHUB_SHA }; with-env { MISE_ENV: 'host' } { ^mise install; bayt-task integrate --generate ...$args }; use config.nu [load-config]; use rulemap.nu [run-rules]; with-env { SAYT_CONFIG: '.bayt/checks.yaml' } { let config = (load-config --config $env.SAYT_CONFIG | update say.integrate.platform host); run-rules $config integrate ...$args } }; host-verb"
       omnishell-bundle:
         priority: -2
@@ -64,7 +64,7 @@ say:
       builtin:
         stop: true
         cmds:
-        - use: ./bayt-task.nu
+        - use: mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu
           do: bayt-task build --generate
       omnishell-bundle:
         priority: -2
@@ -83,7 +83,7 @@ say:
       builtin:
         stop: true
         cmds:
-        - use: ./bayt-task.nu
+        - use: mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu
           do: bayt-task lint --generate
   generate:
     rulemap:
@@ -93,12 +93,12 @@ say:
       builtin:
         stop: true
         cmds:
-        - use: ./bayt-task.nu
+        - use: mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu
           do: bayt-task generate
   test:
     rulemap:
       builtin:
         stop: true
         cmds:
-        - use: ./bayt-task.nu
+        - use: mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu
           do: bayt-task test --generate

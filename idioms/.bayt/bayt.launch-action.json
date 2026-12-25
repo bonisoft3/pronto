@@ -92,7 +92,7 @@
         "defaultExclude": null
       },
       "name": "builtin",
-      "do": "^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use task-leaf.nu; task-leaf launch'",
+      "do": "^nu -I ([(^mise where github:bonisoft3/sayt | str trim) (^mise where github:bonisoft3/bayt | str trim | path join stacks sayt)] | str join (char record_sep)) -c 'use task-leaf.nu; task-leaf launch'",
       "shell": "nu",
       "stop": false
     }

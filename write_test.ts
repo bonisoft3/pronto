@@ -86,7 +86,7 @@ Deno.test("a settled build preserves outputs and still follows new template read
         "-I",
         join(repo, "plugins/sayt"),
         "-c",
-        "use auto-bayt.nu; auto-bayt",
+        `use ${repo}/plugins/bayt/stacks/sayt/auto-bayt.nu; auto-bayt`,
       ],
       cwd: app,
       env: { MISE_TRUSTED_CONFIG_PATHS: repo },

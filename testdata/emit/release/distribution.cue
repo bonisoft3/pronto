@@ -124,9 +124,9 @@ externalReleaseGatesOnlyItsTargets: (_externalBuild.files["say.yaml"].say.releas
 externalBundleReachesEveryPlatform: {for verb, _ in _bundleGates for name, r in _releasingBuild.files["say.yaml"].say[verb].rulemap if r.platform != _|_ {
 	"\(verb)/\(name)": _releasingBuild.files["say.yaml"].say[verb].rulemap["omnishell-bundle-\(r.platform)"].platform & r.platform
 }}
-externalLaunchHostGate: _externalBuild.files["say.yaml"].say.launch.rulemap.host.cmds & [{use: "./bayt-task.nu", do: _hostVerb.launch}]
+externalLaunchHostGate: _externalBuild.files["say.yaml"].say.launch.rulemap.host.cmds & [{use: "mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu", do: _hostVerb.launch}]
 externalIntegrateAction: strings.Contains(_externalBuild.files["say.yaml"].say.integrate.rulemap.builtin.cmds[0].do, "bayt-task integrate-action --generate") & true
-externalIntegrateHostGate: _externalBuild.files["say.yaml"].say.integrate.rulemap.host.cmds & [{use: "./bayt-task.nu", do: _hostVerb.integrate}]
+externalIntegrateHostGate: _externalBuild.files["say.yaml"].say.integrate.rulemap.host.cmds & [{use: "mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu", do: _hostVerb.integrate}]
 externalIntegrateCaches:     _externalBuild.targets["integrate-action"].taskfile.incremental & true
 externalHostCaches:          _externalBuild.targets.integrate.taskfile.incremental & true
 externalLaunchAlwaysRuns:    _externalBuild.targets["launch-action"].taskfile.incremental & false

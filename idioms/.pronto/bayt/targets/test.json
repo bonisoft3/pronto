@@ -80,7 +80,7 @@
     "builtin": {
       "name": "builtin",
       "priority": 0,
-      "do": "^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use task-leaf.nu; task-leaf test'",
+      "do": "^nu -I ([(^mise where github:bonisoft3/sayt | str trim) (^mise where github:bonisoft3/bayt | str trim | path join stacks sayt)] | str join (char record_sep)) -c 'use task-leaf.nu; task-leaf test'",
       "shell": "nu",
       "stop": false,
       "srcs": {
@@ -146,7 +146,7 @@
   "cmds": [
     {
       "name": "builtin",
-      "do": "^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use task-leaf.nu; task-leaf test'",
+      "do": "^nu -I ([(^mise where github:bonisoft3/sayt | str trim) (^mise where github:bonisoft3/bayt | str trim | path join stacks sayt)] | str join (char record_sep)) -c 'use task-leaf.nu; task-leaf test'",
       "shell": "nu",
       "dockerfile": {
         "do": "deno eval 0"

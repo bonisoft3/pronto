@@ -15,8 +15,7 @@ _testSuites: pronto.#TestSuites & {
 	tests: {
 		reducer: {
 			env:   ["BATTERY_REPORT_DIR"]
-			files: ["tests/reducer.ts"]
-			srcs:  ["tests/shared.ts", ".pronto/verification/reducer/**", for f in (pronto.#ScreenBattery & {code: _code}).srcs {f}]
+			srcs:  [{private: "tests/reducer.ts"}, "tests/shared.ts", ".pronto/verification/reducer/**", for f in (pronto.#ScreenBattery & {code: _code}).srcs {f}]
 			do:    "nu probe.nu reducer"
 			note:  "reducer"
 		}

@@ -204,7 +204,7 @@ _cliRun: {
 					rulemap: builtin: null
 				}
 				// After the writer, whose bayt.json it renders.
-				generate: rulemap: "auto-bayt": {priority: 2, cmds: [{do: "auto-bayt", use: "./auto-bayt.nu"}]}
+				generate: rulemap: "auto-bayt": prontobuild.#AutoBayt
 			}
 		}
 	}

@@ -10,11 +10,12 @@
 package sayt
 
 import (
+	stack "github.com/bonisoft3/bayt/stacks/sayt"
 	impl "github.com/bonisoft3/sayt:loop"
 	saycfg "github.com/bonisoft3/sayt:say"
 )
 
-#Loop: impl.#Loop
+#Loop: impl.#Loop & {surface: checks: [string]: {unit?: stack.#Unit}}
 
 // sayt's own .say.yaml/.say.cue/.say.json schema, re-exported so a compiler
 // (or anyone) can validate a say file directly by unifying against it.

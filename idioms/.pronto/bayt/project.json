@@ -180,7 +180,7 @@
               "cmds": [
                 {
                   "do": "auto-bayt",
-                  "use": "./auto-bayt.nu"
+                  "use": "mise:github:bonisoft3/bayt//stacks/sayt/auto-bayt.nu"
                 }
               ]
             }
@@ -226,7 +226,19 @@
                 }
               ],
               "unit": {
-                "files": [],
+                "srcs": [
+                  "shell/**",
+                  ".mise.toml",
+                  ".pronto/check-inputs.json",
+                  ".pronto/shell/**",
+                  ".pronto/verification/**",
+                  "messages/**",
+                  "mise.local.toml",
+                  "mise.lock",
+                  "tests/mecha-corpus.json",
+                  "tests/machine-scenarios.json"
+                ],
+                "deps": false,
                 "env": [
                   "MECHA_GENERATED_FUEL",
                   "NATIVE_Z3_VERSION"
@@ -240,11 +252,12 @@
                 }
               ],
               "unit": {
+                "env": [],
                 "files": [
                   "tests/handlers.test.ts"
                 ],
                 "seeded": false,
-                "env": []
+                "target": "test-unit"
               }
             },
             "i18n": {
@@ -254,9 +267,20 @@
                 }
               ],
               "unit": {
+                "deps": false,
                 "env": [],
                 "files": [],
-                "seeded": false
+                "seeded": false,
+                "srcs": [
+                  "shell/**",
+                  ".mise.toml",
+                  ".pronto/check-inputs.json",
+                  ".pronto/shell/**",
+                  ".pronto/verification/**",
+                  "messages/**",
+                  "mise.local.toml",
+                  "mise.lock"
+                ]
               }
             },
             "machines": {
@@ -266,9 +290,20 @@
                 }
               ],
               "unit": {
+                "deps": false,
                 "env": [],
                 "files": [],
-                "seeded": false
+                "seeded": false,
+                "srcs": [
+                  "shell/**",
+                  ".mise.toml",
+                  ".pronto/check-inputs.json",
+                  ".pronto/shell/**",
+                  ".pronto/verification/**",
+                  "messages/**",
+                  "mise.local.toml",
+                  "mise.lock"
+                ]
               }
             },
             "battery": {
@@ -278,9 +313,20 @@
                 }
               ],
               "unit": {
+                "deps": false,
                 "env": [],
                 "files": [],
-                "seeded": false
+                "seeded": false,
+                "srcs": [
+                  "shell/**",
+                  ".mise.toml",
+                  ".pronto/check-inputs.json",
+                  ".pronto/shell/**",
+                  ".pronto/verification/**",
+                  "messages/**",
+                  "mise.local.toml",
+                  "mise.lock"
+                ]
               }
             }
           }
@@ -371,7 +417,7 @@
               "stop": true,
               "cmds": [
                 {
-                  "use": "./bayt-task.nu",
+                  "use": "mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu",
                   "do": "bayt-task launch-action --generate"
                 }
               ]
@@ -381,7 +427,7 @@
               "stop": true,
               "cmds": [
                 {
-                  "use": "./bayt-task.nu",
+                  "use": "mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu",
                   "do": "def --wrapped host-verb [...args] { if (\"--watch\" in $args) or (\"-w\" in $args) { error make {msg: \"Native watch is disabled; use sayt launch --watch for Docker\"} }; with-env { MISE_ENV: 'host' } { ^mise install; bayt-task launch --generate ...$args } }; host-verb"
                 }
               ]
@@ -420,7 +466,7 @@
               "stop": true,
               "cmds": [
                 {
-                  "use": "./bayt-task.nu",
+                  "use": "mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu",
                   "do": "def --wrapped run-integration [...args] { if '--no-cache' in $args { $env.BAYT_CACHE_ENABLED = 'false' }; if ($env.BATTERY_SEED? | is-empty) and ($env.GITHUB_SHA? | is-not-empty) { $env.BATTERY_SEED = $env.GITHUB_SHA }; bayt-task integrate-action --generate ...$args }; run-integration"
                 }
               ]
@@ -430,7 +476,7 @@
               "stop": true,
               "cmds": [
                 {
-                  "use": "./bayt-task.nu",
+                  "use": "mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu",
                   "do": "def --wrapped host-verb [...args] { if (\"--watch\" in $args) or (\"-w\" in $args) { error make {msg: \"Native watch is disabled; use sayt launch --watch for Docker\"} }; if '--no-cache' in $args { $env.BAYT_CACHE_ENABLED = 'false' }; if ($env.BATTERY_SEED? | is-empty) and ($env.GITHUB_SHA? | is-not-empty) { $env.BATTERY_SEED = $env.GITHUB_SHA }; with-env { MISE_ENV: 'host' } { ^mise install; bayt-task integrate --generate ...$args }; use config.nu [load-config]; use rulemap.nu [run-rules]; with-env { SAYT_CONFIG: '.bayt/checks.yaml' } { let config = (load-config --config $env.SAYT_CONFIG | update say.integrate.platform host); run-rules $config integrate ...$args } }; host-verb"
                 }
               ]
@@ -460,7 +506,7 @@
               "stop": true,
               "cmds": [
                 {
-                  "use": "./bayt-task.nu",
+                  "use": "mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu",
                   "do": "bayt-task build --generate"
                 }
               ]
@@ -495,7 +541,7 @@
               "stop": true,
               "cmds": [
                 {
-                  "use": "./bayt-task.nu",
+                  "use": "mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu",
                   "do": "bayt-task lint --generate"
                 }
               ]
@@ -511,7 +557,7 @@
               "stop": true,
               "cmds": [
                 {
-                  "use": "./bayt-task.nu",
+                  "use": "mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu",
                   "do": "bayt-task generate"
                 }
               ]
@@ -524,7 +570,7 @@
               "stop": true,
               "cmds": [
                 {
-                  "use": "./bayt-task.nu",
+                  "use": "mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu",
                   "do": "bayt-task test --generate"
                 }
               ]
@@ -1252,5 +1298,6 @@
     ]
   },
   "activate": "mise x --",
+  "taskTools": {},
   "depot": false
 }

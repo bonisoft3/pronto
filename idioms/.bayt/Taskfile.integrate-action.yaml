@@ -18,7 +18,7 @@ tasks:
       let cache = (^mise where github:bonisoft3/pronto | str trim | path join integration-cache.nu)
       let plan = (^nu -I \$runtime \$cache plan integrate-action 'visual' | from json)
       with-env {PRONTO_CACHED_CHECKS: (\$plan.hits | to json -r)} {
-        ^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use task-leaf.nu; task-leaf integrate'
+        ^nu -I ([(^mise where github:bonisoft3/sayt | str trim) (^mise where github:bonisoft3/bayt | str trim | path join stacks sayt)] | str join (char record_sep)) -c 'use task-leaf.nu; task-leaf integrate'
       }
       if (\$plan.stamps | is-not-empty) { ^nu -I \$runtime \$cache record (\$plan.stamps | to json -r) }"
     - defer: "{{if not .EXIT_CODE}}mise x -- bayt fingerprint --manifest '{{.TASKFILE_DIR}}/bayt.integrate-action.json' --stamp-file .task/bayt/integrate-action.hash --update-stamp{{end}}"

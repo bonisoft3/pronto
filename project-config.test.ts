@@ -52,7 +52,7 @@ Deno.test("consumer configuration follows the emitted seats and preserves real r
   assertEquals(run(seats.buildDockerfile), [
     "nu",
     "-c",
-    "mise x -- ^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use task-leaf.nu; task-leaf build'",
+    "mise x -- ^nu -I ([(^mise where github:bonisoft3/sayt | str trim) (^mise where github:bonisoft3/bayt | str trim | path join stacks sayt)] | str join (char record_sep)) -c 'use task-leaf.nu; task-leaf build'",
   ]);
   for (const dockerfile of [seats.generateDockerfile, seats.buildDockerfile, seats.checkDockerfile]) {
     if (dockerfile.includes("../../plugins")) throw new Error(`a command names the monorepo:\n${dockerfile}`);
@@ -113,7 +113,7 @@ pronto: say: say: generate: rulemap: custom: {priority: 3, cmds: [{do: "print cu
 });
 
 Deno.test("gates retain options and delegate every declared platform to the raw leaf", () => {
-  const cmd = { use: "./bayt-task.nu", do: "bayt-task test --generate" };
+  const cmd = { use: "mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu", do: "bayt-task test --generate" };
   const raw = { test: { jobs: 4, args: "default", keep_going: true, flags: "--platform browser", rulemap: {
     custom: { platform: "browser", cmds: [{ do: "custom-check" }] },
   } }, verify: { do: "original-verify" } };
@@ -131,7 +131,7 @@ Deno.test("gates retain options and delegate every declared platform to the raw 
 
 Deno.test("gates without builtin merge platform rules alongside the check's own rulemap", () => {
   const mkcert = { do: "mkcert" };
-  const launchHost = { platform: "host", stop: true, cmds: [{ use: "./bayt-task.nu", do: "bayt-task launch --generate" }] };
+  const launchHost = { platform: "host", stop: true, cmds: [{ use: "mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu", do: "bayt-task launch --generate" }] };
   const raw = { launch: { rulemap: { builtin: { cmds: [mkcert] } } } };
   const projected = projectGates(raw, { launch: { rulemap: { host: launchHost } } });
   assertEquals(projected.say.launch, {

@@ -25,6 +25,14 @@ import (
 	...
 }
 
+// Tests that consume compiled artifacts and never inspect the CUE program.
+// Keep new runtime inputs shared unless a rule declares them private.
+#CompiledUnit: {
+	deps: false
+	exclude: ["**/*.cue", ".pronto/facts/**", ".pronto/flags-release"]
+	...
+}
+
 #ScreenBattery: (#Platform & {tree: "omnishell"}) & {
 	// Linkedom opens the files of the mounted routes, not the browser entry.
 	code?: _
@@ -81,8 +89,7 @@ let _externalImports = "path join | open | get imports | transpose k v | where {
 	checks:  {...}
 	targets: {...}
 	tests: [=~"^[a-z][a-z0-9-]*$"]: {
-		files:  *[] | [...string]
-		srcs!:  [...string]
+		srcs!:  [...(string | {private: string})]
 		env:    *[] | [...string]
 		args:   *true | bool
 		seeded: *true | bool
@@ -98,7 +105,8 @@ let _externalImports = "path join | open | get imports | transpose k v | where {
 		}
 	}
 	for name, t in L.tests {
-		let target = "test-\(name)"
+		let private = [for f in t.srcs if f.private != _|_ {f.private}]
+		let suiteTarget = "test-\(name)"
 
 		// An explicit seed takes precedence over the per-commit CI fallback.
 		let seed = [if t.seeded {"if ($env.BATTERY_SEED? | default '') != '' { hide-env -i GITHUB_SHA }; "}, ""][0]
@@ -108,16 +116,21 @@ let _externalImports = "path join | open | get imports | transpose k v | where {
 		let forward = [if t.args {" ...$args"}, ""][0]
 		checks: (name): {
 			verb: "test"
-			unit: {files: t.files, seeded: t.seeded, env: t.env}
-			cmds: ["use bayt-task.nu; def --wrapped run-suite [delimiter, ...args] { \(seed)bayt-task \(target)\(forward) }; run-suite --"]
+			unit: {
+				target: suiteTarget
+				if len(private) > 0 {files: private}
+				seeded: t.seeded
+				env:    t.env
+			}
+			cmds: ["use bayt-task.nu; def --wrapped run-suite [delimiter, ...args] { \(seed)bayt-task \(suiteTarget)\(forward) }; run-suite --"]
 			note: t.note
 			...
 		}
-		targets: (target): bayt.cache.test & {
+		targets: (suiteTarget): bayt.cache.test & {
 			taskfile: {}
 			deps:     []
 			srcs: {
-				globs: [".mise.toml", "mise.lock", "[m]ise.local.toml", for f in t.files {f}, for f in t.srcs {f}]
+				globs: [".mise.toml", "mise.lock", "[m]ise.local.toml", for f in t.srcs {[if f.private != _|_ {f.private}, f][0]}]
 				env: [
 					if t.seeded {"BATTERY_SEED"},
 					if t.seeded {"GITHUB_SHA"},

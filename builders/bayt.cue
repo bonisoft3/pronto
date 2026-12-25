@@ -34,6 +34,12 @@ import (
 	apt "github.com/bonisoft3/bayt/distros/apt"
 )
 
+#AutoBayt: {
+	priority: 2
+	cmds: [{do: "auto-bayt", use: sayt.#Modules.generate, ...}]
+	...
+}
+
 // bayt's own project schema, re-exported so a compiler (or anyone) can
 // validate a build graph directly by unifying against it.
 #Project: core.#project
@@ -54,9 +60,7 @@ import (
 	say: say: {
 		...
 
-		// The commands restated: a rule the config names replaces sayt's
-		// builtin of that name, so the priority alone would leave bayt unrun.
-		generate: rulemap: {"auto-bayt": {priority: 2, cmds: [{use: "./auto-bayt.nu", do: "auto-bayt"}]}, ...}
+		generate: rulemap: {"auto-bayt": #AutoBayt, ...}
 	}
 }
 
@@ -186,7 +190,6 @@ _toolchainTrees: {
 		}
 	}
 
-	_sayt:     "(^mise where github:bonisoft3/sayt | str trim)"
 	_prontoNu: "(run-mise where github:bonisoft3/pronto | str trim)"
 
 	// A line of its own where there is anything to load, in base64 so no
@@ -214,7 +217,7 @@ _toolchainTrees: {
 		(verb): [if B.checks["mecha-native"] != _|_ {
 			"\n" + """
 				if ('check-mecha-native' \(cond)) and (($env.MECHA_GENERATED_FUEL? | default '') != 'max') {
-				  ^nu -I $runtime $cache ensure-local-coverage \(B._sayt)
+				  ^nu -I $runtime $cache ensure-local-coverage \(sayt.#Modules.saytDir)
 				}
 				"""
 		}, ""][0]
@@ -223,14 +226,14 @@ _toolchainTrees: {
 		\(B._checkCache)
 		let plan = (^nu -I $runtime $cache plan integrate-action \(B._dockerSuites) | from json)\(B._ensureLocalCoverage.docker)
 		with-env {PRONTO_CACHED_CHECKS: ($plan.hits | to json -r)} {
-		  ^nu -I \(B._sayt) -c 'use task-leaf.nu; task-leaf integrate'
+		  ^nu -I \(sayt.#Modules.libs) -c 'use task-leaf.nu; task-leaf integrate'
 		}
 		\(B._recordChecks)
 		"""
 	_actions: {for verb in ["generate", "build", "lint", "test", "launch", "integrate"] {
 		(verb): [if verb == "lint" {
-			"^nu -I \(B._sayt) -c 'use task-leaf.nu; with-env {PRONTO_PROTO_BASELINE: (open --raw .pronto/proto-baseline.json)} { task-leaf lint }'"
-		}, if verb == "integrate" {B._dockerIntegrate}, "^nu -I \(B._sayt) -c 'use task-leaf.nu; task-leaf \(verb)'"][0]
+			"^nu -I \(sayt.#Modules.libs) -c 'use task-leaf.nu; with-env {PRONTO_PROTO_BASELINE: (open --raw .pronto/proto-baseline.json)} { task-leaf lint }'"
+		}, if verb == "integrate" {B._dockerIntegrate}, "^nu -I \(sayt.#Modules.libs) -c 'use task-leaf.nu; task-leaf \(verb)'"][0]
 	}}
 
 	_ciTask: {
@@ -897,7 +900,7 @@ _toolchainTrees: {
 			(verb): rulemap: {
 				builtin: {
 					stop: true
-					cmds: [{use: "./bayt-task.nu", do: [
+					cmds: [{use: sayt.#Modules.task, do: [
 						if verb == "integrate" {#"def --wrapped run-integration [...args] { \#(B._integrationSetup)bayt-task integrate-action --generate ...$args }; run-integration"#},
 						"bayt-task launch-action --generate",
 					][0]}]
@@ -907,7 +910,7 @@ _toolchainTrees: {
 					let afterStack = [if verb == "integrate" {"; \(B._hostChecks)"}, ""][0]
 					platform: "host"
 					stop:     true
-					cmds:     [{use: "./bayt-task.nu", do: "def --wrapped host-verb [...args] { if (\"--watch\" in $args) or (\"-w\" in $args) { error make {msg: \"Native watch is disabled; use sayt launch --watch for Docker\"} }; \(setup)with-env { MISE_ENV: 'host' } { ^mise install; bayt-task \(verb) --generate ...$args }\(afterStack) }; host-verb"}]
+					cmds:     [{use: sayt.#Modules.task, do: "def --wrapped host-verb [...args] { if (\"--watch\" in $args) or (\"-w\" in $args) { error make {msg: \"Native watch is disabled; use sayt launch --watch for Docker\"} }; \(setup)with-env { MISE_ENV: 'host' } { ^mise install; bayt-task \(verb) --generate ...$args }\(afterStack) }; host-verb"}]
 				}
 			}
 		}}
@@ -1051,7 +1054,7 @@ _toolchainTrees: {
 				taskfile: incremental: false
 				cmd: builtin: {
 					shell: "nu"
-					do:    "^nu -I \(B._sayt) -c 'use tools.nu [run-mise]; let pronto = \(B._prontoNu); run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read --allow-write=.pronto --allow-run --allow-env ($pronto | path join check-proto.ts) --baseline .'"
+					do:    "^nu -I \(sayt.#Modules.saytDir) -c 'use tools.nu [run-mise]; let pronto = \(B._prontoNu); run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read --allow-write=.pronto --allow-run --allow-env ($pronto | path join check-proto.ts) --baseline .'"
 				}
 			}
 			// lint and test carry their check as the RUN, so a bake runs them and
@@ -2377,9 +2380,9 @@ _toolchainTrees: {
 		testCmd:      string
 		integrateCmd: string
 	}
-	_sayt: "(^mise where github:bonisoft3/sayt | str trim)"
+
 	_leaf: {for verb in ["generate", "build", "lint", "test"] {
-		(verb): "^nu -I \(B._sayt) -c 'use task-leaf.nu; task-leaf \(verb)'"
+		(verb): "^nu -I \(sayt.#Modules.libs) -c 'use task-leaf.nu; task-leaf \(verb)'"
 	}}
 	_program: {
 		deps: *[":setup"] | [...string]
@@ -2415,11 +2418,11 @@ _toolchainTrees: {
 		files: "say.yaml": say: {
 			launch: {
 				rulemap: {
-					builtin: {stop: true, cmds: [{use: "./bayt-task.nu", do: "bayt-task launch-action --generate"}]}
+					builtin: {stop: true, cmds: [{use: sayt.#Modules.task, do: "bayt-task launch-action --generate"}]}
 					host: {
 						platform: "host"
 						stop:     true
-						cmds: [{use: "./bayt-task.nu", do: "bayt-task launch --generate"}]
+						cmds: [{use: sayt.#Modules.task, do: "bayt-task launch --generate"}]
 					}
 				}
 			}
@@ -2432,7 +2435,7 @@ _toolchainTrees: {
 					host: {
 						platform: "host"
 						stop:     true
-						cmds: [{use: "./bayt-task.nu", do: "bayt-task integrate --generate"}]
+						cmds: [{use: sayt.#Modules.task, do: "bayt-task integrate --generate"}]
 					}
 				}
 			}
@@ -2464,7 +2467,7 @@ _toolchainTrees: {
 			}
 			"launch-action": {
 				taskfile: {incremental: false, run: "always"}
-				cmd: builtin: {do: "^nu -I \(B._sayt) -c 'use task-leaf.nu; task-leaf launch'", shell: "nu"}
+				cmd: builtin: {do: "^nu -I \(sayt.#Modules.libs) -c 'use task-leaf.nu; task-leaf launch'", shell: "nu"}
 			}
 			"launch": sayt.launch & {
 				deps:     [":build"]

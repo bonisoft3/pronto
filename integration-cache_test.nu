@@ -187,8 +187,8 @@ def test-ensure-local-coverage [] {
     } | to json | save -f .bayt/bayt.test.json
     let rules = {
         builtin: {stop: false, cmds: []}
-        mechaCoverage: {unit: {env: [MECHA_GENERATED_FUEL], files: []}, priority: -2, cmds: [{do: "'reducer' | save -f .pronto/development/mecha-coverage.json; \"ran\\n\" | save --append runs.log"}]}
-        mechaLocalCoverage: {unit: {env: [MECHA_GENERATED_FUEL], files: []}, priority: -1, cmds: [{do: "'local' | save -f .pronto/development/mecha-local-coverage.json; \"local\\n\" | save --append runs.log"}]}
+        mechaCoverage: {unit: {env: [MECHA_GENERATED_FUEL], outputs: [".pronto/development/mecha-coverage.json"]}, priority: -2, cmds: [{do: "'reducer' | save -f .pronto/development/mecha-coverage.json; \"ran\\n\" | save --append runs.log"}]}
+        mechaLocalCoverage: {unit: {env: [MECHA_GENERATED_FUEL], outputs: [".pronto/development/mecha-local-coverage.json"]}, priority: -1, cmds: [{do: "'local' | save -f .pronto/development/mecha-local-coverage.json; \"local\\n\" | save --append runs.log"}]}
     }
     {say: {test: {platform: host, rulemap: $rules}}} | to yaml | save -f .bayt/checks.yaml
     $env.BAYT_CACHE_ENABLED = 'true'
@@ -198,8 +198,19 @@ def test-ensure-local-coverage [] {
         ^nu -I $runtime $script ensure-local-coverage $sayt
     }
     assert (not ('.pronto/development/mecha-local-coverage.json' | path exists))
-    # Cold run produces both reports and writes unit stamps.
-    ^nu -I $runtime $script ensure-local-coverage $sayt
+    # Integration must reuse the real test gate's stamps across invocations.
+    let manifest = (".bayt/bayt.test.json" | path expand)
+    let groups = ($rules | transpose name rule | each {|r|
+        {name: $r.name, env: $r.rule.unit?.env?, seeded: true, files: []}
+    })
+    let leaf = ($runtime | path join ../stacks/sayt/task-leaf.nu | path expand)
+    with-env {
+        BAYT_INVOCATION: ({manifest: $manifest, value: {args: [], platform: host}} | to json -r)
+        BAYT_UNIT_GROUPS: ($groups | to json -r)
+        SAYT_PLATFORM: host
+    } {
+        ^nu ($runtime | path join cache.nu) run --manifest $manifest -- nu -I $sayt -c $"use '($leaf)'; task-leaf test"
+    }
     assert equal (open --raw .pronto/development/mecha-coverage.json) "reducer"
     assert equal (open --raw .pronto/development/mecha-local-coverage.json) "local"
     assert equal (open --raw runs.log | lines | length) 2
@@ -223,6 +234,15 @@ def test-ensure-local-coverage [] {
         ^nu -I $runtime $script ensure-local-coverage $sayt
     }
     assert equal (open --raw runs.log | lines | length) 7
+    # Even without verdicts, a successful command must leave its declared report.
+    rm .pronto/development/mecha-local-coverage.json
+    let broken = ($rules | update mechaLocalCoverage.cmds [{do: "null"}])
+    {say: {test: {platform: host, rulemap: $broken}}} | to yaml | save -f .bayt/checks.yaml
+    let result = (with-env {BAYT_CACHE_ENABLED: "false"} {
+        do { ^nu -I $runtime $script ensure-local-coverage $sayt } | complete
+    })
+    assert not equal $result.exit_code 0
+    assert ($result.stderr | str contains "mechaLocalCoverage did not produce") $result.stderr
     cd ..
     rm -r $work
 }

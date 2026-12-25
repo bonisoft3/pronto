@@ -3,8 +3,9 @@ tasks:
   default:
     cmds:
     - >-
-      nu -c "^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use
-      task-leaf.nu; task-leaf launch'"
+      nu -c "^nu -I ([(^mise where github:bonisoft3/sayt | str trim) (^mise where
+      github:bonisoft3/bayt | str trim | path join stacks sayt)] | str join (char
+      record_sep)) -c 'use task-leaf.nu; task-leaf launch'"
     deps:
     - "::bayt:build"
     run: always

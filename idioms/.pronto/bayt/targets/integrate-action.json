@@ -43,7 +43,7 @@
     "builtin": {
       "name": "builtin",
       "priority": 0,
-      "do": "let runtime = (^mise where github:bonisoft3/bayt | str trim | path join runtime)\nlet cache = (^mise where github:bonisoft3/pronto | str trim | path join integration-cache.nu)\nlet plan = (^nu -I $runtime $cache plan integrate-action 'visual' | from json)\nwith-env {PRONTO_CACHED_CHECKS: ($plan.hits | to json -r)} {\n  ^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use task-leaf.nu; task-leaf integrate'\n}\nif ($plan.stamps | is-not-empty) { ^nu -I $runtime $cache record ($plan.stamps | to json -r) }",
+      "do": "let runtime = (^mise where github:bonisoft3/bayt | str trim | path join runtime)\nlet cache = (^mise where github:bonisoft3/pronto | str trim | path join integration-cache.nu)\nlet plan = (^nu -I $runtime $cache plan integrate-action 'visual' | from json)\nwith-env {PRONTO_CACHED_CHECKS: ($plan.hits | to json -r)} {\n  ^nu -I ([(^mise where github:bonisoft3/sayt | str trim) (^mise where github:bonisoft3/bayt | str trim | path join stacks sayt)] | str join (char record_sep)) -c 'use task-leaf.nu; task-leaf integrate'\n}\nif ($plan.stamps | is-not-empty) { ^nu -I $runtime $cache record ($plan.stamps | to json -r) }",
       "shell": "nu",
       "stop": false,
       "srcs": {
@@ -80,7 +80,7 @@
   "cmds": [
     {
       "name": "builtin",
-      "do": "let runtime = (^mise where github:bonisoft3/bayt | str trim | path join runtime)\nlet cache = (^mise where github:bonisoft3/pronto | str trim | path join integration-cache.nu)\nlet plan = (^nu -I $runtime $cache plan integrate-action 'visual' | from json)\nwith-env {PRONTO_CACHED_CHECKS: ($plan.hits | to json -r)} {\n  ^nu -I (^mise where github:bonisoft3/sayt | str trim) -c 'use task-leaf.nu; task-leaf integrate'\n}\nif ($plan.stamps | is-not-empty) { ^nu -I $runtime $cache record ($plan.stamps | to json -r) }",
+      "do": "let runtime = (^mise where github:bonisoft3/bayt | str trim | path join runtime)\nlet cache = (^mise where github:bonisoft3/pronto | str trim | path join integration-cache.nu)\nlet plan = (^nu -I $runtime $cache plan integrate-action 'visual' | from json)\nwith-env {PRONTO_CACHED_CHECKS: ($plan.hits | to json -r)} {\n  ^nu -I ([(^mise where github:bonisoft3/sayt | str trim) (^mise where github:bonisoft3/bayt | str trim | path join stacks sayt)] | str join (char record_sep)) -c 'use task-leaf.nu; task-leaf integrate'\n}\nif ($plan.stamps | is-not-empty) { ^nu -I $runtime $cache record ($plan.stamps | to json -r) }",
       "shell": "nu",
       "stop": false,
       "srcs": {

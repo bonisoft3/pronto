@@ -96,6 +96,21 @@ Deno.test("broad application inputs exclude checkout bindings and test reports",
 	}
 });
 
+Deno.test("compiled screen checks track emitted routes and guard fixtures", async () => {
+	const checks = await graph(`{for name in ["machines", "battery", "screenGuardBoundaries"] {
+		(name): _loop.surface.checks[name].unit
+	}}`);
+	for (const name of ["machines", "battery", "screenGuardBoundaries"]) {
+		const unit = checks[name];
+		assert.equal(unit.deps, false);
+		assert(unit.srcs.includes(".pronto/shell/**"));
+		assert(unit.srcs.includes(".pronto/check-inputs.json"));
+		assert(unit.srcs.includes("shell/**"));
+		assert.equal(unit.srcs.includes("tests/mecha-corpus.json"), name === "screenGuardBoundaries");
+		assert.equal(unit.srcs.includes("tests/machine-scenarios.json"), name === "screenGuardBoundaries");
+	}
+});
+
 Deno.test("test suites fingerprint their own inputs without build edges or Docker stages", async () => {
 	const { checks, targets, docker } = await graph(`{
 		checks: _testSuites.checks
@@ -104,6 +119,7 @@ Deno.test("test suites fingerprint their own inputs without build edges or Docke
 	}`);
 	assert.deepEqual(docker, []);
 	assert.deepEqual(checks.reducer.unit, {
+		target: "test-reducer",
 		files: ["tests/reducer.ts"],
 		env: ["BATTERY_REPORT_DIR"],
 		seeded: true,

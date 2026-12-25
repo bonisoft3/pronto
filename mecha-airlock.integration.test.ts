@@ -170,7 +170,7 @@ async function generate(dir: string) {
   const networks = JSON.parse(await must(run("cue", ["export", ".", "-e", "networks", "--out", "json"], { cwd: dir }), "cue export networks"));
   await Deno.writeTextFile(`${dir}/compose.networks.yaml`, JSON.stringify({ networks }));
   // bayt's generator as sayt's auto-bayt rule runs it, under the workspace's nu.
-  const nu = `use ${ROOT}/plugins/sayt/auto-bayt.nu docker-env; with-env (docker-env) { cd ${dir}; use ${ROOT}/plugins/bayt/core/generate.nu; generate --runtime plugins/bayt }`;
+  const nu = `cd ${dir}; use ${ROOT}/plugins/bayt/core/generate.nu; generate --runtime plugins/bayt`;
   await must(run("mise", ["-C", ROOT, "x", "--", "nu", "-c", nu]), "bayt generate");
 }
 

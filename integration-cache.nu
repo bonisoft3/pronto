@@ -1,3 +1,4 @@
+use ../stacks/sayt/verdict.nu [rule-keys cached]
 use cache.nu [unit-keys test-passed record-test forget-test]
 use fingerprint.nu [resolve-manifest manifest-fingerprint masks-dep-input environment-pairs write-stamp]
 
@@ -159,42 +160,24 @@ def "main ensure-local-coverage" [sayt_dir: string] {
     let targets = ($groups | where {|r| $r.name in [mechaCoverage mechaLocalCoverage] } | sort-by {|r| $r.priority? | default 0 })
     if ($targets | is-empty) { return }
     let manifest = ".bayt/bayt.test.json"
-    let outer = (resolve-manifest $manifest)
+    # Resolve the default test invocation even when called from integrate.
+    let invocation = {manifest: ($manifest | path expand), value: {args: [], platform: $platform}}
+    let outer = (with-env {BAYT_INVOCATION: ($invocation | to json -r)} { resolve-manifest $manifest })
     let cache_ok = ($env.BAYT_CACHE_ENABLED? != "false") and (not (masks-dep-input $outer))
     let roots = if $cache_ok {
         let fp = (manifest-fingerprint $outer)
         let request = ($groups | each {|r|
-            {name: $r.name, env: $r.unit?.env?, seeded: ($r.unit?.seeded? | default true), files: ($r.unit?.files? | default [])}
+            $r.unit? | default {} | upsert name $r.name
         })
         unit-keys $fp $request
     } else { {} }
-    let unit_dir = ($env.PWD | path join .task bayt units)
+    let keys = (rule-keys $roots $targets "test" $platform [] $verb_config)
     for rule in $targets {
-        let out_file = if $rule.name == "mechaCoverage" {
-            ".pronto/development/mecha-coverage.json"
-        } else {
-            ".pronto/development/mecha-local-coverage.json"
-        }
-        let stamp = ($unit_dir | path join ($rule.name | hash sha256))
-        let key = if $cache_ok and ($rule.name in $roots) {
-            [($roots | get $rule.name) $platform [] $verb_config.args? $rule] | to json -r | hash sha256
-        } else { "" }
-        if $env.BAYT_CACHE_ENABLED? == "false" { rm -f $stamp }
-        if ($key | is-not-empty) and ($stamp | path exists) and ((open --raw $stamp) == $key) and ($out_file | path exists) {
-            print -e $"BAYT_CACHE HIT test/($rule.name)"
-            continue
-        }
-        for cmd in $rule.cmds {
-            ^$nu.current-exe --no-config-file -I $sayt_dir -c $"hide-env -i MISE_LOCKED SAYT_PLATFORM; ($cmd.do)"
-        }
-        if not ($out_file | path exists) {
-            error make { msg: $"ensure-local-coverage: ($rule.name) did not produce ($out_file)" }
-        }
-        if ($key | is-not-empty) {
-            mkdir $unit_dir
-            let tmp = (mktemp --tmpdir-path $unit_dir "unit.XXXXXX")
-            $key | save -f $tmp
-            mv -f $tmp $stamp
-        }
+        cached $keys "test" $rule {|r|
+            for cmd in $r.cmds {
+                ^$nu.current-exe --no-config-file -I $sayt_dir -c $"hide-env -i MISE_LOCKED SAYT_PLATFORM; ($cmd.do)"
+            }
+            0
+        } | ignore
     }
 }

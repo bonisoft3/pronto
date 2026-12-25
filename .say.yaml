@@ -1,6 +1,8 @@
 say:
   generate:
     rulemap:
+      auto-bayt:
+        cmds: [{use: "project:../bayt/stacks/sayt/auto-bayt.nu", do: "auto-bayt"}]
       # Pronto's build type-checks a tree that imports the data-plane bundle
       # omnishell builds (interpreter/vendor/mecha-client.js, untracked).
       omnishell-bundle:
@@ -28,12 +30,12 @@ say:
   test:
     # Each rule can launch parallel Deno workers and CUE evaluations.
     jobs: 4
-    unitCache:
-      runtime: ../bayt/runtime/cache.nu
+    runner:
+      module: ../bayt/stacks/sayt/rules.nu
       root: ../..
       entrypoints: '^[\w/-]+(?:\.test|_test)\.(?:ts|nu)$'
       exclude: &docs ["plugins/*/docs/**/*.md", "libraries/*/docs/**/*.md"]
-      sources:
+      srcs:
         - "plugins/pronto/**"
         - &checker "apps/snapcards/.pronto/check-inputs.json"
         - &verification "apps/snapcards/.pronto/verification"
@@ -49,7 +51,7 @@ say:
       # Overridden with stop: false so parallel rules run at priority -1 after
       # omnishell-bundle prepares the client bundle.
       builtin:
-        unit: {seeded: false}
+        unit: &localTests {seeded: false, exclude: ["plugins/omnishell/**", "libraries/mecha/**", "**/*.cue"]}
         stop: false
         cmds:
           - do: "deno run --allow-read=. bounds.ts"
@@ -58,7 +60,7 @@ say:
         cmds:
           - do: "mise tool-stub ../sayt/task.toml -t ../omnishell/.bayt/Taskfile.yml bayt:bundle"
       loop:
-        unit: {seeded: false}
+        unit: *localTests
         priority: -1
         cmds:
           - do: "deno run --allow-read=. check-loop.ts --self-test"
@@ -259,6 +261,21 @@ say:
       # The door's language rule against the terminal's, over an emitted
       # Caddyfile: two runtimes that cannot share code and must not disagree.
       negotiation:
+        unit:
+          seeded: false
+          srcs:
+            - "apps/*/.pronto/docker/Caddyfile"
+            - "apps/*/.pronto/shell/**"
+            - "apps/*/shell/shell.json"
+            - "plugins/omnishell/**"
+            - "plugins/pronto/.mise.toml"
+            - "plugins/pronto/mise.lock"
+            - "plugins/pronto/deno.json"
+            - "plugins/pronto/deno.lock"
+            - "plugins/sayt/**"
+            - "plugins/bayt/**"
+            - ".mise.toml"
+            - "mise.lock"
         priority: -1
         cmds:
           - do: "deno test --config deno.json --allow-read negotiation_test.ts"
@@ -292,12 +309,12 @@ say:
   # the compiler against the build context a consumer receives.
   integrate:
     jobs: 4
-    unitCache:
-      runtime: ../bayt/runtime/cache.nu
+    runner:
+      module: ../bayt/stacks/sayt/rules.nu
       root: ../..
       entrypoints: '^[\w/.-]+(?:\.test|_test)\.(?:ts|nu)$'
       exclude: *docs
-      sources:
+      srcs:
         - "plugins/pronto/**"
         - &snapcards "apps/snapcards"
         - &jsfb "apps/jsfb"
@@ -400,7 +417,7 @@ say:
       signin-broker:
         unit:
           seeded: false
-          sources:
+          srcs:
             - "plugins/pronto/identity/**"
             - "plugins/pronto/deno.json"
             - "plugins/pronto/deno.lock"
@@ -414,7 +431,7 @@ say:
       signin-ory:
         unit:
           seeded: false
-          sources:
+          srcs:
             - "plugins/pronto/identity/**"
             - "plugins/pronto/deno.json"
             - "plugins/pronto/deno.lock"

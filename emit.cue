@@ -4776,9 +4776,19 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				cmd:  string
 				out:  #"if '\#(name)' in ($env.PRONTO_CACHED_CHECKS? | default '[]' | from json) { exit 0 }; \#(cmd)"#
 			}
+			let terminalInputs = D.terminal.surface
+			let assets = list.Concat([
+				[".mise.toml", "mise.lock", "mise.local.toml", ".pronto/check-inputs.json", ".pronto/verification/**"],
+				(#ScreenBattery & {code: D.code}).srcs,
+				terminalInputs.handlers, terminalInputs.validations, terminalInputs.folds, terminalInputs.hostDom,
+			])
+			let screenInputs = ["shell/**", for path in list.SortStrings([for f, _ in {for file in assets if !strings.HasPrefix(file, "shell/") {(file): true}} {f}]) {path}]
 			checks: {
 				for name, c in D.cluster.surface.checks {(name): c}
 				for name, c in D.terminal.surface.checks {
+					if list.Contains(["machines", "battery", "i18n"], name) {
+						(name): unit: {deps: false, srcs: screenInputs}
+					}
 					(name): [if name == "visual" {
 						verb: c.verb
 						note: c.note
@@ -4811,16 +4821,16 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				outcomes: {verb: "lint", cmds: [_distribution.checks.outcomes], note: "declared presentation, source outcomes and workflow obligations"}
 
 				if len(D.code.surface.screens) > 0 {
-					screenGuardBoundaries: {verb: "test", unit: {files: [], env: ["MECHA_GENERATED_FUEL", "NATIVE_Z3_VERSION"]}, cmds: [_distribution.checks.screenGuardBoundaries], note: "declared guards and budgeted events on mounted Omnishell screens"}
+					screenGuardBoundaries: {verb: "test", unit: {deps: false, srcs: list.Concat([screenInputs, ["tests/mecha-corpus.json", "tests/machine-scenarios.json"]]), env: ["MECHA_GENERATED_FUEL", "NATIVE_Z3_VERSION"]}, cmds: [_distribution.checks.screenGuardBoundaries], note: "declared guards and budgeted events on mounted Omnishell screens"}
 				}
 				// What a Mecha machine can do, over its declarations.
 				if len(D.code.state.mecha.reducers) > 0 {
 					mecha: {verb: "lint", cmds: [_distribution.checks.mecha], note: "Pronto Mecha machines"}
-					mechaCoverage: {verb: "test", unit: {files: [], env: ["MECHA_GENERATED_FUEL", "NATIVE_Z3_VERSION"]}, priority: -2, cmds: [_distribution.checks.mechaCoverage, ...string], note: *"chart-derived Mecha transition cases" | string}
+					mechaCoverage: {verb: "test", let steps = cmds, unit: {if len(steps) == 1 {#CompiledUnit}, outputs: [".pronto/development/mecha-coverage.json"], env: ["MECHA_GENERATED_FUEL", "NATIVE_Z3_VERSION"]}, priority: -2, cmds: [_distribution.checks.mechaCoverage, ...string], note: *"chart-derived Mecha transition cases" | string}
 				}
 
 				if sqlBattery {
-					mechaLocalCoverage: {verb: "test", unit: {files: [], env: ["MECHA_GENERATED_FUEL", "NATIVE_Z3_VERSION", "MECHA_SQL_SOURCE"]}, priority: -1, cmds: [_distribution.checks.mechaLocalCoverage, ...string], note: "chart edges on the in-process SQL host"}
+					mechaLocalCoverage: {verb: "test", let steps = cmds, unit: {if len(steps) == 1 {#CompiledUnit}, outputs: [".pronto/development/mecha-local-coverage.json"], env: ["MECHA_GENERATED_FUEL", "NATIVE_Z3_VERSION", "MECHA_SQL_SOURCE"]}, priority: -1, cmds: [_distribution.checks.mechaLocalCoverage, ...string], note: "chart edges on the in-process SQL host"}
 				}
 
 				// A computation's tests run it as mecha's compute service does.
@@ -4918,7 +4928,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 						rulemap: {
 							...
 							pronto:      _distribution.say.say.generate.rulemap.pronto
-							"auto-bayt": {..., priority: 2, cmds: [{..., do: "auto-bayt", use: "./auto-bayt.nu"}]}
+							"auto-bayt": prontobuild.#AutoBayt
 						}
 					}
 				}

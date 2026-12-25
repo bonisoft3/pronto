@@ -72,7 +72,7 @@ pronto: say: say: {
       "-I",
       join(repo, "plugins/sayt"),
       "-c",
-      "use auto-bayt.nu; auto-bayt",
+      `use ${repo}/plugins/bayt/stacks/sayt/auto-bayt.nu; auto-bayt`,
     ]);
     const checks = await Deno.readTextFile(join(app, ".bayt/checks.yaml"));
     assertStringIncludes(checks, "lint-extension");
