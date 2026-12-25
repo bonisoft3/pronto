@@ -1,26 +1,30 @@
 apiVersion: ctlptl.dev/v1alpha1
 kind: Registry
-name: kind-registry
+name: pronto-registry
 port: 5001
 ---
 apiVersion: ctlptl.dev/v1alpha1
 kind: Cluster
-product: kind
-name: kind-local-cluster
-registry: kind-registry
-kindV1Alpha4Cluster:
-  nodes:
-  - role: control-plane
-    kubeadmConfigPatches:
-    - |
-      kind: InitConfiguration
-      nodeRegistration:
-        kubeletExtraArgs:
-          node-labels: "ingress-ready=true"
-    extraPortMappings:
-    - containerPort: 80
-      hostPort: 80
-      protocol: TCP
-    - containerPort: 443
-      hostPort: 443
-      protocol: TCP
+name: k3d-pronto
+product: k3d
+registry: pronto-registry
+k3d:
+  v1alpha5Simple:
+    image: rancher/k3s:v1.34.1-k3s1
+    registries:
+      config: |
+        mirrors:
+          "localhost:5001":
+            endpoint: ["http://pronto-registry:5000"]
+    ports:
+    - port: "80:80"
+      nodeFilters: ["server:0"]
+    - port: "443:443"
+      nodeFilters: ["server:0"]
+    options:
+      k3s:
+        extraArgs:
+        - arg: --disable=traefik,servicelb
+          nodeFilters: ["server:*"]
+        - arg: --node-label=ingress-ready=true
+          nodeFilters: ["server:*"]

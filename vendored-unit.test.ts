@@ -215,7 +215,7 @@ Deno.test("a realm with a subdomain reaches the terminal, emits subdomain CSP an
   // local door's hosts, so a tree served only those; each door adds its own
   // (the edge release under its domain, bundle/edge-addresses.ts).
   const domained = await emitFiles(program(subRealm).replace(`name: "test-effects"`, `name: "test-effects"\n    domain: "app.example"`)) as unknown as Record<string, { text: string }>;
-  // The kind release's gateway serves the realm under the app's own host there.
+  // The local Kubernetes release's gateway serves the realm under the app's own host there.
   const frames = "https://payments.localhost:* https://payments.caddy:* https://payments.test-effects.localhost:*";
   assertStringIncludes(domained[".pronto/docker/Caddyfile"].text, frames);
   assertStringIncludes(domained[".pronto/development/index.html"].text, frames);

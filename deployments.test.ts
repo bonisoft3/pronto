@@ -226,10 +226,10 @@ Deno.test("a dev-tier deployment runs where its stand-ins run, and reaches them 
   for (const target of ["cloudflare", "docker"]) {
     await refused(preview(target), `deployment preview is of tier dev, whose sinks are stand-ins, and ${target} runs none: a dev-tier deployment runs on k8s`);
   }
-  const kind = await config(preview("k8s"));
-  assertEquals(kind.deployments.preview.effects, kind.deployments.dev.effects);
-  assertEquals((kind.deployments.preview.effects as Record<string, unknown>).charge, { bridge: "fetch", url: "${BRIDGE_FETCH_URL:-http://transport:3000}" });
-  assertEquals((kind.deployments.live.effects as Record<string, unknown>).charge, { origin: "https://api.acquirer.example" });
+  const k3d = await config(preview("k8s"));
+  assertEquals(k3d.deployments.preview.effects, k3d.deployments.dev.effects);
+  assertEquals((k3d.deployments.preview.effects as Record<string, unknown>).charge, { bridge: "fetch", url: "${BRIDGE_FETCH_URL:-http://transport:3000}" });
+  assertEquals((k3d.deployments.live.effects as Record<string, unknown>).charge, { origin: "https://api.acquirer.example" });
 });
 
 // Codex on stage 3: a k8s release handed its airlock compose's keys, the dev
@@ -240,12 +240,12 @@ Deno.test("a deployment's keys are those of the effects it reaches, and its sink
   const keyed = paymentProgram().replace("targets: []", `targets: ["k8s", "gcp"]`)
     .replace('sink: {origin: "https://api.acquirer.example", idempotent: true}', 'sink: {credential: {scheme: "Bearer", secret: "ACQUIRER_KEY"}, idempotent: true}') +
     `app: meta: tiers: {dev: effects: charge: sink: origin: "\${ACQUIRER_ORIGIN:-https://sandbox.acquirer.example}", production: effects: charge: sink: origin: "\${ACQUIRER_ORIGIN}"}\n` +
-    `app: meta: deployments: {live: {target: "gcp", tier: "production"}, kind: {target: "k8s", tier: "dev", domain: "kind.localhost"}}\n`;
+    `app: meta: deployments: {live: {target: "gcp", tier: "production"}, k3d: {target: "k8s", tier: "dev", domain: "k3d.localhost"}}\n`;
   const files = await emitFiles(keyed);
   const keys = (files[".pronto/cluster.json"].data as { deploymentKeys: Record<string, unknown> }).deploymentKeys;
   assertEquals(keys, {
     live: { airlock: ["ACQUIRER_KEY"], mesh: ["ACQUIRER_ORIGIN"], meshDefaulted: [] },
-    kind: { airlock: ["ACQUIRER_KEY"], mesh: [], meshDefaulted: ["ACQUIRER_ORIGIN"] },
+    k3d: { airlock: ["ACQUIRER_KEY"], mesh: [], meshDefaulted: ["ACQUIRER_ORIGIN"] },
   });
 });
 
@@ -447,8 +447,8 @@ Deno.test("a k8s deployment off the dev tier reaching the AI gateway is refused 
   const ai = paymentProgram().replace("targets: []", `targets: ["k8s"]`)
     .replace('sink: {origin: "https://api.acquirer.example", idempotent: true}', 'sink: {ai: "text", idempotent: true}') + `app: capabilities: ai: text: ["cheap"]\n`;
   await refused(ai + `app: meta: deployments: k8s: {target: "k8s", tier: "production", domain: "app.example"}\n`, "deployment k8s reaches the AI gateway for effect charge, and a k8s release runs it only among a dev-tier deployment's stand-ins");
-  const kind = await config(ai + `app: meta: deployments: kind: {target: "k8s", tier: "dev", domain: "kind.localhost"}\n`);
-  assertEquals((kind.deployments.kind.effects as Record<string, unknown>).charge, { ai: "text", tier: "cheap", url: "${TSBIFROST_URL:-http://tsbifrost:8090}" });
+  const k3d = await config(ai + `app: meta: deployments: k3d: {target: "k8s", tier: "dev", domain: "k3d.localhost"}\n`);
+  assertEquals((k3d.deployments.k3d.effects as Record<string, unknown>).charge, { ai: "text", tier: "cheap", url: "${TSBIFROST_URL:-http://tsbifrost:8090}" });
 });
 
 Deno.test("a deployment runs as <app>-<deployment> unless named, and two of one target never share a name", async () => {

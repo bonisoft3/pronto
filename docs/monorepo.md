@@ -93,7 +93,7 @@ setting up its fixtures. Passing arguments bypasses per-check reuse.
 `--no-cache` or `BAYT_CACHE_ENABLED=false` clears matching local check results.
 
 By default, host runs can reuse stamps across revisions of the same PR.
-Docker runs on main and in the merge queue use the commit as the seed,
+Runs on main and in the merge queue use the commit as the seed,
 so only reruns of the same commit can reuse their stamp. See
 [[compiler#The ladder]] for the gate order.
 
@@ -298,31 +298,49 @@ imports is resolved when that tool runs. To publish, release the platform,
 bump the app's pins, and run `platform_pins.nu lock <app> --mirror`, which
 writes `tests/deno.lock` alone.
 
+## App CI
+
+Pull requests, the merge queue and main run `sayt setup`, `sayt build`,
+`CI fresh`, `sayt lint`, `sayt test` and `sayt integrate@host`. The CI-only
+freshness check compares the app with HEAD after build, including new files
+and excluding `mise.lock`. A local lint run can check uncommitted work.
+
+For each Kubernetes deployment the app runner starts a disposable k3d
+cluster and installs operators during setup and build. Depot Bake and
+image pulls overlap lint and tests. Once the images are ready, the release
+can run alongside host integration. Tier 1 verification and the node and
+pod digest checks require both to pass. Only main publishes reusable image
+fingerprints after verification. Fork PRs and local act runs skip the
+cluster steps.
+
 ## The host tier
 
 `integrate@host` and `launch@host` run the stack as host processes rather than
 containers, under `MISE_ENV=host`. The extra tools come from
 `.mise.host.toml`, the roster bootstrap's `#Roster` renders, and
-`mise.host.lock`, which bootstrap ships. Pull request CI runs
-`integrate@host`, and `main` runs the container `integrate`. `platform_pins.nu
+`mise.host.lock`, which bootstrap ships. `platform_pins.nu
 write` (in `just generate-all`) copies the roster and lock into each host app,
 and `check` refuses a copy that differs.
 
+Web apps run the same integration checks by default on both platforms.
+`sayt integrate` executes the generated Compose rules. `sayt integrate@host`
+runs the corresponding process-compose suites and then runs the app's
+unscoped and host-specific Sayt rules, even on a stack cache hit. An app
+rule that needs Docker still needs it when invoked this way.
+
 A build can declare `hostIntegration: suites: ["replay", "check-commerce",
 "check-acceptance"]` to run an ordered roster in one service lifetime. Each name
-must be a distinct generated suite. Success dependencies serialize the checks;
-application services can become ready concurrently. A failed or skipped check
-fails the group. This opt-in declares that those checks own the intended host
-coverage, including any fixture suites they replace. It does not provide database
-isolation: checks must use scratch databases, explicit sessions or their own
-fixtures where needed. `PRONTO_HOST_PROFILE=isolated` runs the complete original
-roster with separate lifetimes. Builds without an explicit roster keep that
-behavior by default. For builds with a declared roster, host runs print each
+must be a distinct generated suite. By default, only a complete roster shares
+a stack. Otherwise each suite runs in isolation. Set `PRONTO_HOST_PROFILE=shared`
+to run just the declared roster when present, or `PRONTO_HOST_PROFILE=isolated`
+to give every generated suite its own stack. Neither option filters app rules.
+
+Shared suites run in order and must provide their own fixture isolation.
+A failed or skipped check fails the group. For builds with a declared roster, host runs print each
 completed suite’s elapsed time from process start to exit. The remaining time
 includes service startup, waits between suites and teardown. Shared runs keep the
 configured interval for subprocess probes because they continue polling
-after readiness. Container
-integration is unchanged.
+after readiness.
 
 ## Rejected
 

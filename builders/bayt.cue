@@ -194,6 +194,7 @@ _toolchainTrees: {
 	_loadLocalEnv: [if len(B.meta.localEnv) > 0 {"\nload-env ('\(base64.Encode(null, json.Marshal(B.meta.localEnv)))' | decode base64 | decode utf-8 | from json | items {|k, v| {k: $k, v: ($env | get -o $k | default $v)} } | reduce -f {} {|it, acc| $acc | insert $it.k $it.v })"}, ""][0]
 
 	_integrationSetup: #"if '--no-cache' in $args { $env.BAYT_CACHE_ENABLED = 'false' }; if ($env.BATTERY_SEED? | is-empty) and ($env.GITHUB_SHA? | is-not-empty) { $env.BATTERY_SEED = $env.GITHUB_SHA }; "#
+	_hostChecks: #"use config.nu [load-config]; use rulemap.nu [run-rules]; with-env { SAYT_CONFIG: '.bayt/checks.yaml' } { let config = (load-config --config $env.SAYT_CONFIG | update say.integrate.platform host); run-rules $config integrate ...$args }"#
 	_integrationEnv: [
 		"BATTERY_SEED", "MECHA_GENERATED_FUEL", "CORTEX_FAST_GENERATED_FUEL",
 		"HOST_GENERATED_FUEL", "HOST_BATTERY_PROFILE", "HOST_WORKERS", "CASE_FILTER",
@@ -613,10 +614,10 @@ _toolchainTrees: {
 	_localIntegrateDo: """
 		\(B._loadLocalEnv)
 		let profile = ($env.PRONTO_HOST_PROFILE? | default "default")
-		if $profile not-in ["default" "isolated"] { error make {msg: $"Unknown PRONTO_HOST_PROFILE: ($profile)"} }
+		if $profile not-in ["default" "isolated" "shared"] { error make {msg: $"Unknown PRONTO_HOST_PROFILE: ($profile)"} }
 		let original_suites = [\(B._localSuites)]
 		let shared_suites = [\(B._sharedSuites)]
-		let shared = ($profile == "default" and ($shared_suites | is-not-empty))
+		let shared = (($shared_suites | is-not-empty) and ($profile == "shared" or ($profile == "default" and ($shared_suites | length) == ($original_suites | length))))
 		if ($shared_suites | uniq | length) != ($shared_suites | length) or ($shared_suites | any {|s| $s not-in $original_suites }) {
 		  error make {msg: "Host integration must name distinct generated suites"}
 		}
@@ -903,9 +904,10 @@ _toolchainTrees: {
 				}
 				host: {
 					let setup = [if verb == "integrate" {B._integrationSetup}, ""][0]
+					let afterStack = [if verb == "integrate" {"; \(B._hostChecks)"}, ""][0]
 					platform: "host"
 					stop:     true
-					cmds:     [{use: "./bayt-task.nu", do: "def --wrapped host-verb [...args] { if (\"--watch\" in $args) or (\"-w\" in $args) { error make {msg: \"Native watch is disabled; use sayt launch --watch for Docker\"} }; \(setup)with-env { MISE_ENV: 'host' } { ^mise install; bayt-task \(verb) --generate ...$args } }; host-verb"}]
+					cmds:     [{use: "./bayt-task.nu", do: "def --wrapped host-verb [...args] { if (\"--watch\" in $args) or (\"-w\" in $args) { error make {msg: \"Native watch is disabled; use sayt launch --watch for Docker\"} }; \(setup)with-env { MISE_ENV: 'host' } { ^mise install; bayt-task \(verb) --generate ...$args }\(afterStack) }; host-verb"}]
 				}
 			}
 		}}
@@ -1635,8 +1637,8 @@ _toolchainTrees: {
 								command:         (_command & {literal: true, args: ["sh", "-c", "exec /usr/local/bin/render-deno \(omnishell.#Render.serveArgs)"]}).out
 								working_dir:     omnishell.#Render.workdir
 								shutdown:        {signal: 15, timeout_seconds: 3}
-								environment:     ["DENO_DIR=/render-deno-dir", "ENTRY=/render/entry.html", "PORT=8090", "DOOR=http://127.0.0.1:${PORT:-8080}"]
-								readiness_probe: _ready & {exec: command: "httpcheck http://127.0.0.1:8090/health"}
+								environment:     ["DENO_DIR=/render-deno-dir", "ENTRY=/render/entry.html", "PORT=\(omnishell.#Render.port)", "DOOR=http://127.0.0.1:${PORT:-8080}"]
+								readiness_probe: _ready & {exec: command: "httpcheck \(omnishell.#Render.health)"}
 							}
 						}
 						if _effects {

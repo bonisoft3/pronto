@@ -8,6 +8,6 @@ Compute state and publication transactions remain in PostgreSQL. The database en
 
 The adapter replaces Compose database credentials and internal service tokens with Kubernetes Secret references. It signs the internal service JWT from the deployed PostgREST key through stdin and stores it in an application Secret. Compose database passwords and internal JWTs never enter rendered manifests. HTTP services needed by Caddy join Dapr; native CDC and data-plane connections use namespaced Service DNS. Network policies restrict pipeline ingress to the app and permit its database, DNS, mesh and telemetry connections.
 
-Kind provisions the existing operator stack and local certificate. `--dry-run` prints manifests and `--snapshot` validates rendering without applying resources. These checks do not build images or prove a live cluster rollout. The release builds and pushes every selected runtime image, applies schema jobs before services, and waits up to fifteen minutes for native startup.
+The local release provisions the [[../README|k3d cluster]], operator stack and local certificate. `--dry-run` prints manifests and `--snapshot` validates rendering without applying resources. These checks do not build images or prove a live cluster rollout. The release builds and pushes every selected runtime image, applies schema jobs before services, and waits up to fifteen minutes for native startup.
 
 GCP deployment uses [[../../gcp/docs/index]]. The existing EKS and AKS profiles still only render manifests.

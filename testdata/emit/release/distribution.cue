@@ -88,7 +88,11 @@ externalGenerateKeepsCheckerInputs: list.Contains(_externalBuild.targets.generat
 // builtin: a fresh checkout's integrate@host served a dead terminal and no
 // error, and its launch --watch died copying the file.
 _omnishellBundle: "use tools.nu [run-mise]; def --wrapped omnishell-bundle [...args] { let omnishell = (if ($env.OMNISHELL_DIR? | default '') != '' { $env.OMNISHELL_DIR } else { (run-mise where github:bonisoft3/omnishell | str trim) }); if (run-mise env --json | from json | get -o MONOREPO_COMPOSE_MODE | default '') != '' { run-mise tool-stub ((run-mise where github:bonisoft3/sayt | str trim) | path join task.toml) -t ($omnishell | path join .bayt Taskfile.yml) bayt:bundle } else if not ($omnishell | path join interpreter vendor mecha-client.js | path exists) { error make {msg: $\"($omnishell) carries no interpreter/vendor/mecha-client.js, the terminal's data-plane bundle an omnishell release ships\"} } }"
-_hostVerb: {for verb in ["launch", "integrate"] {(verb): "def --wrapped host-verb [...args] { if (\"--watch\" in $args) or (\"-w\" in $args) { error make {msg: \"Native watch is disabled; use sayt launch --watch for Docker\"} }; \([if verb == "integrate" {"if '--no-cache' in $args { $env.BAYT_CACHE_ENABLED = 'false' }; if ($env.BATTERY_SEED? | is-empty) and ($env.GITHUB_SHA? | is-not-empty) { $env.BATTERY_SEED = $env.GITHUB_SHA }; "}, ""][0])with-env { MISE_ENV: 'host' } { ^mise install; bayt-task \(verb) --generate ...$args } }; host-verb"}}
+_hostVerb: {for verb in ["launch", "integrate"] {
+	let after = [if verb == "integrate" {"; \(_hostRules)"}, ""][0]
+	(verb): "def --wrapped host-verb [...args] { if (\"--watch\" in $args) or (\"-w\" in $args) { error make {msg: \"Native watch is disabled; use sayt launch --watch for Docker\"} }; \([if verb == "integrate" {"if '--no-cache' in $args { $env.BAYT_CACHE_ENABLED = 'false' }; if ($env.BATTERY_SEED? | is-empty) and ($env.GITHUB_SHA? | is-not-empty) { $env.BATTERY_SEED = $env.GITHUB_SHA }; "}, ""][0])with-env { MISE_ENV: 'host' } { ^mise install; bayt-task \(verb) --generate ...$args }\(after) }; host-verb"
+}}
+_hostRules: #"use config.nu [load-config]; use rulemap.nu [run-rules]; with-env { SAYT_CONFIG: '.bayt/checks.yaml' } { let config = (load-config --config $env.SAYT_CONFIG | update say.integrate.platform host); run-rules $config integrate ...$args }"#
 _bundleGate: {priority: -2, cmds: [{do: "\(_omnishellBundle); omnishell-bundle"}]}
 _bundleGates: {
 	build:     {default: true, platforms: []}

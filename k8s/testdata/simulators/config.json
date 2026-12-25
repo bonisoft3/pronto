@@ -10,7 +10,7 @@
         "draft": {"ai": "text", "tier": "cheap", "url": "${TSBIFROST_URL:-http://tsbifrost:8090}"}
       }
     },
-    "kind": {
+    "k3d": {
       "tier": "dev",
       "target": "k8s",
       "effects": {

@@ -9,8 +9,9 @@ import (
 )
 
 #Runtime: {
-	app:         #ReleaseSpec
-	environment: #Environment
+	waitRisingwave: {...}
+	app:            #ReleaseSpec
+	environment:    #Environment
 	images: [string]: string
 	let servicePorts = {compute: 9997, risingwave: 4566, redis: 6379, conduit: 8080, "mesh-events": 3500, transform: 4195, ticker: 9998, clock: 9996, "rclone-s3": 3900, imgproxy: 8081}
 	let mounts = {redis: "/data", "rclone-s3": "/data"}
@@ -77,6 +78,7 @@ import (
 					}
 					spec: {
 						terminationGracePeriodSeconds: 120
+						if svc == "compute" if app.runtime.risingwave != _|_ {initContainers: [waitRisingwave]}
 						if mounts[svc] != _|_ {
 							volumes: [{name: "state", persistentVolumeClaim: claimName: "\(app.name)-\(svc)"}]
 						}

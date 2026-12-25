@@ -7,6 +7,7 @@ import (
 
 	"github.com/bonisoft3/pronto/initdb"
 	"github.com/bonisoft3/pronto/resilience"
+	"github.com/bonisoft3/pronto/terminals:omnishell"
 )
 
 // The app's own host on its gateway, and the address a browser reaches it
@@ -62,8 +63,9 @@ import (
 			":\(release.image.tag)",
 		][0]
 		out: [
-			if targetEnv.registry != "" {"\(targetEnv.registry)/\(release.name)-\(svc)\(ref)"},
-			"\(release.name)-\(svc)\(ref)",
+			if release.image.pushed[svc].repository != _|_ {"\(release.image.pushed[svc].repository)\(ref)"}
+			if targetEnv.registry != "" {"\(targetEnv.registry)/\(release.name)-\(svc)\(ref)"}
+			"\(release.name)-\(svc)\(ref)"
 		][0]
 	}
 
@@ -133,6 +135,7 @@ import (
 			}
 			spec: {
 				instances: 1
+				if release.image.pullSecret != "" {imagePullSecrets: [{name: release.image.pullSecret}]}
 				postgresql: parameters: {
 					wal_level:              "logical"
 					max_replication_slots:  "128"
@@ -216,6 +219,33 @@ import (
 			valueFrom: secretKeyRef: {name: "\(release.name)-db-postgres", key: "password"}
 		},
 	]
+
+	// A Ready service can still reject a new pod until its network policy converges.
+	// Retry the connection only, never a partially applied migration.
+	let waitSQL = {
+		host: string
+		port: string
+		user: string
+		db:   string
+		out: {
+			name:            "wait-\(host)"
+			image:           (#appImage & {svc: "database"}).out
+			imagePullPolicy: targetEnv.imagePullPolicy
+			env: [
+				{name: "PGHOST", value: host},
+				{name: "PGPORT", value: port},
+				{name: "PGUSER", value: user},
+				{name: "PGDATABASE", value: db},
+			]
+			command: ["bash", "-ec", """
+				until pg_isready -t 2; do
+				  if (( SECONDS >= 120 )); then exit 1; fi
+				  sleep 1
+				done
+				"""]
+		}
+	}
+	let waitDatabase = (waitSQL & {host: "database", port: "5432", user: "postgres", db: release.name}).out
 	let schemaJob = {
 		component: string
 		svc:       string
@@ -235,7 +265,8 @@ import (
 				template: {
 					metadata: labels: appLabels & {"app.kubernetes.io/component": component}
 					spec: {
-						restartPolicy: "Never"
+						restartPolicy:  "Never"
+						initContainers: [waitDatabase]
 						containers: [{
 							name:            component
 							image:           (#appImage & {"svc": svc}).out
@@ -747,6 +778,7 @@ import (
 							annotations: "pronto.dev/oidc-secret-digest": release.auth.oidcSecretDigest
 						}
 					}
+					spec: initContainers: [waitDatabase]
 					spec: containers: [{
 						name:            "auth"
 						image:           (#appImage & {svc: "auth"}).out
@@ -938,6 +970,7 @@ import (
 
 	]
 
+	let renderHealth = {path: omnishell.#RenderHealth.path, port: release.render.port}
 	let prontoRenderDeploymentObj = [
 		if release.type == "pronto" && release.render.enabled {
 			apiVersion: "apps/v1"
@@ -979,25 +1012,16 @@ import (
 						// outlasts the renderer's own bound on that wait, so a door
 						// that never answers ends the renderer with its reason.
 						startupProbe: {
-							httpGet: {
-								path: "/health"
-								port: release.render.port
-							}
+							httpGet: renderHealth
 							periodSeconds:    2
 							failureThreshold: bounds.renderStart
 						}
 						livenessProbe: {
-							httpGet: {
-								path: "/health"
-								port: release.render.port
-							}
+							httpGet: renderHealth
 							periodSeconds: 10
 						}
 						readinessProbe: {
-							httpGet: {
-								path: "/health"
-								port: release.render.port
-							}
+							httpGet: renderHealth
 							periodSeconds: 5
 						}
 					}]
@@ -1484,9 +1508,10 @@ import (
 	]
 
 	let runtimeObjects = (#Runtime & {
-		app:         release
-		environment: targetEnv
-		images: {for name, _ in release.runtime {(name): (#appImage & {svc: name}).out}}
+		waitRisingwave: (waitSQL & {host: "risingwave", port: "4566", user: "root", db: "dev"}).out
+		app:            release
+		environment:    targetEnv
+		images:         {for name, _ in release.runtime {(name): (#appImage & {svc: name}).out}}
 	}).objects
 
 	let airlockObjects = (#Airlock & {

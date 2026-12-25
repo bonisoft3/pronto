@@ -69,6 +69,26 @@ Deno.test("host integration can select several suites without changing the isola
   if (!shared.includes("let shared_suites = ['replay' 'visual']")) throw new Error("Shared suites were not emitted independently");
   const roster = (script: string) => script.split("\n").find((line: string) => line.includes("let original_suites ="));
   if (roster(original) !== roster(shared)) throw new Error("Shared selection erased the isolated roster");
+  const decision = shared.split("\n").find((line: string) => line.startsWith("let shared ="));
+  if (!decision) throw new Error("Missing host lifetime selection");
+  const select = new Deno.Command("nu", {
+    args: ["--no-config-file", "-c", `
+      def shares [profile: string, shared_suites: list<string>] {
+        let original_suites = [replay visual]
+        ${decision}
+        $shared
+      }
+      use std/assert
+      assert (shares shared [visual])
+      assert not (shares default [visual])
+      assert (shares default [visual replay])
+      assert not (shares isolated [visual replay])
+      assert not (shares default [])
+    `],
+    stderr: "piped",
+  });
+  const selection = await select.output();
+  if (!selection.success) throw new Error(new TextDecoder().decode(selection.stderr));
   const start = shared.lastIndexOf("try {", shared.indexOf("let timed_suites ="));
   const report = shared.slice(start, shared.indexOf("\n    }", start));
   const sdir = await Deno.makeTempDir();

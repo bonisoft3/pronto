@@ -43,6 +43,11 @@ Deno.test("Pronto check gates retain consumer rules and track test fixtures", as
 pronto: say: say: {
   build: rulemap: {builtin: stop: false, custom: {priority: 1, cmds: [{do: "print build-extension"}]}}
   test: keep_going: true
+  integrate: rulemap: {
+    common: cmds: [{do: "print common-extension"}]
+    local: {platform: "host", cmds: [{do: "print host-extension"}]}
+    container: {platform: "compose", cmds: [{do: "error make {msg: 'compose on host'}"}]}
+  }
   lint: rulemap: custom: {priority: -1, cmds: [{do: "print lint-extension"}]}
   test: rulemap: custom: {priority: -1, cmds: [{do: "print test-extension"}]}
 }
@@ -79,6 +84,21 @@ pronto: say: say: {
     assertStringIncludes(publicConfig, "bayt-task lint --generate");
     assertStringIncludes(publicConfig, "bayt-task test --generate");
     assert(!publicConfig.includes("lint-extension"), publicConfig);
+
+    // Returning from Bayt on a warm stack must still dispatch shared and host
+    // checks. Running a generated Compose rule here would require Docker.
+    const host = JSON.parse(publicConfig).say.integrate.rulemap.host.cmds[0].do;
+    const warmHost = await run([
+      "-I",
+      join(repo, "plugins/sayt"),
+      "-c",
+      `def --wrapped bayt-task [...args] { print stack-hit }
+       $env.SAYT_PLATFORM = "host"
+       ${host.replace("^mise install", "null")}`,
+    ]);
+    assertStringIncludes(warmHost, "stack-hit");
+    assertStringIncludes(warmHost, "common-extension");
+    assertStringIncludes(warmHost, "host-extension");
 
     await run([join(repo, "plugins/sayt/sayt.nu"), "setup"]);
     assertStringIncludes(

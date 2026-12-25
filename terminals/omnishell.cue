@@ -53,7 +53,16 @@ published: runtime: "bonitao/omnishell:0.79.0@sha256:6b67bbd89b126483bd83d6e7263
 
 // Re-exported because the cluster runs it: a route rendered on request is
 // served by this target, which the emitter adds where a route asks for one.
-#Render:  impl.#Render
+#Render: impl.#Render & {
+	health: "http://127.0.0.1:\(#RenderHealth.port)\(#RenderHealth.path)"
+}
+#RenderHealth: {
+	port: impl.#Render.port
+	path: "/health"
+	// The renderer waits for its tables to sync before serving.
+	start_period: "120s"
+	...
+}
 #Raster:  impl.#Raster
 #Address: impl.#Address
 #PreparationRequest: impl.#PreparationRequest

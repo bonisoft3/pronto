@@ -70,7 +70,7 @@ meta: deployments: {
 		secrets: "staging.secrets.enc.yaml"
 		with: identity: {broker: "https://id.bonisoft3.com", providers: ["email"]}
 	}
-	kind: {target: "k8s", tier: "dev"}
+	k3d: {target: "k8s", tier: "dev"}
 }
 ```
 
@@ -79,7 +79,7 @@ the stand-ins and their fake keys, `sandbox` providers' test accounts,
 `production` real accounts, each tier's keys kept where [Keys](#keys) says. A
 dev-tier deployment reaches the stand-ins, which the compose stack and the
 host run and a k8s release runs as bridges, so it runs on `compose`, `host`
-or `k8s` and is refused elsewhere: kind is `{target: "k8s", tier: "dev"}`.
+or `k8s` and is refused elsewhere: k3d is `{target: "k8s", tier: "dev"}`.
 
 ### Layers
 
@@ -1465,7 +1465,7 @@ upgrade and the bridges its deployment reaches
   on the release's target, k8s, or gcp where `release@gcp` delegates to GKE;
   one naming none, or a deployment on another target, is refused
   (`release-deployment` in `k8s/release.nu`, which gcp's release shares). The
-  cluster is where, the deployment what: kind runs whichever it is told. The
+  local k3d cluster runs the selected deployment. The
   airlock and its daprd run as it, and the airlock settles an effect its
   section does not reach not deployed.
 - **The daprd is a pod of its own**, never the airlock's sidecar: a sidecar
@@ -1534,7 +1534,7 @@ upgrade and the bridges its deployment reaches
   whose rollouts fail between the first of those pods starting and the wall's
   certificate, scales the airlock, its daprd and its bridges to zero, so
   nothing runs behind a wall not certified; one that fails after, the wall
-  certified, leaves them running inside it. kind's kindnet enforces
+  certified, leaves them running inside it. The K3s network policy controller enforces
   them; EKS needs the VPC CNI's network policy agent, AKS a network policy
   engine. A spec with `networkPolicy.enabled: false` is refused.
 - **The wall is the airlock's own policies alone.** Policies add up, so
@@ -1559,7 +1559,7 @@ upgrade and the bridges its deployment reaches
 - **Where the wall holds.** On a plugin that holds a new pod to the policies
   it has handled before the pod starts, as Kubernetes asks, from the pod's
   first instant. One whose probe gets past the wall in any round does not,
-  and is refused unless the environment states `policiesLate`; kind's does, since kindnet lets a new pod's first connections through, and there
+  and is refused unless the environment states `policiesLate`; the local k3d environment allows this delay. There
   the wall is a development one: a bridge's first moments are outside its
   own policy, the app's services refusing it all the same, and the
   airlock's own Deno, allowed only the database, its daprd and its own port,
@@ -1622,8 +1622,8 @@ upgrade and the bridges its deployment reaches
   refused at `generate`, a gcp one released on GKE at release, and one whose
   layers name another sink for it releases without it.
 - **A dev-tier deployment runs the stand-ins**
-  ([deployments](#deployments)), as kind's does
-  (`kind: {target: "k8s", tier: "dev"}`): its section's sinks are the
+  ([deployments](#deployments)), as k3d's does
+  (`k3d: {target: "k8s", tier: "dev"}`): its section's sinks are the
   compose stack's, and the containers compose runs at the URLs it names, its
   simulators and the AI gateway, run as bridges, each on its compose
   service's image and environment. Its airlock takes compose's own values

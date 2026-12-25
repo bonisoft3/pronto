@@ -1,15 +1,17 @@
 package schema
 
+import "github.com/bonisoft3/pronto/terminals:omnishell"
+
 // #Environment defines the infrastructure profile for target clusters.
 #Environment: {
-	name:             "kind" | "eks" | "aks" | "gke"
+	name:             "k3d" | "eks" | "aks" | "gke"
 	registry:         string
 	gatewayClassName: string
 	storageClass:     string
 	imagePullPolicy:  "Always" | "IfNotPresent"
 	domainSuffix:     string
 	// Build platform for every image in a release's FROM chain; absent builds
-	// for the builder's own, which is what a local Kind node runs.
+	// for the builder's own, which is what a local k3d node runs.
 	platform?: string
 	// Whether the network plugin is known to hold a new pod to the
 	// NetworkPolicies it has handled only after the pod starts, where
@@ -39,10 +41,11 @@ package schema
 
 	image: {
 		tag:        string | *"latest"
+		pullSecret: string | *""
 		// Filled by the release from what it pushed, so a deployment names the
 		// exact image. CloudNativePG refuses `latest` and a bare digest: it reads
 		// the database's tag as the Postgres major version.
-		pushed: [string]: {tag: string, digest: =~"^sha256:[0-9a-f]{64}$"}
+		pushed: [string]: {repository?: string, tag: string, digest: =~"^sha256:[0-9a-f]{64}$"}
 	}
 
 	replicas:   int | *1
@@ -194,7 +197,7 @@ package schema
 
 	render: {
 		enabled: bool | *false
-		port:    int | *8090
+		port:    int | *omnishell.#RenderHealth.port
 	}
 
 	resources: {

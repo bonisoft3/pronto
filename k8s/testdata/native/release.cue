@@ -7,5 +7,5 @@ import (
 
 App: schema.#ReleaseSpec & {name: "native"}
 GKE: schema.#GKE & {context: "test-cluster", environment: {registry: "us-central1-docker.pkg.dev/test-project/pronto", domainSuffix: "example.test"}}
-kindManifests: (schema.#BuildManifests & {release: App, env: envs.Kind}).manifests
+k3dManifests: (schema.#BuildManifests & {release: App, env: envs.K3d}).manifests
 gkeManifests: (schema.#BuildManifests & {release: App, env: GKE.environment}).manifests

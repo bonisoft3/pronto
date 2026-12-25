@@ -6,4 +6,4 @@ import (
 )
 
 App: schema.#ReleaseSpec & {name: "events", migrate: env: {}}
-kindManifests: (schema.#BuildManifests & {release: App, env: envs.Kind}).manifests
+k3dManifests: (schema.#BuildManifests & {release: App, env: envs.K3d}).manifests

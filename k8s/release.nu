@@ -1,6 +1,6 @@
 # release.nu — Kubernetes release engine with immutable verified operators
 #
-# Cluster & operator lifecycle powered by kind + ctlptl and verified remote manifests.
+# Cluster & operator lifecycle powered by k3d + ctlptl and verified remote manifests.
 # No vendored operator YAMLs in git; remote manifests are pinned to immutable URLs
 # with SHA256 checksums verified before execution (ADD --checksum pattern).
 
@@ -37,7 +37,7 @@ export const OPERATORS = [
 		checksum: "sha256:5cf78ad97d7f3dfe596bbc1b58afc5043d7ee34f80b1354941bc4f0741442811"
 		kind: "helm"
 		namespace: "external-secrets"
-		check_deployments: ["external-secrets"]
+		check_deployments: ["external-secrets" "external-secrets-cert-controller" "external-secrets-webhook"]
 	},
 	{
 		name: "dapr"
@@ -99,7 +99,7 @@ export def fetch-verified [entry: record]: nothing -> string {
 	$cache_file
 }
 
-# Ensure Kind cluster and registry exist via ctlptl
+# Ensure k3d cluster and registry exist via ctlptl
 export def ensure-cluster [] {
 	ctlptl apply -f ($k8s_dir | path join "cluster.yaml")
 }
@@ -139,7 +139,7 @@ export def ensure-operators [
 	ensure-envoy-gateway-class
 }
 
-# Ensure Envoy Gateway GatewayClass and hostPort proxy configuration for Kind
+# Ensure Envoy Gateway GatewayClass and hostPort proxy configuration for k3d
 export def ensure-envoy-gateway-class [] {
 	let eg_config = "apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyProxy
@@ -620,7 +620,7 @@ export def render-manifests [
 
 # The target environment's #Environment, from plugins/pronto/k8s/envs
 export def read-environment [cluster_env: string]: nothing -> record {
-	let field = { kind: "Kind", eks: "EKS", aks: "AKS" } | get $cluster_env
+	let field = { k3d: "K3d", eks: "EKS", aks: "AKS" } | get $cluster_env
 	let res = (do { cd $k8s_dir; cue export --expression $field ./envs } | complete)
 	if $res.exit_code != 0 {
 		error make { msg: $"Failed to read ($cluster_env) environment: ($res.stderr)" }
@@ -655,6 +655,60 @@ export def release-tree []: string -> string {
 			$acc | insert $row.name $built
 		}
 	} | to yaml
+}
+
+export def image-services [compose: record, runtime: record, airlock: record] {
+	let has_airlock = ($airlock | is-not-empty)
+	let has_migrate = "migrate" in $compose.services
+	let has_render = "render" in $compose.services
+	let airlock_svcs = if $has_airlock { ["airlock" "airlock-mesh"] | append ($airlock.bridges | values | get build | uniq) } else { [] }
+	let events_svcs = if "vector" in $compose.services { ["vector" "lake"] } else { [] }
+	($runtime | columns) | append ["database" "crud" "electric" "auth" "caddy"] | append (if $has_migrate { ["migrate"] } else { [] }) | append (if $has_render { ["render"] } else { [] }) | append $airlock_svcs | append $events_svcs
+}
+
+# Both local and remote bakes use release-tree. Only the bindings changed by
+# the release and the published tags belong in the Bake overlay.
+export def release-group [compose: record, services: list<string>, registry: string, tag: string] {
+	let released = ($compose | to yaml | release-tree | from yaml)
+	let blocks = ($released.services | items {|name, svc|
+		let old = ($compose.services | get $name | get -o build.additional_contexts | default {})
+		let bindings = ($svc.build?.additional_contexts? | default {} | items {|key, source|
+			if $source != ($old | get $key) {
+				{($key): ($source | str replace "service:" "target:")}
+			}
+		} | compact | into record)
+		let fields = [
+			(if $name in $services { $"  tags = ([$'($registry)-($name):($tag)'] | to json -r)" })
+			(if ($bindings | is-not-empty) { $"  contexts = ($bindings | to json -r)" })
+		] | compact
+		if ($fields | is-not-empty) {
+			[$'target "($name)" {' ...$fields '}'] | str join "\n"
+		}
+	} | compact)
+	['group "depot-build" {' $"  targets = ($services | to json -r)" '}' ...$blocks] | str join "\n"
+}
+
+export def registry-plan [app_dir: string, name: string, registry: string, tag: string] {
+	cd $app_dir
+	hide-env -i AIRLOCK_SEAL_KEY AIRLOCK_SEAL_KEY_PREVIOUS
+	let compose = (docker compose --profile "*" config --format json | from json)
+	let facts = (open .pronto/cluster.json)
+	let deployment = (release-deployment (read-config $env.PWD) k8s)
+	let services = (image-services $compose (runtime-services $compose $facts) (airlock-services $compose $facts $deployment))
+	release-group $compose $services $"($registry)/($name)" $tag
+}
+
+export def registry-images [plan: record] {
+	$plan.group.depot-build.targets | par-each --threads 4 {|svc|
+		let ref = ($plan.target | get $svc | get tags | first)
+		let image = ($ref | parse --regex '^(?<repository>.+):(?<tag>[^/:]+)$' | first)
+		let digest = (docker buildx imagetools inspect $ref --format '{{json .Manifest}}' | from json | get digest)
+		let tag = if $svc == "database" {
+			let config = (docker buildx imagetools inspect --format '{{json .Image}}' $"($image.repository)@($digest)" | from json)
+			$config.config.Env | where {|e| $e starts-with "PG_MAJOR=" } | first | split row "=" | last
+		} else { $image.tag }
+		{($svc): {tag: $tag, digest: $digest, repository: $image.repository}}
+	} | into record
 }
 
 # The runtime images baked from the app's flattened compose project, which
@@ -1181,7 +1235,7 @@ export def main [
 	--dry-run                # Print rendered manifests to stdout and exit
 	--app: string            # Application name or path
 	--name: string           # The deployment's name, which names its namespace and resources
-	--cluster-env (-e): string = "kind"  # Target cluster environment (kind, eks, aks, gke)
+	--cluster-env (-e): string = "k3d"  # Target cluster environment (k3d, eks, aks, gke)
 	--skip-operators = false # Skip operator bootstrap
 	--skip-observability = false # Skip VictoriaMetrics/Jaeger/Vector bootstrap
 ] {
@@ -1200,8 +1254,8 @@ export def main [
 	}
 
 	# A cloud release needs its operators, observability and TLS on the target,
-	# which only the Kind path provisions so far.
-	if $cluster_env not-in ["kind" "gke"] {
+	# which only the k3d path provisions so far.
+	if $cluster_env not-in ["k3d" "gke"] {
 		error make { msg: $"release to ($cluster_env) is not implemented: only --dry-run and --snapshot render its manifests" }
 	}
 
@@ -1255,8 +1309,8 @@ export def main [
 		}
 	}
 
-	# Ensure cluster and operators for local Kind
-	if $cluster_env == "kind" {
+	# Ensure cluster and operators for local k3d
+	if $cluster_env == "k3d" {
 		ensure-cluster
 		# Every kubectl call below targets this cluster, whatever context is current.
 		let context = (open --raw ($k8s_dir | path join "cluster.yaml") | from yaml | where kind == "Cluster" | first | get name)
@@ -1290,27 +1344,34 @@ export def main [
 	let deployment = (release-deployment $config (if $cluster_env == "gke" { "gcp" } else { "k8s" }))
 	let airlock = (airlock-services $compose $facts $deployment)
 	let has_airlock = ($airlock | is-not-empty)
-	let airlock_svcs = if $has_airlock { ["airlock" "airlock-mesh"] | append ($airlock.bridges | values | get build | uniq) } else { [] }
-	let events_svcs = if "vector" in $compose.services { ["vector" "lake"] } else { [] }
-	let build_svcs = ($runtime | columns) | append ["database" "crud" "electric" "auth" "caddy"] | append (if $has_migrate { ["migrate"] } else { [] }) | append (if $has_render { ["render"] } else { [] }) | append $airlock_svcs | append $events_svcs
-	print $"Building native Pronto services \(($build_svcs | str join ', ')\) for ($workload_name)..."
-	let bake_targets = (bake-images $app_source_dir (do { cd $app_source_dir; docker compose --profile "*" config }) $build_svcs --platform ($target_env.platform? | default ""))
-	let pushed = ($build_svcs | each {|svc|
-		let local = ($bake_targets | get $svc | get tags | where {|t| $t ends-with ":latest" } | first)
-		# The database's tag is its Postgres major, which CloudNativePG reads; the
-		# official postgres base the image derives from states it as PG_MAJOR.
-		let tag = if $svc == "database" {
-			docker image inspect --format '{{json .Config.Env}}' $local | from json | where {|e| $e starts-with "PG_MAJOR=" } | first | split row "=" | last
-		} else { $app_meta.image.tag }
-		let repo = if ($registry | is-not-empty) { $"($registry)/($workload_name)-($svc)" } else { $"($workload_name)-($svc)" }
-		docker tag $local $"($repo):($tag)"
-		if ($registry | is-not-empty) {
-			print $"Pushing ($repo):($tag)..."
-			docker push $"($repo):($tag)"
+	let build_svcs = (image-services $compose $runtime $airlock)
+	let images = ($env.PRONTO_K3D_IMAGES? | default "")
+	let pushed = if $cluster_env == "k3d" and ($images | is-not-empty) {
+		let refs = (open --raw $images | from json)
+		if ($refs | columns | sort) != ($build_svcs | sort) {
+			error make {msg: $"Expected release images for ($build_svcs | str join ', ')"}
 		}
-		let digest = (docker image inspect --format '{{json .RepoDigests}}' $"($repo):($tag)" | from json | where {|d| $d starts-with $"($repo)@" } | first | split row "@" | last)
-		{svc: $svc, ref: {tag: $tag, digest: $digest}}
-	} | reduce -f {} {|it, acc| $acc | insert $it.svc $it.ref })
+		$refs
+	} else {
+		print $"Building native Pronto services \(($build_svcs | str join ', ')\) for ($workload_name)..."
+		let bake_targets = (bake-images $app_source_dir (do { cd $app_source_dir; docker compose --profile "*" config }) $build_svcs --platform ($target_env.platform? | default ""))
+		($build_svcs | each {|svc|
+			let local = ($bake_targets | get $svc | get tags | where {|t| $t ends-with ":latest" } | first)
+			# The database's tag is its Postgres major, which CloudNativePG reads; the
+			# official postgres base the image derives from states it as PG_MAJOR.
+			let tag = if $svc == "database" {
+				docker image inspect --format '{{json .Config.Env}}' $local | from json | where {|e| $e starts-with "PG_MAJOR=" } | first | split row "=" | last
+			} else { $app_meta.image.tag }
+			let repo = if ($registry | is-not-empty) { $"($registry)/($workload_name)-($svc)" } else { $"($workload_name)-($svc)" }
+			docker tag $local $"($repo):($tag)"
+			if ($registry | is-not-empty) {
+				print $"Pushing ($repo):($tag)..."
+				docker push $"($repo):($tag)"
+			}
+			let digest = (docker image inspect --format '{{json .RepoDigests}}' $"($repo):($tag)" | from json | where {|d| $d starts-with $"($repo)@" } | first | split row "@" | last)
+			{svc: $svc, ref: {tag: $tag, digest: $digest}}
+		} | reduce -f {} {|it, acc| $acc | insert $it.svc $it.ref })
+	}
 	# What compose gives the migrate service beyond the database it names.
 	let migrate = if $has_migrate {
 		{migrate: {env: (migrate-env (do { cd $app_source_dir; docker compose --profile "*" config --format json } | from json) $deployment.name)}}
@@ -1345,12 +1406,12 @@ export def main [
 		}}
 	} else { {} }
 	let pushed_file = (mktemp -t pushed.XXXXXX.json | str trim)
-	{App: ({image: {pushed: $pushed}, auth: ($oidc | reject secretValues)} | merge $migrate | merge (if $trusted == null { {} } else { {trustedKeysDigest: $trusted.digest, trustedAudience: $trusted.audience} }) | merge $airlock_digests)} | to json | save -f $pushed_file
+	{App: ({image: {pushed: $pushed, pullSecret: (if $cluster_env == "k3d" { $env.PRONTO_K3D_PULL_SECRET? | default "" } else { "" })}, auth: ($oidc | reject secretValues)} | merge $migrate | merge (if $trusted == null { {} } else { {trustedKeysDigest: $trusted.digest, trustedAudience: $trusted.audience} }) | merge $airlock_digests)} | to json | save -f $pushed_file
 	let released = (render-manifests $app_info.cue_path $cluster_env --data $pushed_file --name $name)
 	rm $pushed_file
 
-	# Ingress / Gateway TLS secret for Kind HTTPS parity
-	if $cluster_env == "kind" {
+	# Ingress / Gateway TLS secret for k3d HTTPS parity
+	if $cluster_env == "k3d" {
 		for l in ($released | from yaml | where kind == "Gateway" | get 0.spec.listeners | where protocol == HTTPS) {
 			ensure-tls-secret $l.tls.certificateRefs.0.name $app_source_dir $target_ns $l.hostname
 		}

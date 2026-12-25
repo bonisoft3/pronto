@@ -1,6 +1,6 @@
 {
   "server": true,
-  "deploymentNames": {"kind": "simulators", "k8s": "simulators-k8s"},
+  "deploymentNames": {"k3d": "simulators", "k8s": "simulators-k8s"},
   "tokenRoles": ["anon", "app_user", "service"],
   "realms": ["payments"],
   "bridges": [
@@ -9,7 +9,7 @@
     {"name": "mail", "container": "mail-simulator", "port": 8080, "targets": [], "build": "mail-simulator-appliance"}
   ],
   "deploymentKeys": {
-    "kind": {"airlock": ["META_CAPI_TOKEN"], "mesh": [], "meshDefaulted": ["BRIDGE_ADS_URL", "BRIDGE_MAIL_URL", "BRIDGE_STRIPE_URL", "TSBIFROST_URL"]},
+    "k3d": {"airlock": ["META_CAPI_TOKEN"], "mesh": [], "meshDefaulted": ["BRIDGE_ADS_URL", "BRIDGE_MAIL_URL", "BRIDGE_STRIPE_URL", "TSBIFROST_URL"]},
     "k8s": {"airlock": ["META_CAPI_TOKEN"], "mesh": [], "meshDefaulted": []}
   },
   "releaseRefusals": ["ads.buy.meta.pixel is \"0\", a placeholder: a release would report each conversion once, to no pixel, and never again; give it the pixel's id"]

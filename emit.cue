@@ -89,7 +89,7 @@ _publishedIsolates: pdf: {
 // A container door's own hosts, each answered by a realm subdomain's site
 // block. No tree names a realm host: each door adds its label under its own
 // hosts to its documents' frame-src, as the edge release does under its
-// domain (bundle/edge-addresses.ts), and under the host a kind release's
+// domain (bundle/edge-addresses.ts), and under the host a local Kubernetes release's
 // gateway gives the app (`<app>.localhost`, k8s/schema/k8s.cue), whose
 // listeners terminate the realm's TLS in front of the door.
 _doorHosts: ["localhost", "caddy"]
@@ -5570,12 +5570,7 @@ _pgrollDir: ".pronto/database/pgroll"
 					"process-compose": activate: "mise x --"
 					// The release it takes its entry from (a `from.ref` copy).
 					deps: [":served:outs"]
-					healthcheck: {
-						port: omnishell.#Render.port
-						path: "/health"
-						// Healthy once every table has synced.
-						start_period: "120s"
-					}
+					healthcheck: omnishell.#RenderHealth
 					expose: http: {port: omnishell.#Render.port, env: "PORT"}
 					entrypoint: {
 						shell: "nu"
@@ -5935,13 +5930,20 @@ _pgrollDir: ".pronto/database/pgroll"
 	build!: _
 	_integrationPriorities: {for _, c in E.build.checks {
 		let p = [if c.priority != _|_ {c.priority}, 0][0]
-		("\(p)"): p
+		("pronto-integrate-\(p)"): p
 	}}
+	// These commands implement the stack in Compose. On the host the
+	// same suites run directly against process-compose.
+	composeRules: [
+		if E.loop.surface.checks.replay != _|_ {"replay"},
+		if E.terminal.surface.checks.visual != _|_ {"visual"},
+		for batch, _ in _integrationPriorities {batch},
+	]
 	// Share orchestration within a priority; each runner still owns its stack.
-	loop: surface: checks: {for _, p in _integrationPriorities {
+	loop: surface: checks: {for batch, p in _integrationPriorities {
 		let names = list.SortStrings([for name, c in E.build.checks
 		if [if c.priority != _|_ {c.priority}, 0][0] == p {name}])
-		("pronto-integrate-\(p)"): {
+		(batch): {
 			verb:     "integrate"
 			priority: p
 			let runners = strings.Join([for name in names {"'check-\(name)'"}], " ")

@@ -2,17 +2,15 @@ package envs
 
 import "github.com/bonisoft3/pronto/k8s/schema"
 
-// Kind environment definition for local development and CI testing.
-Kind: schema.#Environment & {
-	name:             "kind"
+K3d: schema.#Environment & {
+	name:             "k3d"
 	registry:         "localhost:5001"
 	gatewayClassName: "eg"
-	storageClass:     "standard"
+	storageClass:     "local-path"
 	imagePullPolicy: "Always"
 	// Browsers and curl resolve every *.localhost name to loopback.
 	domainSuffix:    "localhost"
-	// kindnet lets a new pod's first connections through before its
-	// policies hold it.
+	// The local CNI may apply policy after a pod starts. Only dev tolerates this.
 	policiesLate: true
 	// Envoy Gateway's proxies, for gatewayClassName eg.
 	gatewayNamespace: "envoy-gateway-system"

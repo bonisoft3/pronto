@@ -45,6 +45,7 @@ import { readFactFiles, sha256Hex } from "./facts.ts";
 
 type EmitFile = { format: string; text?: string; data?: unknown; src?: string };
 type Emission = {
+  composeRules: string[];
   manifest: string[];
   files: Record<string, EmitFile>;
   checkout: Record<string, EmitFile>;
@@ -174,6 +175,12 @@ async function exportEmission(): Promise<{ emission: Emission; drawing: Drawing 
   graph.files["checks.yaml"] = checks;
   const gates = graph.files["say.yaml"].say;
   const projected = projectGates(checks.say, gates);
+  const integration = checks.say.integrate as { rulemap: Record<string, { platform?: string }> };
+  for (const name of emission.composeRules) {
+    const rule = integration.rulemap[name];
+    if (!rule || (rule.platform && rule.platform !== "compose")) fail(`expected a Compose integration rule for ${name}`);
+    rule.platform = "compose";
+  }
   graph.files["say.yaml"].say = projected.gates;
   emission.files[".say.json"].data = { say: projected.say };
   const keys = Object.keys(emission.files).sort();

@@ -9,6 +9,7 @@ say:
         - do: >-
             if 'visual' in ($env.PRONTO_CACHED_CHECKS? | default '[]' | from json) { exit 0
             }; use integrate.nu; integrate --bake --no-up --with-buildx --target ci-visual
+        platform: compose
   launch:
     rulemap:
       builtin:

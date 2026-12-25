@@ -10,6 +10,6 @@ App: schema.#ReleaseSpec & {
 	render: enabled: true
 }
 
-kindManifests: (schema.#BuildManifests & {release: App, env: envs.Kind}).manifests
+k3dManifests: (schema.#BuildManifests & {release: App, env: envs.K3d}).manifests
 eksManifests: (schema.#BuildManifests & {release: App, env: envs.EKS}).manifests
 aksManifests: (schema.#BuildManifests & {release: App, env: envs.AKS}).manifests

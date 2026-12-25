@@ -14,10 +14,10 @@ tasks:
     - |-
       {{.BAYTW}} nu -c "
       let profile = (\$env.PRONTO_HOST_PROFILE? | default \"default\")
-      if \$profile not-in [\"default\" \"isolated\"] { error make {msg: \$\"Unknown PRONTO_HOST_PROFILE: (\$profile)\"} }
+      if \$profile not-in [\"default\" \"isolated\" \"shared\"] { error make {msg: \$\"Unknown PRONTO_HOST_PROFILE: (\$profile)\"} }
       let original_suites = ['visual']
       let shared_suites = []
-      let shared = (\$profile == \"default\" and (\$shared_suites | is-not-empty))
+      let shared = ((\$shared_suites | is-not-empty) and (\$profile == \"shared\" or (\$profile == \"default\" and (\$shared_suites | length) == (\$original_suites | length))))
       if (\$shared_suites | uniq | length) != (\$shared_suites | length) or (\$shared_suites | any {|s| \$s not-in \$original_suites }) {
         error make {msg: \"Host integration must name distinct generated suites\"}
       }

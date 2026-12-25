@@ -30,6 +30,7 @@ use release.nu [
 	roles-reconciled
 	opaque-secret
 	release-tree
+	release-group
 	cluster-address-blocks
 	wall-probe
 	wall-probes
@@ -76,7 +77,7 @@ def run-tests [] {
 	test_airlock_refusals
 	test_release_refusals
 	test_simulators_release
-	test_simulators_on_kind
+	test_simulators_on_k3d
 	test_resolve_app_by_path
 	test_resolve_app_nonexistent_fails
 	test_schema_jobs
@@ -85,7 +86,7 @@ def run-tests [] {
 	test_trusted_keys
 	test_release_tree
 	test_read_environment
-	test_render_manifests_kind
+	test_render_manifests_k3d
 	test_crud_database_recovery
 	test_render_manifests_eks
 	test_render_manifests_aks
@@ -154,7 +155,7 @@ def test_auth_providers [] {
 	let app = (resolve-app ($fixtures_dir | path join "sample"))
 	let data = (mktemp -t oidc.XXXXXX.json | str trim)
 	{App: {auth: {deployment: {name: live, config: /auth/config.json}, oidc: {OIDC_GOOGLE_CLIENT_ID: "client.apps.googleusercontent.com"}}}} | to json | save -f $data
-	let auth = (render-manifests $app.cue_path "kind" --data $data | from yaml | where kind == "Deployment" and metadata.name == "sample-auth" | first)
+	let auth = (render-manifests $app.cue_path "k3d" --data $data | from yaml | where kind == "Deployment" and metadata.name == "sample-auth" | first)
 	rm $data
 	let vars = ($auth.spec.template.spec.containers.0.env | reduce -f {} {|e, acc| $acc | insert $e.name ($e.value? | default "") })
 	assert equal $vars.PRONTO_CONFIG /auth/config.json
@@ -162,7 +163,7 @@ def test_auth_providers [] {
 	assert equal $vars.OIDC_GOOGLE_CLIENT_ID "client.apps.googleusercontent.com"
 	assert ("OIDC_PROVIDERS" not-in $vars)
 	# Given none, the auth service is deployed as before.
-	assert not ((render-manifests $app.cue_path "kind") | str contains "OIDC_")
+	assert not ((render-manifests $app.cue_path "k3d") | str contains "OIDC_")
 }
 
 # The door's own tree is the dev stack's, with no ICE servers: a gcp or k8s
@@ -180,6 +181,9 @@ def test_release_tree [] {
 	assert equal $released.services.caddy.build.additional_contexts {app-crud: "service:app-crud", app-served: "service:app-served-release", root: "/w"}
 	assert equal $released.services.render.build.additional_contexts {app-served: "service:app-served-release"}
 	assert equal $released.services.crud $project.services.crud
+	let group = (release-group $project [caddy render crud] "registry.test:5000/ci/app" commit)
+	assert ($group | str contains 'contexts = {"app-served":"target:app-served-release"}')
+	assert ($group | str contains 'tags = ["registry.test:5000/ci/app-render:commit"]')
 	let unreleased = ($project | reject services.app-served-release | to yaml)
 	let refused = (try { $unreleased | release-tree; "" } catch {|e| $e.msg })
 	assert ($refused | str contains "the project builds from service:app-served, and has no app-served-release to release it from")
@@ -206,7 +210,7 @@ def test_auth_provider_secrets [] {
 	assert not (($metadata | to json) | str contains "private-provider-credential")
 	let data = (mktemp --suffix .json)
 	{App: {auth: $metadata}} | to json | save -f $data
-	let yaml = (render-manifests $app.cue_path "kind" --data $data)
+	let yaml = (render-manifests $app.cue_path "k3d" --data $data)
 	assert not ($yaml | str contains "private-provider-credential")
 	let pod = ($yaml | from yaml | where kind == "Deployment" and metadata.name == "sample-auth" | first | get spec.template)
 	let secret = ($pod.spec.containers.0.env | where name == "OIDC_GOOGLE_CLIENT_SECRET" | first)
@@ -227,7 +231,7 @@ def test_auth_provider_secrets [] {
 	let moded = (try { auth-provider-environment ($environment | insert AUTH_PASSKEYS enrolled) $live; "" } catch {|e| $e.msg })
 	assert ($moded | str contains "its passkeys mode is the deployment's identity") $moded
 	{App: {auth: {oidc: {OIDC_GOOGLE_CLIENT_SECRET: "must-be-refused"}}}} | to json | save -f $data
-	let refused = (try { render-manifests $app.cue_path "kind" --data $data; false } catch {|err|
+	let refused = (try { render-manifests $app.cue_path "k3d" --data $data; false } catch {|err|
 		assert ($err.msg | str contains "field not allowed")
 		true
 	})
@@ -247,7 +251,7 @@ def test_auth_provider_secrets [] {
 	assert ($recovered.oidcSecretDigest != $split.oidcSecretDigest)
 	let rec_data = (mktemp --suffix .json)
 	{App: {auth: ($recovered | reject secretValues providers broker)}} | to json | save -f $rec_data
-	let rec_yaml = (render-manifests $app.cue_path "kind" --data $rec_data)
+	let rec_yaml = (render-manifests $app.cue_path "k3d" --data $rec_data)
 	rm $rec_data
 	assert not ($rec_yaml | str contains "notify-secret-val")
 	assert not ($rec_yaml | str contains "code-secret-val")
@@ -260,7 +264,7 @@ def test_auth_provider_secrets [] {
 	assert equal $rec_netpol.0.spec.policyTypes ["Egress"]
 	assert equal $rec_netpol.0.spec.egress.0.ports [{port: 443, protocol: "TCP"}]
 	assert ("10.0.0.0/8" in $rec_netpol.0.spec.egress.0.to.0.ipBlock.except)
-	assert ((render-manifests $app.cue_path "kind" | from yaml | where kind == "NetworkPolicy" and metadata.name == "sample-auth-notify-netpol") | is-empty)
+	assert ((render-manifests $app.cue_path "k3d" | from yaml | where kind == "NetworkPolicy" and metadata.name == "sample-auth-notify-netpol") | is-empty)
 	let missing_notify_secret = (try { auth-provider-environment ($environment | merge { SECURITY_NOTIFY_URL: "https://notify.example.com/events" }) $live; false } catch {|err|
 		assert ($err.msg | str contains "SECURITY_NOTIFY_SECRET")
 		true
@@ -281,13 +285,13 @@ def test_auth_provider_secrets [] {
 
 	let missing_data_secret = (mktemp --suffix .json)
 	{App: {auth: {env: {SECURITY_NOTIFY_URL: "https://notify.example.com/events"}}}} | to json | save -f $missing_data_secret
-	let cue_missing_secret = (try { render-manifests $app.cue_path "kind" --data $missing_data_secret; false } catch { true })
+	let cue_missing_secret = (try { render-manifests $app.cue_path "k3d" --data $missing_data_secret; false } catch { true })
 	rm $missing_data_secret
 	assert $cue_missing_secret
 
 	let bad_port_data = (mktemp --suffix .json)
 	{App: {auth: {env: {SECURITY_NOTIFY_URL: "https://notify.example.com:8443/events"}, secrets: ["SECURITY_NOTIFY_SECRET"]}}} | to json | save -f $bad_port_data
-	let cue_bad_port = (try { render-manifests $app.cue_path "kind" --data $bad_port_data; false } catch { true })
+	let cue_bad_port = (try { render-manifests $app.cue_path "k3d" --data $bad_port_data; false } catch { true })
 	rm $bad_port_data
 	assert $cue_bad_port
 
@@ -298,7 +302,7 @@ def test_auth_provider_secrets [] {
 def test_trusted_keys [] {
 	print "test a trusted issuer's keys stay outside the manifests, and crud verifies them for its audience..."
 	let app = (resolve-app ($fixtures_dir | path join "sample"))
-	let plain = (render-manifests $app.cue_path "kind" | from yaml | where kind == "Deployment" and metadata.name == "sample-crud" | first | get spec.template)
+	let plain = (render-manifests $app.cue_path "k3d" | from yaml | where kind == "Deployment" and metadata.name == "sample-crud" | first | get spec.template)
 	assert equal ($plain.spec.containers.0.env | where name == "PGRST_JWT_SECRET" | first | get valueFrom.secretKeyRef) {name: "sample-auth-secrets", key: "PGRST_JWT_SECRET"}
 	assert ($plain.spec.containers.0.env | where name == "PGRST_JWT_AUD" | is-empty)
 	# crud tells the floor the roles the program declares, none here.
@@ -306,7 +310,7 @@ def test_trusted_keys [] {
 	let digest = ("{\"keys\":[]}" | hash sha256)
 	let data = (mktemp --suffix .json)
 	{App: {trustedKeysDigest: $digest, trustedAudience: ""}} | to json | save -f $data
-	let yaml = (render-manifests $app.cue_path "kind" --data $data)
+	let yaml = (render-manifests $app.cue_path "k3d" --data $data)
 	rm $data
 	let pod = ($yaml | from yaml | where kind == "Deployment" and metadata.name == "sample-crud" | first | get spec.template)
 	let crud = $pod.spec.containers.0.env
@@ -319,7 +323,7 @@ def test_trusted_keys [] {
 	assert not ($yaml | str contains "PGRST_JWKS:")
 	let named = (mktemp --suffix .json)
 	{App: {trustedKeysDigest: $digest, trustedAudience: "https://api.example/crud"}} | to json | save -f $named
-	let aud = (render-manifests $app.cue_path "kind" --data $named | from yaml | where kind == "Deployment" and metadata.name == "sample-crud" | first | get spec.template.spec.containers.0.env | where name == "PGRST_JWT_AUD" | first | get value)
+	let aud = (render-manifests $app.cue_path "k3d" --data $named | from yaml | where kind == "Deployment" and metadata.name == "sample-crud" | first | get spec.template.spec.containers.0.env | where name == "PGRST_JWT_AUD" | first | get value)
 	rm $named
 	assert equal $aud "https://api.example/crud"
 }
@@ -329,11 +333,18 @@ def test_schema_jobs [] {
 	let app = (resolve-app ($fixtures_dir | path join "sample"))
 	let data = (mktemp -t migrate.XXXXXX.json | str trim)
 	{App: {migrate: {env: {REQUIRED_TABLES: "schedule"}}}} | to json | save -f $data
-	let yaml = (render-manifests $app.cue_path "kind" --data $data)
+	let yaml = (render-manifests $app.cue_path "k3d" --data $data)
 	rm $data
 	# The release once compiled its own migration list, which dropped *seed*
 	# files and mecha's staged steps: k8s ran a schema integrate never tested.
-	assert ($yaml | str contains "name: sample-initdb")
+	# On k3d a newly started migrate pod saw ECONNREFUSED after initdb succeeded.
+	for name in [sample-initdb sample-migrate] {
+		let job = ($yaml | from yaml | where kind == Job and metadata.name == $name | first | get spec)
+		assert equal $job.backoffLimit 0
+		let probe = $job.template.spec.initContainers.0
+		assert ($probe.command.2 | str contains "pg_isready")
+		assert equal ($probe.env | where name == PGHOST | first | get value) database
+	}
 	assert ($yaml | str contains "image: localhost:5001/sample-database:latest")
 	assert ($yaml | str contains "docker_process_init_files /docker-entrypoint-initdb.d/*")
 	# A built database without the queue's or the airlock's schema, which the
@@ -354,7 +365,7 @@ def test_schema_jobs [] {
 	assert ($yaml | str contains "image: localhost:5001/sample-migrate:latest")
 	assert ($yaml | str contains "value: schedule")
 	# An app with no ledger migrations or reconciliation (no migrate service) runs no migrate Job.
-	assert not ((render-manifests (resolve-app ($fixtures_dir | path join "minimal")).cue_path "kind") | str contains "minimal-migrate")
+	assert not ((render-manifests (resolve-app ($fixtures_dir | path join "minimal")).cue_path "k3d") | str contains "minimal-migrate")
 	assert not ($yaml | str contains "postInitApplicationSQLRefs")
 	# One credential for postgres: CloudNativePG's superuser and owner secret is
 	# the one auth and the Jobs read.
@@ -398,7 +409,17 @@ def test_schema_jobs [] {
 def test_read_environment [] {
 	print "test read-environment reads each target's registry and platform..."
 	# A wrong field name here once went unnoticed behind a hard-coded registry.
-	assert equal (read-environment "kind" | get registry) "localhost:5001"
+	let local = (read-environment "k3d")
+	# A host push can succeed while the node pulls from its own loopback.
+	let resources = (open --raw ($k8s_dir | path join cluster.yaml) | from yaml)
+	let registry = ($resources | where kind == Registry | first)
+	let cluster = ($resources | where kind == Cluster | first)
+	assert equal $cluster.product $local.name
+	assert equal $cluster.registry $registry.name
+	assert equal $local.registry $"localhost:($registry.port)"
+	let mirrors = ($cluster.k3d.v1alpha5Simple.registries.config | from yaml | get mirrors)
+	assert equal ($mirrors | get $local.registry | get endpoint) [$"http://($registry.name):5000"]
+	assert equal $local.storageClass "local-path"
 	assert equal (read-environment "eks" | get platform) "linux/amd64"
 	assert equal (read-environment "aks" | get platform) "linux/amd64"
 }
@@ -406,16 +427,16 @@ def test_read_environment [] {
 def test_crud_database_recovery [] {
 	print "test a database outage neither restarts CRUD nor removes its retryable response from discovery..."
 	let app = (resolve-app ($fixtures_dir | path join "sample"))
-	let crud = (render-manifests $app.cue_path "kind" | from yaml | where kind == "Deployment" and metadata.name == "sample-crud" | first | get spec.template.spec.containers | where name == "crud" | first)
+	let crud = (render-manifests $app.cue_path "k3d" | from yaml | where kind == "Deployment" and metadata.name == "sample-crud" | first | get spec.template.spec.containers | where name == "crud" | first)
 	assert equal $crud.livenessProbe.httpGet {path: "/live", port: 3001}
 	assert equal $crud.readinessProbe.httpGet {path: "/live", port: 3001}
 	assert equal $crud.startupProbe {httpGet: {path: "/ready", port: 3001}, periodSeconds: 2, failureThreshold: 150}
 }
 
-def test_render_manifests_kind [] {
-	print "test render-manifests for Kind..."
+def test_render_manifests_k3d [] {
+	print "test render-manifests for k3d..."
 	let app = (resolve-app ($fixtures_dir | path join "sample"))
-	let yaml = (render-manifests $app.cue_path "kind")
+	let yaml = (render-manifests $app.cue_path "k3d")
 
 	assert ($yaml | str contains "kind: Cluster")
 	# Every service runs the app's own compose image: CloudNativePG's stock
@@ -429,9 +450,19 @@ def test_render_manifests_kind [] {
 	# upgrades"): a release names each image by the tag and digest it pushed.
 	let digest = "sha256:" + ("0" | fill -c "0" -w 64)
 	let data = (mktemp -t pushed.XXXXXX.json | str trim)
-	{App: {image: {pushed: {database: {tag: "18", digest: $digest}}}}} | to json | save -f $data
-	let pinned = (render-manifests $app.cue_path "kind" --data $data)
+	let refs = {render: {tag: commit, repository: "registry.test:5000/ci/render", digest: $digest}}
+	let pushed = ($refs | insert database {tag: "18", digest: $digest})
+	{App: {render: {port: 8181}, image: {pushed: $pushed, pullSecret: "ci-pull"}}} | to json | save -f $data
+	let pinned = (render-manifests $app.cue_path "k3d" --data $data)
 	rm $data
+	# A deployment can move the renderer off the image's default port.
+	let render = ($pinned | from yaml | where kind == Deployment | where metadata.name == sample-render | first | get spec.template.spec.containers | where name == render | first)
+	assert equal $render.image $"registry.test:5000/ci/render:commit@($digest)"
+	assert equal ($pinned | from yaml | where kind == Cluster | first | get spec.imagePullSecrets) [{name: ci-pull}]
+	assert not ($yaml | str contains "imagePullSecrets")
+	for probe in [$render.startupProbe $render.readinessProbe $render.livenessProbe] {
+		assert equal $probe.httpGet {path: "/health", port: 8181}
+	}
 	assert ($pinned | str contains $"imageName: localhost:5001/sample-database:18@($digest)")
 	assert ($pinned | str contains "image: localhost:5001/sample-caddy:latest")
 	assert ($yaml | str contains "image: localhost:5001/sample-caddy:latest")
@@ -442,7 +473,7 @@ def test_render_manifests_kind [] {
 	# A caller supplying a non-default CUE filename must render that file, not ./release.cue.
 	let alt_cue = (($app.cue_path | path dirname) | path join "alt-release.cue")
 	open --raw $app.cue_path | str replace 'name: "sample"' 'name: "sample-alt"' | save -f $alt_cue
-	let alt_yaml = (try { render-manifests $alt_cue "kind" } catch {|e| rm -f $alt_cue; error make {msg: $e.msg} })
+	let alt_yaml = (try { render-manifests $alt_cue "k3d" } catch {|e| rm -f $alt_cue; error make {msg: $e.msg} })
 	rm -f $alt_cue
 	assert ($alt_yaml | str contains "name: sample-alt-crud")
 	assert ($yaml | str contains "name: sample-auth")
@@ -469,7 +500,7 @@ def test_render_manifests_kind [] {
 	assert ($yaml | str contains "name: render\n")
 
 	let minimal = (resolve-app ($fixtures_dir | path join "minimal"))
-	let minimal_yaml = (render-manifests $minimal.cue_path "kind")
+	let minimal_yaml = (render-manifests $minimal.cue_path "k3d")
 	assert ($minimal_yaml | str contains "kind: Cluster")
 	assert ($minimal_yaml | str contains "name: minimal-db")
 	assert ($minimal_yaml | str contains "name: minimal-auth-secrets")
@@ -531,7 +562,7 @@ def test_render_manifests_aks [] {
 def test_pods_hand_over [] {
 	print "test a replaced pod keeps serving while the mesh learns of its successor..."
 	let app = (resolve-app ($fixtures_dir | path join "sample"))
-	let docs = (render-manifests $app.cue_path "kind" | from yaml | where kind == "Deployment")
+	let docs = (render-manifests $app.cue_path "k3d" | from yaml | where kind == "Deployment")
 	let crud = (fresh-schema-runtime ($docs | where metadata.name == sample-crud | first | to yaml) | from yaml)
 	assert equal ($crud.spec.template.spec.containers | where name == crud | first | get startupProbe.httpGet.path) "/ready"
 	# render's daprd waits on render's port, and render waits on its daprd for
@@ -552,7 +583,7 @@ def test_pods_hand_over [] {
 def test_dapr_annotations [] {
 	print "test every pod joins the dapr mesh and caddy dials through its sidecar..."
 	let app = (resolve-app ($fixtures_dir | path join "sample"))
-	let yaml = (render-manifests $app.cue_path "kind")
+	let yaml = (render-manifests $app.cue_path "k3d")
 
 	# Caddy's Caddyfile names upstreams by app id (dapr-app-id), the same short
 	# names compose uses, so ids carry no app prefix; namespaces keep apps apart.
@@ -579,7 +610,7 @@ def test_timeout_budget_nests [] {
 	let budget_dir = ($pronto_dir | path join "resilience")
 	let resilience = (do { cd $budget_dir; cue export . -e resilience --out json } | from json)
 	let budget = $resilience.timeouts
-	let objects = (render-manifests (resolve-app ($fixtures_dir | path join "sample")).cue_path "kind" | from yaml)
+	let objects = (render-manifests (resolve-app ($fixtures_dir | path join "sample")).cue_path "k3d" | from yaml)
 	let route = ($objects | where kind == "HTTPRoute" | first | get spec.rules | each {|r| [($r.matches | first | get path.value) $r.timeouts.request] } | into record)
 	assert equal $route {"/": $"($budget.gateway.default)s", "/electric/": $"($budget.gateway.electric)s"}
 	let resiliency = ($objects | where kind == "Resiliency" | first | get spec)
@@ -622,7 +653,7 @@ def test_external_secrets_manifests [] {
 	print "test external secrets manifest emitted when externalSecrets.enabled is true..."
 	let data = (mktemp -t external-secrets.XXXXXX.json | str trim)
 	{App: {externalSecrets: {enabled: true}}} | to json | save -f $data
-	let yaml = (render-manifests (resolve-app ($fixtures_dir | path join "minimal")).cue_path "kind" --data $data)
+	let yaml = (render-manifests (resolve-app ($fixtures_dir | path join "minimal")).cue_path "k3d" --data $data)
 	rm $data
 
 	assert ($yaml | str contains "kind: ExternalSecret")
@@ -635,14 +666,14 @@ def test_external_secrets_manifests [] {
 	# Without a store, ESO generates each secret once in-cluster; no value is a
 	# literal in the spec, which once shipped electric:electric on a BYPASSRLS role.
 	let app = (resolve-app ($fixtures_dir | path join "sample"))
-	let kind_yaml = (render-manifests $app.cue_path "kind")
-	assert ($kind_yaml | str contains "kind: Password")
-	assert ($kind_yaml | str contains "name: sample-electric-password")
-	assert ($kind_yaml | str contains "type: kubernetes.io/basic-auth")
-	assert ($kind_yaml | str contains "passwordSecret:\n          name: sample-electric-db")
-	assert ($kind_yaml | str contains "postgresql://electric:$(ELECTRIC_PASSWORD)@database")
-	assert not ($kind_yaml | str contains "electric:electric")
-	assert not ($kind_yaml | str contains "please-override")
+	let k3d_yaml = (render-manifests $app.cue_path "k3d")
+	assert ($k3d_yaml | str contains "kind: Password")
+	assert ($k3d_yaml | str contains "name: sample-electric-password")
+	assert ($k3d_yaml | str contains "type: kubernetes.io/basic-auth")
+	assert ($k3d_yaml | str contains "passwordSecret:\n          name: sample-electric-db")
+	assert ($k3d_yaml | str contains "postgresql://electric:$(ELECTRIC_PASSWORD)@database")
+	assert not ($k3d_yaml | str contains "electric:electric")
+	assert not ($k3d_yaml | str contains "please-override")
 }
 
 def test_observability_manifests [] {
@@ -717,7 +748,7 @@ def test_release_nu_k8s_platform_cli [] {
 
 def test_cloud_release_refused [] {
 	print "test a cloud release that would deploy is refused before touching anything..."
-	# The Kind path alone provisions operators, observability and TLS; an EKS
+	# The k3d path alone provisions operators, observability and TLS; an EKS
 	# release once went ahead without them.
 	let res = (do { nu ($k8s_dir | path join "release.nu") --app ($fixtures_dir | path join "sample") --name sample -e eks } | complete)
 	assert ($res.exit_code != 0)
@@ -735,7 +766,7 @@ def test_native_runtime [] {
 	assert equal $runtime.compute.databaseEnvironment [DATABASE_URL]
 	assert equal $runtime.risingwave.databaseEnvironment []
 	assert not (($runtime | to json) | str contains "dev-password")
-	for target in [kind gke] {
+	for target in [k3d gke] {
 		let rendered = (render-manifests $app.cue_path $target)
 		assert not ($rendered | str contains "dev-password")
 		let deployments = ($rendered | from yaml | where kind == Deployment)
@@ -747,7 +778,7 @@ def test_native_runtime [] {
 			assert equal ($variables | where name == $service.database | first | get value) 'postgresql://postgres:$(PGPASSWORD)@database:5432/native?sslmode=disable'
 		}
 	}
-	let rendered = (render-manifests $app.cue_path kind)
+	let rendered = (render-manifests $app.cue_path k3d)
 	let docs = ($rendered | from yaml)
 	assert not ($rendered | str contains "dev-password")
 	assert not ($rendered | str contains "dev-token")
@@ -785,6 +816,10 @@ def test_native_runtime [] {
 	assert equal $rw_container.args ["standalone" "--config-path" "/etc/risingwave/risingwave.toml" "--meta-opts=--listen-addr 127.0.0.1:5690 --advertise-addr 127.0.0.1:5690 --backend sqlite --sql-endpoint /root/.risingwave/metadata.db --state-store hummock+fs:///root/.risingwave/state_store --data-directory hummock_001" "--compute-opts=--listen-addr 127.0.0.1:5688 --meta-address http://127.0.0.1:5690 --total-memory-bytes 1879048192 --role both --parallelism 1" "--frontend-opts=--listen-addr 0.0.0.0:4566 --meta-addr http://127.0.0.1:5690 --frontend-total-memory-bytes 268435456" "--compactor-opts=--listen-addr 127.0.0.1:6660 --meta-address http://127.0.0.1:5690 --compactor-total-memory-bytes 1073741824 --compactor-meta-cache-memory-bytes 67108864 --compaction-worker-threads-number 1"]
 	assert equal ($rw_container.env | where name == JAVA_TOOL_OPTIONS | first | get value) "-Xmx512m"
 	assert equal ($rw_container.env | where name == ENABLE_TELEMETRY | first | get value) "false"
+	let compute_wait = ($deployments | where metadata.name == native-compute | first | get spec.template.spec.initContainers.0)
+	assert equal $compute_wait.name wait-risingwave
+	assert equal ($compute_wait.env | where name == PGPORT | first | get value) "4566"
+	assert equal ($deployments | where metadata.name == native-auth | first | get spec.template.spec.initContainers.0.name) wait-database
 	let compute_container = ($deployments | where metadata.name == native-compute | first | get spec.template.spec.containers.0)
 	assert ($compute_container.volumeMounts? == null)
 	let rw_netpol = ($docs | where kind == "NetworkPolicy" and metadata.name == "native-risingwave" | first | get spec.ingress.0)
@@ -828,7 +863,7 @@ def test_events_rollouts [] {
 def test_events_manifests [] {
 	print "test an app with events runs Vector behind caddy's sidecar and one lake writer on a volume..."
 	let app = (resolve-app ($fixtures_dir | path join events))
-	let rendered = (render-manifests $app.cue_path kind)
+	let rendered = (render-manifests $app.cue_path k3d)
 	assert not ($rendered | str contains "dev-password")
 	let docs = ($rendered | from yaml)
 	let deployment = {|name| $docs | where kind == Deployment and metadata.name == $name | first }
@@ -871,7 +906,7 @@ def test_events_manifests [] {
 	assert equal (do $policy events-vector | get ingress.0.from.0.podSelector.matchLabels."app.kubernetes.io/component") caddy
 
 	print "test an app without events renders none of it..."
-	let sample = (render-manifests (resolve-app ($fixtures_dir | path join sample)).cue_path kind)
+	let sample = (render-manifests (resolve-app ($fixtures_dir | path join sample)).cue_path k3d)
 	for word in [vector lake PRONTO_UPSTREAM_EVENTS "events:"] {
 		assert not ($sample | str contains $word)
 	}
@@ -900,10 +935,10 @@ def test_migrate_env [] {
 def effects-manifests [--data: record]: nothing -> list {
 	$env.PRONTO_DEPLOYMENT = "k8s"
 	let app = (resolve-app ($fixtures_dir | path join effects))
-	if $data == null { return (render-manifests $app.cue_path kind | from yaml) }
+	if $data == null { return (render-manifests $app.cue_path k3d | from yaml) }
 	let file = (mktemp -t effects.XXXXXX.json | str trim)
 	{App: $data} | to json | save -f $file
-	let yaml = (render-manifests $app.cue_path kind --data $file)
+	let yaml = (render-manifests $app.cue_path k3d --data $file)
 	rm $file
 	$yaml | from yaml
 }
@@ -915,7 +950,7 @@ def test_deployment_domain [] {
 	print "test a deployment's domain is its gateway's host..."
 	$env.PRONTO_DEPLOYMENT = "hosted"
 	let app = (resolve-app ($fixtures_dir | path join effects))
-	let docs = (render-manifests $app.cue_path kind | from yaml)
+	let docs = (render-manifests $app.cue_path k3d | from yaml)
 	assert equal ($docs | where kind == Gateway | first | get spec.listeners.0.hostname) "effects.example.test"
 	print "  ok"
 }
@@ -926,7 +961,7 @@ def test_deployment_domain [] {
 def test_two_deployments [] {
 	print "test two k8s deployments render disjoint namespaces and resources..."
 	let cue_path = ($fixtures_dir | path join effects release.cue)
-	let render = {|deployment, name| with-env {PRONTO_DEPLOYMENT: $deployment} { render-manifests $cue_path kind --name $name } | from yaml }
+	let render = {|deployment, name| with-env {PRONTO_DEPLOYMENT: $deployment} { render-manifests $cue_path k3d --name $name } | from yaml }
 	let production = (do $render k8s effects)
 	let sandbox = (do $render hosted effects-hosted)
 	let placed = {|docs| $docs | each {|d| $"($d.metadata.namespace? | default '')/($d.kind)/($d.metadata.name)" } }
@@ -942,12 +977,12 @@ def test_two_deployments [] {
 	# answered the other's fixed Dapr app ids.
 	let file = (mktemp -t effects.XXXXXX.json | str trim)
 	{App: {namespace: shop}} | to json | save -f $file
-	let stated = (try { with-env {PRONTO_DEPLOYMENT: hosted} { render-manifests $cue_path kind --name effects-hosted --data $file }; "" } catch {|e| $e.msg })
+	let stated = (try { with-env {PRONTO_DEPLOYMENT: hosted} { render-manifests $cue_path k3d --name effects-hosted --data $file }; "" } catch {|e| $e.msg })
 	rm $file
 	assert ($stated | str contains "App.namespace: conflicting values") $stated
 	# Codex: told hosted by PRONTO_DEPLOYMENT and production's name, a release
 	# deployed into production's namespace what hosted's section configures.
-	let crossed = (try { with-env {PRONTO_DEPLOYMENT: hosted} { render-manifests $cue_path kind --name effects }; "" } catch {|e| $e.msg })
+	let crossed = (try { with-env {PRONTO_DEPLOYMENT: hosted} { render-manifests $cue_path k3d --name effects }; "" } catch {|e| $e.msg })
 	assert ($crossed | str contains "PRONTO_DEPLOYMENT names hosted, which runs as effects-hosted, and the release is told effects") $crossed
 	print "  ok"
 }
@@ -975,7 +1010,7 @@ def test_airlock_manifests [] {
 	assert equal $airlock.spec.containers.0.image "localhost:5001/effects-airlock:latest"
 	let vars = $airlock.spec.containers.0.env
 	let value = {|name| $vars | where name == $name | first | get -o value }
-	# kind is where, not what: the airlock runs the deployment it is told.
+	# k3d is where, not what: the airlock runs the deployment it is told.
 	assert equal (do $value PRONTO_DEPLOYMENT) k8s
 	assert ($vars | where name == PRINTER_ORIGIN | is-empty)
 	assert equal (do $value ORIGIN) "https://effects.localhost"
@@ -1263,13 +1298,13 @@ def test_wall_probes [] {
 # held to the deployments on k8s, so a gcp deployment's name was refused.
 def test_release_deployment [] {
 	print "test a release runs as the deployment its environment names, on its own target, and refuses none named..."
-	let config = {deployments: {dev: {tier: dev, target: compose}, live: {tier: production, target: k8s}, kind: {tier: dev, target: k8s}, blue: {tier: production, target: gcp}, green: {tier: sandbox, target: gcp}}}
+	let config = {deployments: {dev: {tier: dev, target: compose}, live: {tier: production, target: k8s}, k3d: {tier: dev, target: k8s}, blue: {tier: production, target: gcp}, green: {tier: sandbox, target: gcp}}}
 	assert equal (with-env {PRONTO_DEPLOYMENT: live} { release-deployment $config k8s }).name live
 	assert equal (with-env {PRONTO_DEPLOYMENT: green} { release-deployment $config gcp }).section.tier sandbox
-	# kind runs a dev-tier deployment as it runs any other, by its name.
-	assert equal (with-env {PRONTO_DEPLOYMENT: kind} { release-deployment $config k8s }).section.tier dev
+	# k3d runs a dev-tier deployment as it runs any other, by its name.
+	assert equal (with-env {PRONTO_DEPLOYMENT: k3d} { release-deployment $config k8s }).section.tier dev
 	let refused = {|target, named| try { with-env {PRONTO_DEPLOYMENT: $named} { release-deployment $config $target }; "" } catch {|e| $e.msg } }
-	assert ((do $refused k8s "") | str contains "PRONTO_DEPLOYMENT is not set: name one of the deployments on k8s, live, kind")
+	assert ((do $refused k8s "") | str contains "PRONTO_DEPLOYMENT is not set: name one of the deployments on k8s, live, k3d")
 	assert ((do $refused gcp "") | str contains "PRONTO_DEPLOYMENT is not set: name one of the deployments on gcp, blue, green")
 	assert ((do $refused k8s blue) | str contains "PRONTO_DEPLOYMENT names blue, which runs on gcp, not k8s")
 	assert ((do $refused k8s dev) | str contains "PRONTO_DEPLOYMENT names dev, which runs on compose, not k8s")
@@ -1400,9 +1435,9 @@ def test_release_refusals [] {
 	print "  ok"
 }
 
-# kind runs a dev-tier deployment's simulators: a conversion released as one
+# k3d runs a dev-tier deployment's simulators: a conversion released as one
 # reaches the ads simulator, never the platform, so its placeholder ids are
-# accepted as launch accepts them; a deployment of any other tier, on kind
+# accepted as launch accepts them; a deployment of any other tier, on k3d
 # or elsewhere, is refused them, and reaches no stand-in.
 def test_simulators_release [] {
 	print "test a dev-tier deployment reaches the simulators its section names, with compose's keys..."
@@ -1410,9 +1445,9 @@ def test_simulators_release [] {
 	let compose = (do { hide-env -i META_CAPI_TOKEN; cd $app.dir; docker compose config --format json } | from json)
 	let facts = (open ($app.dir | path join .pronto cluster.json))
 	let named = {|name| with-env {PRONTO_DEPLOYMENT: $name} { release-deployment (read-config $app.dir) k8s } }
-	let refused = (try { with-env {PRONTO_DEPLOYMENT: k8s} { render-manifests $app.cue_path kind }; "" } catch {|e| $e.msg })
+	let refused = (try { with-env {PRONTO_DEPLOYMENT: k8s} { render-manifests $app.cue_path k3d }; "" } catch {|e| $e.msg })
 	assert ($refused | str contains "ads.buy.meta.pixel is \"0\"") $refused
-	let airlock = (airlock-services $compose $facts (do $named kind))
+	let airlock = (airlock-services $compose $facts (do $named k3d))
 	assert $airlock.simulators
 	# The containers compose runs at the URLs the section names, the AI
 	# gateway among them, on their own compose services.
@@ -1421,10 +1456,10 @@ def test_simulators_release [] {
 	assert equal $secrets.values {META_CAPI_TOKEN: simulator}
 	# The gateway compose runs as the local stack's deployment calls the
 	# released one's models, its section of the configuration its image holds.
-	assert equal $secrets.bridges.tsbifrost.values {GEMINI_API_KEY: the-developers-own, PRONTO_DEPLOYMENT: kind}
-	let docs = (with-env {PRONTO_DEPLOYMENT: kind} { render-manifests $app.cue_path kind } | from yaml)
+	assert equal $secrets.bridges.tsbifrost.values {GEMINI_API_KEY: the-developers-own, PRONTO_DEPLOYMENT: k3d}
+	let docs = (with-env {PRONTO_DEPLOYMENT: k3d} { render-manifests $app.cue_path k3d } | from yaml)
 	for d in [simulators-airlock simulators-airlock-mesh] {
-		assert equal ($docs | where kind == Deployment and metadata.name == $d | first | get spec.template.spec.containers.0.env | where name == PRONTO_DEPLOYMENT | first | get value) kind
+		assert equal ($docs | where kind == Deployment and metadata.name == $d | first | get spec.template.spec.containers.0.env | where name == PRONTO_DEPLOYMENT | first | get value) k3d
 	}
 	assert equal ($docs | where {|d| $d.kind == Service and ($d.metadata.labels? | default {} | get -o "pronto.dev/bridge") == "true" } | get metadata.name | sort) [ads-simulator checkout-simulator mail-simulator mailpit tsbifrost]
 	# The production deployment reaches its origins: no stand-in runs for it.
@@ -1434,17 +1469,17 @@ def test_simulators_release [] {
 	print "  ok"
 }
 
-# Review of #2601: on kind a simulator was walled as a bridge, so the checkout
+# Review of #2601: on k3d a simulator was walled as a bridge, so the checkout
 # simulator's webhooks and the printers' artwork fetches never reached the
 # door, the mail simulator's Mailpit was never deployed, and the checkout page
-# named a host port nothing on kind listens on.
-def test_simulators_on_kind [] {
+# named a host port nothing on k3d listens on.
+def test_simulators_on_k3d [] {
 	print "test a stand-in reaches what it names and nothing else, its own containers run beside it, and a browser reaches its page..."
 	let app = (resolve-app ($fixtures_dir | path join simulators))
 	let compose = (do { hide-env -i META_CAPI_TOKEN; cd $app.dir; docker compose config --format json } | from json)
 	let facts = (open ($app.dir | path join .pronto cluster.json))
-	let kind = (with-env {PRONTO_DEPLOYMENT: kind} { release-deployment (read-config $app.dir) k8s })
-	let airlock = (airlock-services $compose $facts $kind)
+	let k3d = (with-env {PRONTO_DEPLOYMENT: k3d} { release-deployment (read-config $app.dir) k8s })
+	let airlock = (airlock-services $compose $facts $k3d)
 	assert equal $airlock.bridges.checkout-simulator {port: 8080, build: checkout-simulator, meshed: true, world: false, peers: [{container: caddy, port: 8080}], exposed: true}
 	assert equal $airlock.bridges.mail-simulator.peers [{container: mailpit, port: 8025}]
 	assert equal $airlock.bridges.mailpit {port: 8025, build: mailpit, meshed: false, world: false, peers: [], exposed: false}
@@ -1459,10 +1494,10 @@ def test_simulators_on_kind [] {
 	assert equal $resolved.META_CAPI_TOKEN simulator
 	let refusal = {|f| try { do $f; "" } catch {|e| $e.msg } }
 	# A section naming a container compose no longer runs is refused by name.
-	assert ((do $refusal { airlock-services ($compose | reject services.ads-simulator) $facts $kind }) | str contains "deployment kind reaches ads-simulator, which the compose project does not run")
-	assert ((do $refusal { airlock-services ($compose | upsert services.database {image: x} | upsert services.mailpit {image: x, environment: {DB: "postgres://database:5432/x"}}) $facts $kind }) | str contains "caddy, alone")
+	assert ((do $refusal { airlock-services ($compose | reject services.ads-simulator) $facts $k3d }) | str contains "deployment k3d reaches ads-simulator, which the compose project does not run")
+	assert ((do $refusal { airlock-services ($compose | upsert services.database {image: x} | upsert services.mailpit {image: x, environment: {DB: "postgres://database:5432/x"}}) $facts $k3d }) | str contains "caddy, alone")
 
-	let docs = (with-env {PRONTO_DEPLOYMENT: kind} { render-manifests $app.cue_path kind } | from yaml)
+	let docs = (with-env {PRONTO_DEPLOYMENT: k3d} { render-manifests $app.cue_path k3d } | from yaml)
 	let policy = {|c| $docs | where kind == NetworkPolicy and metadata.name == $"simulators-bridge-($c)" | first | get spec }
 	let checkout = (do $policy checkout-simulator)
 	# Out: the door alone, by its pods; no world.
@@ -1491,14 +1526,14 @@ def test_simulators_on_kind [] {
 	let container = ($docs | where kind == Deployment and metadata.name == simulators-bridge-checkout-simulator | first | get spec.template.spec.containers.0)
 	assert equal $container.env [{name: ORIGIN, value: "http://checkout-simulator.simulators.localhost"}]
 
-	# Codex on #2601: the airlock on kind was told it ran on k8s, so a bridge
+	# Substituting the target for the deployment name made a bridge
 	# simulated locally but naming no k8s target settled as not deployed and
 	# never reached its simulator. The runtime's own check, on the deployment
 	# the Deployment states, of a bridge the dev tier runs and production's not.
 	let deployment = ($docs | where kind == Deployment and metadata.name == simulators-airlock | first | get spec.template.spec.containers.0.env | where name == PRONTO_DEPLOYMENT | first | get value)
 	let config = ($fixtures_dir | path join .. .. deno.json)
-	let settles = {|d| ^deno eval --config $config $"import { deploymentNamed, notDeployed } from '@bonisoft3/mecha/services/airlock/config.ts'; const c = { deployments: { kind: { effects: { ads: { bridge: 'ads', url: 'http://ads-simulator:8080' } } }, k8s: { effects: { ads: { bridge: 'ads', deployed: false } } } } }; console.log\(JSON.stringify\(notDeployed\(deploymentNamed\(c, '($d)'\), 'ads', 'failed'\)\)\)" | str trim }
-	assert equal $deployment kind
+	let settles = {|d| ^deno eval --config $config $"import { deploymentNamed, notDeployed } from '@bonisoft3/mecha/services/airlock/config.ts'; const c = { deployments: { k3d: { effects: { ads: { bridge: 'ads', url: 'http://ads-simulator:8080' } } }, k8s: { effects: { ads: { bridge: 'ads', deployed: false } } } } }; console.log\(JSON.stringify\(notDeployed\(deploymentNamed\(c, '($d)'\), 'ads', 'failed'\)\)\)" | str trim }
+	assert equal $deployment k3d
 	assert equal (do $settles $deployment) "null"
 	assert ((do $settles k8s) | str contains "not deployed")
 	assert equal ($docs | where kind == Deployment and metadata.name == simulators-airlock | first | get spec.template.spec.containers.0.env | where name == AIRLOCK_RELEASE | first | get value) k8s
@@ -1541,7 +1576,7 @@ def test_airlock_refusals [] {
 	# With the policies off the airlock has no wall.
 	let file = (mktemp -t effects.XXXXXX.json | str trim)
 	{App: {networkPolicy: {enabled: false}}} | to json | save -f $file
-	let unwalled = (try { render-manifests $app.cue_path kind --data $file; "" } catch {|e| $e.msg })
+	let unwalled = (try { render-manifests $app.cue_path k3d --data $file; "" } catch {|e| $e.msg })
 	rm $file
 	assert ($unwalled | str contains "the airlock's wall is its NetworkPolicies") $unwalled
 	# Nor an app in a namespace of the cluster's own, whose services admit
@@ -1552,5 +1587,5 @@ def test_airlock_refusals [] {
 	let cnpg = (try { effects-manifests --data {airlock: {bridges: {effects-db-rw: {port: 8080, build: echo-appliance}}}}; "" } catch {|e| $e.msg })
 	assert ($cnpg | str contains "names container effects-db-rw, which the database's Service names") $cnpg
 	# An app without effects renders no airlock.
-	assert ((render-manifests (resolve-app ($fixtures_dir | path join sample)).cue_path kind) | from yaml | where {|d| $d.metadata.name =~ airlock } | is-empty)
+	assert ((render-manifests (resolve-app ($fixtures_dir | path join sample)).cue_path k3d) | from yaml | where {|d| $d.metadata.name =~ airlock } | is-empty)
 }

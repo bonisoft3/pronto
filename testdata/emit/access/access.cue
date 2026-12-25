@@ -23,7 +23,7 @@ updateAccessMigrations: updateAccessCluster.state.migrations
 
 _accessK8s: (k8s.#BuildManifests & {
 	release: {name: "access", migrate: env: {}}
-	env: envs.Kind
+	env: envs.K3d
 }).objects
 _accessGcp: gcp.#Build & {release: {
 	name: "access"
