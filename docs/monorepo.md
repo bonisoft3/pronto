@@ -118,6 +118,13 @@ in the common inputs. Set `unit.seeded: false` only when the entire
 group is independent of the exploration seed. See Golaberto's
 `machine-coverage.cue` and `program_checks.cue`.
 
+The built-in visual and migration replay checks ignore `BATTERY_SEED`.
+A `tests/visual*.ts` fixture or `tests/replay.json` makes its check
+seeded by default. Set `build.fixtureSeeds.visual` or
+`build.fixtureSeeds.replay` to `false` only if the fixture and its helpers
+are independent of the seed. Set it to `true` for a custom entrypoint
+that consumes the seed.
+
 For expensive, verdict-only suites in web apps, `pronto.#TestSuites`
 pairs each rule in `checks` with a host Taskfile target in `targets`.
 Wire those maps into `loop.surface.checks` and `build.project.targets`.

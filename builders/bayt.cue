@@ -159,6 +159,7 @@ _toolchainTrees: {
 	// A declared host battery may own several checks' fixtures in one service lifetime.
 	// The isolated profile retains the complete generated roster for comparison.
 	hostIntegration: *null | {suites: [string, ...string]}
+	fixtureSeeds?: {visual?: bool, replay?: bool}
 
 	// A stage that runs cue over the app: it starts from the image the program
 	// evaluates in and reads the app's whole tree, since its subpackages, embeds
@@ -872,8 +873,13 @@ _toolchainTrees: {
 	}
 
 	project: core.#project & sayt.gate & {
-		if len(B.checks) > 0 {
-			files: "integration-checks.json": {for name, c in B.checks {"check-\(name)": {seeded: c.seeded}}}
+		if len(B.checks) > 0 || B.fixtureSeeds != _|_ {
+			files: "integration-checks.json": {
+				for name, c in B.checks {"check-\(name)": {seeded: c.seeded}}
+				if B.fixtureSeeds != _|_ {
+					for name, flag in B.fixtureSeeds {(name): {seeded: flag}}
+				}
+			}
 		}
 		if B.cluster.meta.served != _|_ {
 			files: "serving.json": {version: 1, inputs: B.cluster.meta.served.inputs, attributes: B.cluster.meta.served.attributes, frames: B.cluster.meta.served.frames}

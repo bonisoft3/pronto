@@ -106,7 +106,14 @@ def "main plan" [target: string, ...suites: string] {
         open --raw .bayt/integration-checks.json | from json
     } else { {} }
     let results = ($checks | each {|suite|
-        let seeded = ($meta | get -o $suite | get -o seeded | default true)
+        # App fixtures can consume the seed even though the built-in checks do not.
+        let seeded = ($meta | get -o $suite | get -o seeded | default {
+            match $suite {
+                replay => ('tests/replay.json' | path exists)
+                visual => (glob 'tests/visual*.ts' | is-not-empty)
+                _ => true
+            }
+        })
         let stack_hash = if $seeded { $stack_seeded.hash } else { $stack_unseeded }
         let suite_data = (suite-inputs $target $suite $stack_hash $seeded)
         let fp = (manifest-fingerprint $suite_data.resolved)

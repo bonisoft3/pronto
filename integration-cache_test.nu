@@ -110,18 +110,28 @@ def main [] {
         assert equal (do $plan $target).hits []
         do $record (do $plan $target)
         with-env {BATTERY_SEED: '17'} { assert equal (do $plan $target).hits [] }
+        rm tests/visual.ts
+        do $record (do $plan $target)
+        with-env {BATTERY_SEED: '17'} { assert equal (do $plan $target).hits [visual] }
+        rm tests/replay.json
+        do $record (do $plan $target)
+        with-env {BATTERY_SEED: '17'} { assert equal (do $plan $target).hits [replay visual] }
+        'fixture' | save tests/visual-fixture.ts
+        do $record (do $plan $target)
+        with-env {BATTERY_SEED: '17'} { assert equal (do $plan $target).hits [replay] }
+        '{}' | save tests/replay.json
         do $record (do $plan $target)
         # Unseeded suites ignore BATTERY_SEED while keeping other ambient env vars in their key.
-        {"check-first": {seeded: true}, "check-second": {seeded: false}} | to json | save -f .bayt/integration-checks.json
+        {replay: {seeded: false}, visual: {seeded: false}, "check-first": {seeded: true}, "check-second": {seeded: false}} | to json | save -f .bayt/integration-checks.json
         do $record (do $plan $target)
         assert equal (do $plan $target).hits [replay check-first check-second visual]
         with-env {BATTERY_SEED: '99'} {
             let unseeded = (do $diagnose $target 'BATTERY_SEED changed')
-            assert equal $unseeded.hits [check-second]
+            assert equal $unseeded.hits [replay check-second visual]
             do $record $unseeded
         }
         with-env {PRONTO_HOST_PROFILE: 'isolated'} { assert equal (do $plan $target).hits [] }
-        rm -f .bayt/integration-checks.json
+        rm -f .bayt/integration-checks.json tests/visual-fixture.ts
         do $record (do $plan $target)
         with-env {PRONTO_HOST_PROFILE: 'isolated'} { assert equal (do $plan $target).hits [] }
         do $record (do $plan $target)
