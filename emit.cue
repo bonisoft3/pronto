@@ -4983,7 +4983,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			// that emits no effects or skips replay still builds.
 			srcs: list.Concat([
 				(#ScreenBattery & {code: D.code}).srcs,
-				[".pronto/*.json", ".pronto/verification/**", ".pronto/airlock/*.json", ".pronto/database/**", ".pronto/development/[m]echa-local-coverage.json"],
+				[".pronto/check-inputs.json", ".pronto/verification/**", ".pronto/airlock/*.json", ".pronto/database/**", ".pronto/development/[m]echa-local-coverage.json"],
 				["tests/[m]echa-seed.sql", "tests/[m]echa-roots.json", "tests/[m]echa-corpus.json", "tests/[m]achine-scenarios.json"],
 				D.cluster.state.migrations,
 			])

@@ -100,3 +100,10 @@ admitEffectsManifest: strings.HasSuffix(_admitEffects.cmds[0], "admit.ts) .pront
 admitEffectsUnderPins: strings.Contains(_admitEffects.cmds[0], "services airlock deno.json") & true
 
 effectBatteryOptions: len(_effectingLoop.surface.checks.effects.unit.env) & 0
+
+// A root JSON sweep also imports lint's changing proto baseline into every host check.
+nativeMachineInputs: [for globs in [_effectingTargets["check-mecha-native"].srcs.globs, _effectingTargets.integrate.cmd.builtin.srcs.globs] {
+	shared:  list.Contains(globs, ".pronto/check-inputs.json") & true
+	charts:  list.Contains(globs, ".pronto/verification/**") & true
+	history: list.Contains(globs, ".pronto/*.json") & false
+}]
