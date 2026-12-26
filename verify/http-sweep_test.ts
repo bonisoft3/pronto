@@ -268,6 +268,43 @@ Deno.test("verifyHttp fails when response stream stalls during body read", async
   );
 });
 
+Deno.test("verifyHttp reads every probed body to its end and fails one that breaks off", async () => {
+  const cancelled: string[] = [];
+  const sweep = (broken?: string) => {
+    const mockFetch = async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      let chunk = 0;
+      const body = new ReadableStream({
+        pull(controller) {
+          if (chunk++ === 0) controller.enqueue(new TextEncoder().encode("first half"));
+          else if (broken && url.includes(broken)) controller.error(new Error(`${broken} broke off`));
+          else controller.close();
+        },
+        cancel() {
+          cancelled.push(url);
+        },
+      }, { highWaterMark: 0 });
+      const missing = url.includes("dummy.css");
+      return new Response(body, {
+        status: missing ? 404 : 200,
+        headers: {
+          "Cache-Control": missing ? "no-store" : "public, max-age=31536000, immutable",
+          "Content-Type": "text/html",
+        },
+      });
+    };
+    return verifyHttp("https://app.example.com", { hints: sampleHints, routes: ["/"], fetchFn: mockFetch as typeof fetch });
+  };
+
+  const whole = await sweep();
+  assertEquals(cancelled, []);
+  assertEquals(whole.errors, []);
+
+  const broken = await sweep("style.css");
+  assertEquals(broken.passed, false);
+  assertEquals(broken.errors, ["style.css broke off"]);
+});
+
 Deno.test("resolveParameterizedRoutes strips mount prefix when matching live links", () => {
   const routes = [
     { path: "/todo/:id", screen: "todo-detail" },

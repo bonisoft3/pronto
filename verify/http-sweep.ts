@@ -412,7 +412,9 @@ export async function verifyHttp(
     try {
       totalRequests++;
       const res = await doFetch(url, { ...init, signal: controller.signal });
-      await res.body?.cancel().catch(() => {});
+      // Read, not cancelled: cancelling many bodies in parallel made some probes fail with
+      // "fetch failed", and a body that breaks off is an asset not served.
+      await res.arrayBuffer();
       return { status: res.status, headers: res.headers };
     } finally {
       clearTimeout(timer);
