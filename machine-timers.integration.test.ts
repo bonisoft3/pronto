@@ -71,6 +71,8 @@ Deno.test({ name: "an isolated database and ticker share held time across chaine
         await db.close()
       }
     `);
+    // The browser tier maps no generator packages: a runtime import from
+    // row-session.ts that reaches cases.ts pulls in fast-check and fails here.
     const ran = await new Deno.Command(Deno.execPath(), {
       args: ["run", "-A", "--no-config", "--import-map", path.join(mecha, "packages/mecha-browser/cluster.deno.json"), "--lock", path.join(mecha, "packages/mecha-browser/deno.lock"), "--frozen", path.join(dir, "test.ts"), path.join(dir, "machines.sql")],
       stdout: "piped", stderr: "inherit",
