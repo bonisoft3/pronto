@@ -614,18 +614,19 @@ def test_timeout_budget_nests [] {
 	let route = ($objects | where kind == "HTTPRoute" | first | get spec.rules | each {|r| [($r.matches | first | get path.value) $r.timeouts.request] } | into record)
 	assert equal $route {"/": $"($budget.gateway.default)s", "/electric/": $"($budget.gateway.electric)s"}
 	let resiliency = ($objects | where kind == "Resiliency" | first | get spec)
-	# The `events` hop is an app's that declares events (test_events_manifests).
-	assert equal $resiliency.policies.timeouts ($budget.mesh | reject events | items {|id, s| [$id $"($s)s"] } | into record)
-	# Timeouts alone. Dapr 1.14 counts every answer outside 200-399 as a
-	# failure, so a breaker opened on clients' 401s and shapes' 409s; and no
-	# retry policy, so a write is never replayed.
-	# The door hatch takes the `hatch` hop's bound under its own app id; the
-	# hop is a policy, not an app.
-	assert equal $resiliency.targets.apps.print-commerce {timeout: "hatch"}
-	assert ($resiliency.targets.apps.hatch? == null)
-	assert equal ($resiliency.targets.apps | values | where {|t| $t.circuitBreaker? != null } | length) 0
-	assert ($resiliency.policies.circuitBreakers? == null)
-	assert ($resiliency.policies.retries? == null)
+	# Regression: daprd reads its policies as it starts, so an upgrade that moved
+	# only the Resiliency left every running sidecar on the old ones.
+	let digests = {|app| render-manifests (resolve-app ($fixtures_dir | path join $app)).cue_path "k3d" | from yaml | where kind == "Deployment" | get spec.template.metadata.annotations? | compact | where {|a| $a."dapr.io/app-id"? in [crud auth electric caddy render] } | get "pronto.dev/resiliency-digest" | uniq }
+	assert equal (do $digests sample | length) 1
+	assert not equal (do $digests sample) (do $digests events)
+	# Each app is named with nothing under it. Named, because daprd replays a
+	# call up to three times to an app no policy names, a write too.
+	# No timeout: under one, a client leaving as its answer starts panics daprd
+	# (dapr/dapr#10371) and every call through that pod answers 502 until it
+	# restarts. No breaker: Dapr 1.14 counts every answer outside 200-399 as a
+	# failure, so one opened on clients' 401s and shapes' 409s.
+	assert equal $resiliency.policies {}
+	assert equal ($resiliency.targets.apps | transpose id policy | sort-by id) ([auth caddy crud electric print-commerce render] | each {|id| {id: $id, policy: {}} })
 	assert equal ($objects | where kind == "BackendTrafficPolicy" | first | get spec.circuitBreaker) $resilience.gateway
 	assert equal ($objects | where kind == "BackendTrafficPolicy" | first | get spec.targetRefs.0.name) "sample-route"
 	# Caddy names hops; the numbers are the budget's alone.
@@ -633,11 +634,11 @@ def test_timeout_budget_nests [] {
 	assert not ($caddyfile | str contains "_timeout ")
 	# The render, hatch and events hops are emitted per app (emit.cue), not in the asset.
 	assert equal ($caddyfile | parse --regex '(?m)^\s*import bounded-(?<hop>[a-z]+)$' | get hop | uniq | sort) ($budget.door | columns | where $it not-in ["render" "hatch" "events"] | sort)
-	# A budget that does not nest is refused, not deployed: a sidecar bound past
-	# caddy's in front of it, and a gateway bound under Electric's gate plus
+	# A budget that does not nest is refused, not deployed: caddy's bound under
+	# the statement it waits on, and a gateway bound under Electric's gate plus
 	# Electric, which run one after the other on the same request.
 	for broken in [
-		{bound: ($budget | update mesh.crud ($budget.door.crud + 1)), names: "door.crud"}
+		{bound: ($budget | update door.crud $budget.statement.service), names: "door.crud"}
 		{bound: ($budget | update gateway.electric ($budget.door.electric + 1)), names: "gateway.electric"}
 	] {
 		let tmp = (mktemp --suffix .json)
@@ -894,8 +895,7 @@ def test_events_manifests [] {
 	let caddy = (do $deployment events-caddy | get spec.template.spec.containers.0.env)
 	assert equal ($caddy | where name == PRONTO_UPSTREAM_EVENTS | first | get value) "localhost:3500"
 	let resiliency = ($docs | where kind == Resiliency | first | get spec)
-	assert equal $resiliency.targets.apps.vector {timeout: events}
-	assert equal $resiliency.policies.timeouts.events "5s"
+	assert equal $resiliency.targets.apps.vector {}
 	let policy = {|name| $docs | where kind == NetworkPolicy and metadata.name == $name | first | get spec }
 	let lake_policy = (do $policy events-lake)
 	assert equal $lake_policy.ingress.0.from.0.podSelector.matchLabels."app.kubernetes.io/component" vector

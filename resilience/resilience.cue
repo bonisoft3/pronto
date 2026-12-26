@@ -25,42 +25,28 @@ import "strings"
 		// (its default; nothing sets it).
 		electricHold: int & >0
 
-		// Sidecar to app (Dapr Resiliency), whole response: a page renders
-		// through render, whose door reaches crud back through caddy.
-		mesh: {
-			crud:     int & >statement.service
-			caddy:    int & >door.crud & >door.hatch
-			render:   int & >caddy
-			auth:     int & >statement.client
-			electric: int & >electricHold
-			// A container hatch's door (its app id is the hatch's name): the
-			// hatch's own provider calls and mail end first.
-			hatch: int & >hatchCall
-			// Vector's /e, which answers once a batch is decoded, before
-			// anything is written: a timeout here is a Vector out of reach.
-			events: int & >0
-		}
-
 		// Caddy to its upstreams, to their response headers: the door is
 		// caddy, the outermost hop under compose and the one inside the
 		// gateway on Kubernetes. The ticker's poke outlasts one of its calls to
 		// crud; a sweep of several may outlast it, and the poke after it sweeps the
 		// same keys again (services/ticker), so a door that gave up costs a repeat.
 		door: {
-			crud:     int & >mesh.crud
-			render:   int & >mesh.render
-			auth:     int & >mesh.auth
-			electric: int & >mesh.electric
+			crud:     int & >statement.service
+			render:   int & >renderDoor
+			auth:     int & >statement.client
+			electric: int & >electricHold
 			ticker:   int & >tickerCall
 			blobs:    int & >0
-			hatch:    int & >mesh.hatch
-			events:   int & >mesh.events
+			// A container hatch's own provider calls and mail end first.
+			hatch: int & >hatchCall
+			// Vector's /e, which answers once a batch is decoded, before
+			// anything is written: a timeout here is a Vector out of reach.
+			events: int & >0
 		}
-		// Each read render makes through its door: past caddy's sidecar on
-		// Kubernetes and caddy's crud bound under compose, inside render's
-		// own. One read each; a page of several sequential reads can outlast
-		// the render bounds outside it.
-		renderDoor: int & >mesh.caddy & <mesh.render
+		// Each read render makes through its door: past caddy's bounds on what
+		// it reads, inside caddy's on render. One read each; a page of several
+		// sequential reads can outlast the render bound outside it.
+		renderDoor: int & >door.crud & >door.hatch
 		// How long render waits, as it starts, for its door to answer its
 		// first reads: its sidecar and caddy may start after it. Longer than
 		// one read, so a read held to its bound is made again.
@@ -80,7 +66,7 @@ import "strings"
 
 		// Caddy's connect to any upstream, and the longest silence it allows
 		// between reads of Electric's stream: compose's bound, as on
-		// Kubernetes the mesh's and the gateway's end a stream first.
+		// Kubernetes the gateway's ends a stream first.
 		dial:       int & >0
 		streamRead: int & >door.electric
 
@@ -109,7 +95,6 @@ resilience: #Resilience & {
 		lock: {client: 2, service: 5}
 		idleInTransaction: {client: 10, service: 60}
 		electricHold: 20
-		mesh: {crud: 35, caddy: 40, render: 42, auth: 10, electric: 60, hatch: 27, events: 5}
 		door: {crud: 38, render: 44, auth: 12, electric: 70, ticker: 40, blobs: 40, hatch: 30, events: 8}
 		renderDoor:  41
 		renderStart: 90

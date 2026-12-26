@@ -81,12 +81,11 @@ Every hop has a bound, and on each path a hop's bound exceeds the one it wraps, 
 | Caddy → each upstream | response headers, and a connect; Electric's stream also between reads | `import bounded-<hop>` |
 | Render → its door | each read | `DOOR_TIMEOUT_MS` |
 | Render → its door, as it starts | its first reads, made again until answered; the start probe outlasts it | `DOOR_START_MS` |
-| Sidecar → each app | the whole response | Dapr `Resiliency` |
 | Postgres, per token role | each statement, lock and idle transaction | the schema's `ALTER ROLE … SET` |
 
 Defaults were measured before they were replaced: Envoy cuts every route at 15s, under Electric's 20s live hold, so every idle live poll 504'd; a 504 cancels nothing, and the query behind it ran on; and PostgREST logged in as `postgres` applied no token role's settings, since it applies only those of roles granted to its login, so it now logs in as `authenticator`.
 
-Load is shed at the gateway, by Envoy's concurrency limits on caddy's pool: past them it answers 503 at once instead of queueing, and an Electric live read holds its slot for its hold. Dapr has no breaker: 1.14 counts any answer outside 200–399 as a failure, so clients' 401s, shapes' 409s and missing rows' 404s would open a target's circuit for every caller. No retry policy is declared, so nothing replays a write; one that timed out may still commit, which only an idempotency key settles. A value more than one emitter reads lives in a package like this one, named for what it guarantees, never in one emitter's file.
+Load is shed at the gateway, by Envoy's concurrency limits on caddy's pool: past them it answers 503 at once instead of queueing, and an Electric live read holds its slot for its hold. The sidecars bound nothing: under a Dapr timeout, a client that leaves as its answer starts panics daprd ([dapr#10371](https://github.com/dapr/dapr/issues/10371), in every release), which fails every call through that pod until it restarts. Dapr has no breaker either: 1.14 counts any answer outside 200–399 as a failure, so clients' 401s, shapes' 409s and missing rows' 404s would open a target's circuit for every caller. The `Resiliency` still names crud, caddy, render, auth, Electric, Vector and each door hatch, with an empty policy, because daprd retries a call to an app no policy names; so no write to them is replayed. One that timed out may still commit, which only an idempotency key settles. A value more than one emitter reads lives in a package like this one, named for what it guarantees, never in one emitter's file.
 
 ---
 

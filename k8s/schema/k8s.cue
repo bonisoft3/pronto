@@ -1,6 +1,9 @@
 package schema
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"encoding/yaml"
 	"list"
 	"strings"
@@ -86,6 +89,8 @@ import (
 			// answering through each app container's 15s preStop pause, inside
 			// the default 30s grace, rather than leaving those calls to fail.
 			"dapr.io/block-shutdown-duration": "20s"
+			// daprd reads its Resiliency only as it starts.
+			"pronto.dev/resiliency-digest": hex.Encode(sha256.Sum256(json.Marshal(daprResiliencySpec)))
 		}
 	}
 
@@ -481,11 +486,20 @@ import (
 
 	let bounds = resilience.resilience.timeouts
 
-	// Every call between sidecars to the cluster's own apps is bounded. No
-	// circuit breaker: Dapr 1.14 counts any answer outside 200-399 as a
-	// failure, so a client's 401s, a shape's 409s or a missing row's 404s would
-	// open a target's circuit for everyone. No retry policy either: a write is
-	// not replayed.
+	// Naming an app turns off daprd's built-in retries to it, so a write is not
+	// replayed. Nothing else: a timeout here lets a client that leaves panic
+	// daprd (dapr/dapr#10371), so callers bound these calls; and a circuit
+	// breaker counts any answer outside 200-399 as a failure in Dapr 1.14, so a
+	// client's 401s, a shape's 409s or a missing row's 404s would open a
+	// target's circuit for everyone.
+	let daprResiliencySpec = {
+		policies: {}
+		targets: apps: {
+			for id in ["crud", "caddy", "render", "auth", "electric"] {(id): {}}
+			if release.events != _|_ {vector: {}}
+			for id in release.doors {(id): {}}
+		}
+	}
 	let daprResiliencyObj = [if release.type == "pronto" {
 		apiVersion: "dapr.io/v1alpha1"
 		kind:       "Resiliency"
@@ -494,22 +508,7 @@ import (
 			namespace: release.namespace
 			labels:    appLabels
 		}
-		spec: {
-			policies: {
-				timeouts: {for id, s in bounds.mesh if id != "events" || release.events != _|_ {(id): "\(s)s"}}
-			}
-			targets: apps: {
-				for id, _ in bounds.mesh if id != "hatch" && id != "events" {
-					(id): timeout: id
-				}
-				if release.events != _|_ {
-					vector: timeout: "events"
-				}
-				for id in release.doors {
-					(id): timeout: "hatch"
-				}
-			}
-		}
+		spec: daprResiliencySpec
 	}]
 
 	let daprConfigObj = [{

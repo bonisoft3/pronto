@@ -162,9 +162,9 @@ Settings reach the service at runtime through the target's own compose
 read here. Values never belong in the program, the generated files or an image.
 
 On Kubernetes, `.pronto/cluster.json` names the door hatches (`doors`): caddy
-dials each through its sidecar and the Dapr Resiliency bounds each app id with
-the `hatch` timeout, with no circuit breaker. The hatch's own workload is not
-deployed by the release yet.
+dials each through its sidecar, under its own `hatch` bound, and the Dapr
+Resiliency names each app id so that daprd retries no call to it. The hatch's own
+workload is not deployed by the release yet.
 
 ## Packaging boundary
 
