@@ -110,6 +110,13 @@ Deno.test("Cortex gates chart-owned and relational sink tables even when they do
   assert.doesNotMatch(sql, /AFTER INSERT OR UPDATE OR DELETE ON "job"/);
 });
 
+// Compositions live in public beside the app's rules: mecha's visibility check tells their faults apart by this name.
+Deno.test("every fault a composition raises names Cortex", () => {
+  const raised = [...compileCortexSources([chart], entities).matchAll(/RAISE EXCEPTION '([^']*)/g)].map((m) => m[1]);
+  assert.ok(raised.length > 0);
+  assert.deepEqual(raised.filter((message) => !message.startsWith("Cortex ")), []);
+});
+
 Deno.test("Cortex query sources reject unbound actors and unknown watches", () => {
   const bad = structuredClone(chart);
   bad.setup.actors.facts.via = "observe";
