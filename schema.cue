@@ -1218,6 +1218,9 @@ import (
 
 #MechaState: {
 	type?: "final" | "normal"
+	// XState's tags, carried to check-inputs.json: "settled" marks a state
+	// that rests by design (the durable-liveness check's dead-end rule).
+	tags?: [...string]
 	// A transition, a target, or a list of transitions; `_onChecked` holds each
 	// event's list of transitions.
 	on?: [string]~(Event,_): _

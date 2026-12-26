@@ -70,3 +70,16 @@ app: state: rawMigrations: [
   assertEquals(duplicate.success, false);
   assertStringIncludes(duplicate.stderr, "UniqueItems");
 });
+
+Deno.test("a row machine's tags reach check-inputs.json, and the empty string is a state", async () => {
+  const { emitFiles } = await import("./effects-fixtures.ts");
+  const program = paymentProgram() + `
+app: state: mecha: rows: Gate: {entity: "Payment", field: "failure", initial: "", states: {
+  "": {on: {go: "rest"}}
+  rest: {tags: ["settled"], on: {again: "rest"}}
+}}
+`;
+  const gate = (await emitFiles(program))[".pronto/check-inputs.json"].data.machines.Gate;
+  assertEquals(gate.initial, "");
+  assertEquals(gate.states.rest.tags, ["settled"]);
+});

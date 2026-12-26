@@ -458,6 +458,30 @@ Deno.test("handler writes wildcard '*' matches runtime checkWritesFrame", () => 
   );
 });
 
+const rowLiveness = (machine: { initial: string; states: Record<string, Record<string, unknown>> }) =>
+  evaluateOutcomes({ entities: {}, types: { types: {}, aliases: {} }, machines: { Row: { entity: "Row", field: "status", ...machine } } })
+    .obligations.filter((o) => o.property === "durable-state-liveness");
+
+Deno.test("durable-state-liveness reads the empty string as a state and as a target", () => {
+  const report = rowLiveness({
+    initial: "",
+    states: { "": { on: { draft: "DRAFT" } }, DRAFT: { on: { end: "" } } },
+  });
+  assertEquals(report.map((o) => [o.evidence[0], o.status]), [["", "satisfied"], ["DRAFT", "satisfied"]]);
+});
+
+Deno.test("durable-state-liveness accepts a settled state that only moves to itself, and still refuses an untagged one", () => {
+  const states = (tags?: string[]) => ({
+    start: { on: { go: "stopped" } },
+    stopped: { ...(tags ? { tags } : {}), on: { again: "stopped" } },
+  });
+  assertEquals(rowLiveness({ initial: "start", states: states(["settled"]) }).filter((o) => o.status === "violation").length, 0);
+  assertEquals(rowLiveness({ initial: "start", states: states() }).filter((o) => o.status === "violation").map((o) => o.evidence[0]), ["stopped"]);
+  // A timer that only loops back is no rest: the tag does not excuse it.
+  const timed = { start: { on: { go: "stopped" } }, stopped: { tags: ["settled"], after: { "1000": "stopped" } } };
+  assertEquals(rowLiveness({ initial: "start", states: timed }).filter((o) => o.status === "violation").map((o) => o.evidence[0]), ["stopped"]);
+});
+
 Deno.test("durable-state-liveness catches dead-ends, self-loop timers, and unbounded query waits", () => {
   const base = (states: NonNullable<OutcomeInputs["cortex"]>[string]["states"]): OutcomeInputs => ({
     entities: {},
