@@ -122,8 +122,8 @@ explicit validation targets. This separation is intentional: execution verbs
 prepare and run the application; their validation counterparts judge it. Launch
 may succeed while lint fails. The implementation is in
 [[../builders/bayt.cue|the Pronto builder]],
-[Sayt dispatch](https://github.com/bonisoft3/bayt/blob/v0.91.0/stacks/sayt/bayt-task.nu), and
-[the verb dependency defaults](https://github.com/bonisoft3/bayt/blob/v0.91.0/stacks/sayt/sayt.cue).
+[Sayt dispatch](https://github.com/bonisoft3/bayt/blob/v0.93.0/stacks/sayt/bayt-task.nu), and
+[the verb dependency defaults](https://github.com/bonisoft3/bayt/blob/v0.93.0/stacks/sayt/sayt.cue).
 
 Ordinary launch does not select the broad development configuration or the live
 presentation tree. It follows the generated application path. Watch launch

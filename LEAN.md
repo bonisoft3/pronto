@@ -218,7 +218,7 @@ prefix on both hosts, checks the public listing through expiry, and changes a
 recorded outcome to exercise divergence detection. A recorded timer stimulus
 tests timer delivery. The host scheduler and opaque authored callbacks keep
 their own tests. Report generation is described in
-[Machine testing](https://github.com/bonisoft3/mecha/blob/v0.79.0/docs/machine-testing.md).
+[Machine testing](https://github.com/bonisoft3/mecha/blob/v0.81.0/docs/machine-testing.md).
 
 From `plugins/pronto`, run the generated app battery through the same debugger:
 

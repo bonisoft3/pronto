@@ -18,7 +18,7 @@ demand the rest.
 
 It builds on [[2026-11-21-proven-cortex|the proven Cortex]], whose hypotheses
 differential testing answers for, and on
-[machine testing](https://github.com/bonisoft3/mecha/blob/v0.79.0/docs/machine-testing.md), which
+[machine testing](https://github.com/bonisoft3/mecha/blob/v0.81.0/docs/machine-testing.md), which
 holds the tours, the invariants and the planner as they stand.
 
 ## What is there
@@ -158,7 +158,7 @@ Case generation, scheduling and verdicts have independent acceptance criteria.
    assertions. Mecha owns case compilation and scheduling policy. Verify the
    same mandatory cases at zero generated fuel and run the result through the
    existing adapters. The contract lives in
-   [machine testing](https://github.com/bonisoft3/mecha/blob/v0.79.0/docs/machine-testing.md).
+   [machine testing](https://github.com/bonisoft3/mecha/blob/v0.81.0/docs/machine-testing.md).
 2. Make the emitted SQL replay gate a second consumer. Keep PGlite discovery
    and its concrete histories. Require the native plan to retain observed
    arrows, rejection reasons, authored payloads and pinned regressions. Run the
@@ -175,7 +175,7 @@ Case generation, scheduling and verdicts have independent acceptance criteria.
    the transition. The app runner executes declared boundary cases on Mecha
    reducers, Cortex command rows and mounted Omnishell charts. The contract
    and worked examples live in
-   [machine testing](https://github.com/bonisoft3/mecha/blob/v0.79.0/docs/machine-testing.md).
+   [machine testing](https://github.com/bonisoft3/mecha/blob/v0.81.0/docs/machine-testing.md).
    Inferring contracts from opaque guards and symbolic nullable operands
    remain open.
 
