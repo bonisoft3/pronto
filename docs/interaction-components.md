@@ -663,6 +663,28 @@ surface: interactions: category: {
   writes the label with it: a screen rebuilt from a row that pairs a new value
   with the old label shows the old label.
 
+A select with a search field puts the input inside the popup, behind a button.
+The popup opens beside that button with an empty search, and focus returns to
+the button when it closes. `multiple` keeps the popup open while choosing, and
+`ui-combobox-clear` empties the selection:
+
+```html
+<ui-combobox data-sdk-repeated="category" name="category_id" data-value="{category_id}"
+             data-on-valuechange="pick-category">
+ <ui-combobox-label hidden>Category</ui-combobox-label>
+ <!-- with multiple: <ui-combobox-chips></ui-combobox-chips> -->
+ <ui-combobox-trigger><button type="button" data-text="{category_name}"></button></ui-combobox-trigger>
+ <ui-combobox-content hidden>
+  <ui-combobox-input><input autofocus aria-label="Search categories"></ui-combobox-input>
+  <ui-combobox-empty>No match</ui-combobox-empty>
+  <!-- the data-live list -->
+ </ui-combobox-content>
+</ui-combobox>
+```
+
+The button shows what the row holds, so `pick-category` writes `category_name`
+for the button to follow a choice before the form is sent.
+
 A catalog too large to load searches and pages through the row. `where` and
 `limit` take the row's fields as placeholders, and `filter: false` leaves the
 matching to the server:
