@@ -1,6 +1,6 @@
 {
   "name": "pronto",
-  "version": "1.65.2",
+  "version": "1.66.0",
   "description": "A Codex-native outer loop for Pronto design, implementation, verification, and consequence-based review.",
   "author": {
     "name": "bonisoft3",
