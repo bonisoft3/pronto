@@ -38,10 +38,15 @@ export interface NetworkTrap {
   waitForPendingAssets: (timeoutMs?: number) => Promise<void>;
 }
 
+/** Electric resets one document has yet to recover from, by shape. */
+type Recoveries = Map<string, { oldHandle: string; handle: string; url: string }>;
+
 /**
  * Installs the zero-tolerance edge network error trap on a Playwright page.
  * A same-origin Electric must-refetch is held until its matching snapshot
  * completes; unresolved reset loops, other HTTP errors and page errors still fail.
+ * A recovery is owed by the document that asked, and ends when that document is
+ * replaced. The browser drops its bodies then, leaving only handles to judge.
  */
 export function attachNetworkTrap(
   page: any,
@@ -49,7 +54,8 @@ export function attachNetworkTrap(
 ): NetworkTrap {
   const errors: string[] = [];
   const pendingRequests = new Set<any>();
-  const recoveries = new Map<string, { oldHandle: string; handle: string; url: string }>();
+  const navigating = new Map<object, any>();
+  const documents = new Map<object, Recoveries>();
   let responseChecks = Promise.resolve();
   let pendingChecks = 0;
 
@@ -76,16 +82,37 @@ export function attachNetworkTrap(
     return { url, key: identity.href };
   };
 
-  const checkElectric = async (res: any, shape: { url: URL; key: string }, httpError: string) => {
+  const requester = (req: any) => {
+    // Service Worker requests throw on req.frame() and outlive the page's documents.
+    const frame = (req.serviceWorker?.() ? null : req.frame?.()) ?? page;
+    if (!documents.has(frame)) documents.set(frame, new Map());
+    const recoveries = documents.get(frame)!;
+    return { recoveries, replaced: () => documents.get(frame) !== recoveries };
+  };
+
+  const owed = () => [...documents.values()].flatMap((recoveries) => [...recoveries.values()]);
+
+  const checkElectric = async (res: any, { recoveries, replaced }: ReturnType<typeof requester>, shape: { url: URL; key: string }, httpError: string) => {
     const { url, key } = shape;
+    const readBody = async (): Promise<{ json: any } | null> => {
+      let text: string;
+      try {
+        text = await res.text();
+      } catch (error) {
+        if (replaced()) return null;
+        throw error;
+      }
+      return { json: JSON.parse(text) };
+    };
     const headers = res.headers();
     const handle = headers["electric-handle"];
     if (res.status() === 409) {
-      const body = await res.json();
+      const read = await readBody();
+      const body = read?.json;
       const oldHandle = url.searchParams.get("handle");
-      if (!oldHandle || !handle || !Array.isArray(body) || body.length !== 1 ||
+      if (!oldHandle || !handle || read && (!Array.isArray(body) || body.length !== 1 ||
         Object.keys(body[0] ?? {}).join() !== "headers" ||
-        Object.keys(body[0]?.headers ?? {}).join() !== "control" || body[0].headers.control !== "must-refetch") {
+        Object.keys(body[0]?.headers ?? {}).join() !== "control" || body[0].headers.control !== "must-refetch")) {
         errors.push(httpError);
         return;
       }
@@ -101,7 +128,9 @@ export function attachNetworkTrap(
     const pending = recoveries.get(key);
     if (!pending || url.searchParams.get("expired_handle") !== pending.oldHandle ||
       url.searchParams.get("handle") !== pending.handle || handle !== pending.handle || url.searchParams.get("live") === "true") return;
-    const body = await res.json();
+    const read = await readBody();
+    if (!read) return;
+    const body = read.json;
     const subset = [...url.searchParams.keys()].some((name) => name.startsWith("subset__"));
     const valid = /^\d+_\d+$/.test(headers["electric-offset"] ?? "") && (subset
       ? body?.metadata && /^\d+$/.test(body.metadata.xmin) && /^\d+$/.test(body.metadata.xmax) &&
@@ -161,6 +190,7 @@ export function attachNetworkTrap(
   };
 
   const onRequest = (req: any) => {
+    if (req.isNavigationRequest?.()) navigating.set(req.frame(), req);
     if (!isPersistentSync(req) && !isPrefetch(req) && isDeploymentAsset(req)) {
       pendingRequests.add(req);
     }
@@ -185,8 +215,9 @@ export function attachNetworkTrap(
       const httpError = `Edge HTTP ${status} ${res.statusText()} on ${res.url()} at ${new Date().toISOString()}${trace}`;
       const shape = (status === 409 || status === 200) ? electricShape(res) : null;
       if (shape) {
+        const from = requester(res.request());
         pendingChecks++;
-        responseChecks = responseChecks.then(() => checkElectric(res, shape, httpError))
+        responseChecks = responseChecks.then(() => checkElectric(res, from, shape, httpError))
           .catch((error) => { errors.push(`${httpError}: Electric response validation failed: ${error}`); })
           .finally(() => { pendingChecks--; });
       } else if (status >= 400 && !isNav404 && !isReaderImage(res.request?.(), res.url())) {
@@ -198,6 +229,7 @@ export function attachNetworkTrap(
   };
 
   const onRequestFailed = (req: any) => {
+    if (req.isNavigationRequest?.() && navigating.get(req.frame()) === req) navigating.delete(req.frame());
     pendingRequests.delete(req);
     try {
       const failure = req.failure();
@@ -230,6 +262,13 @@ export function attachNetworkTrap(
 
   const onFrameDetached = (frame: any) => {
     pruneDetachedFrames(frame);
+    navigating.delete(frame);
+    documents.delete(frame);
+  };
+
+  const onFrameNavigated = (frame: any) => {
+    // history.pushState fires this too, but requests no document and keeps every body.
+    if (navigating.delete(frame)) documents.delete(frame);
   };
 
   const onPageError = (err: Error) => {
@@ -241,6 +280,7 @@ export function attachNetworkTrap(
   page.on("response", onResponse);
   page.on("requestfailed", onRequestFailed);
   page.on("framedetached", onFrameDetached);
+  page.on("framenavigated", onFrameNavigated);
   page.on("pageerror", onPageError);
 
   return {
@@ -253,6 +293,7 @@ export function attachNetworkTrap(
         page.off("response", onResponse);
         page.off("requestfailed", onRequestFailed);
         page.off("framedetached", onFrameDetached);
+        page.off("framenavigated", onFrameNavigated);
         page.off("pageerror", onPageError);
       }
     },
@@ -262,14 +303,14 @@ export function attachNetworkTrap(
           `Zero-tolerance edge network trap detected ${errors.length} error(s):\n${errors.map((e) => `  - ${e}`).join("\n")}`
         );
       }
-      if (pendingChecks || recoveries.size) {
-        throw new Error(`Electric refetch has not completed: ${pendingChecks} response checks, ${[...recoveries.values()].map((r) => r.url).join(", ")}`);
+      if (pendingChecks || owed().length) {
+        throw new Error(`Electric refetch has not completed: ${pendingChecks} response checks, ${owed().map((r) => r.url).join(", ")}`);
       }
     },
     waitForPendingAssets: async (timeoutMs = 45000) => {
       const deadline = Date.now() + timeoutMs;
       pruneDetachedFrames();
-      while ((pendingRequests.size > 0 || pendingChecks > 0 || recoveries.size > 0) && Date.now() < deadline) {
+      while ((pendingRequests.size > 0 || pendingChecks > 0 || owed().length > 0) && Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 20));
         pruneDetachedFrames();
       }

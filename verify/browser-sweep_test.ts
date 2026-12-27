@@ -10,6 +10,7 @@ import { admitsReaderImages } from "./http-sweep.ts";
 import { airlock } from "./airlock.ts";
 
 function electricTrap() {
+  const frame = {};
   const listeners = new Map<string, Set<(...args: any[]) => void>>();
   const trap = attachNetworkTrap({
     on(event: string, listener: (...args: any[]) => void) {
@@ -18,26 +19,36 @@ function electricTrap() {
     },
     off(event: string, listener: (...args: any[]) => void) { listeners.get(event)?.delete(listener); },
   }, { targetOrigin: "https://app.example" });
-  const response = (status: number, query: string, options: { body?: unknown; handle?: string; offset?: string; origin?: string; path?: string; method?: string } = {}) => {
+  const response = (status: number, query: string, options: { body?: unknown; handle?: string; offset?: string; origin?: string; path?: string; method?: string; text?: () => Promise<string>; frame?: object } = {}) => {
     const url = `${options.origin ?? "https://app.example"}${options.path ?? "/electric/v1/shape"}?table=item&where=public&replica=full&log=changes_only&${query}`;
-    const req = { method: () => options.method ?? "GET", url: () => url };
+    const req = { method: () => options.method ?? "GET", url: () => url, frame: () => options.frame ?? frame };
     const body = options.body ?? (status === 409 ? [{ headers: { control: "must-refetch" } }] : [{ headers: { control: "up-to-date" } }]);
     const res = {
       status: () => status, statusText: () => String(status), url: () => url, request: () => req,
       headers: () => ({ "electric-handle": options.handle ?? "new", "electric-offset": options.offset ?? "0_0" }),
-      json: () => Promise.resolve(body),
+      text: options.text ?? (async () => JSON.stringify(await body)),
     };
     for (const listener of listeners.get("response") ?? []) listener(res);
   };
+  const softNavigate = () => { for (const listener of listeners.get("framenavigated") ?? []) listener(frame); };
+  const detachFrame = () => { for (const listener of listeners.get("framedetached") ?? []) listener(frame); };
+  const requestDocument = (outcome: "requestfinished" | "requestfailed") => {
+    const req = {
+      isNavigationRequest: () => true, frame: () => frame, url: () => "https://app.example/next", headers: () => ({}),
+      failure: () => ({ errorText: "net::ERR_ABORTED" }),
+    };
+    for (const event of ["request", outcome]) for (const listener of listeners.get(event) ?? []) listener(req);
+  };
+  const navigate = () => { requestDocument("requestfinished"); softNavigate(); };
   const observe = (url: URL, response: Response) => {
     const copy = response.clone();
     const res = {
       status: () => copy.status, statusText: () => copy.statusText, url: () => url.href,
-      request: () => ({ method: () => "GET" }), headers: () => Object.fromEntries(copy.headers), json: () => copy.json(),
+      request: () => ({ method: () => "GET" }), headers: () => Object.fromEntries(copy.headers), text: () => copy.text(),
     };
     for (const listener of listeners.get("response") ?? []) listener(res);
   };
-  return { trap, response, observe };
+  return { trap, response, observe, navigate, softNavigate, detachFrame, requestDocument };
 }
 
 Deno.test("pinned Electric client stream and subset refetches satisfy the trap", async () => {
@@ -210,6 +221,85 @@ Deno.test("Electric response validation shares the pending-assets deadline", asy
   await trap.waitForPendingAssets(100);
   assertThrows(() => trap.assertNoErrors(), Error, "HTTP 409");
   trap.detach();
+});
+
+// Chromium answers Network.getResponseBody with "No resource with given identifier
+// found" once the requesting document is replaced, which failed healthy journeys.
+Deno.test("an Electric recovery and its bodies end with the document that asked", async () => {
+  const lost = () => Promise.reject(new Error("No resource with given identifier found"));
+  const settle = async (run: (t: ReturnType<typeof electricTrap>) => void) => {
+    const t = electricTrap();
+    run(t);
+    await t.trap.waitForPendingAssets(100);
+    t.trap.detach();
+    return t.trap;
+  };
+
+  (await settle(({ response, navigate }) => {
+    response(409, "handle=old&offset=1_0", { text: lost });
+    navigate();
+  })).assertNoErrors();
+
+  (await settle(({ response, navigate }) => {
+    response(409, "handle=old&offset=1_0");
+    response(200, "handle=new&offset=-1&expired_handle=old", { text: lost });
+    navigate();
+  })).assertNoErrors();
+
+  (await settle(({ response, navigate }) => {
+    response(409, "handle=old&offset=1_0");
+    navigate();
+  })).assertNoErrors();
+
+  (await settle(({ response, detachFrame }) => {
+    response(409, "handle=old&offset=1_0");
+    detachFrame();
+  })).assertNoErrors();
+
+  const otherFrame = await settle(({ response, navigate }) => {
+    response(409, "handle=old&offset=1_0", { frame: {} });
+    response(409, "handle=old&offset=1_0", { text: lost });
+    navigate();
+  });
+  assertThrows(() => otherFrame.assertNoErrors(), Error, "has not completed");
+
+  const cancelledNavigation = await settle(({ response, requestDocument, softNavigate }) => {
+    response(409, "handle=old&offset=1_0", { text: lost });
+    requestDocument("requestfailed");
+    softNavigate();
+  });
+  assertThrows(() => cancelledNavigation.assertNoErrors(), Error, "No resource with given identifier");
+
+  const sameDocument = await settle(({ response, navigate }) => {
+    navigate();
+    response(409, "handle=old&offset=1_0", { text: lost });
+  });
+  assertThrows(() => sameDocument.assertNoErrors(), Error, "No resource with given identifier");
+
+  const softNavigation = await settle(({ response, softNavigate }) => {
+    response(409, "handle=old&offset=1_0", { text: lost });
+    softNavigate();
+  });
+  assertThrows(() => softNavigation.assertNoErrors(), Error, "No resource with given identifier");
+
+  const malformed = await settle(({ response, navigate }) => {
+    response(409, "handle=old&offset=1_0", { text: () => Promise.resolve("not JSON") });
+    navigate();
+  });
+  assertThrows(() => malformed.assertNoErrors(), Error, "HTTP 409");
+
+  const noHandle = await settle(({ response, navigate }) => {
+    response(409, "handle=old&offset=1_0", { text: lost, handle: "" });
+    navigate();
+  });
+  assertThrows(() => noHandle.assertNoErrors(), Error, "HTTP 409");
+
+  const loop = await settle(({ response, navigate }) => {
+    response(409, "handle=old&offset=1_0", { text: lost });
+    response(409, "handle=new&offset=-1&expired_handle=old", { text: lost, handle: "newer" });
+    navigate();
+  });
+  assertThrows(() => loop.assertNoErrors(), Error, "repeated must-refetch");
 });
 
 Deno.test("malformed Electric response URLs and unreadable JSON fail verification", async () => {
