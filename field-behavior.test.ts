@@ -1,7 +1,7 @@
 // Field behaviour (#Field.outputOnly, #Field.immutable), in Google AIP-203's
 // words: what the schema refuses, and what a program stating it emits.
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
-import { cue, emitFiles, paymentProgram } from "./effects-fixtures.ts";
+import { cue, emitFiles, paymentProgram, readProgram, signalledReadProgram } from "./effects-fixtures.ts";
 
 const FAILURE = `{name: "failure", type: "string"},`;
 const behaved = (failure: string, extra = "") => paymentProgram().replace(FAILURE, `${failure}${extra}`);
@@ -12,21 +12,32 @@ async function refusal(code: string): Promise<string> {
   return res.stderr;
 }
 
-Deno.test("a field behaviour is no key's, generated field's, retired field's or row machine's state field's, and a field states one", async () => {
+Deno.test("a field behaviour is no key's, generated field's, retired field's or row machine's state field's, and outputOnly may combine with immutable", async () => {
   const cases: [string, string][] = [
     [paymentProgram().replace(`{name: "id", type: "uuid", pk: true},`, `{name: "id", type: "uuid", pk: true, immutable: true},`), "entity Payment field id is immutable, and is a primary key"],
     [paymentProgram().replace(`{name: "id", type: "uuid", pk: true},`, `{name: "id", type: "uuid", pk: true, outputOnly: true},`), "entity Payment field id is outputOnly, and is a primary key"],
     [behaved(`{name: "failure", type: "string", retired: true, outputOnly: true},`), "entity Payment field failure is outputOnly, and is retired"],
     [behaved(FAILURE, `\n          {name: "twice", type: "decimal", precision: 12, scale: 2, generated: "total * 2", immutable: true},`), "entity Payment field twice is immutable, and is generated"],
-    [behaved(`{name: "failure", type: "string", outputOnly: true, immutable: true},`), "entity Payment field failure is outputOnly and immutable"],
-    // A client moves a row machine by writing its state field.
+    // A client moves a row machine by writing its state field; immutable forbids all roles from changing it.
     [paymentProgram().replace(`{name: "status", type: "string"},`, `{name: "status", type: "string", outputOnly: true},`), "machine PaymentMachine field Payment.status is outputOnly and cannot hold transitions: a client moves the machine by writing it"],
     [paymentProgram().replace(`{name: "status", type: "string"},`, `{name: "status", type: "string", immutable: true},`), "machine PaymentMachine field Payment.status is immutable and cannot hold transitions"],
+    // A Cortex machine's events arrive as command rows, and move it all the same.
+    [
+      paymentProgram()
+        .replace(`{name: "status", type: "string"},`, `{name: "status", type: "string", immutable: true},`)
+        .replace(`name: "PaymentMachine"`, `name: "PaymentMachine"\n      cortex: {id: "pay", sourceEvents: ["pay"]}`),
+      "machine PaymentMachine moves Payment.status, which is immutable",
+    ],
   ];
   for (const [program, why] of cases) assertStringIncludes(await refusal(program), why);
-  for (const failure of [`{name: "failure", type: "string", outputOnly: true},`, `{name: "failure", type: "string", immutable: true},`, `{name: "failure", type: "string", outputOnly: false, immutable: false},`]) {
-    const res = await cue(["vet", "-c", "-"], behaved(failure));
-    assertEquals(res.success, true, `${failure}\n${res.stderr}`);
+  for (const extra of [
+    `{name: "code", type: "string", required: false, outputOnly: true},`,
+    `{name: "code", type: "string", required: false, immutable: true},`,
+    `{name: "code", type: "string", required: false, outputOnly: true, immutable: true},`,
+    `{name: "code", type: "string", required: false, outputOnly: false, immutable: false},`,
+  ]) {
+    const res = await cue(["vet", "-c", "-"], behaved(FAILURE, `\n          ${extra}`));
+    assertEquals(res.success, true, `${extra}\n${res.stderr}`);
   }
 });
 
@@ -81,6 +92,86 @@ Deno.test("a server entity's field behaviour is a trigger of its own step, first
   assertEquals("field_behavior" in unchanged.reconcile, false);
 });
 
+Deno.test("machines cannot assign on update paths or emit update/upsert/accumulate effects on immutable fields", async () => {
+  const withCode = behaved(FAILURE, `\n          {name: "code", type: "string", required: false, immutable: true},`);
+  const withLifecycle = (op: "insert" | "update") =>
+    withCode.replace(
+      "    mecha: rows: PaymentMachine: {",
+      `    mecha: rows: PaymentLifecycle: {\n      name: "PaymentLifecycle"\n      entity: "Payment"\n      level: "replicated"\n      on: ${op}: {actions: [{assign: {code: "X"}}]}\n    }\n    mecha: rows: PaymentMachine: {`,
+    );
+  assertStringIncludes(
+    await refusal(withCode.replace(`pending: on: pay: "charging"`, `pending: on: pay: {target: "charging", actions: [{assign: {code: "X"}}]}`)),
+    "machine PaymentMachine assigns Payment.code, which is immutable",
+  );
+  assertStringIncludes(
+    await refusal(withLifecycle("update")),
+    "machine PaymentLifecycle assigns Payment.code, which is immutable",
+  );
+  // Lifecycle on.insert sets the row at creation and is admitted.
+  const insertAssign = await cue(["vet", "-c", "-"], withLifecycle("insert"));
+  assertEquals(insertAssign.success, true, insertAssign.stderr);
+
+  // Relational effects must match #mechaEffectSql's actual SET clauses.
+  const effectCases: [string, string][] = [
+    [`{op: "update", table: "payment", values: {code: "X"}, where: {id: "1"}}`, "machine PaymentMachine effect update updates Payment.code, which is immutable"],
+    [`{op: "update", table: "payment", values: {id: "1", code: "X"}}`, "machine PaymentMachine effect update updates Payment.code, which is immutable"],
+    [`{op: "upsert", table: "payment", key: ["id"], values: {id: "1", code: "X"}, updateValues: {code: "Y"}}`, "machine PaymentMachine effect upsert updates Payment.code, which is immutable"],
+    [`{op: "upsert", table: "payment", key: ["id"], values: {id: "1", code: "X"}}`, "machine PaymentMachine effect upsert updates Payment.code, which is immutable"],
+    [`{op: "accumulate", table: "payment", key: ["id"], values: {id: "1", code: "X"}, accumulate: ["code"]}`, "machine PaymentMachine effect accumulate updates Payment.code, which is immutable"],
+    [`{op: "accumulate", table: "payment", key: ["id"], values: {id: "1", code: "X", total: 1}, accumulate: ["total"]}`, "machine PaymentMachine effect accumulate updates Payment.code, which is immutable"],
+    [`{op: "accumulate", table: "payment", key: ["id"], values: {id: "1", code: "X"}, updateValues: {code: "Y"}}`, "machine PaymentMachine effect accumulate updates Payment.code, which is immutable"],
+  ];
+  for (const [effect, why] of effectCases) {
+    assertStringIncludes(
+      await refusal(withCode.replace(`pending: on: pay: "charging"`, `pending: on: pay: {target: "charging", actions: [{effect: ${effect}}]}`)),
+      why,
+      effect,
+    );
+  }
+  const admittedEffects = [
+    `{op: "update", table: "payment", key: ["code"], values: {code: "X", total: 1}}`,
+    `{op: "upsert", table: "payment", key: ["id"], values: {id: "1", code: "X", total: 1}, updateValues: {total: 2}}`,
+    `{op: "upsert", table: "payment", key: ["code"], values: {code: "X", total: 1}}`,
+    `{op: "accumulate", table: "payment", key: ["id"], values: {id: "1", code: "X", total: 1}, updateValues: {total: 2}}`,
+    `{op: "create", table: "payment", values: {id: "1", code: "X"}}`,
+    `{op: "update", schema: "private", table: "payment", values: {code: "X"}, where: {id: "1"}}`,
+  ];
+  for (const effect of admittedEffects) {
+    const res = await cue(["vet", "-c", "-"], withCode.replace(
+      `pending: on: pay: "charging"`,
+      `pending: on: pay: {target: "charging", actions: [{effect: ${effect}}]}`,
+    ));
+    assertEquals(res.success, true, `${effect}\n${res.stderr}`);
+  }
+  // A mecha.#Machine's effects land on the app's tables as a row machine's do.
+  assertStringIncludes(
+    await refusal(withCode + `
+app: state: mecha: reducers: bounded: {rules: "bounded.js", machine: {
+  config: {id: "bounded", initial: "ready", states: ready: on: run: {actions: "stamp"}}
+  setup: {
+    version: 1
+    types: {
+      context: {type: "object", fields: {}}
+      view: {type: "object", fields: {}}
+      events: run: {tier: "mecha", payload: {type: "object", fields: {}}}
+    }
+    actions: stamp: [{effect: {op: "update", table: "payment", values: {code: "X"}, where: {id: "1"}}}]
+  }
+}}
+`),
+    "machine bounded effect update updates Payment.code, which is immutable",
+  );
+  // External read and signal count fields are incremented on UPDATE by the interpreter.
+  assertStringIncludes(
+    await refusal(readProgram({ count: `{name: "pricings", type: "int32", immutable: true},\n          {name: "lineage", type: "uuid"},` })),
+    "effect rate counts its entries in Payment.pricings, which is immutable",
+  );
+  assertStringIncludes(
+    await refusal(signalledReadProgram().replace(`{name: "nudges", type: "int32"},`, `{name: "nudges", type: "int32", immutable: true},`)),
+    "signal vendor counts its moves in Payment.nudges, which is immutable",
+  );
+});
+
 // A table that states no behaviour has its trigger taken off a database that
 // held one, on the reconcile a release runs anyway; with none to ride, none is
 // started for it.
@@ -101,14 +192,77 @@ Deno.test("a release drops the field behaviour of a table that states none", asy
   assertEquals("field_behavior" in await reconcileOf(paymentProgram({ entity: audit })), false);
 });
 
+// Regression: rewriting the applied 799_field_behavior.sql had an edge database
+// refuse the release (pglite-workerd's ChangedScript), so the trigger every
+// role is held by arrives as a step no database has applied.
+Deno.test("immutable is held for every role by a step of its own, which a release restates or drops", async () => {
+  const emitted = async (program: string) => {
+    const res = await cue(["export", "-", "-e", `{migrations: _cluster.state.migrations, reconcile: _cluster.state.reconcile, step: *out[".pronto/database/migrations/808_immutable.sql"].text | ""}`, "--out", "json"], program);
+    assertEquals(res.success, true, res.stderr);
+    return JSON.parse(res.stdout);
+  };
+  const path = ".pronto/database/migrations/808_immutable.sql";
+  const both = await emitted(behaved(`{name: "failure", type: "string", required: false, outputOnly: true},`, `\n          {name: "code", type: "json", immutable: true},`));
+  assertEquals(both.migrations.includes(path), true);
+  assertStringIncludes(both.step, `IF NEW."code"::jsonb IS DISTINCT FROM OLD."code"::jsonb THEN`);
+  assertStringIncludes(both.step, `CREATE OR REPLACE TRIGGER "0_immutable_payment"\n      AFTER UPDATE ON "payment"`);
+  assertStringIncludes(both.step, `ALTER TABLE "payment" ENABLE ALWAYS TRIGGER "0_immutable_payment";`);
+  assertEquals(both.step.includes("current_user"), false);
+  assertEquals(both.reconcile.immutable.startsWith(both.step.trimEnd()), true);
+  assertStringIncludes(both.reconcile.immutable, `ARRAY['app_user']::text[] LOOP`);
+  assertStringIncludes(both.reconcile.immutable, `DROP FUNCTION IF EXISTS public.%I()', 'trg_' || 'immutable_' || t`);
+
+  const outputOnly = await emitted(behaved(`{name: "failure", type: "string", outputOnly: true},`));
+  assertEquals(outputOnly.migrations.includes(path), false);
+  assertEquals(outputOnly.step, "");
+  assertStringIncludes(outputOnly.reconcile.immutable, `ARRAY['payment', 'app_user']::text[] LOOP`);
+});
+
 Deno.test("a later entity's migration carries its field behaviour", async () => {
-  const program = behaved(`{name: "failure", type: "string", outputOnly: true},`)
+  const program = behaved(`{name: "failure", type: "string", outputOnly: true},`, `\n          {name: "code", type: "string", immutable: true},`)
     .replace("    entities: {", `    baseline: {entities: [], after: "100"}\n    entities: {`);
   const res = await cue(["export", "-", "-e", "_cluster.state.pgroll", "--out", "json"], program);
   assertEquals(res.success, true, res.stderr);
   const up = JSON.parse(res.stdout)["100_payment"].operations[0].sql.up as string;
   assertStringIncludes(up, `CREATE TRIGGER "0_payment_field_behavior"`);
+  assertStringIncludes(up, `CREATE OR REPLACE TRIGGER "0_immutable_payment"`);
   assertEquals(up.indexOf(`CREATE TABLE`) < up.indexOf(`"0_payment_field_behavior"`), true);
+});
+
+// Regression: a released later entity's migration gained the trigger, so an
+// unchanged program was refused as drifted. A native release reconciles the
+// trigger in; an edge one has no reconcile, so there the refusal stands and
+// names the migration to write.
+Deno.test("a released later entity keeps its migration, and an edge app is told to carry the trigger", async () => {
+  const later = behaved(FAILURE, `\n          {name: "code", type: "string", immutable: true},`)
+    .replace("    entities: {", `    baseline: {entities: [], after: "100"}\n    entities: {`);
+  const pgroll = async (program: string) => await cue(["export", "-", "-e", "{pgroll: _cluster.state.pgroll, reconcile: _cluster.state.reconcile}", "--out", "json"], program);
+  const today = await pgroll(later);
+  assertEquals(today.success, true, today.stderr);
+  const up = JSON.parse(today.stdout).pgroll["100_payment"].operations[0].sql.up as string;
+  const at = up.indexOf(`CREATE OR REPLACE FUNCTION "trg_immutable_payment"`);
+  const end = `ENABLE ALWAYS TRIGGER "0_immutable_payment";\n  END IF;\nEND $$;\n\n`;
+  const released = up.slice(0, at) + up.slice(up.indexOf(end) + end.length);
+  assertEquals(released.includes("0_immutable_payment"), false);
+  const declared = `${later}\napp: state: migrations: "100_payment": operations: [{sql: {onComplete: true, up: ${JSON.stringify(released)}}}]\n`;
+  const kept = await pgroll(declared);
+  assertEquals(kept.success, true, kept.stderr);
+  assertEquals(JSON.parse(kept.stdout).pgroll["100_payment"].operations[0].sql.up, released);
+  assertStringIncludes(JSON.parse(kept.stdout).reconcile.immutable, `CREATE OR REPLACE TRIGGER "0_immutable_payment"`);
+  const edge = await pgroll(declared.replace("targets: []", `targets: ["cloudflare"]`));
+  assertEquals(edge.success, false);
+  assertStringIncludes(edge.stderr, "later entity Payment changed since its released migration 100_payment");
+});
+
+// Regression: both functions of a table named past 57 characters truncated to
+// one name, so the AFTER trigger's, which returns NULL, replaced the BEFORE
+// trigger's and every write of the table was silently skipped.
+Deno.test("a long table's two behaviour functions stay apart once PostgreSQL truncates their names", async () => {
+  const table = `payment_${"x".repeat(52)}`;
+  const files = await emitFiles(behaved(FAILURE, `\n          {name: "code", type: "string", immutable: true},`).replaceAll(`"payment"`, `"${table}"`));
+  const names = ["799_field_behavior", "808_immutable"].map((step) =>
+    /CREATE OR REPLACE FUNCTION "([^"]+)"/.exec(files[`.pronto/database/migrations/${step}.sql`].text)![1].slice(0, 63));
+  assertEquals(new Set(names).size, 2, names.join());
 });
 
 // Regression: a type="number" control with the browser's default step of 1
@@ -209,7 +363,7 @@ app: state: migrations: "101_code": operations: [{add_column: {
   assertStringIncludes(await refusal(backfill), "migration 101_code add_column cannot backfill append-only entity Entry");
 });
 
-Deno.test("append-only folder child is refused under a mutable private parent and admitted otherwise", async () => {
+Deno.test("append-only folder child is refused under a mutable private parent unless owner and group source fields are immutable", async () => {
   const child = (parent: string, fk: string) => `Entry: {table: "entry", durability: "server", appendOnly: true,
     access: {scope: "folder", parent: "${parent}", on: "${fk}"},
     fields: [
@@ -217,11 +371,11 @@ Deno.test("append-only folder child is refused under a mutable private parent an
       {name: "${fk}", type: "uuid", ref: "${parent === "AppUser" ? "app_user" : "folder"}"},
       {name: "created_at", type: "timestamp", default: "now()"},
     ]}`;
-  const folder = (access: string, extra = "") => `Folder: {table: "folder", durability: "server", ${extra}
+  const folder = (access: string, extra = "", ownerAttrs = "", extraFields = "") => `Folder: {table: "folder", durability: "server", ${extra}
     access: ${access},
     fields: [
       {name: "id", type: "uuid", pk: true},
-      {name: "owner_id", type: "uuid", ref: "app_user"},
+      {name: "owner_id", type: "uuid", ref: "app_user"${ownerAttrs}},${extraFields}
     ]}`;
   const membership = `Membership: {table: "membership", durability: "server",
     access: {scope: "group", group: "group_id", user: "user_id"},
@@ -231,13 +385,54 @@ Deno.test("append-only folder child is refused under a mutable private parent an
       {name: "user_id", type: "uuid", ref: "app_user"},
     ]}`;
 
+  const company = `Company: {table: "company", durability: "server",
+    access: {scope: "public"},
+    fields: [{name: "id", type: "uuid", pk: true}]}`;
   const mutablePrivate = paymentProgram({ entity: `${folder(`{scope: "private", owner: "owner_id"}`)}\n${child("Folder", "folder_id")}` });
   assertStringIncludes(await refusal(mutablePrivate), "append-only entity Entry cannot use folder access under mutable private parent Folder");
 
   const mutableGrouped = paymentProgram({ entity: `${membership}\n${folder(`{scope: "private", owner: "owner_id", groups: [{group: "editors", role: "writer"}]}`)}\n${child("Folder", "folder_id")}` });
   assertStringIncludes(await refusal(mutableGrouped), "append-only entity Entry cannot use folder access under mutable private parent Folder");
 
+  const immutableOwnerMutableGroupOf = paymentProgram({
+    entity: `${membership}\n${company}\n${folder(
+      `{scope: "private", owner: "owner_id", groups: [{group: "finance", of: "company_id", role: "reader"}]}`,
+      "",
+      ", immutable: true",
+      `\n      {name: "company_id", type: "uuid", ref: "company"},`,
+    )}\n${child("Folder", "folder_id")}`,
+  });
+  assertStringIncludes(await refusal(immutableOwnerMutableGroupOf), "append-only entity Entry cannot use folder access under mutable private parent Folder");
+
+  // Regression: an append-only child was emitted without the triggers that
+  // carry its parent's owner and groups to it. 006_policies.sql is never
+  // reapplied, so a later release taking appendOnly and immutable off left the
+  // retained child readable by the parent's previous owner.
+  const immutableOwnerAndGroup = paymentProgram({
+    entity: `${membership}\n${company}\n${folder(
+      `{scope: "private", owner: "owner_id", groups: [{group: "finance", of: "company_id", role: "reader"}]}`,
+      "",
+      ", immutable: true",
+      `\n      {name: "company_id", type: "uuid", ref: "company", immutable: true},`,
+    )}\n${child("Folder", "folder_id")}`,
+  });
+  const policies = (await emitFiles(immutableOwnerAndGroup))[".pronto/database/migrations/006_policies.sql"].text;
+  assertStringIncludes(policies, "CREATE TRIGGER entry_rescope");
+  assertStringIncludes(policies, "CREATE TRIGGER entry_regroup");
+
+  // Immutable owner + group omitting of (over PK id): admitted.
+  const immutableOwnerPkGroup = paymentProgram({
+    entity: `${membership}\n${folder(`{scope: "private", owner: "owner_id", groups: [{group: "editors", role: "writer"}]}`, "", ", immutable: true")}\n${child("Folder", "folder_id")}`,
+  });
+  // Immutable + outputOnly owner: admitted.
+  const outputOnlyImmutableOwner = paymentProgram({
+    entity: `${folder(`{scope: "private", owner: "owner_id"}`, "", ", outputOnly: true, immutable: true")}\n${child("Folder", "folder_id")}`,
+  });
+
   for (const ok of [
+    paymentProgram({ entity: `${folder(`{scope: "private", owner: "owner_id"}`, "", ", immutable: true")}\n${child("Folder", "folder_id")}` }),
+    immutableOwnerPkGroup,
+    outputOnlyImmutableOwner,
     paymentProgram({ entity: `${folder(`{scope: "private", owner: "owner_id"}`, "appendOnly: true,")}\n${child("Folder", "folder_id")}` }),
     paymentProgram({ entity: `${folder(`{scope: "public"}`)}\n${child("Folder", "folder_id")}` }),
     paymentProgram({ entity: child("AppUser", "user_id") }),

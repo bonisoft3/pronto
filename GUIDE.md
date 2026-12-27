@@ -209,14 +209,15 @@ fields: [
 never refused, so a client's insert takes the default and its update keeps
 the value. `immutable` is set when the row is created and never changed: an
 update stating the same value passes, and one changing it is refused as an
-invalid argument (400). A client is any role a token names but the
-service's; machines, computations, seeds, migrations and the service write
-both. A form, a chart's assign or effect, and a handler's
+invalid argument (400), whoever makes it. A client is any role a token names
+but the service's; machines, computations, seeds, migrations and the service
+write an output-only field. Both on one field is a value the server sets once.
+A form, a chart's assign or effect, and a handler's
 update that would write either against its behaviour are refused at
 generate, and the store applies both before its optimistic row stands.
 Neither is a key's, a generated field's, a retired one's or a row machine's
-state field's, which a client moves the machine by writing, and a field is
-not both ([access](docs/access.md#field-behaviour)).
+state field's, which a client moves the machine by writing
+([access](docs/access.md#field-behaviour)).
 
 ### Validations
 

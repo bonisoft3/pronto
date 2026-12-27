@@ -161,10 +161,11 @@ changes and later grants. Existing read and insert policies still apply.
 Use plain INSERT or ON CONFLICT DO NOTHING. The statement trigger rejects
 ON CONFLICT DO UPDATE even when no row conflicts. Pronto rejects update-only
 public access, row state transitions and declared writers that change existing
-rows. It also rejects `appendOnly: true` on a `folder` child of a mutable
-`private` parent, because parent owner or group changes trigger `_rescope` and
-`_regroup` updates on child rows that the append-only guards forbid. Raw SQL
-and custom handlers still rely on database enforcement.
+rows. A `folder` child carries its parent's owner and groups, so Pronto rejects
+`appendOnly: true` on the child of a mutable `private` parent unless the
+parent's `owner` field and every `groups[*].of` field are `immutable: true`
+([field behaviour](#field-behaviour)): a change of either would update child
+rows. Raw SQL and custom handlers still rely on database enforcement.
 Roles without UPDATE cannot use SELECT FOR UPDATE or FOR SHARE.
 
 A `ref` cascades deletes. Once a ledger row references a parent, deleting
@@ -207,11 +208,14 @@ No role reaches a column.
   and never refused, as AIP-203 asks: a client's insert takes the column's
   default (the machine's initial for its state field, NULL where none is
   stated), and its update keeps the column's value.
-- `immutable: true`: set when the row is created and never changed. A client's
-  update stating the value the row holds passes, and one changing it raises
-  SQLSTATE 22023 `invalid_parameter_value`, which PostgREST answers 400. A
-  `json` or `geojson` value is compared as the value it states, as `jsonb`
+- `immutable: true`: set when the row is created and never changed, by any
+  role: a client, the service, a machine, the table's owner, a replica's
+  apply. An update stating the value the row holds passes, and one changing it
+  raises SQLSTATE 22023 `invalid_parameter_value`, which PostgREST answers 400.
+  A `json` or `geojson` value is compared as the value it states, as `jsonb`
   compares it, so an object restated with its keys in another order passes.
+- Both on one field: the server sets it as the row is created, and nobody
+  changes it afterwards. A client's value is cleared, not refused.
 
 A client is a role a token names, the one a write through PostgREST runs as:
 any role `authenticator` may switch to (`001_roles.sql` grants it `anon`,
@@ -223,39 +227,56 @@ stating either word gets one BEFORE INSERT OR UPDATE trigger,
 reads `current_user` as the statement's own role. A write a machine or
 lifecycle trigger makes runs as that trigger's owner, since those are
 SECURITY DEFINER, and no token names the owner; the service, a computation's
-sink, a seed and a migration are no client either: all of them write both
-fields. A database with no `authenticator` takes no write through PostgREST,
-and holds nobody. A table's
+sink, a seed and a migration are no client either: all of them write an
+output-only field. A database with no `authenticator` takes no write through
+PostgREST, and that trigger holds nobody. A table's
 triggers fire in the order of their names, and a digit sorts before every
 name the program gives one, so a machine's interpreter reads NEW after the
 client's values are cleared or refused, and its own assigns stand.
 
-The triggers are `799_field_behavior.sql`, a step of their own beside
-`799_write_permissions.sql`, so no applied step changes; a later entity's
-migration carries its own. Native releases reapply them as
-`field_behavior.sql` in the `migrate` service, as `public_access.sql` is,
-so a database whose initdb ran before a field stated its behaviour holds it.
-Reconciliation also drops the trigger of every server table that states no
-behaviour, so a database that held one agrees with a fresh one; the drop
-locks a table only where its trigger stands. It rides a reconcile the release
-runs anyway, as the token roles' prune does, and starts none of its own: a
-program whose last behaviour goes, with nothing else to reconcile, takes the
-trigger off in an authored migration.
+Each entity stating `immutable` also gets one AFTER UPDATE trigger,
+`0_immutable_<table>`, enabled ALWAYS, which holds every other role: it judges the row every BEFORE trigger
+has finished with, and before any other AFTER trigger acts on it. An authored
+migration is held too. pgroll's `alter_column` rewrites the values of an
+immutable field through its `up`, since it fills a new column; a raw SQL
+`UPDATE` of one disables the trigger around itself, and the release's
+reconcile enables it again where the migration did not.
+
+The first trigger is `799_field_behavior.sql`, a step of its own beside
+`799_write_permissions.sql`, and the second `808_immutable.sql`, so no applied
+step changes, which an edge database would refuse; a later entity's
+migration carries its own, but for a released one, whose bytes stand: a
+native release's reconcile adds the trigger, and an app that targets
+Cloudflare is refused until a migration carries it. Native releases reapply them as
+`field_behavior.sql` and `immutable.sql` in the `migrate` service, as
+`public_access.sql` is, so a database whose initdb ran before a field stated
+its behaviour holds it. A healthy immutable trigger is left alone, since
+replacing one would lock the table's writers out.
+Reconciliation also drops each trigger from every server table that no longer
+states a word it holds, so a database that held one agrees with a fresh one;
+the drop locks a table only where its trigger stands. It rides a reconcile the
+release runs anyway, as the token roles' prune does, and starts none of its
+own: a program whose last behaviour goes, with nothing else to reconcile,
+takes the triggers off in an authored migration.
 
 The rest of the app is held to the same words before anything reaches the
 database: `cue vet` refuses either word on a key, a generated or a retired
 field, or a row machine's state field (a client moves the machine by writing
 it, and the interpreter reads the value written as the target, so either word
 would make every move a silent no-op or a refusal; a Cortex machine, whose
-events arrive as command rows, is exempt), both on one field, a form naming an output-only field and an update
-form naming an immutable one; the terminal's markup check refuses a chart
+events arrive as command rows, may state `outputOnly`), a form naming an
+output-only field and an update form naming an immutable one. It refuses the
+cluster's own changes of an immutable field: a machine's `assign` anywhere but
+`on.insert`, an `update`, `upsert` or `accumulate` effect that sets it on a
+row that stands, and the `count` of a read or a signal. An upsert whose row
+may stand states `updateValues` without the field. What a SQL hatch, a
+computation or the service writes is the database's to refuse. The
+terminal's markup check refuses a chart
 whose assigns, transitions, empty row or effects write an output-only field
 or change an immutable one, and a form control naming one; the battery
 refuses a handler's update doing the same; and the store drops an output-only
 value and refuses an immutable change before its optimistic row stands,
-which for a `tab` or `device` entity is the whole of the enforcement. A
-server row machine's own `assign` runs in the database as its owner, and is
-no client's.
+which for a `tab` or `device` entity is the whole of the enforcement.
 
 ## Emitted database access model
 

@@ -3294,7 +3294,7 @@ _sqlType: {
 }
 
 // An entity's field behaviour (#Field.outputOnly, #Field.immutable), as
-// AIP-203 states it, held for the clients alone: a write PostgREST makes as
+// AIP-203 states it, held for the clients: a write PostgREST makes as
 // a role a token names, which is any role authenticator may switch to
 // (001_roles.sql) but the service, whose token is the server's own. Asked of
 // the membership rather than of a list, so a token role declared later is held
@@ -3312,6 +3312,8 @@ _sqlType: {
 // answers 400; the same value passes. A json value has no equality operator,
 // and is compared as the value it states, as jsonb: an object restated with
 // its keys in another order or other whitespace is the same object.
+// An edge database refuses an applied step whose text changed, so what holds
+// an immutable field for every other role is a step of its own (#immutableSql).
 #fieldBehaviorSql: {
 	let F = self
 	e:        _
@@ -3359,22 +3361,67 @@ _sqlType: {
 		"""
 }
 
+// An entity's immutable fields, held for every role and a replica's apply
+// (ENABLE ALWAYS). After the row's BEFORE triggers, so it judges what they
+// leave: a field that is outputOnly too keeps its value through a client's
+// update. Named to fire before any trigger acting on the change it refuses,
+// the word first so that a long table's name truncates apart from
+// #fieldBehaviorSql's.
+#immutableSql: {
+	let I = self
+	e:  _
+	_t: I.e.table
+	_fields: [for f in I.e.fields if f.immutable != _|_ if f.immutable {
+		name: f.name
+		cast: [if f.type == "json" || f.type == "geojson" {"::jsonb"}, ""][0]
+	}]
+	out: [if len(_fields) > 0 {"""
+		CREATE OR REPLACE FUNCTION "trg_immutable_\(I._t)"() RETURNS trigger
+		LANGUAGE plpgsql SET search_path = public, pg_catalog AS $$
+		BEGIN
+		\(strings.Join([for f in _fields {
+		"  IF NEW.\"\(f.name)\"\(f.cast) IS DISTINCT FROM OLD.\"\(f.name)\"\(f.cast) THEN\n" +
+			"    RAISE EXCEPTION '\(I._t).\(f.name) is immutable: it is set when the row is created and never changed' USING ERRCODE = 'invalid_parameter_value';\n" +
+			"  END IF;\n"
+	}], ""))  RETURN NULL;
+		END $$;
+
+		-- Replacing a healthy trigger would block writers on every release.
+		-- pg_trigger.tgtype: AFTER, UPDATE (16), ROW (1).
+		DO $$ BEGIN
+		  IF NOT EXISTS (
+		    SELECT FROM pg_trigger WHERE tgrelid = '"\(I._t)"'::regclass AND tgname = '0_immutable_\(I._t)'
+		    AND tgfoid = '"trg_immutable_\(I._t)"()'::regprocedure AND tgtype = 17
+		    AND tgenabled = 'A' AND tgqual IS NULL AND tgattr = ''::int2vector
+		  ) THEN
+		    CREATE OR REPLACE TRIGGER "0_immutable_\(I._t)"
+		      AFTER UPDATE ON "\(I._t)"
+		      FOR EACH ROW
+		      EXECUTE FUNCTION "trg_immutable_\(I._t)"();
+		    ALTER TABLE "\(I._t)" ENABLE ALWAYS TRIGGER "0_immutable_\(I._t)";
+		  END IF;
+		END $$;
+		"""}, ""][0]
+}
+
 // The field behaviour of tables that state none, taken off a database that
 // held it. A table's lock is taken only where its trigger stands, so a release
 // pays nothing for a table that never had one; a table not yet created has
 // none.
 #fieldBehaviorDropSql: {
+	kind: *"field_behavior" | "immutable"
 	tables: [...string]
+	_name: [if kind == "immutable" {"'immutable_' || t"}, "t || '_field_behavior'"][0]
 	out: """
 		DO $$
 		DECLARE
 		  t text;
 		BEGIN
 		  FOREACH t IN ARRAY ARRAY[\(strings.Join([for t in tables {(#sqlLit & {v: t}).out}], ", "))]::text[] LOOP
-		    IF EXISTS (SELECT FROM pg_trigger WHERE tgrelid = to_regclass(format('public.%I', t)) AND tgname = '0_' || t || '_field_behavior') THEN
-		      EXECUTE format('DROP TRIGGER %I ON public.%I', '0_' || t || '_field_behavior', t);
+		    IF EXISTS (SELECT FROM pg_trigger WHERE tgrelid = to_regclass(format('public.%I', t)) AND tgname = ('0_' || \(_name))::name) THEN
+		      EXECUTE format('DROP TRIGGER %I ON public.%I', '0_' || \(_name), t);
 		    END IF;
-		    EXECUTE format('DROP FUNCTION IF EXISTS public.%I()', 'trg_' || t || '_field_behavior');
+		    EXECUTE format('DROP FUNCTION IF EXISTS public.%I()', 'trg_' || \(_name));
 		  END LOOP;
 		END $$;
 		"""
@@ -4491,6 +4538,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	updateOnly:        [for e in M.accessed if e.access.scope == "public" if e.access["write"] != _|_ if e.access.write == "update" {e}]
 	readReach:         [for e in M.accessed if (#isReadReach & {"e": e, if e.access.scope == "folder" {parent: M.code.state.entities[e.access.parent].access}}).out {e}]
 	behaved:           [for _, e in M._base if e.server if (#behaved & {"e": e}).out {e}]
+	immutable:         [for e in M.behaved let sql = (#immutableSql & {"e": e}).out if sql != "" {sql}]
 	machines:          [if M.code.state.mecha.rows != _|_ {[for _, m in M.code.state.mecha.rows for en, e in M._base if en == m.entity || e.table == m.entity if e.server {m}]}, []][0]
 	raw:               [if M.code.state.rawMigrations != _|_ {M.code.state.rawMigrations}, []][0]
 	_steps:            #steps & {code: M.code}
@@ -4525,6 +4573,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 		for r in M.raw {r.src},
 		if len(M.appendTables) > 0 {".pronto/database/migrations/898_append_only.sql"},
 		if len(M.behaved) > 0 {".pronto/database/migrations/799_field_behavior.sql"},
+		if len(M.immutable) > 0 {".pronto/database/migrations/808_immutable.sql"},
 		if len(M.readReach) > 0 {".pronto/database/migrations/806_read_reach.sql"},
 		if len(M.updateOnly) > 0 {".pronto/database/migrations/799_write_permissions.sql"},
 		if M.code.state.cortex != _|_ for migration, _ in {
@@ -4589,6 +4638,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	// what the emitter would generate today, so every later change of the
 	// entity or its machine is refused until a migration carries it too.
 	_declared: [if L.code.state.migrations != _|_ {L.code.state.migrations}, {}][0]
+	_declaredUp: {for x in L._all {(x.name): [if L._declared[x.name] != _|_ {L._declared[x.name].operations[0].sql.up}, ""][0]}}
 	_carried:  [if L.code.state.baseline.carried != _|_ {L.code.state.baseline.carried}, {}][0]
 	later!:    _ // (#appMigrations & {code: L.code}).later
 	_arrived:  [if L.code.state.baseline.arrived != _|_ {L.code.state.baseline.arrived}, {}][0]
@@ -4645,6 +4695,10 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				(#publication & {name: "electric_publication_default", tables: [e.table]}).out + "\nALTER TABLE \(e.table) REPLICA IDENTITY FULL;\n-- tier: any"],
 			[[if L._authOn {"GRANT SELECT ON \(e.table) TO anon;"}, "GRANT SELECT, INSERT, UPDATE, DELETE ON \(e.table) TO anon;"][0]],
 			[if e.server if (#behaved & {"e": e}).out {(#fieldBehaviorSql & {"e": e, columns: L.code._machineColumns}).out}],
+			// A migration released without it keeps its bytes, and the native
+			// reconcile installs it; an edge has none, so there it has drifted.
+			[if e.server if L._declared[x.name] == _|_ || L.code._targetSet["cloudflare"] != _|_ || strings.Contains(L._declaredUp[x.name], "\"0_immutable_\(e.table)\"")
+			let sql = (#immutableSql & {"e": e}).out if sql != "" {sql}],
 			machineSql,
 		]), "\n\n") + "\n"
 	}}
@@ -5295,6 +5349,15 @@ _pgrollDir: ".pronto/database/pgroll"
 					]), "\n\n")
 				}
 				if migrating if len(behavedNames)+len(plain) > 0 {fieldBehaviorReconcile}
+				let immutables = {for _, e in D.code.state.entities if e.server {(e.table): (#immutableSql & {"e": e}).out}}
+				let mutable = [for t, sql in immutables if sql == "" {t}]
+				let immutableReconcile = {
+					immutable: strings.Join(list.Concat([
+						[for _, sql in immutables if sql != "" {sql}],
+						[if len(mutable) > 0 {(#fieldBehaviorDropSql & {kind: "immutable", tables: mutable}).out}],
+					]), "\n\n")
+				}
+				if migrating if len(immutables) > 0 {immutableReconcile}
 				let declared = list.SortStrings([if D.code.state.tokenRoles != _|_ for n, _ in D.code.state.tokenRoles {n}])
 
 				// Where none is declared, the prune rides a migrate step the
@@ -7854,6 +7917,12 @@ _pgrollDir: ".pronto/database/pgroll"
 					text: strings.Join([for ent in E._appMigrations.behaved {
 						(#fieldBehaviorSql & {e: ent, columns: E.code._machineColumns}).out
 					}], "\n\n") + "\n"
+				}
+			}
+			if len(E._appMigrations.immutable) > 0 {
+				".pronto/database/migrations/808_immutable.sql": {
+					format: "sql"
+					text:   strings.Join(E._appMigrations.immutable, "\n\n") + "\n"
 				}
 			}
 			if len(E._appMigrations.readReach) > 0 {

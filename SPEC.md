@@ -454,16 +454,20 @@ marks its session as seeding only when a row stands elsewhere).
 **A field states its behaviour in AIP-203's words.** `outputOnly: true` is
 set by the server: a client's value is cleared, never refused, so a client
 insert takes the default and a client update keeps the value.
-`immutable: true` is set when the row is created: a client update stating the
-same value passes, and one changing it is refused with SQLSTATE 22023, which
-PostgREST answers 400. A client is any role `authenticator` may switch to
-but `service`; machines, lifecycle actions, computations, seeds, migrations
-and the service write both. Either word on a key, a generated or a retired
-field or a (non-Cortex) row machine's state field, which a client moves the
-machine by writing, and both on one field, are refused, as are a form naming an output-only field and an update form naming
-an immutable one. Each server entity stating one gets the trigger
-`0_<table>_field_behavior` in `799_field_behavior.sql`, first of its
-table's, and the terminal's markup check, battery and store apply the same
+`immutable: true` is set when the row is created and never changed, by any
+role: an update stating the same value passes, and one changing it is refused
+with SQLSTATE 22023, which PostgREST answers 400. Both on one field is a value
+the server sets once. A client is any role `authenticator` may switch to but
+`service`; machines, lifecycle actions, computations, seeds, migrations and
+the service write an output-only field. Either word on a key, a generated or a
+retired field or a row machine's state field is refused (a Cortex machine's
+may be output-only), as are a form naming an output-only field, an update form
+naming an immutable one, and a machine's assign, effect or counter that would
+change an immutable field of a row that stands. Each server entity stating
+either word gets the trigger `0_<table>_field_behavior`
+(`799_field_behavior.sql`), which holds the clients, and each stating
+`immutable` gets `0_immutable_<table>` (`808_immutable.sql`), which holds
+everyone, and the terminal's markup check, battery and store apply the same
 words to charts, handlers and optimistic rows
 ([access](docs/access.md#field-behaviour)).
 

@@ -504,13 +504,13 @@ import (
 	// the same for every client whatever its role, as Drive marks a file's
 	// modifiedTime "Output only". An output-only field is set by the server
 	// alone: a value a client sends is cleared, never refused, so a client
-	// insert takes the default and a client update keeps the value. An
-	// immutable field is set when its row is created and never changed: a
-	// client update stating the same value passes, and one changing it is
-	// refused as an invalid argument. The server's writers (machines,
-	// computations, seeds, migrations, the service) write both. Neither is a
-	// key's, a generated field's, a retired one's or a row machine's state
-	// field's, and a field is not both.
+	// insert takes the default and a client update keeps the value; the
+	// server's writers (machines, computations, seeds, migrations, the service)
+	// write it. An immutable field is set when its row is created and never
+	// changed, by any role: an update stating the same value passes, and one
+	// changing it is refused as an invalid argument. Both on one field is a
+	// value the server alone sets, once. Neither is a key's, a generated
+	// field's, a retired one's or a row machine's state field's.
 	outputOnly?: bool
 	immutable?:  bool
 	// The one statement of the field's constraint, `this` bound to the field
@@ -1278,6 +1278,9 @@ import (
 	level: #EffectLevel
 	_actions: list.Concat([
 		[for _, tr in M._on for act in tr.actions {act}],
+		M._stateActions,
+	])
+	_stateActions: list.Concat([
 		[if M.states != _|_ for _, st in M.states for a in st._entryChecked {a}],
 		[if M.states != _|_ for _, st in M.states for a in st._exitChecked {a}],
 		[if M.states != _|_ for _, st in M.states for _, ts in st._onChecked for t in ts for a in t._actionsChecked {a}],
@@ -4279,20 +4282,33 @@ import (
 
 	// Field behaviour (#Field.outputOnly, #Field.immutable, AIP-203). A key is
 	// the name a client creates its row by, a generated or retired field is
-	// written by nobody already, and output-only already admits no client
-	// write, immutable or not. A form is a client's write: it names no
+	// written by nobody already. A form is a client's write: it names no
 	// output-only field, and an update form no immutable one.
 	_behaviorFields: [for en, e in A.state.entities for f in e.fields
 	for b in ["outputOnly", "immutable"] if f[b] != _|_ if f[b] {entity: en, field: f, behavior: b}]
+	// The fields machines, effects and signals change on rows that stand; an
+	// effect's are those #mechaEffectSql sets.
+	_changes: list.Concat([
+		[if A.state.mecha.rows != _|_ for mn, m in A.state.mecha.rows for en, e in A.state.entities if m.entity == en || m.entity == e.table
+		for change in list.Concat([
+			[if m.field != _|_ {field: m.field, by: "machine \(mn) moves"}],
+			[for a in list.Concat([m._stateActions, [if m._on.update != _|_ {m._on.update.actions}, []][0]]) if a.assign != _|_ for col, _ in a.assign {field: col, by: "machine \(mn) assigns"}],
+			[for sn, sg in _signals if sg.machine == mn {field: sg.count, by: "signal \(sn) counts its moves in"}],
+		]) {change, entity: en}],
+		[for x in _machineActions for a in x.actions for eff in a._effectChecked if [if eff.schema != _|_ {eff.schema}, "public"][0] == "public" if A._entityByTable[eff.table] != _|_ if list.Contains(["update", "upsert", "accumulate"], eff.op)
+		let custom = eff.op != "update" && [if eff.updateValues != _|_ {len(eff.updateValues) > 0}, false][0]
+		let kept = [if custom || (eff.op == "update" && eff.where != _|_) {[]}, if eff.key != _|_ {eff.key}, ["id"]][0]
+		for col, _ in [if custom {eff.updateValues}, if eff.values != _|_ {eff.values}, {}][0] if !list.Contains(kept, col) {
+			entity: A._entityByTable[eff.table], field: col, by: "machine \(x.machine) effect \(eff.op) updates"
+		}],
+		[for n, ens in _effectEntityNames if _reads[n] != _|_ for en in ens {entity: en, field: _reads[n].count, by: "effect \(n) counts its entries in"}],
+	])
 	_behaviorViolations: list.Concat([
 		[for s in _behaviorFields for k in ["pk", "retired"] if s.field[k] {
 			"entity \(s.entity) field \(s.field.name) is \(s.behavior), and is \([if k == "pk" {"a primary key: a client names the key it creates its row by"}, "retired: nothing writes it"][0])"
 		}],
 		[for s in _behaviorFields if s.field.generated != _|_ {
 			"entity \(s.entity) field \(s.field.name) is \(s.behavior), and is generated: PostgreSQL computes it, and nobody writes it"
-		}],
-		[for s in _behaviorFields if s.behavior == "outputOnly" if s.field.immutable != _|_ if s.field.immutable {
-			"entity \(s.entity) field \(s.field.name) is outputOnly and immutable: a field no client writes has no change of a client's to refuse"
 		}],
 		[for en, e in A.state.entities if e.appendOnly != _|_ if e.appendOnly
 		if e.access != _|_ if e.access.scope == "public" if e.access.write != _|_ if e.access.write == "update" {
@@ -4302,8 +4318,13 @@ import (
 		if e.access != _|_ if e.access.scope == "folder"
 		for pn, p in A.state.entities if pn == e.access.parent
 		if p.access != _|_ if p.access.scope == "private"
-		if ![if p.appendOnly != _|_ {p.appendOnly}, false][0] {
-			"append-only entity \(en) cannot use folder access under mutable private parent \(pn): parent owner or group changes update child rows"
+		if ![if p.appendOnly != _|_ {p.appendOnly}, false][0]
+		for source in list.Concat([[p.access.owner], [if p.access.groups != _|_ for g in p.access.groups if g.of != _|_ {g.of}]])
+		for f in p.fields if f.name == source if ![if f.immutable != _|_ {f.immutable}, false][0] {
+			"append-only entity \(en) cannot use folder access under mutable private parent \(pn): a change of \(source) updates child rows, so it must be immutable"
+		}],
+		[for c in _changes for f in A.state.entities[c.entity].fields if f.name == c.field if f.immutable != _|_ if f.immutable {
+			"\(c.by) \(c.entity).\(f.name), which is immutable: it is set when the row is created and never changed"
 		}],
 		[for en, e in A.state.entities if e.appendOnly != _|_ if e.appendOnly
 		for w in e.writers for op in w.ops if op != "create" && op != "ensure" {
