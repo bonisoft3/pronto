@@ -201,6 +201,16 @@ function validateOpenBinding(
 	}
 }
 
+/** A save closes the overlay a row holds open. A named template is drawn
+ * wherever a list names it, so the overlay around it is not known here. */
+function validateDialogForm(element: Element) {
+	if (!element.matches("form[data-action]") || element.getAttribute("method")?.toLowerCase() !== "dialog") return;
+	const overlay = element.closest("ui-dialog, ui-alert-dialog, ui-popover, ui-drawer");
+	if (!element.hasAttribute("data-entity") || !(overlay ? overlay.hasAttribute("data-bind-open") : element.closest("template[data-name]"))) {
+		throw Error('form method="dialog" closes the overlay around it once saved: it needs data-entity, inside an overlay with data-bind-open');
+	}
+}
+
 async function clearGeneratedStyles(
 	appDir: string,
 	declarations: Record<string, unknown>,
@@ -424,6 +434,7 @@ export async function materializeSDKComponents(
 			}),
 		),
 	);
+	for (const { document } of authoredScreens) allScreenElements(document).forEach(validateDialogForm);
 	if (!Object.keys(declarations).length && !pageControls.length && !nativeScreens.length &&
 		!authoredScreens.some(({ document }) => /<ui-/i.test(document.toString()))) {
 		await clearGeneratedStyles(appDir, declarations, headless);

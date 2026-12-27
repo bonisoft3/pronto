@@ -4229,6 +4229,17 @@ Deno.test("overlays in a row compile from plain Vercel markup plus the field tha
 				[' data-bind-open="{editing}"', "live", /needs a tab or device table; draft is live/],
 			] as const
 		) await assert.rejects(() => compile(page(overlay("dialog", attributes)), durability), pattern);
+		const closing = (body: string) => body.replace("<form ", '<form method="dialog" ');
+		assert.match(await compile(page(closing(overlay("dialog")))), /<form [^>]*method="dialog"/);
+		// Nothing closes when such a form saves, so the author hears of it here.
+		for (
+			const body of [
+				page(closing(select)),
+				page('<form method="dialog" data-entity="draft" data-action="update"><button>Save</button></form>'),
+				page(closing(overlay("dialog")).replace(' data-entity="draft"', "").replace('data-action="update"', 'data-action="navigate" data-route="compose"')),
+				page(`<ui-toast-region data-bind-open="{editing}"><ui-toast hidden>${closing(select)}</ui-toast></ui-toast-region>`),
+			]
+		) await assert.rejects(() => compile(body), /form method="dialog" closes the overlay around it/);
 		const toast = (attributes = ' data-bind-open="{editing}"', content = '<ui-toast duration="8000" hidden><ui-toast-title data-text="{title}"></ui-toast-title><ui-toast-close><button type="button">Close</button></ui-toast-close></ui-toast>') =>
 			`<ui-toast-region align="center"${attributes}>${content}</ui-toast-region>`;
 		const toasted = await compile(page(toast()));
@@ -4277,6 +4288,8 @@ Deno.test("overlays in a row compile from plain Vercel markup plus the field tha
 		const list = (table: string) => `<div data-live="${table}" data-template="card"></div>`;
 		assert.match(await compile(named(overlay("dialog"), list("draft"))), /data-sdk-repeated="pronto-dialog-row-1"/);
 		await assert.rejects(() => compile(named(overlay("dialog", ""), list("draft"))), /ui-dialog in a row needs data-bind-open/);
+		// The list that draws a named template can be inside the overlay its form closes.
+		assert.match(await compile(named(closing(select), list("draft"))), /<form method="dialog"/);
 		await assert.rejects(() => compile(named(overlay("dialog"), list("draft") + list("shared"))), /needs a tab or device table; shared is live/);
 		await assert.rejects(
 			() => compile(page(overlay("dialog")).replace("<template data-item", '<template data-item data-name="card"').replace("</section>", `${list("shared")}</section>`)),

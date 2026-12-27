@@ -869,6 +869,19 @@ Its row is created on the first open, under the `id` the fallback row states
 beside a literal `true` or `false` for the open field. A row's `ui-combobox` accepts the same attribute.
 A static overlay declares an `output` instead.
 
+A form with `method="dialog"` closes the nearest overlay around it once its save
+is accepted, by writing the open field as the reader's own close does:
+
+```html
+<form method="dialog" data-entity="expense" data-action="update">…</form>
+```
+
+A refused save leaves the overlay open with its error; one refused after the
+overlay closed opens it again. Text typed during the save keeps it open.
+Without `method="dialog"` the overlay stays open. Elsewhere the generator
+refuses the attribute on a form with a `data-action`, except in a named
+template, whose lists may draw it inside an overlay.
+
 ### A toast in a row
 
 A `ui-toast-region` in a row holds one `ui-toast`, authored `hidden`, and shows
