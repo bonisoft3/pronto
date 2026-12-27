@@ -13,6 +13,7 @@ type Profile = {
 	entry: string;
 	state: { event: string; part?: string } | null;
 	embeddedPart?: string;
+	rowOnly?: boolean;
 	targets?: Record<string, unknown>;
 };
 
@@ -201,6 +202,7 @@ export async function discoverNativeComponents(
 		if (vercel.includes(name)) {
 			for (const [control, profile] of Object.entries(profiles)) {
 				if (
+					!profile.rowOnly &&
 					(profile.state === null || localControls.includes(control)) &&
 					!Object.keys(profile.targets ?? {}).length
 				) {

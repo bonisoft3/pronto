@@ -151,7 +151,7 @@ function validateOpenBinding(
 	entitiesByTable: Map<string, Entity>,
 ) {
 	const tag = element.localName;
-	const overlay = overlays.some((name) => tag === `ui-${name}`);
+	const overlay = overlays.includes(tag);
 	const binding = element.getAttribute("data-bind-open");
 	const holder = element.closest("template[data-item], [data-live]");
 	if (binding === null) {
@@ -485,7 +485,7 @@ export async function materializeSDKComponents(
 	const catalog = await Deno.readTextFile(
 		new URL("./sdk-control-profiles.cue", import.meta.url),
 	);
-	const { localControls, repeatedChoices, repeatedControls, repeatedFormControls, repeatedOverlays } = await import(
+	const { localControls, repeatedChoices, repeatedControls, repeatedFormControls, rowOpened } = await import(
 		pathToFileURL(join(runtime, "src/native-controls.js")).href
 	);
 	if (catalog !== controlProfilesCue(controlProfiles, assets, localControls, repeatedControls)) {
@@ -584,9 +584,10 @@ export async function materializeSDKComponents(
 	const entitiesByTable = new Map(
 		Object.values(entities).map((entity) => [entity.table, entity]),
 	);
+	const openedTags = rowOpened.map((name: string) => controlProfiles[name].tag);
 	for (const { document } of authoredScreens) {
 		const elements = allScreenElements(document);
-		for (const element of elements) validateOpenBinding(element, elements, repeatedOverlays, entitiesByTable);
+		for (const element of elements) validateOpenBinding(element, elements, openedTags, entitiesByTable);
 	}
 	await Deno.mkdir(join(appDir, "shell/hatches"), { recursive: true });
 	const selectedAssets = new Set<string>();

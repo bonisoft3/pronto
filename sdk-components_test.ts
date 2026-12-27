@@ -4229,6 +4229,20 @@ Deno.test("overlays in a row compile from plain Vercel markup plus the field tha
 				[' data-bind-open="{editing}"', "live", /needs a tab or device table; draft is live/],
 			] as const
 		) await assert.rejects(() => compile(page(overlay("dialog", attributes)), durability), pattern);
+		const toast = (attributes = ' data-bind-open="{editing}"', content = '<ui-toast duration="8000" hidden><ui-toast-title data-text="{title}"></ui-toast-title><ui-toast-close><button type="button">Close</button></ui-toast-close></ui-toast>') =>
+			`<ui-toast-region align="center"${attributes}>${content}</ui-toast-region>`;
+		const toasted = await compile(page(toast()));
+		assert.match(toasted, /<ui-toast-region [^>]*data-sdk-repeated="pronto-row-toast-row-1"/);
+		assert.equal(await compile(toasted, "device"), toasted);
+		assert.match(await compile(page(toast().replace("<ui-toast ", '<ui-toast type="{title}" '))), /<ui-toast [^>]*type="\{title\}"/);
+		await assert.rejects(() => compile(page(toast().replace("<ui-toast ", '<ui-toast type="loud" '))), /does not support ui-toast attribute type/);
+		await assert.rejects(() => compile(page(toast(""))), /ui-toast-region in a row needs data-bind-open/);
+		await assert.rejects(() => compile(page(toast()), "live"), /needs a tab or device table; draft is live/);
+		for (const content of ["", "<ui-toast>Shown before its row says so</ui-toast>", "<ui-toast hidden></ui-toast><ui-toast hidden></ui-toast>"]) {
+			await assert.rejects(() => compile(page(toast(undefined, content))), /holds one ui-toast, authored hidden/);
+		}
+		// Outside a row the same tag is the queue that --notify buttons fill.
+		assert.match(await compile('<section class="screen" data-screen="compose"><ui-toast-region></ui-toast-region></section>'), /<ui-toast-region [^>]*id="/);
 		await assert.rejects(
 			() => compile(page(select.replace("<ui-select ", '<ui-select data-bind-open="{editing}" '))),
 			/ui-select does not support data-bind-open/,

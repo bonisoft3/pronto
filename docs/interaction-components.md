@@ -869,6 +869,40 @@ Its row is created on the first open, under the `id` the fallback row states
 beside a literal `true` or `false` for the open field. A row's `ui-combobox` accepts the same attribute.
 A static overlay declares an `output` instead.
 
+### A toast in a row
+
+A `ui-toast-region` in a row holds one `ui-toast`, authored `hidden`, and shows
+it while the row's `bool` field is true. Its words and buttons are the row's
+own markup:
+
+```html
+<ui-toast-region align="center" data-bind-open="{toast_open}">
+  <ui-toast duration="8000" hidden>
+    <ui-toast-title data-text="{msg.report_created}"></ui-toast-title>
+    <ui-toast-description data-text="{msg.report_period}"></ui-toast-description>
+    <ui-toast-close><button type="button" aria-label="{msg.close}">×</button></ui-toast-close>
+  </ui-toast>
+</ui-toast-region>
+```
+
+The binding follows the rules of [overlays in a row](#overlays-in-a-row).
+Closing the toast, swiping it away or running out its `duration` writes false.
+Without a `duration` it stays until closed. The time stops while the pointer or
+focus is on it, and starts over each time the field turns true, so a rebuilt
+screen shows an open toast for its whole time. New words in the title or
+description, or a new `type="{kind}"`, make an open toast a new one: it is read
+out and has its whole time again. Screen readers hear the title
+and description politely, or at once for `type="error"`, and focus stays where
+it was. Toasts open in several rows stack; a screen that shows one at a time
+keeps one row.
+
+For a chart that owns the toast, set `dismissible="false"`, leave out `duration`
+and `ui-toast-close`, and use ordinary buttons: the toast then never writes the
+field, and the chart times it and takes the clicks. To show one of several
+messages, let the row name which one and replace the words.
+
+A region outside a row stays an empty queue filled by `--notify` buttons.
+
 For standalone documents, `code.surface.vercelAssets: ["button", "collapsible"]` packages the pinned modules and stylesheet. Import `/shell/hatches/ui-sdk/controls/collapsible.js` from the page and link `/shell/shared/ui-sdk.css`. This list serves files only. It grants no host access or state binding to a screen.
 
 A screen with `vercel: true` receives the pinned SDK stylesheet. For native form controls inside live rows, put `data-ui-sdk-style` on their container and use SDK presentation slots on the HTML elements, such as `<button type="submit" data-slot="button" data-variant="solid">`. The form retains its native submission and validation, and this composition loads only CSS.
