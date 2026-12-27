@@ -198,3 +198,31 @@ export function validateSDKMarkupCoverage(
 	if (screen.nodeType === 1) visit(screen as Element);
 	else for (const child of screen.children) visit(child);
 }
+
+export function requireRowForm(root: Element) {
+	const form = root.closest("form[data-action]");
+	if (
+		!form ||
+		form.closest("template[data-item]") !== root.closest("template[data-item]") ||
+		form.closest("[data-live]") !== root.closest("[data-live]")
+	) {
+		throw Error(
+			`Repeated ${root.localName} requires an enclosing form[data-action] in the same row`,
+		);
+	}
+}
+
+/** A choice in a row is a named field of the row's form, or shows a field its
+ * change handler writes: a pick the row never holds cannot be replayed. */
+export function requireRowChoice(root: Element, event: string, name = root.getAttribute("name")) {
+	const value = root.getAttribute("data-value");
+	if (value !== null && !/^\{[a-z_][a-z0-9_]*\}$/.test(value)) {
+		throw Error(`Repeated ${root.localName} data-value="${value}" must be one row field, as in data-value="{field}"`);
+	}
+	if (name && root.closest("form")) return requireRowForm(root);
+	if (value !== null && root.hasAttribute(`data-on-${event}`)) return;
+	const field = root.localName === "ui-tabs" ? "" : "a name in the row's form[data-action], or ";
+	throw Error(
+		`Repeated ${root.localName} needs ${field}data-value="{field}" with a data-on-${event} handler that writes the field`,
+	);
+}

@@ -4024,6 +4024,62 @@ Deno.test("repeated Vercel row controls compile with data-sdk-repeated, no stati
 	}
 });
 
+Deno.test("a choice in a row is a named form field, or a value its handler writes", async () => {
+	const { discoverNativeComponents } = await import("./native-component-catalogs.ts");
+	const subject = await fixture();
+	const path = join(subject.app, "shell/screens/compose.html");
+	const row = (body: string) => `<section class="screen" data-screen="compose"><div data-live="items"><template data-item><article>${body}</article></template></div></section>`;
+	const form = (body: string) => `<form data-action="update" data-entity="items">${body}</form>`;
+	const radio = (attributes: string) => `<ui-radio-group ${attributes}><ui-radio class="card" value="true"><strong data-text="{title}"></strong> <small>Paid back</small></ui-radio><ui-radio value="false">Company</ui-radio></ui-radio-group>`;
+	const tabs = (attributes: string) => `<ui-tabs ${attributes}><ui-tabs-list><ui-tabs-tab value="a"><button type="button">A</button></ui-tabs-tab></ui-tabs-list><ui-tabs-panel value="a"><ul data-live="shares"><template data-item><li data-text="{label}"></li></template></ul></ui-tabs-panel></ui-tabs>`;
+	const handled = (event: string) => `data-value="{own}" data-on-${event}="pay"`;
+	try {
+		await Deno.writeTextFile(join(subject.app, "program.cue"), 'package test\nimport "github.com/bonisoft3/pronto"\n');
+		let generated = false;
+		const compile = async (body: string) => {
+			await Deno.writeTextFile(path, row(body));
+			generated = await discoverNativeComponents(subject.app, [], ["compose"], {}, generated, ["compose"]);
+			const { stdout } = await new Deno.Command("cue", {
+				args: ["export", "program_native_components.cue", "-e", "code.surface.interactions", "--out", "json"],
+				cwd: subject.app, stderr: "inherit",
+			}).output();
+			const declarations = await exportedSDKComponents(JSON.parse(new TextDecoder().decode(stdout)));
+			await materializeSDKComponents(subject.app, declarations, {}, ["compose"], [], ["compose"]);
+			const hatches = await Promise.all(Object.keys(declarations).map((name) => Deno.readTextFile(join(subject.app, `shell/hatches/interaction_${name}.js`))));
+			return { html: await Deno.readTextFile(path), hatches: hatches.join("\n") };
+		};
+		const { html } = await compile(
+			radio(handled("valuechange")) + tabs(handled("valuechange")) +
+				`<ui-checkbox ${handled("checkedchange")}></ui-checkbox><ui-switch ${handled("checkedchange")}><ui-switch-thumb></ui-switch-thumb></ui-switch>`,
+		);
+		for (const name of ["radio-group", "tabs", "checkbox", "switch"]) {
+			assert.match(html, new RegExp(`<ui-${name} [^>]*data-sdk-repeated="pronto-${name}-row-1"`));
+		}
+		// The mount keeps only the attributes its config states, so the field's name must be one.
+		const { hatches } = await compile(form(radio('name="own" data-value="{own}"') + '<ui-checkbox name="on"></ui-checkbox>'));
+		assert.match(hatches, /"control":"radio-group"[^\n]*"name":"own"/);
+		assert.match(hatches, /"control":"checkbox"[^\n]*"name":"on"/);
+		// A declared control may take its name from its config instead of its markup.
+		await Deno.writeTextFile(path, row(form(radio('data-sdk-repeated="paid" data-value="{own}"'))));
+		const paid = { paid: { kind: "sdk-control", control: "radio-group", screen: "compose", repeated: "paid", local: true, config: { name: "own" } } };
+		generated = await discoverNativeComponents(subject.app, [], ["compose"], paid, generated, ["compose"]);
+		await materializeSDKComponents(subject.app, await exportedSDKComponents(paid), {}, ["compose"], [], ["compose"]);
+		assert.match(await Deno.readTextFile(path), /<ui-radio-group [^>]*name="own"/);
+		generated = false;
+
+		for (const [body, pattern] of [
+			[radio('data-value="{own}"'), /ui-radio-group needs a name in the row's form\[data-action\], or data-value="\{field\}" with a data-on-valuechange handler/],
+			[radio('data-on-valuechange="pay"'), /ui-radio-group needs/],
+			[radio('data-value="own" data-on-valuechange="pay"'), /data-value="own" must be one row field/],
+			[form(radio('name="own" data-value="is {own}"')), /must be one row field/],
+			[form('<ui-checkbox data-value="{own}"></ui-checkbox>'), /data-on-checkedchange handler/],
+			[form(tabs('data-value="{own}"')), /ui-tabs needs data-value/],
+		] as const) await assert.rejects(() => compile(body), pattern);
+	} finally {
+		await Deno.remove(subject.root, { recursive: true });
+	}
+});
+
 Deno.test("repeated Vercel row controls reject missing forms, static IDs, and forbidden attributes", async () => {
 	const { discoverNativeComponents } = await import("./native-component-catalogs.ts");
 	const subject = await fixture();

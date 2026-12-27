@@ -13,6 +13,8 @@ import { ifMissing } from "./missing.ts";
 import { controlProfilesCue } from "./sdk-control-profiles.ts";
 import { compileCalendarUnavailable } from "./sdk-capabilities.ts";
 import {
+	requireRowChoice,
+	requireRowForm,
 	type SDKMarkupOwner,
 	sdkMarkupTags,
 	validateSDKMarkupCoverage,
@@ -138,19 +140,6 @@ function findRepeatedRoot(section: Element, name: string, marker: string, tag: s
 		throw Error(`SDK component ${name} needs one repeated ${tag}[data-sdk-repeated="${marker}"]`);
 	}
 	return roots[0];
-}
-
-function requireRowForm(root: Element) {
-	const form = root.closest("form[data-action]");
-	if (
-		!form ||
-		form.closest("template[data-item]") !== root.closest("template[data-item]") ||
-		form.closest("[data-live]") !== root.closest("[data-live]")
-	) {
-		throw Error(
-			`Repeated ${root.localName} requires an enclosing form[data-action] in the same row`,
-		);
-	}
 }
 
 /** A row states whether its overlay is open, so rebuilding the rows rebuilds
@@ -496,7 +485,7 @@ export async function materializeSDKComponents(
 	const catalog = await Deno.readTextFile(
 		new URL("./sdk-control-profiles.cue", import.meta.url),
 	);
-	const { localControls, repeatedControls, repeatedFormControls, repeatedOverlays } = await import(
+	const { localControls, repeatedChoices, repeatedControls, repeatedFormControls, repeatedOverlays } = await import(
 		pathToFileURL(join(runtime, "src/native-controls.js")).href
 	);
 	if (catalog !== controlProfilesCue(controlProfiles, assets, localControls, repeatedControls)) {
@@ -1204,8 +1193,9 @@ export async function materializeSDKComponents(
 						`Repeated ${profile.tag} cannot redirect form ownership via the form attribute`,
 					);
 				}
-				if (repeatedFormControls.includes(spec.control)) {
-					requireRowForm(root);
+				if (repeatedFormControls.includes(spec.control)) requireRowForm(root);
+				if (repeatedChoices.includes(spec.control)) {
+					requireRowChoice(root, profile.state.event, spec.config.name as string | undefined);
 				}
 				const previousGenerated = (root.getAttribute("data-ui-sdk-config-generated") ?? "")
 					.split(/\s+/)

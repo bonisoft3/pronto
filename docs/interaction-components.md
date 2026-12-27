@@ -794,7 +794,39 @@ In a repeated `template data-item` form, `<ui-button><button type="submit">Send<
 
 In a repeated row, a plain `ui-collapsible` with `ui-collapsible-trigger > button` and `ui-collapsible-panel` compiles to a native disclosure styled with the SDK trigger slot. Each row opens independently. Give the wrapper a class for styling. A shared ID, controlled open state or disabled trigger fails generation.
 
-Other verified self-contained Vercel controls inside `template[data-item]` (or `[data-live]` slots) compile as repeated local SDK controls keyed by `repeated` (`data-sdk-repeated`), with no shared static `id`, no store output bridge, effective static config materialized onto the template for late-stamped rows, and screen-wide transient cleanup on pause/dispose. Form-associated controls (`ui-date-picker`, `ui-select`, `ui-password-input`, `ui-otp-input`, `ui-slider`, `ui-input`, `ui-textarea`) require an enclosing row `<form data-action>` using `name`, `data-value="{field}"`, and optional `locale`/`required`; `ui-tooltip` works anywhere in a row, and so do overlays that [bind their open state](#overlays-in-a-row). Static `id` attributes inside repeated controls, external `form` attributes, orphan form controls outside `form[data-action]`, and controller-backed controls are rejected. Headless screens (`options: vercel: style: false`) omit `shell/shared/ui-sdk.css` and `data-ui-sdk-style` on repeated controls as well.
+Other verified self-contained Vercel controls inside `template[data-item]` (or `[data-live]` slots) compile as repeated local SDK controls keyed by `repeated` (`data-sdk-repeated`), with no shared static `id`, no store output bridge, effective static config materialized onto the template for late-stamped rows, and screen-wide transient cleanup on pause/dispose. Form-associated controls (`ui-date-picker`, `ui-select`, `ui-password-input`, `ui-otp-input`, `ui-slider`, `ui-input`, `ui-textarea`) require an enclosing row `<form data-action>` using `name`, `data-value="{field}"`, and optional `locale`/`required`; `ui-tooltip` works anywhere in a row, and so do overlays that [bind their open state](#overlays-in-a-row) and [choices their row holds](#choices-in-a-row). Static `id` attributes inside repeated controls, external `form` attributes, orphan form controls outside `form[data-action]`, and controller-backed controls are rejected. Headless screens (`options: vercel: style: false`) omit `shell/shared/ui-sdk.css` and `data-ui-sdk-style` on repeated controls as well.
+
+### Choices in a row
+
+`ui-radio-group`, `ui-checkbox`, `ui-switch` and `ui-tabs` show the field in
+`data-value`, and a change reaches the row in one of two ways.
+
+A handler writes it. This needs no form, and an option can hold any markup:
+
+```html
+<ui-radio-group data-value="{reimbursable}" data-on-valuechange="expense-kind" aria-label="Paid with">
+  <ui-radio class="card" value="true"><strong>My money</strong> <small>Paid back to you</small></ui-radio>
+  <ui-radio class="card" value="false"><strong>Company</strong></ui-radio>
+</ui-radio-group>
+```
+
+```js
+({ event }) => ({
+  updates: [{ op: "patch", id: event.id, row: { reimbursable: event.detail.value === "true" } }],
+})
+```
+
+The control always follows its row, so the handler must write the field it
+binds. A radio group and tabs report `valuechange` with the option's text; a
+checkbox and a switch report `checkedchange` with a boolean.
+
+Or it is a field of the row's `<form data-action>`, under its `name`. With a
+submit button the pick waits for it; without one, each pick is saved. Tabs are
+no form field and always take a handler.
+
+A checkbox or switch is on for `true` or its text `"true"`, and a checkbox
+shows the mixed state for `"mixed"`. Radio options and tab panels can hold
+`data-live` regions, so a list can state the options.
 
 ### Overlays in a row
 

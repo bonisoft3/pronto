@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { parseHTML } from "npm:linkedom@0.18.4";
 import { terminalPath } from "./derive.ts";
 import { pathToFileURL } from "node:url";
+import { requireRowChoice, requireRowForm } from "./sdk-markup-coverage.ts";
 
 const file = "program_native_components.cue";
 const header = "// Generated from library-native screen markup by Pronto.\n";
@@ -10,7 +11,7 @@ type Owner = { screen: string; element?: string; repeated?: string; control?: st
 type Profile = {
 	tag: string;
 	entry: string;
-	state: { part?: string } | null;
+	state: { event: string; part?: string } | null;
 	embeddedPart?: string;
 	targets?: Record<string, unknown>;
 };
@@ -147,13 +148,13 @@ export async function discoverNativeComponents(
 			).href
 		)).controlProfiles
 		: {};
-	const { localControls, repeatedControls, repeatedFormControls } = vercel.length
+	const { localControls, repeatedChoices, repeatedControls, repeatedFormControls } = vercel.length
 		? await import(
 			pathToFileURL(
 				await terminalPath("components/ui-sdk/src/native-controls.js", app),
 			).href
 		)
-		: { localControls: [], repeatedControls: [], repeatedFormControls: [] };
+		: { localControls: [], repeatedChoices: [], repeatedControls: [], repeatedFormControls: [] };
 	const basecoatCatalog = basecoat.length
 		? (await import(
 			pathToFileURL(await terminalPath("components/basecoat/catalog.js", app))
@@ -391,16 +392,7 @@ export async function discoverNativeComponents(
 								`Repeated ${profile.tag} cannot redirect form ownership via the form attribute`,
 							);
 						}
-						const form = element.closest("form[data-action]");
-						if (
-							!form ||
-							form.closest("template[data-item]") !== itemTemplate ||
-							form.closest("[data-live]") !== element.closest("[data-live]")
-						) {
-							throw Error(
-								`Repeated ${profile.tag} requires an enclosing form[data-action] in the same row`,
-							);
-						}
+						requireRowForm(element);
 					}
 					let marker = element.getAttribute("data-sdk-repeated");
 					if (!marker) {
@@ -416,6 +408,7 @@ export async function discoverNativeComponents(
 							owner.screen === name && owner.repeated === marker
 						)
 					) continue;
+					if (repeatedChoices.includes(control)) requireRowChoice(element, profile.state!.event);
 					const key = "native_" +
 						createHash("sha256")
 							.update(JSON.stringify([name, marker, "sdk-control", "repeated"]))
