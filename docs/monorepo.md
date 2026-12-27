@@ -165,6 +165,67 @@ Copybara's `installed_app` publishes `apps/<app>/**` at the mirror's root. It
 leaves out `bayt.local.json`, `mise.local.toml`, `mise.local.lock`,
 `cue.mod/local-module.cue` and `monorepo/service.yaml`. It edits no file.
 
+## MiniZinc contracts
+
+Golaberto's `tests/archive-week.mzn` specifies the expected Monday independently
+of the handler. A self-contained model emits one solution with one JSON triple
+per line, such as `["week",[2024,3,1],[2024,2,26]]`. Use one contract name,
+distinct inputs and arrays of safe integers for inputs and observations.
+
+Compile from the monorepo root with MiniZinc 2.11.1 and Gecode on PATH.
+
+```sh
+deno run --no-config --allow-run=minizinc --allow-read --allow-write \
+  plugins/pronto/minizinc.ts apps/golaberto/tests/archive-week.mzn
+```
+
+Commit the adjacent JSON and the shared `tests/minizinc.generated.ts` with
+the model. Pronto emits the helper into each app so its standalone mirror
+can run against pinned platform releases. The helper checks a digest of
+the model and cases before sampling, even at zero fuel. Recompile to verify
+the actual solver output when reviewing fixture changes.
+
+For a Jessie handler, name the model after the handler and call
+`handlerContract(id, stimulus, expectation)` in `tests/contracts.ts`.
+The first callback builds a unique case title and the handler argument.
+The second converts the model output to the expected handler result.
+See Golaberto for dates and Kandor for machine and organization names.
+
+Keep these calls in one test module so the app starts one Deno host and
+initializes Omnishell once. Each contract keeps its own Mecha report and
+seeded input stream. Add the handler ID to the `handlers` list in the
+`handler-contracts` rule and regenerate the app. Bayt fingerprints the
+group inside the existing test gate. Editing any member reruns the group.
+This avoids paying for a second task and fingerprint per contract. Keep
+mandatory examples independent of fuel.
+
+Run `BATTERY_SEED=edit1 MECHA_GENERATED_FUEL=3 ./saytw test` from the app.
+Fuel applies per contract and defaults to 64. Increasing it extends each
+prefix. Use `max` for every case. A cached verdict skips execution and
+does not refresh reports in `.pronto/development/batteries/`.
+
+To rerun just the generated handler rule after setup and generation, bypass
+the verdict cache from the app directory.
+
+```sh
+mise exec -- nu -c 'nu -I (^mise where github:bonisoft3/sayt | str trim) -c (open .bayt/checks.yaml | get say.test.rulemap.handler-contracts.cmds.0.do)'
+```
+
+### Checking an existing SQL battery
+
+Use `--oracle` for a list relation observed by Mecha's SQL screen walk.
+This writes just the case table. The contract name must match the model
+basename. The output vector gives a count for each declared screen region.
+Kandor binds its `switcher` model in `tests/mecha-seed.sql`. The SQL battery
+checks the relation in its existing worlds without scheduling new cases.
+For a single initial render, Snapcards and Golaberto bind `ownership` and
+`catalog` through `machine_test.screen_snapshots` in their respective seeds.
+
+```sh
+deno run --no-config --allow-run=minizinc --allow-read --allow-write \
+  plugins/pronto/minizinc.ts --oracle apps/kandor/tests/switcher.mzn
+```
+
 ## Commands find the platform with `mise where`
 
 The platform is pronto, omnishell and mecha; apps run on mecha and omnishell,
