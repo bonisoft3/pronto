@@ -31,7 +31,7 @@ def suite-manifest [target: string, suite: string]: nothing -> string {
     }
 }
 
-def suite-inputs [target: string, suite: string, stack_hash: string, seeded: bool]: nothing -> record {
+def suite-inputs [target: string, suite: string, stack_hash: string, seeded: bool, memo: record]: nothing -> record {
     let manifest = (suite-manifest $target $suite)
     let companion = (match [$target $suite] {
         ['integrate' 'replay'] => '.bayt/bayt.ci-replay.json'
@@ -43,7 +43,7 @@ def suite-inputs [target: string, suite: string, stack_hash: string, seeded: boo
     let extra = if ($companion | is-not-empty) and ($companion != $manifest) and ($companion | path exists) {
         let comp = (resolve-manifest $companion)
         let comp = if $seeded { $comp } else { $comp | update invocation (unseeded-invocation $comp) }
-        manifest-fingerprint $comp | select inputs hash
+        manifest-fingerprint $comp --memo $memo | select inputs hash
     } else { {inputs: {}} }
     let runner = (resolve-manifest $manifest)
     let extra_paths = (match $suite {
@@ -100,12 +100,14 @@ def "main plan" [target: string, ...suites: string] {
     let stack_base = ($outer | update src_groups $groups | update paths ($groups | get paths | flatten | uniq))
     let snapshot = $".task/bayt/($target).inputs.json"
     let prior = if not $bypass and ($snapshot | path exists) { open --raw $snapshot | from json } else { {} }
-    let stack_seeded = (manifest-fingerprint $stack_base | select hash inputs)
-    let stack_unseeded = (manifest-fingerprint ($stack_base | update invocation (unseeded-invocation $outer))).hash
+    let stack_seeded = (manifest-fingerprint $stack_base | select hash inputs memo)
+    let stack_unseeded = (manifest-fingerprint ($stack_base | update invocation (unseeded-invocation $outer)) --memo $stack_seeded.memo).hash
     let meta = if (".bayt/integration-checks.json" | path exists) {
         open --raw .bayt/integration-checks.json | from json
     } else { {} }
-    let results = ($checks | each {|suite|
+    mut memo = $stack_seeded.memo
+    mut results = []
+    for suite in $checks {
         # App fixtures can consume the seed even though the built-in checks do not.
         let seeded = ($meta | get -o $suite | get -o seeded | default {
             match $suite {
@@ -115,13 +117,14 @@ def "main plan" [target: string, ...suites: string] {
             }
         })
         let stack_hash = if $seeded { $stack_seeded.hash } else { $stack_unseeded }
-        let suite_data = (suite-inputs $target $suite $stack_hash $seeded)
-        let fp = (manifest-fingerprint $suite_data.resolved)
+        let suite_data = (suite-inputs $target $suite $stack_hash $seeded $memo)
+        let fp = (manifest-fingerprint $suite_data.resolved --memo $memo)
+        $memo = $fp.memo
         let runner = $fp.hash
         let key = ([$target $suite $runner] | to json -r | hash sha256)
         if $bypass { forget-test $key }
-        {suite: $suite, hash: $key, hit: (not $bypass and (test-passed $key)), stack: $stack_hash, inputs: ($fp.inputs | merge $suite_data.inputs)}
-    })
+        $results ++= [{suite: $suite, hash: $key, hit: (not $bypass and (test-passed $key)), stack: $stack_hash, inputs: ($fp.inputs | merge $suite_data.inputs)}]
+    }
     if $bypass { return ($empty | to json -r) }
     # Compare plans only for diagnostics. Only Bayt's passed marker can skip work.
     let misses = ($results | where hit == false)

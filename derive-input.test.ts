@@ -1,3 +1,5 @@
+import { rejects } from "node:assert/strict";
+import { materializeInteractions } from "./interaction-components.ts";
 import { dirname, join } from "node:path";
 import { readDerivation } from "./derive.ts";
 import { jessieFacts } from "./jessie.ts";
@@ -144,6 +146,22 @@ await readDerivation(Deno.args[0], "sample", true);
       stdout: "piped", stderr: "piped",
     }).output();
     assert(child.success, new TextDecoder().decode(child.stderr));
+    await assertClean(app);
+  });
+});
+
+Deno.test("component discovery reads the complete package before lifting derivation defaults", async () => {
+  await fixture("app", "example.com/components", async (app) => {
+    const sibling = join(app, "screens.cue");
+    await Deno.writeTextFile(sibling, `package sample
+code: state: entities: Item: seed: []
+code: surface: {
+  interactions: {}
+  if !_deriving {screens: extra: {vercel: true, markup: "<section/>", files: html: "bad.html"}}
+}
+`);
+    await rejects(materializeInteractions(app, new Set(), "sample"), /Native markup needs shell\/screens\/extra.html/);
+    await Deno.remove(sibling);
     await assertClean(app);
   });
 });

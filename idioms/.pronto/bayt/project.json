@@ -318,14 +318,27 @@
                 "files": [],
                 "seeded": false,
                 "srcs": [
-                  "shell/**",
                   ".mise.toml",
+                  "mise.lock",
+                  "mise.local.toml",
                   ".pronto/check-inputs.json",
                   ".pronto/shell/**",
-                  ".pronto/verification/**",
-                  "messages/**",
-                  "mise.local.toml",
-                  "mise.lock"
+                  "shell/handlers/count.js",
+                  "shell/handlers/more.js",
+                  "shell/handlers/press.js",
+                  "shell/handlers/remove.js",
+                  "shell/handlers/roll.js",
+                  "shell/handlers/spread.js",
+                  "shell/handlers/tally.js",
+                  "shell/handlers/tick.js",
+                  "shell/handlers/wanted.js",
+                  "shell/screens/cascade.html",
+                  "shell/screens/counter.html",
+                  "shell/screens/difficulty.html",
+                  "shell/screens/feed.html",
+                  "shell/screens/grid.html",
+                  "shell/screens/timer.html",
+                  "shell/screens/todo.html"
                 ]
               }
             }

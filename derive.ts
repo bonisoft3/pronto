@@ -449,64 +449,68 @@ export async function packageImportPath(appDir: string, pkg: string): Promise<st
 }
 
 /** Importing the app leaves unreferenced deployment roots unevaluated. */
-export async function readDerivation(appDir: string, pkg: string, lifting: boolean): Promise<unknown> {
+export async function readAppProjection(appDir: string, pkg: string, body: string): Promise<unknown> {
   const importPath = await packageImportPath(appDir, pkg);
   // Write permissions are scoped to the caller's spelling, including Windows short paths.
   const observer = await Deno.makeTempDir({ dir: appDir, prefix: ".pronto-derive-" });
   try {
-    const bootstrap = await Deno.makeTempFile({ dir: appDir, prefix: "pronto_derive_", suffix: ".cue" });
-    try {
-      // Tag injection applies only to the CLI package, so the imported app is lifted explicitly.
-      // Every field program_derived.cue holds is defaulted, so a first generate can read a program it has not derived.
-      await Deno.writeTextFile(
-        bootstrap,
-        `package ${pkg}\ncode: surface: screens: [string]: {reads: *[] | [..._], writes: *[] | [..._], charts: *[] | [..._], controls: *[] | [..._], files: handlers: *[] | [..._]}\n${lifting ? "_deriving: true\n" : ""}`,
-      );
-      const expression =
-        "{entities: app.code.state.entities, ir: app.code.meta.ir.source, " +
-        "decisions: {for k, v in app.code.meta.decisions {(k): v.ir}}, " +
-        "tests: {for k, t in app.code.meta.tests {(k): t.ir}}, " +
-        "paths: {for k, s in app.code.surface.screens {(k): {for n, p in s.paths {(n): p.accepts}}}}, " +
-        // Both sides of the literal rule's join, out of this one export, and the
-        // shared stylesheets the emission itself carries. Read off disk instead, a missing or stale file
-        // would yield an empty step set and a green lint. The checked-in copies are held equal to these by the
-        // artifact hashes, so nothing is lost by grading the emission.
-        "scale: app.out.scale, design: app.code.surface.design, " +
-        "designCss: app.out.designCss, " +
-        "shellCss: app.out.shellCss, " +
-        "entry: app.out.terminal.surface.entry, " +
-        "endowments: app.out.endowments, " +
-        // The terminal's own paths: what this pass spawns to read the markup,
-        // and the published schema it vets each chart against.
-        "markupReader: app.out.terminal.surface.markupReader, " +
-        'actors: {if app.code.state.cortex != _|_ for _, c in app.code.state.cortex if c.config.meta != _|_ if c.config.meta.host != _|_ if c.config.meta.host == "omnishell" for name, actor in c.setup.actors if actor.via == "rows" || actor.via == "navigation" {(name): actor}}, ' +
-        "machineSchema: app.out.terminal.surface.machineSchema, " +
-        "statics: [for s in app.out.cluster.meta.statics {file: s.file, target: s.target}], " +
-        // The scripts accounted for without being Jessie: a declared unit's or
-        // host-DOM hatch's files, and the terminal's own service worker and boot
-        // script, the boot only where the app has not replaced it.
-        "scripts: {units: [for _, v in app.code.capabilities.vendored for f in v.files {f}], " +
-        "hatches: [for _, h in app.code.capabilities.hatches if h.kind == \"host-dom\" for f in h.files {f}], " +
-        "sw: app.out.terminal.surface.sw, boot: app.out.terminal.surface.boot, bootText: app.out.terminal.surface.assets.boot, " +
-        "interpreterRoot: app.out.terminal.surface.interpreterRoot}, " +
-        "shared: {for s in app.out.terminal.surface.screens {(s.name): s.shared}}, " +
-        "pendingLiterals: app.code.meta.design.pendingLiterals, " +
-        // Which tables the terminal reads lazily and why, as the program
-        // decides it from the reads and writes the last derivation projected.
-        "read: app.code.#read, " +
-        "program: app.code}";
-      await Deno.writeTextFile(join(observer, "input.cue"), `package ${pkg === "pronto_derivation" ? "pronto_derivation_reader" : "pronto_derivation"}\nimport app ${JSON.stringify(importPath)}\nreading: ${expression}\n`);
-      return await cueJson(observer, ["export", ".", "-e", "reading", "--out", "json"]);
-    } finally {
-      await Deno.remove(bootstrap);
-    }
+    await Deno.writeTextFile(join(observer, "input.cue"), `package ${pkg === "pronto_derivation" ? "pronto_derivation_reader" : "pronto_derivation"}\nimport app ${JSON.stringify(importPath)}\n${body}\n`);
+    return await cueJson(observer, ["export", ".", "-e", "reading", "--out", "json"]);
   } finally {
     await Deno.remove(observer, { recursive: true });
   }
 }
 
+export async function readDerivation(appDir: string, pkg: string, lifting: boolean): Promise<unknown> {
+  const bootstrap = await Deno.makeTempFile({ dir: appDir, prefix: "pronto_derive_", suffix: ".cue" });
+  try {
+    // Tag injection applies only to the CLI package, so the imported app is lifted explicitly.
+    // Every field program_derived.cue holds is defaulted, so a first generate can read a program it has not derived.
+    await Deno.writeTextFile(
+      bootstrap,
+      `package ${pkg}\ncode: surface: screens: [string]: {reads: *[] | [..._], writes: *[] | [..._], charts: *[] | [..._], controls: *[] | [..._], files: handlers: *[] | [..._]}\n${lifting ? "_deriving: true\n" : ""}`,
+    );
+    const expression =
+      "{entities: app.code.state.entities, ir: app.code.meta.ir.source, " +
+      "decisions: {for k, v in app.code.meta.decisions {(k): v.ir}}, " +
+      "tests: {for k, t in app.code.meta.tests {(k): t.ir}}, " +
+      "paths: {for k, s in app.code.surface.screens {(k): {for n, p in s.paths {(n): p.accepts}}}}, " +
+      // Both sides of the literal rule's join, out of this one export, and the
+      // shared stylesheets the emission itself carries. Read off disk instead, a missing or stale file
+      // would yield an empty step set and a green lint. The checked-in copies are held equal to these by the
+      // artifact hashes, so nothing is lost by grading the emission.
+      "scale: app.out.scale, design: app.code.surface.design, " +
+      "designCss: app.out.designCss, " +
+      "shellCss: app.out.shellCss, " +
+      "entry: app.out.terminal.surface.entry, " +
+      "endowments: app.out.endowments, " +
+      // The terminal's own paths: what this pass spawns to read the markup,
+      // and the published schema it vets each chart against.
+      "markupReader: app.out.terminal.surface.markupReader, " +
+      'actors: {if app.code.state.cortex != _|_ for _, c in app.code.state.cortex if c.config.meta != _|_ if c.config.meta.host != _|_ if c.config.meta.host == "omnishell" for name, actor in c.setup.actors if actor.via == "rows" || actor.via == "navigation" {(name): actor}}, ' +
+      "machineSchema: app.out.terminal.surface.machineSchema, " +
+      "statics: [for s in app.out.cluster.meta.statics {file: s.file, target: s.target}], " +
+      // The scripts accounted for without being Jessie: a declared unit's or
+      // host-DOM hatch's files, and the terminal's own service worker and boot
+      // script, the boot only where the app has not replaced it.
+      "scripts: {units: [for _, v in app.code.capabilities.vendored for f in v.files {f}], " +
+      "hatches: [for _, h in app.code.capabilities.hatches if h.kind == \"host-dom\" for f in h.files {f}], " +
+      "sw: app.out.terminal.surface.sw, boot: app.out.terminal.surface.boot, bootText: app.out.terminal.surface.assets.boot, " +
+      "interpreterRoot: app.out.terminal.surface.interpreterRoot}, " +
+      "shared: {for s in app.out.terminal.surface.screens {(s.name): s.shared}}, " +
+      "pendingLiterals: app.code.meta.design.pendingLiterals, " +
+      // Which tables the terminal reads lazily and why, as the program
+      // decides it from the reads and writes the last derivation projected.
+      "read: app.code.#read, " +
+      "program: app.code}";
+    return await readAppProjection(appDir, pkg, `reading: ${expression}`);
+  } finally {
+    await Deno.remove(bootstrap);
+  }
+}
+
 /** Retains the settled application facts so an IR redraw need only refresh metadata. */
-export async function derive(appDir: string, prepareSurface?: (appDir: string) => Promise<void>): Promise<{
+export async function derive(appDir: string, prepareSurface?: (appDir: string, pkg: string) => Promise<void>): Promise<{
   entities: Record<string, Entity & VEntity>;
   refreshIr: () => Promise<void>;
   cases: (entity: string, field: string | null) => string | undefined;
@@ -604,7 +608,7 @@ export async function derive(appDir: string, prepareSurface?: (appDir: string) =
     program: Record<string, unknown>;
   };
   try {
-    if (!stubDesign) await prepareSurface?.(appDir);
+    if (!stubDesign) await prepareSurface?.(appDir, pkg);
     exp = await readDerivation(appDir, pkg, lifting) as typeof exp;
   } finally {
     if (stubDesign) await ifMissing(Deno.remove(`${appDir}/DESIGN.md`), undefined);

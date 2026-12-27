@@ -67,3 +67,10 @@ _generationOnlyTest: _besideBuild & {
 }
 besideGenerationTestBase: _generationOnlyTest.project.targets.test.dockerfile.from.ref & ":generate"
 besideGenerationTestDeps: _generationOnlyTest.project.targets.test.deps & [":generate"]
+
+_batteryCode: _code & {surface: screens: board: files: handlers: ["shell/handlers/submit.js"]}
+_batteryLoop: (pronto.#DefaultLoop & {
+	code: _batteryCode
+	terminal: (pronto.#DefaultTerminal & {code: _batteryCode}).out
+	cluster: _cluster
+}).out

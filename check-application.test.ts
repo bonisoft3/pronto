@@ -98,14 +98,19 @@ Deno.test("broad application inputs exclude checkout bindings and test reports",
 
 Deno.test("compiled screen checks track emitted routes and guard fixtures", async () => {
 	const checks = await graph(`{for name in ["machines", "battery", "screenGuardBoundaries"] {
-		(name): _loop.surface.checks[name].unit
+		(name): _batteryLoop.surface.checks[name].unit
 	}}`);
 	for (const name of ["machines", "battery", "screenGuardBoundaries"]) {
 		const unit = checks[name];
 		assert.equal(unit.deps, false);
 		assert(unit.srcs.includes(".pronto/shell/**"));
 		assert(unit.srcs.includes(".pronto/check-inputs.json"));
-		assert(unit.srcs.includes("shell/**"));
+		assert.equal(unit.srcs.includes("shell/**"), name !== "battery");
+		if (name === "battery") {
+			assert(unit.srcs.includes("shell/screens/board.html"));
+			assert(unit.srcs.includes("shell/handlers/submit.js"));
+			assert(!unit.srcs.includes(".pronto/verification/**"));
+		}
 		assert.equal(unit.srcs.includes("tests/mecha-corpus.json"), name === "screenGuardBoundaries");
 		assert.equal(unit.srcs.includes("tests/machine-scenarios.json"), name === "screenGuardBoundaries");
 	}

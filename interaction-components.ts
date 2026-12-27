@@ -12,17 +12,34 @@ import {
 } from "./interaction-namespace.ts";
 import { interactionSchema } from "./interaction-schema.ts";
 import { isAbsolute, join, relative } from "node:path";
-import { GENERATED_HTML_HEADER, terminalPath } from "./derive.ts";
+import { GENERATED_HTML_HEADER, readAppProjection, terminalPath } from "./derive.ts";
 import { pathToFileURL } from "node:url";
 const escape = (s: string) =>
 	s.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
-async function readInteractions(appDir: string, files: string[]) {
+type InteractionInput = {
+	markup: Record<string, { html: string; path: string }>;
+	daisyui: string[];
+	basecoat: string[];
+	vercel: string[];
+	vercelAssets?: string[];
+	vercelHeadless: string[];
+	explicitSdkStyle: string[];
+	interactions: Parameters<typeof materializeBasecoatControls>[1];
+	entities: Parameters<typeof materializeSDKComponents>[2];
+};
+
+async function readInteractions(appDir: string, files: string[], pkg?: string): Promise<InteractionInput> {
+	const expression = "{if code.surface.vercelAssets != _|_ {vercelAssets: code.surface.vercelAssets}, markup: {for name, screen in code.surface.screens if screen.markup != _|_ {(name): {html: screen.markup, path: screen.files.html}}}, daisyui: [for name, screen in code.surface.screens if screen.daisyui != _|_ if screen.daisyui {name}], basecoat: [for name, screen in code.surface.screens if screen.basecoat != _|_ if screen.basecoat {name}], vercel: [for name, screen in code.surface.screens if screen.vercel != _|_ if screen.vercel {name}], vercelHeadless: [for name, screen in code.surface.screens if screen.options != _|_ if screen.options.vercel != _|_ if screen.options.vercel.style != _|_ if !screen.options.vercel.style {name}], explicitSdkStyle: [for _, screen in code.surface.screens if screen.files != _|_ if screen.files.shared != _|_ for f in screen.files.shared if f == \"shell/shared/ui-sdk.css\" {f}], interactions: code.surface.interactions, entities: {for name, e in code.state.entities {(name): {if e.id != _|_ {id: e.id}, table: e.table, durability: e.durability, fields: e.fields, seed: e.seed}}}}";
+	// Discovery can exclude a stale generated catalog. Only the complete package can be imported.
+	if (pkg && files[0] === ".") {
+		return await readAppProjection(appDir, pkg, `let code = app.code\nreading: ${expression}`) as InteractionInput;
+	}
 	const output = await new Deno.Command("cue", {
 		args: [
 			"export",
 			...files,
 			"-e",
-			"{if code.surface.vercelAssets != _|_ {vercelAssets: code.surface.vercelAssets}, markup: {for name, screen in code.surface.screens if screen.markup != _|_ {(name): {html: screen.markup, path: screen.files.html}}}, daisyui: [for name, screen in code.surface.screens if screen.daisyui != _|_ if screen.daisyui {name}], basecoat: [for name, screen in code.surface.screens if screen.basecoat != _|_ if screen.basecoat {name}], vercel: [for name, screen in code.surface.screens if screen.vercel != _|_ if screen.vercel {name}], vercelHeadless: [for name, screen in code.surface.screens if screen.options != _|_ if screen.options.vercel != _|_ if screen.options.vercel.style != _|_ if !screen.options.vercel.style {name}], explicitSdkStyle: [for _, screen in code.surface.screens if screen.files != _|_ if screen.files.shared != _|_ for f in screen.files.shared if f == \"shell/shared/ui-sdk.css\" {f}], interactions: code.surface.interactions, entities: {for name, e in code.state.entities {(name): {if e.id != _|_ {id: e.id}, table: e.table, durability: e.durability, fields: e.fields, seed: e.seed}}}}",
+			expression,
 			"--out",
 			"json",
 		],
@@ -36,9 +53,9 @@ async function readInteractions(appDir: string, files: string[]) {
 	return JSON.parse(new TextDecoder().decode(output.stdout));
 }
 
-export async function materializeInteractions(appDir: string, compiled?: Set<string>) {
+export async function materializeInteractions(appDir: string, compiled?: Set<string>, pkg?: string) {
 	const files = await authoredCueFiles(appDir);
-	const authored = await readInteractions(appDir, files);
+	const authored = await readInteractions(appDir, files, pkg);
 	// Standalone markup audits supply assembled files. The writer owns CUE screen emissions.
 	if (compiled) for (const name of new Set<string>([...authored.vercel, ...authored.basecoat])) {
 		if (!Object.hasOwn(authored.markup, name)) continue;
@@ -50,7 +67,7 @@ export async function materializeInteractions(appDir: string, compiled?: Set<str
 		compiled.add(path);
 	}
 	const generated = await discoverNativeComponents(appDir, authored.basecoat, authored.vercel, authored.interactions, files[0] !== ".", authored.vercelHeadless);
-	const { basecoat, daisyui, vercel, vercelHeadless, explicitSdkStyle, interactions: declared, entities } = generated ? await readInteractions(appDir, ["."]) : authored;
+	const { basecoat, daisyui, vercel, vercelHeadless, explicitSdkStyle, interactions: declared, entities } = generated ? await readInteractions(appDir, ["."], pkg) : authored;
 	await materializeBasecoat(appDir, basecoat);
 	await materializeCatalogStyles(appDir, daisyui, "daisyui");
 	await materializeBasecoatControls(appDir, declared, entities);

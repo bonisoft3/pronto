@@ -553,7 +553,7 @@ async function generate(): Promise<void> {
   }});
   const before = await derivedText();
   const compiled = new Set<string>();
-  let read = await timed("derive", () => derive(appDir, dir => materializeInteractions(dir, compiled)));
+  let read = await timed("derive", () => derive(appDir, (dir, pkg) => materializeInteractions(dir, compiled, pkg)));
   // Each export contains the original markup. Keep the same compiled DOM the markup reader checked.
   async function emit(result: Emission) {
     for (const path of compiled) {

@@ -4777,8 +4777,9 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				out:  #"if '\#(name)' in ($env.PRONTO_CACHED_CHECKS? | default '[]' | from json) { exit 0 }; \#(cmd)"#
 			}
 			let terminalInputs = D.terminal.surface
+			let checkInputs = [".mise.toml", "mise.lock", "mise.local.toml", ".pronto/check-inputs.json"]
 			let assets = list.Concat([
-				[".mise.toml", "mise.lock", "mise.local.toml", ".pronto/check-inputs.json", ".pronto/verification/**"],
+				checkInputs, [".pronto/verification/**"],
 				(#ScreenBattery & {code: D.code}).srcs,
 				terminalInputs.handlers, terminalInputs.validations, terminalInputs.folds, terminalInputs.hostDom,
 			])
@@ -4786,7 +4787,19 @@ _traceHeader: include_patterns: ["^traceparent$"]
 			checks: {
 				for name, c in D.cluster.surface.checks {(name): c}
 				for name, c in D.terminal.surface.checks {
-					if list.Contains(["machines", "battery", "i18n"], name) {
+					if name == "battery" {
+						// check-battery reads the shipped routes, not the development shell.
+						let sources = {for _, s in D.code.surface.screens {
+							(s.files.html): true
+							for path in s.files.handlers {(path): true}
+						}}
+						(name): unit: {deps: false, srcs: list.Concat([
+							checkInputs, [".pronto/shell/**"],
+							list.SortStrings([for path, _ in sources {path}]),
+							terminalInputs.validations, terminalInputs.folds,
+						])}
+					}
+					if list.Contains(["machines", "i18n"], name) {
 						(name): unit: {deps: false, srcs: screenInputs}
 					}
 					(name): [if name == "visual" {
