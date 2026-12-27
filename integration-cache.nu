@@ -1,5 +1,5 @@
 use ../stacks/sayt/verdict.nu [rule-keys cached]
-use cache.nu [unit-keys test-passed record-test forget-test]
+use cache.nu [unit-keys restore-results test-passed record-test forget-test]
 use fingerprint.nu [resolve-manifest manifest-fingerprint masks-dep-input environment-pairs write-stamp]
 
 def main [] { help main }
@@ -123,9 +123,11 @@ def "main plan" [target: string, ...suites: string] {
         let runner = $fp.hash
         let key = ([$target $suite $runner] | to json -r | hash sha256)
         if $bypass { forget-test $key }
-        $results ++= [{suite: $suite, hash: $key, hit: (not $bypass and (test-passed $key)), stack: $stack_hash, inputs: ($fp.inputs | merge $suite_data.inputs)}]
+        $results ++= [{suite: $suite, hash: $key, stack: $stack_hash, inputs: ($fp.inputs | merge $suite_data.inputs)}]
     }
     if $bypass { return ($empty | to json -r) }
+    restore-results ($results | get hash)
+    $results = ($results | each {|r| $r | insert hit (test-passed $r.hash) })
     # Compare plans only for diagnostics. Only Bayt's passed marker can skip work.
     let misses = ($results | where hit == false)
     let stack_misses = ($misses | where {|r|

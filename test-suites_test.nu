@@ -23,7 +23,7 @@ def main [] {
     mkdir bin
     ln -s $nu.current-exe bin/nu
     $env.PATH = ($env.PATH | prepend ("bin" | path expand))
-    hide-env -i BAYT_CACHE_URL BAYT_CACHE_REGISTRY
+    hide-env -i BAYT_CACHE_BATCH BAYT_CACHE_URL BAYT_CACHE_REGISTRY
     $env.BAYT_CACHE_DIR = ($work | path join cache)
     $env.BAYT_CACHE_ENABLED = "true"
     mkdir .bayt tests sql shell/screens

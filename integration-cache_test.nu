@@ -15,6 +15,7 @@ def fixture [name: string, globs: list<string>] {
 }
 
 def main [] {
+    hide-env -i BAYT_CACHE_BATCH BAYT_CACHE_URL BAYT_CACHE_TOKEN
     let runtime = ("../bayt/runtime" | path expand)
     let script = ("integration-cache.nu" | path expand)
     let work = (mktemp -d)
