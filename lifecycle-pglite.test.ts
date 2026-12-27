@@ -67,3 +67,45 @@ app: state: mecha: rows: PaymentRules: {
     await db.close();
   }
 });
+
+// SELECT must type the row's bare literals as VALUES does, and its WHERE must keep ON CONFLICT from parsing as a join.
+Deno.test("PGlite proposes upsert and accumulate rows only where rawWhere holds", async () => {
+  const row = `key: ["day"], values: {day: "2026-01-02", n: 1, live: true, ref: "00000000-0000-0000-0000-000000000001", detail: [1], note: null}`;
+  const effect = (table: string, op: string, more = "") => `{effect: {op: "${op}", table: "${table}", rawWhere: "NEW.total > 10 OR NEW.total < 0", ${row}${more}}}`;
+  const tables = ["replaced", "customized", "added", "added_custom"];
+  const program = paymentProgram() + `
+app: state: mecha: rows: PaymentRules: {
+  entity: "Payment"
+  on: insert: actions: [
+    ${effect("replaced", "upsert")}
+    ${effect("customized", "upsert", ', updateValues: {n: {raw: "customized.n + 10"}}')}
+    ${effect("added", "accumulate", ', accumulate: ["n"]')}
+    ${effect("added_custom", "accumulate", ', updateValues: {n: {raw: "added_custom.n + 100"}}')}
+  ]
+}
+`;
+  const emitted = await cue(["export", "-", "-e", 'out[".pronto/database/migrations/010_machines.sql"].text', "--out", "json"], program);
+  assertEquals(emitted.success, true, emitted.stderr);
+  const machines = JSON.parse(emitted.stdout) as string;
+  const factory = await workerdFactory(new URL("../../libraries/mecha/packages/mecha-pglite/dist/", import.meta.url));
+  const db = await ForkableDatabase.create({}, factory);
+  try {
+    await db.use(d => d.exec(`
+      CREATE TABLE payment (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), status text DEFAULT 'pending', total numeric NOT NULL, failure text);
+      ${tables.map((t) => `CREATE TABLE ${t} (day date PRIMARY KEY, n numeric NOT NULL, live boolean NOT NULL, ref uuid NOT NULL, detail jsonb NOT NULL, note text);`).join("\n")}
+      ${browserTier(machines)}
+    `));
+    const counts = async () => (await db.use(d => d.query(`SELECT ${tables.map((t) => `(SELECT n::int FROM ${t}) AS ${t}`).join(", ")}`))).rows[0];
+    const pay = (total: number) => db.use(d => d.exec(`INSERT INTO payment (total) VALUES (${total})`));
+    await pay(5);
+    assertEquals(await counts(), { replaced: null, customized: null, added: null, added_custom: null });
+    await pay(25);
+    assertEquals(await counts(), { replaced: 1, customized: 1, added: 1, added_custom: 1 });
+    await pay(5);
+    assertEquals(await counts(), { replaced: 1, customized: 1, added: 1, added_custom: 1 });
+    await pay(-1);
+    assertEquals(await counts(), { replaced: 1, customized: 11, added: 2, added_custom: 101 });
+  } finally {
+    await db.close();
+  }
+});

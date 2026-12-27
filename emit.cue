@@ -633,40 +633,26 @@ _sqlType: {
 	_explicitPreds: list.Concat([_wherePreds, _rawWherePred])
 	_preds:         [{[if len(_explicitPreds) > 0 {_explicitPreds}, _keyPreds][0]}, []][0]
 
+	// The rawWhere of an op that inserts decides whether the row is proposed at
+	// all, so before a conflict is looked for.
+	_row:      [if len(_rawWherePred) > 0 {"SELECT \(strings.Join(_vals, ", ")) WHERE \(_rawWherePred[0])"}, "VALUES (\(strings.Join(_vals, ", ")))"][0]
+	_insert:   "        INSERT INTO \(_table) (\(strings.Join(_cols, ", "))) \(_row)"
+	_conflict: "ON CONFLICT (\(strings.Join(_keys, ", ")))"
+
 	_relBranches: [
-		if _rel["op"] != _|_ if _rel.op == "create" {
-			// A create's rawWhere decides whether the row is proposed at all.
-			[if len(_rawWherePred) > 0 {
-				"        INSERT INTO \(_table) (\(strings.Join(_cols, ", "))) SELECT \(strings.Join(_vals, ", ")) WHERE \(_rawWherePred[0]);"
-			}, {
-				"        INSERT INTO \(_table) (\(strings.Join(_cols, ", "))) VALUES (\(strings.Join(_vals, ", ")));"
-			}][0]
-		},
+		if _rel["op"] != _|_ if _rel.op == "create" {"\(_insert);"},
 		if _rel["op"] != _|_ if _rel.op == "ensure" {
-			// An ensure's rawWhere decides whether the row is proposed at all;
-			// its lock, taken first, is released at the commit.
-			[if len(_rawWherePred) > 0 {
-				strings.Join(list.Concat([
-					[if _rel["lock"] != _|_ {"        PERFORM pg_advisory_xact_lock(hashtextextended(\(_rel.lock.key), 0)) WHERE \(_rel.lock.when);"}],
-					["        INSERT INTO \(_table) (\(strings.Join(_cols, ", "))) SELECT \(strings.Join(_vals, ", ")) WHERE \(_rawWherePred[0]) ON CONFLICT (\(strings.Join(_keys, ", "))) DO NOTHING;"],
-				]), "\n")
-			}, {
-				"        INSERT INTO \(_table) (\(strings.Join(_cols, ", "))) VALUES (\(strings.Join(_vals, ", "))) ON CONFLICT (\(strings.Join(_keys, ", "))) DO NOTHING;"
-			}][0]
+			// The lock, taken first, is released at the commit.
+			strings.Join([
+				if _rel["lock"] != _|_ {"        PERFORM pg_advisory_xact_lock(hashtextextended(\(_rel.lock.key), 0)) WHERE \(_rel.lock.when);"},
+				"\(_insert) \(_conflict) DO NOTHING;",
+			], "\n")
 		},
 		if _rel["op"] != _|_ if _rel.op == "upsert" {
-			[if len(_customUpdates) > 0 {
-				"        INSERT INTO \(_table) (\(strings.Join(_cols, ", "))) VALUES (\(strings.Join(_vals, ", "))) ON CONFLICT (\(strings.Join(_keys, ", "))) DO UPDATE SET \(strings.Join(_customUpdates, ", "));"
-			}, {
-				"        INSERT INTO \(_table) (\(strings.Join(_cols, ", "))) VALUES (\(strings.Join(_vals, ", "))) ON CONFLICT (\(strings.Join(_keys, ", "))) DO UPDATE SET \(strings.Join(_updates, ", "));"
-			}][0]
+			"\(_insert) \(_conflict) DO UPDATE SET \(strings.Join([if len(_customUpdates) > 0 {_customUpdates}, _updates][0], ", "));"
 		},
 		if _rel["op"] != _|_ if _rel.op == "accumulate" {
-			[if len(_customUpdates) > 0 {
-				"        INSERT INTO \(_table) (\(strings.Join(_cols, ", "))) VALUES (\(strings.Join(_vals, ", "))) ON CONFLICT (\(strings.Join(_keys, ", "))) DO UPDATE SET \(strings.Join(_customUpdates, ", "));"
-			}, {
-				"        INSERT INTO \(_table) (\(strings.Join(_cols, ", "))) VALUES (\(strings.Join(_vals, ", "))) ON CONFLICT (\(strings.Join(_keys, ", "))) DO UPDATE SET \(strings.Join(_accUpdates, ", "));"
-			}][0]
+			"\(_insert) \(_conflict) DO UPDATE SET \(strings.Join([if len(_customUpdates) > 0 {_customUpdates}, _accUpdates][0], ", "));"
 		},
 		if _rel["op"] != _|_ if _rel.op == "update" {
 			if len(_preds) > 0 {

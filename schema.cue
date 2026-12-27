@@ -1120,6 +1120,13 @@ import (
 	lock?: {key: string, when: string}
 	accumulate?:   [...string]
 	updateValues?: {[string]: _}
+	// An option its op does not read is refused, never dropped.
+	_unread: true
+	if key != _|_ if op == "create" {_unread: "key is not read by create"}
+	if where != _|_ if op != "update" && op != "delete" {_unread: "where is not read by \(op): state rawWhere"}
+	if lock != _|_ if op != "ensure" || rawWhere == _|_ {_unread: "lock is not read by \(op) here: only by ensure with rawWhere"}
+	if accumulate != _|_ if op != "accumulate" || updateValues != _|_ {_unread: "accumulate is not read by \(op) here: only by accumulate without updateValues"}
+	if updateValues != _|_ if op != "upsert" && op != "accumulate" {_unread: "updateValues is not read by \(op)"}
 }
 
 #SqlHatchCall: {

@@ -207,6 +207,55 @@ app: state: mecha: rows: PaymentRules: {
   assertStringIncludes(sql, `INSERT INTO "audit" ("id", "note") VALUES (gen_random_uuid(), 'always');`);
 });
 
+// Dropped, the condition let the write happen when the author said it should not.
+Deno.test("upsert and accumulate effects honor rawWhere when present and keep VALUES otherwise", async () => {
+  const values = 'key: ["id"], values: {id: {raw: "NEW.id"}, n: 1}';
+  const custom = 'updateValues: {n: {raw: "tally.n + 2"}}';
+  const effects = [`op: "upsert", ${values}`, `op: "upsert", ${values}, ${custom}`, `op: "accumulate", ${values}`, `op: "accumulate", ${values}, ${custom}`];
+  const program = paymentProgram() + `
+app: state: mecha: rows: PaymentRules: {
+  entity: "Payment"
+  on: insert: actions: [${effects.flatMap((e) => [`{effect: {table: "tally", ${e}}}`, `{effect: {table: "tally", rawWhere: "NEW.total > 10", ${e}}}`]).join(", ")}]
+}
+`;
+  const sql = (await emitFiles(program))[".pronto/database/migrations/010_machines.sql"].text;
+  const sets = [`"n" = EXCLUDED."n"`, `"n" = tally.n + 2`, `"n" = "tally"."n" + EXCLUDED."n"`, `"n" = tally.n + 2`];
+  assertEquals(
+    sql.split("\n").filter((l) => l.includes('INSERT INTO "tally"')).map((l) => l.trim()),
+    sets.flatMap((set) => ["VALUES (NEW.id, 1)", "SELECT NEW.id, 1 WHERE NEW.total > 10"].map((row) => `INSERT INTO "tally" ("id", "n") ${row} ON CONFLICT ("id") DO UPDATE SET ${set};`)),
+  );
+});
+
+// An option its op never reads would vanish from the SQL without a word.
+Deno.test("an effect option its op does not read is refused", async () => {
+  const options: Record<string, string> = {
+    key: 'key: ["id"]',
+    where: "where: {n: 1}",
+    lock: `lock: {key: "'k'", when: "true"}, rawWhere: "true"`,
+    "lock without rawWhere": `lock: {key: "'k'", when: "true"}`,
+    accumulate: 'accumulate: ["n"]',
+    updateValues: "updateValues: {n: 2}",
+    "accumulate beside updateValues": 'accumulate: ["n"], updateValues: {n: 2}',
+  };
+  const read: Record<string, string[]> = {
+    create: [],
+    ensure: ["key", "lock"],
+    upsert: ["key", "updateValues"],
+    accumulate: ["key", "accumulate", "updateValues"],
+    update: ["key", "where"],
+    delete: ["key", "where"],
+  };
+  for (const [op, reads] of Object.entries(read)) {
+    for (const [name, option] of Object.entries(options)) {
+      const res = await cue(["export", "-", "-e", "app"], paymentProgram() + `
+app: state: mecha: rows: PaymentRules: {entity: "Payment", on: insert: actions: [{effect: {op: "${op}", table: "tally", values: {id: {raw: "NEW.id"}, n: 1}, ${option}}}]}
+`);
+      assertEquals(res.success, reads.includes(name), `${op} with ${name}: ${res.stderr}`);
+      if (!res.success) assertStringIncludes(res.stderr, `is not read by ${op}`, `${op} with ${name}`);
+    }
+  }
+});
+
 Deno.test("lifecycle guards accept kebab-case names containing limit", async () => {
   const program = paymentProgram() + `
 app: state: mecha: rows: PaymentRules: {
