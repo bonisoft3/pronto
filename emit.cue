@@ -4704,7 +4704,9 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	let rows = [if B.code.state.mecha.rows != _|_ for _, r in B.code.state.mecha.rows {true}]
 	let guards = [if B.code.state.guardBoundaries != _|_ for g in B.code.state.guardBoundaries if g.screen == _|_ {true}]
 	let synced = [for _, e in B.code.state.entities if e.durability == "live" || e.durability == "offline" if e.access != _|_ if e.access.scope != "internal" {true}]
-	out: len(B.code.state.mecha.reducers) + len(rows) + len(guards) + len(synced) > 0
+	oracleFiles: [if B.code.state.oracles != _|_ for path, o in B.code.state.oracles if o.kind != "handler"
+		for file in [path, strings.TrimSuffix(path, ".mzn") + ".json"] {file}]
+	out: len(oracleFiles) + len(B.code.state.mecha.reducers) + len(rows) + len(guards) + len(synced) > 0
 }
 
 // Default runtime instances, parameterized by the code. program.cue wires
@@ -4717,6 +4719,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 #DefaultLoop: {
 	let D = self
 	let sqlBattery = (#SqlBattery & {code: D.code}).out
+	let handlerModels = {if D.code.state.oracles != _|_ for path, o in D.code.state.oracles if o.kind == "handler" {(path): o.src}}
 	code!:     _
 	cluster!:  _
 	terminal!: _
@@ -4882,6 +4885,19 @@ _traceHeader: include_patterns: ["^traceparent$"]
 					mechaCoverage: {verb: "test", let steps = cmds, unit: {if len(steps) == 1 {#CompiledUnit}, outputs: [".pronto/development/mecha-coverage.json"], env: ["MECHA_GENERATED_FUEL", "NATIVE_Z3_VERSION"]}, priority: -2, cmds: [_distribution.checks.mechaCoverage, ...string], note: *"chart-derived Mecha transition cases" | string}
 				}
 
+				if len(handlerModels) > 0 {
+					"handler-contracts": {
+						verb: "test"
+						unit: {
+							deps: false
+							env: ["MECHA_GENERATED_FUEL"]
+							files: [for path, _ in handlerModels for file in [path, strings.TrimSuffix(path, ".mzn") + ".json"] {file}]
+							srcs: list.Concat([checkInputs, ["tests/deno.lock"], [for _, src in handlerModels {src}]])
+						}
+						cmds: ["\(#MachineBattery.rule); \(#DenoGate) test test \(#MachineBattery.flags) ($mecha | path join packages machine-test check-handlers.ts) -- $omnishell \(D.code.meta.name)"]
+						note: "MiniZinc handler contracts on the Omnishell interpreter"
+					}
+				}
 				if sqlBattery {
 					mechaLocalCoverage: {verb: "test", let steps = cmds, unit: {if len(steps) == 1 {#CompiledUnit}, outputs: [".pronto/development/mecha-local-coverage.json"], env: ["MECHA_GENERATED_FUEL", "NATIVE_Z3_VERSION", "MECHA_SQL_SOURCE"]}, priority: -1, cmds: [_distribution.checks.mechaLocalCoverage, ...string], note: "chart edges on the in-process SQL host"}
 				}
@@ -5038,6 +5054,7 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				(#ScreenBattery & {code: D.code}).srcs,
 				[".pronto/check-inputs.json", ".pronto/verification/**", ".pronto/airlock/*.json", ".pronto/database/**", ".pronto/development/[m]echa-local-coverage.json"],
 				["tests/[m]echa-seed.sql", "tests/[m]echa-roots.json", "tests/[m]echa-corpus.json", "tests/[m]achine-scenarios.json"],
+				(#SqlBattery & {code: D.code}).oracleFiles,
 				D.cluster.state.migrations,
 			])
 			cmds: ["\(#Platforms.check); let z3 = (^mise which z3 --tool github:Z3Prover/z3@z3-4.15.4 | str trim); let replay = (if ($env.MECHA_GENERATED_FUEL? | default '') == 'max' { [] } else { ['--replay', '.pronto/development/mecha-local-coverage.json'] }); with-env {MECHA_Z3_EXECUTABLE: $z3} { \(#DenoGate) integrate run --config ($mecha | path join packages machine-test deno.json) --lock ($mecha | path join packages machine-test deno.lock) $'--allow-run=cue,($z3)' ($mecha | path join packages machine-test check-sql.ts) . $pronto $omnishell @report/mecha-native-coverage.json --native ...$replay }"]
@@ -7627,6 +7644,13 @@ _pgrollDir: ".pronto/database/pgroll"
 				if E.code.state.signals != _|_ if len(E.code.state.signals) > 0 {signals: E.code.state.signals}
 				if E.code.state.effectScenarios != _|_ if len(E.code.state.effectScenarios) > 0 {effectScenarios: E.code.state.effectScenarios}
 				if E.code.state.guardBoundaries != _|_ {guardBoundaries: E.code.state.guardBoundaries}
+				if E.code.state.oracles != _|_ {
+					oracles: {for path, binding in E.code.state.oracles {
+						(binding.kind): {
+							(strings.TrimSuffix(strings.TrimPrefix(path, "tests/"), ".mzn")): binding
+						}
+					}}
+				}
 				if E.code.state.invariants != _|_ if len(E.code.state.invariants) > 0 {invariants: E.code.state.invariants}
 				if len(_handlerContracts) > 0 {handlers: _handlerContracts}
 				if E.code.state.cortex != _|_ {

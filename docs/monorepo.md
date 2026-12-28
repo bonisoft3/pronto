@@ -167,10 +167,23 @@ leaves out `bayt.local.json`, `mise.local.toml`, `mise.local.lock`,
 
 ## MiniZinc contracts
 
-Golaberto's `tests/archive-week.mzn` specifies the expected Monday independently
-of the handler. A self-contained model emits one solution with one JSON triple
-per line, such as `["week",[2024,3,1],[2024,2,26]]`. Use one contract name,
-distinct inputs and arrays of safe integers for inputs and observations.
+Declare each test model in `code.state.oracles`. The key is its path under
+`tests/`. Pronto emits the bindings in `.pronto/check-inputs.json` and includes
+the model and adjacent JSON in the relevant battery inputs. Undeclared models
+are ignored.
+
+```cue
+code: state: oracles: {
+    "tests/archive-week.mzn": {
+        kind: "handler", src: "shell/handlers/archive-week.js"
+        event: "value", input: "iso-date", output: "iso-date"
+    }
+}
+```
+
+A self-contained model emits one solution with a JSON triple per line,
+for example `["archive-week",[2024,3,1],[2024,2,26]]`. The name matches the
+model basename. Each input is distinct. Both vectors contain safe integers.
 
 Compile from the monorepo root with MiniZinc 2.11.1 and Gecode on PATH.
 
@@ -179,52 +192,40 @@ deno run --no-config --allow-run=minizinc --allow-read --allow-write \
   plugins/pronto/minizinc.ts apps/golaberto/tests/archive-week.mzn
 ```
 
-Commit the adjacent JSON and the shared `tests/minizinc.generated.ts` with
-the model. Pronto emits the helper into each app so its standalone mirror
-can run against pinned platform releases. The helper checks a digest of
-the model and cases before sampling, even at zero fuel. Recompile to verify
-the actual solver output when reviewing fixture changes.
+Commit the model and generated JSON together. The tests check their digest.
+Recompile when reviewing changes to verify the solver output.
 
-For a Jessie handler, name the model after the handler and call
-`handlerContract(id, stimulus, expectation)` in `tests/contracts.ts`.
-The first callback builds a unique case title and the handler argument.
-The second converts the model output to the expected handler result.
-See Golaberto for dates and Kandor for machine and organization names.
+### Jessie handlers
 
-Keep these calls in one test module so the app starts one Deno host and
-initializes Omnishell once. Each contract keeps its own Mecha report and
-seeded input stream. Add the handler ID to the `handlers` list in the
-`handler-contracts` rule and regenerate the app. Bayt fingerprints the
-group inside the existing test gate. Editing any member reruns the group.
-This avoids paying for a second task and fingerprint per contract. Keep
-mandatory examples independent of fuel.
+The generated `handler-contracts` check evaluates each handler once in the
+Omnishell interpreter. Bind the input string to a field of `event` or the
+first context `item`. Inputs use Unicode `codepoints` or an `iso-date`
+triple. Outputs use `iso-date` or a single `boolean` bit. Kandor exercises
+both name validators this way. The default budget is 64 cases per handler.
+`MECHA_GENERATED_FUEL=max` runs all cases. Zero still checks the digest.
 
-Run `BATTERY_SEED=edit1 MECHA_GENERATED_FUEL=3 ./saytw test` from the app.
-Fuel applies per contract and defaults to 64. Increasing it extends each
-prefix. Use `max` for every case. A cached verdict skips execution and
-does not refresh reports in `.pronto/development/batteries/`.
+### SQL observations
 
-To rerun just the generated handler rule after setup and generation, bypass
-the verdict cache from the app directory.
+Each SQL binding uses the same model format. Mecha records observations
+in the local SQL report and compares them during native replay.
 
-```sh
-mise exec -- nu -c 'nu -I (^mise where github:bonisoft3/sayt | str trim) -c (open .bayt/checks.yaml | get say.test.rulemap.handler-contracts.cmds.0.do)'
-```
-
-### Checking an existing SQL battery
-
-Use `--oracle` for a list relation observed by Mecha's SQL screen walk.
-This writes just the case table. The contract name must match the model
-basename. The output vector gives a count for each declared screen region.
-Kandor binds its `switcher` model in `tests/mecha-seed.sql`. The SQL battery
-checks the relation in its existing worlds without scheduling new cases.
-For a single initial render, Snapcards and Golaberto bind `ownership` and
-`catalog` through `machine_test.screen_snapshots` in their respective seeds.
-
-```sh
-deno run --no-config --allow-run=minizinc --allow-read --allow-write \
-  plugins/pronto/minizinc.ts --oracle apps/kandor/tests/switcher.mzn
-```
+- `snapshot` mounts one screen for a reader. Snapcards checks ownership
+  markers and Golaberto checks the overflow row on its competitions page.
+- `list` checks the visible keys and labels before and after screen creates.
+  Kandor checks the current organization and the switch destinations.
+  Both screen kinds declare ordered CSS regions and use a fact view in
+  `tests/mecha-seed.sql`. See [libraries/mecha/docs/machine-testing](https://github.com/bonisoft3/mecha/blob/v0.83.0/docs/machine-testing.md).
+- `insert` checks scoped string uniqueness. Kandor declares
+  `{kind: "insert", entity: "Machine", scope: "organization_id", field: "name"}`.
+  Each input is `[sameScope, sameValue]` with binary flags. The result is the
+  second insert's row count. Two readers in `machine_test.screen_readers`
+  must insert into different scopes. Defaults or triggers supply all other
+  fields. Each probe starts from the same baseline.
+- `scenario` names an observation function with `observe`. The fixture
+  defines `machine_test.<function>(integer[]) RETURNS integer[]`. Mecha
+  runs each input in isolation and compares the result with the entire
+  expected vector. Kandor's `machine_removal` pairs two devices, removes
+  one and checks both devices' admission and row visibility.
 
 ## Commands find the platform with `mise where`
 

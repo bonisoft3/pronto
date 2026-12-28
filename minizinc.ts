@@ -1,4 +1,4 @@
-import { dirname, join } from "node:path";
+import { basename } from "node:path";
 import { createHash } from "node:crypto";
 
 export type Sample = { name: string; input: number[]; expected: number[] };
@@ -43,11 +43,8 @@ if (import.meta.main) {
   const source = Deno.readTextFileSync(model).replaceAll("\r\n", "\n");
   if (/\binclude\s*"/.test(source)) throw Error("Compiled contracts must be self-contained");
   const cases = samplesFrom(model);
-  if (cases.some((c) => c.name !== cases[0].name)) throw Error("Compile one contract per model");
+  const name = basename(model, ".mzn");
+  if (cases.some((c) => c.name !== name)) throw Error("Expected contract name " + name);
   const sha256 = createHash("sha256").update(source).update(JSON.stringify(cases)).digest("hex");
   Deno.writeTextFileSync(model.slice(0, -4) + ".json", JSON.stringify({ sha256, cases }) + "\n");
-  if (!oracle) {
-    const adapter = Deno.readTextFileSync(new URL("minizinc-handler.ts.in", import.meta.url));
-    Deno.writeTextFileSync(join(dirname(model), "minizinc.generated.ts"), adapter);
-  }
 }

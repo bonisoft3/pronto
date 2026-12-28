@@ -17,6 +17,7 @@ async function refusal(program: string): Promise<string> {
 
 Deno.test("private blobs with guests: the auth service decides each read, and only reads change", async () => {
   const text = await door(`{privateBlobs: true, auth: {service: "/auth", required: false}}`);
+  assertStringIncludes(text, "  import sources-{$PRONTO_FILE_MODE:release}");
   const blobs = blobRoute(text);
   assertStringIncludes(blobs, "uri /auth/blob/verify");
   // An upload is the app's to allow, as without the switch: an account check

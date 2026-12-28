@@ -308,6 +308,7 @@
       }
     }
   }
+  import sources-{$PRONTO_FILE_MODE:release}
   handle /blobs/* {
     # A stored object can claim any type, and on this origin an SVG's or an HTML file's script would run.
     header X-Content-Type-Options nosniff
@@ -356,7 +357,6 @@
       import bounded-blobs
     }
   }
-  import sources-{$PRONTO_FILE_MODE:release}
   handle /health {
     respond "ok" 200
   }

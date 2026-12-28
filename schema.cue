@@ -2539,6 +2539,35 @@ import (
 			sql:  string & !=""
 			note: string & !=""
 		}
+		oracles?: [=~"^tests/[a-z][a-z0-9_-]*[.]mzn$"]: {
+			let binding = self
+			kind!: "insert" | "snapshot" | "list" | "handler" | "scenario"
+			if kind == "insert" || kind == "snapshot" || kind == "list" {
+				entity!: or([for n, e in A.state.entities if e.server {n}])
+			}
+			if kind == "insert" {
+				scope!: or([for f in A.state.entities[binding.entity].fields if !f.retired {f.name}])
+				field!: or([for f in A.state.entities[binding.entity].fields if !f.retired && f.type == "string" {f.name}]) & !=scope
+			}
+			if kind == "snapshot" || kind == "list" {
+				screen!: or([for n, _ in A.surface.screens {n}])
+			}
+			if kind == "snapshot" {
+				reader!: string & !=""
+				regions!: [string | null, ...(string | null)]
+			}
+			if kind == "list" {
+				label!: or([for f in A.state.entities[binding.entity].fields if !f.retired {f.name}])
+				regions!: [string & !="", ...(string & !="")]
+			}
+			if kind == "handler" {
+				src!: or([for _, s in A.surface.screens for h in s.files.handlers {h}])
+				input!:  "codepoints" | "iso-date"
+				output!: "boolean" | "iso-date"
+				{item!: string & !=""} | {event!: string & !=""}
+			}
+			if kind == "scenario" {observe!: =~"^[a-z][a-z0-9_]*$"}
+		}
 		guardBoundaries?: [...#GuardBoundary]
 		effectScenarios?: [string]: #EffectScenario
 		// A Mecha machine as XState writes it, its Jessie rules, and the
