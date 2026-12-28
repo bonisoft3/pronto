@@ -349,9 +349,8 @@ remains visible while the selection changes.
 </section>
 ```
 
-This exact documentation example runs against the
-packaged hotel's ordinary tab-local store in the
-[component browser checks](https://github.com/bonisoft3/omnishell/blob/v0.83.0/spikes/interaction-sessions/templates/README.md).
+The archived [component browser checks](https://github.com/bonisoft3/pronto/blob/06d4fe368dfd14eb5d855d7d2eb4d83449ef739c/plugins/omnishell/spikes/interaction-sessions/templates/README.md) exercised this example against the
+packaged hotel's ordinary tab-local store.
 It shows the selected stay, not an all-hotels listing for an empty selection.
 Use `data-text` for row text; a bare `{name}` text node is not a binding. No
 selection callback, DOM listener, mirror boolean or application query factory
@@ -414,7 +413,7 @@ components with no template retain their original generated markup.
 The template customizes the option interior, not the component anatomy. CSS
 can still make a label invisible or create poor contrast; this contract does
 not replace visual or assistive-technology testing. See
-[template evidence and limits](https://github.com/bonisoft3/omnishell/blob/v0.83.0/spikes/interaction-sessions/templates/README.md).
+[template evidence and limits](https://github.com/bonisoft3/pronto/blob/06d4fe368dfd14eb5d855d7d2eb4d83449ef739c/plugins/omnishell/spikes/interaction-sessions/templates/README.md).
 
 ## Build and verify
 
@@ -1254,8 +1253,7 @@ authored defaults are unchanged; an explicit authored change still applies.
 
 These profiles do not yet cover external portals/anchor references, sheet/auto
 presentation, callback completion, payloads, drawer snap bindings or touch-scroll
-handoff. The upstream public API inventory and separate capability spikes track
-those remaining contracts. [Margin](https://github.com/bonisoft3/pronto/blob/main/apps/ui-sdk/README.md) exercises the
+handoff. The upstream public API inventory tracks those remaining contracts. [Margin](https://github.com/bonisoft3/pronto/blob/main/apps/ui-sdk/README.md) exercises the
 reviewed overlay modes with live collaborator lists and route teardown.
 
 ## Segmented date and time inputs
