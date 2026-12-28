@@ -149,17 +149,18 @@ also lacks `Intl`.
 So `Intl` is the interpreter's. The terminal formats (`datetime`, `date`,
 `date-medium`, `time`, `number`, `language`) and picks plural arms, because a
 formatter's output is text for one reader's pixels, and that reader's own ICU
-is the authority on how their dates look. Handlers, validations and folds stay
-free of `Intl`; a renderer (such as a currency/money formatter under
-`shell/renderers/`) may opt into guarded `Intl` via `surface.endowments`, and
-an adapter gets it by default — in both cases the cage refuses host defaults so
-the module names its locale, `timeZone` (where zoned) and options explicitly.
+is the authority on how their dates look. Validations and folds stay free of
+`Intl`; a handler that needs the reader's day, or a renderer (such as a
+currency/money formatter under `shell/renderers/`), may opt into guarded `Intl`
+via `surface.endowments`, and an adapter gets it by default — in every case the
+cage refuses host defaults so the module names its locale, `timeZone` (where
+zoned) and options explicitly.
 An adapter may store what a classifier returns or a number, such as an offset,
 but never a formatter's text, which would bake one host's CLDR into a row.
 
 The refusal comes before release. `jessie.ts` lists `Intl` as denied for
-handlers, validations and folds (and for renderers unless granted in
-`surface.endowments`); for a handler it is a `check-facts` finding at `lint`,
+validations and folds, and for handlers and renderers unless granted in
+`surface.endowments`; for a handler it is a `check-facts` finding at `lint`,
 and for a validation `derive.ts` refuses it at generation, since the source is
 embedded in a migration.
 

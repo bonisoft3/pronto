@@ -522,7 +522,13 @@ transaction's time, the same on every read in one step, and the one function a
 test database replaces to move time. `pronto check replay` refuses a guard, a
 `raw` expression, a `rawWhere` or a lock's `when` that reads the clock any other
 way (`now()`, `CURRENT_TIMESTAMP`, `clock_timestamp()`, a cast of `'now'`), as
-it refuses a reducer's step reading time outside its `clock()`.
+it refuses a reducer's step reading time outside its `clock()`. A cast to `date`
+is refused whatever it casts, so a zone's civil day is built from its parts: with
+`t` as `machine_clock() AT TIME ZONE 'America/Sao_Paulo'`,
+`make_date(extract(year FROM t)::int, extract(month FROM t)::int, extract(day FROM t)::int)`.
+`AT TIME ZONE` is refused on a column, which may hold a time of day that Postgres
+converts by today's offset; it takes a clock, a function returning a timestamp,
+or a sum with either.
 
 **A row machine mints ids through `machine_uuid()`.** It is random in
 production; a test database replaces it with a counter that restarts on every
