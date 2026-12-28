@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	bayt "github.com/bonisoft3/bayt/core:bayt"
+	stack "github.com/bonisoft3/bayt/stacks/sayt"
 	"github.com/bonisoft3/pronto/distribution"
 )
 
@@ -89,7 +90,9 @@ let _externalImports = "path join | open | get imports | transpose k v | where {
 	checks:  {...}
 	targets: {...}
 	tests: [=~"^[a-z][a-z0-9-]*$"]: {
+		verb:   *"test" | "integrate"
 		srcs!:  [...(string | {private: string})]
+		if verb == "integrate" {srcs: [...string]}
 		env:    *[] | [...string]
 		args:   *true | bool
 		seeded: *true | bool
@@ -97,7 +100,7 @@ let _externalImports = "path join | open | get imports | transpose k v | where {
 		note!:  string
 	}
 	// The gate can skip before any suite runs. It needs the union of their inputs.
-	let inputs = {for _, t in L.tests for key in t.env {(key): true}}
+	let inputs = {for _, t in L.tests if t.verb == "test" for key in t.env {(key): true}}
 	if len(inputs) > 0 {
 		targets: test: {
 			srcs: {env: list.SortStrings([for key, _ in inputs {key}]), ...}
@@ -106,7 +109,7 @@ let _externalImports = "path join | open | get imports | transpose k v | where {
 	}
 	for name, t in L.tests {
 		let private = [for f in t.srcs if f.private != _|_ {f.private}]
-		let suiteTarget = "test-\(name)"
+		let suiteTarget = "\(t.verb)-\(name)"
 
 		// An explicit seed takes precedence over the per-commit CI fallback.
 		let seed = [if t.seeded {"if ($env.BATTERY_SEED? | default '') != '' { hide-env -i GITHUB_SHA }; "}, ""][0]
@@ -115,14 +118,16 @@ let _externalImports = "path join | open | get imports | transpose k v | where {
 		// selectors as values so they cannot trigger the adapter's flags.
 		let forward = [if t.args {" ...$args"}, ""][0]
 		checks: (name): {
-			verb: "test"
-			unit: {
+			verb: t.verb
+			if t.verb == "integrate" {use: stack.#Modules.task}
+			if t.verb == "test" {unit: {
 				target: suiteTarget
 				if len(private) > 0 {files: private}
 				seeded: t.seeded
 				env:    t.env
-			}
-			cmds: ["use bayt-task.nu; def --wrapped run-suite [delimiter, ...args] { \(seed)bayt-task \(suiteTarget)\(forward) }; run-suite --"]
+			}}
+			let load = [if t.verb == "test" {"use bayt-task.nu; "}, ""][0]
+			cmds: ["\(load)def --wrapped run-suite [delimiter, ...args] { \(seed)bayt-task \(suiteTarget)\(forward) }; run-suite --"]
 			note: t.note
 			...
 		}

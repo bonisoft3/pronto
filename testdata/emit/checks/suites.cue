@@ -19,6 +19,13 @@ _testSuites: pronto.#TestSuites & {
 			do:    "nu probe.nu reducer"
 			note:  "reducer"
 		}
+		server: {
+			verb: "integrate"
+			env:  ["PORT"]
+			srcs: ["tests/server.ts"]
+			do:   "nu probe.nu server"
+			note: "standalone integration"
+		}
 		sql: {
 			seeded: false
 			args:   false

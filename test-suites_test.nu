@@ -87,6 +87,13 @@ def main [] {
     check [reducer]
     $env.BATTERY_SEED = "two"
     check []
+    touch tests/server.ts
+    for case in [[port, expected]; ["1234", [server]], ["1234", []], ["2345", [server]]] {
+        '' | save -f calls
+        with-env {PORT: $case.port} { ^mise tool-stub $task -t .bayt/Taskfile.yml bayt:integrate-server }
+        assert equal (open --raw calls | lines) $case.expected
+        rm -f .task/bayt/integrate-server.hash
+    }
     cd ../..
     rm -r $work
 }

@@ -117,8 +117,9 @@ Deno.test("compiled screen checks track emitted routes and guard fixtures", asyn
 });
 
 Deno.test("test suites fingerprint their own inputs without build edges or Docker stages", async () => {
-	const { checks, targets, docker } = await graph(`{
+	const { checks, targets, docker, serverRule } = await graph(`{
 		checks: _testSuites.checks
+		serverRule: (_loop & {surface: checks: server: _testSuites.checks.server}).surface.sayYaml.say.integrate.rulemap.server.cmds[0]
 		targets: _testSuites.targets
 		docker: [for k, _ in _suiteRender.docker.dockerfiles {k}]
 	}`);
@@ -139,20 +140,24 @@ Deno.test("test suites fingerprint their own inputs without build edges or Docke
 			`${dir}/bayt-task.nu`,
 			"export def --wrapped main [target, --generate, ...args] { [$target $generate $args $env.GITHUB_SHA?] | to json -r }",
 		);
-		for (const name of ["reducer", "sql"]) {
+		assert.equal(serverRule.use, "mise:github:bonisoft3/bayt//stacks/sayt/bayt-task.nu");
+		for (const name of ["reducer", "sql", "server"]) {
+			const cmd = name === "server"
+				? `use bayt-task.nu; ${serverRule.do}`
+				: checks[name].cmds[0];
 			const selectors = ["--filter", "a b", "--generate", "--help"];
 			const result = await new Deno.Command("nu", {
 				args: [
 					"--no-config-file",
 					"-c",
-					`${checks[name].cmds[0]} --filter 'a b' --generate --help`,
+					`${cmd} --filter 'a b' --generate --help`,
 				],
 				cwd: dir,
 				env: { BATTERY_SEED: "pr-1", GITHUB_SHA: "revision" },
 			}).output();
 			assert(result.success, new TextDecoder().decode(result.stderr));
 			assert.deepEqual(JSON.parse(new TextDecoder().decode(result.stdout)), [
-				`test-${name}`,
+				`${checks[name].verb}-${name}`,
 				false,
 				name === "sql" ? [] : selectors,
 				name === "sql" ? "revision" : null,
@@ -161,6 +166,11 @@ Deno.test("test suites fingerprint their own inputs without build edges or Docke
 	} finally {
 		await Deno.remove(dir, { recursive: true });
 	}
+	assert.equal(checks.server.verb, "integrate");
+	assert.equal(checks.server.unit, undefined);
+	const server = targets["integrate-server"];
+	assert.equal(server.cache.test, true);
+	assert.deepEqual(server.srcs.env, ["BATTERY_SEED", "GITHUB_SHA", "PORT"]);
 	const reducer = targets["test-reducer"];
 	assert.deepEqual(reducer.deps, []);
 	assert.deepEqual(reducer.taskfile, {});
