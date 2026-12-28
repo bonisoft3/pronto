@@ -75,7 +75,8 @@ async function dockerShape(
 		try {
 			const res = await fetch(base + "/v1/health", { signal: AbortSignal.timeout(3000) });
 			await res.body?.cancel();
-			if (res.ok) break;
+			// 202 is Electric still starting, when it can refuse a shape with a 503.
+			if (res.status === 200) break;
 		} catch (error) {
 			if (!(error instanceof TypeError || error instanceof Deno.errors.Http)) throw error;
 		}
