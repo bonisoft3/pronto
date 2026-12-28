@@ -237,6 +237,19 @@ async function fetchAddressed(req, path, digest) {
   return { fresh, body };
 }
 
+// Replacing a copy leaves none if the browser closes midway, and an entry
+// already kept may name it: a verified copy is never written again.
+const keeping = new Map();
+function keepAddressed(cache, path, digest, response) {
+  const pending = keeping.get(path);
+  if (pending) return pending;
+  const write = (async () => {
+    if (!await verifiedBytes(await cache.match(path), digest)) await cache.put(path, response);
+  })().finally(() => keeping.delete(path));
+  keeping.set(path, write);
+  return write;
+}
+
 // A range has no digest of its own. Slice the bytes already read for verification.
 function ranged(range, whole, body) {
   const bytes = /^bytes=(\d*)-(\d*)$/i.exec(range?.trim() ?? "");
@@ -282,7 +295,7 @@ self.addEventListener("fetch", (event) => {
       }
       const { fresh, body } = await fetchAddressed(request, url.pathname, expected);
       if (fresh.ok) {
-        event.waitUntil(cache.put(url.pathname, fresh.clone()));
+        event.waitUntil(keepAddressed(cache, url.pathname, expected, fresh.clone()));
         return ranged(range, fresh, body);
       } else if (fresh.status === 404 || fresh.status === 410) {
         event.waitUntil(purgeEntries(true, url.pathname));
@@ -337,7 +350,7 @@ async function keepFirstAssets(paths, hints = []) {
     const { fresh } = await fetchAddressed(new Request(url, { redirect: "error" }), url.pathname, addressed[1]);
     if (hints.includes(path) && (fresh.status === 404 || fresh.status === 410)) return;
     if (!fresh.ok) throw new Error("Could not retain " + path + ": " + fresh.status);
-    await cache.put(url.pathname, fresh);
+    await keepAddressed(cache, url.pathname, addressed[1], fresh);
   }));
   const failed = copies.find(copy => copy.status === "rejected");
   if (failed) throw failed.reason;
