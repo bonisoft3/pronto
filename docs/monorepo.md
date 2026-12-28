@@ -36,7 +36,11 @@ In the same checkout, Pronto writes `bayt.local.json`. Targets that read
 `mise.local.toml` or CUE files depend on the workspace's public
 `pronto-sources:srcs` view. This is the same compiler source set Docker
 copies. A compiler edit invalidates the app's tests, while changes confined
-to the view's excluded documentation and fixtures leave them warm.
+to docs, README and SPEC files, spikes, workflow definitions and excluded
+fixtures leave them warm. Keep compiler inputs outside those exclusions.
+A host tool can read a file that Docker never copied and Bayt never hashed.
+If generation needs such a file, change `#CompilerSources` in
+`builders/bayt.cue` and regenerate the workspace Bayt files.
 
 An app without its own module inherits the checkout's CUE overrides.
 Bayt hashes the nearest module files for CUE inputs. Replacements outside

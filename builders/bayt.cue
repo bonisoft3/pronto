@@ -68,7 +68,11 @@ import (
 // monorepo (docs/monorepo.md).
 #CompilerSources: {
 	paths:   ["cue.mod", "plugins/pronto", "plugins/omnishell", "plugins/bayt", "plugins/sayt", "libraries/mecha"]
-	exclude: ["**/docs/**", "**/testdata/**", "**/*_test.*", "**/*.test.*", "**/.bayt/**", "**/.task/**", "**/node_modules/**"]
+	exclude: [
+		"**/docs/**", "**/README.md", "**/SPEC.md", "**/spikes/**", "**/.github/workflows/**",
+		"**/testdata/**", "**/*_test.*", "**/*.test.*",
+		"**/.bayt/**", "**/.task/**", "**/node_modules/**",
+	]
 }
 
 // One switch decides what is the monorepo's: MONOREPO_COMPOSE_MODE, which
