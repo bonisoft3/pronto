@@ -70,7 +70,9 @@ import (
 // the terminal hosts `engine` on the screen's `data-kinetic` mount, voiced by
 // the `sound` role and painted by the `presenter` unit. The car reads
 // `bindings` (each of `seats` on one keyboard, for a hot-seat race); between
-// races `menu`, and always `pause`, are presses the screen's reduce hears. Its
+// races `menu`, and always `pause`, are presses the screen's reduce hears. The
+// mouse is the car's alone: a menu is clicked, and one keyboard's seats have
+// one mouse between them. Its
 // handler is the reduce the mount's region names, a module of the screen's.
 #KineticActor: {
 	via:       "kinetic"
@@ -79,16 +81,20 @@ import (
 	sound?:    string
 	presenter: string
 	bindings:  #Bindings
-	seats?:    [...#Bindings]
-	menu:      #Bindings
-	pause:     [...string]
+	seats?:    [...#PressBindings]
+	menu:      #PressBindings
+	pause:     [...#Press]
 }
 
 // An action's keys as omnishell's input mapper reads them: a KeyboardEvent
-// code or key, `gamepad:button:<n>` and `gamepad:axis:<n>:<sign>`, or
-// `touch:<zone>`, a `data-touch-zone` on the screen (omnishell's
-// docs/kinetic.md, "Touch").
-#Bindings: [=~"^[a-z][a-z0-9_]*$"]: [...string]
+// code or key, `gamepad:button:<n>` and `gamepad:axis:<n>:<sign>`,
+// `touch:<zone>`, a `data-touch-zone` on the screen, or `mouse:button:<n>`
+// (omnishell's docs/kinetic.md, "Touch" and "Mouse"). An action bound to
+// `mouse:motion:x` or `:y` alone polls the pixels moved, not a press.
+#Bindings: [=~"^[a-z][a-z0-9_]*$"]: [...(#Press | =~"^mouse:button:[0-4]$")] | [=~"^mouse:motion:[xy]$"]
+#PressBindings: [=~"^[a-z][a-z0-9_]*$"]: [...#Press]
+// The mapper's own `mouse1` to `mouse5` are any pointer's, so none is a press.
+#Press: !~"(?i)^mouse"
 
 // Sources provide facts; their receiving chart decides what follows.
 #QueryActor: {

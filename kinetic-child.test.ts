@@ -5,16 +5,16 @@
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert@1.0.11";
 import { APP_USER, cue, emitFiles } from "./effects-fixtures.ts";
 
-const actor = ({ engine = "race", sound = "voice", presenter = "painter" } = {}) => `{
+const actor = ({ engine = "race", sound = "voice", presenter = "painter", bindings = `{up: ["ArrowUp", "gamepad:axis:1:-"]}`, pause = `["Escape"]` } = {}) => `{
       via: "kinetic"
       handler: "shell/handlers/run.js"
       engine: "${engine}"
       sound: "${sound}"
       presenter: "${presenter}"
-      bindings: {up: ["ArrowUp", "gamepad:axis:1:-"]}
+      bindings: ${bindings}
       seats: [{up: ["KeyW"]}, {up: ["ArrowUp"]}]
       menu: {up: ["ArrowUp", "gamepad:axis:1:-"], confirm: ["Enter"]}
-      pause: ["Escape"]
+      pause: ${pause}
     }`;
 
 const google = [{ urls: "stun:stun.l.google.com:19302" }];
@@ -124,6 +124,22 @@ Deno.test("a kinetic child names a declared engine, sound role and presenter", a
   await refused(program({ child: actor({ engine: "nobody" }) }), "root.arena: no engine nobody races the kinetic child race");
   await refused(program({ child: actor({ sound: "race" }) }), "root.arena: no sound role race voices the kinetic child race");
   await refused(program({ child: actor({ presenter: "nobody" }) }), "root.arena: no presenter nobody paints the kinetic child race");
+});
+
+// An action polls a motion as a number and every other key as a press, so one
+// bound to both would hand commandOf either.
+Deno.test("a kinetic child's car binds the mouse's buttons beside its keys and a motion alone, and nothing else binds the mouse", async () => {
+  const bound = await cue(["vet", "-c", "-"], program({ child: actor({ bindings: `{fire: ["ControlLeft", "mouse:button:0"], look: ["mouse:motion:x"]}` }) }));
+  assertEquals(bound.success, true, bound.stderr);
+  for (const child of [
+    actor({ bindings: `{look: ["mouse:motion:x", "ArrowLeft"]}` }),
+    actor({ bindings: `{look: ["mouse:motion:z"]}` }),
+    actor({ bindings: `{fire: ["mouse:left"]}` }),
+    actor({ pause: `["Escape", "mouse:button:2"]` }),
+    // The mapper's vendor reads these of any pointer, a finger's too.
+    actor({ pause: `["mouse1"]` }),
+    actor({ bindings: `{fire: ["Mouse2"]}` }),
+  ]) assertEquals((await cue(["vet", "-c", "-"], program({ child }))).success, false, child);
 });
 
 Deno.test("a kinetic child's screen mounts it", async () => {
