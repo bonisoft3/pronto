@@ -179,6 +179,18 @@ Copybara's `installed_app` publishes `apps/<app>/**` at the mirror's root. It
 leaves out `bayt.local.json`, `mise.local.toml`, `mise.local.lock`,
 `cue.mod/local-module.cue` and `monorepo/service.yaml`. It edits no file.
 
+## App CI requirements
+
+The app matrix discovers each `apps/*/bayt.cue`. Declare dependencies in
+`setup` and checks in the app's test or integration rules so local runs
+exercise the same checks. CI derives Kubernetes releases from `config.json`
+and enables native image builds for projects with a `ci-android` target.
+
+For prerequisites that must run on each new runner, add a rule to
+`loop.surface.sayYaml.say.setup.rulemap`. Keep runner-only side effects
+conditional on the CI environment. A cached test verdict cannot restore
+a previous machine's configuration.
+
 ## MiniZinc contracts
 
 Declare each test model in `code.state.oracles`. The key is its path under

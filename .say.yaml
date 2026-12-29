@@ -338,6 +338,21 @@ say:
         priority: -1
         cmds:
           - do: "deno test --no-config --allow-read --allow-write --allow-env '--allow-net=127.0.0.1,[::1]' --allow-run=cue,nu,sh,deno browser-warmup.test.ts"
+      redis-retention:
+        unit:
+          seeded: false
+          srcs:
+            - "libraries/mecha/cluster.cue"
+            - "libraries/mecha/services/transform/**"
+            - "libraries/mecha/services/compute/events.yaml"
+            - "apps/*/.bayt/Dockerfile.redis"
+            - "apps/*/.bayt/Dockerfile.transform"
+            - "apps/*/.bayt/bayt.transform.json"
+            - "apps/*/.bayt/compose.launch.closure.yaml"
+            - "apps/*/.pronto/docker/*.yaml"
+        priority: -1
+        cmds:
+          - do: "python3 -B -m unittest discover -s ../../libraries/mecha/services/transform -p retention_test.py -v"
       events:
         unit: {seeded: false}
         priority: -1
