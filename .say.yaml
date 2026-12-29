@@ -530,13 +530,13 @@ say:
         priority: -1
         cmds:
           - do: "mise exec -- deno test --no-config --allow-read --allow-write --allow-net=127.0.0.1,localhost,0.0.0.0 --allow-run=docker,cue events.integration.test.ts"
-      # An operator's Rill over Basin: the sink's Parquet in a local S3
-      # behind a recording proxy, copied into a local DuckLake that Rill serves.
+      # The copy an operator's Rill opens over Basin: the sink's Parquet in a
+      # local S3, copied into a local DuckLake.
       airlock-events-rill:
         unit: {seeded: false}
         priority: -1
         cmds:
-          - do: "mise exec -- deno test --config bundle/deno.json --allow-read --allow-write --allow-env --allow-net=127.0.0.1,localhost,0.0.0.0 --allow-run=docker,cue,deno,duckdb bundle/rill-cloudflare.integration.test.ts"
+          - do: "mise exec -- deno test --config bundle/deno.json --allow-read --allow-write --allow-env --allow-net=127.0.0.1 --allow-run=docker,duckdb bundle/rill-cloudflare.integration.test.ts"
       airlock-tokens:
         unit: {seeded: false}
         priority: -1
