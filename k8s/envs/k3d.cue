@@ -12,6 +12,8 @@ K3d: schema.#Environment & {
 	domainSuffix:    "localhost"
 	// The local CNI may apply policy after a pod starts. Only dev tolerates this.
 	policiesLate: true
+	// The node shares its machine with every service of the app as they start.
+	databaseLivenessTimeout: 120
 	// Envoy Gateway's proxies, for gatewayClassName eg.
 	gatewayNamespace: "envoy-gateway-system"
 }

@@ -140,6 +140,7 @@ import (
 			}
 			spec: {
 				instances: 1
+				if targetEnv.databaseLivenessTimeout != _|_ {livenessProbeTimeout: targetEnv.databaseLivenessTimeout}
 				if release.image.pullSecret != "" {imagePullSecrets: [{name: release.image.pullSecret}]}
 				postgresql: parameters: {
 					wal_level:              "logical"

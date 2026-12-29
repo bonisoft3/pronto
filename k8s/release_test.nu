@@ -445,6 +445,9 @@ def test_render_manifests_k3d [] {
 		assert ($yaml | str contains $"localhost:5001/sample-($svc):latest")
 	}
 	assert ($yaml | str contains "postgresUID: 999")
+	# On a two-CPU machine a healthy database missed its probes for the default
+	# 30 seconds and was restarted under the release's own verify.
+	assert equal ($yaml | from yaml | where kind == Cluster | first | get spec.livenessProbeTimeout) 120
 
 	# CloudNativePG refuses `latest` and a bare digest ("can't detect
 	# upgrades"): a release names each image by the tag and digest it pushed.
@@ -536,6 +539,7 @@ def test_render_manifests_eks [] {
 	assert ($yaml | str contains "kind: Gateway")
 	assert ($yaml | str contains "kind: HTTPRoute")
 	assert ($yaml | str contains "gatewayClassName: amazon-vpc-lattice")
+	assert not ($yaml | str contains "livenessProbeTimeout")
 	assert ($yaml | str contains "- sample.eks.internal.net")
 
 	let minimal = (resolve-app ($fixtures_dir | path join "minimal"))

@@ -19,6 +19,9 @@ import "github.com/bonisoft3/pronto/terminals:omnishell"
 	// wall refuses a cluster seen doing so unless this says it does, and the
 	// wall there is a development one.
 	policiesLate: *false | bool
+	// Seconds the database may fail its liveness probe before the kubelet
+	// restarts it; absent leaves CloudNativePG's default.
+	databaseLivenessTimeout?: int & >0
 	// The addresses the kubelets hand pods as their resolver, where the
 	// release cannot read them from the nodes' kubelet configuration.
 	resolvers?: [...=~"^[0-9a-fA-F.:]+$"]
