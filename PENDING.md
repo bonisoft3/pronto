@@ -341,9 +341,10 @@ delivers it. The demand row's primary key is derived from (row, language),
 because the door's `ignore-duplicates` resolves only on the key and a composite
 unique answers 409; a translated row indexed for search needs its language's
 text-search dictionary; and omnishell's `data-prefetch` would warm a route
-before the click. `guis/iris` runs the change-feed half: `translate.yaml`
-captures a translation-request row, and `server/utils/translate.ts` translates
-and caches it per (item, language).
+before the click. `apps/iris` hand-writes the demand half: its
+`localize_content` handler inserts a `translation_request` row for the missing
+(item, language), and a trigger on that table answers it or hands it to the
+Airlock.
 
 ## The design scale
 
