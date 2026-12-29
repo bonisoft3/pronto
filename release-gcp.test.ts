@@ -442,6 +442,7 @@ Deno.test("an app with SSR render and airlock+tsbifrost AI gateway wires localho
     Object.fromEntries(c.env.map((e) => [e.name, e.value ?? e.valueFrom?.secretKeyRef.name]));
 
   // Caddy routes SSR requests to render on 127.0.0.1:8091 (avoiding tsbifrost on 8090)
+  assertEquals(envOf(byName.caddy).PRONTO_SSR, "1");
   assertEquals(envOf(byName.caddy).PRONTO_UPSTREAM_RENDER, "127.0.0.1:8091");
   assertEquals(envOf(byName.render).PORT, "8091");
   assertEquals(envOf(byName.render).DOOR, "http://127.0.0.1:8080");

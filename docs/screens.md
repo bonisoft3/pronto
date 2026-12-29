@@ -188,12 +188,12 @@ The policy is a screen's `access` (`"public" | "private"`) and `ssr` (`"spa" | "
 
 | `ssr` | `access` | top-level read scope | rendering | caching | crawler | in this tree |
 |---|---|---|---|---|---|---|
-| `ssg`, `prerender: true` | `public` | none the server holds, each region naming the row it shows first | one document per locale at generate: the screen before its first read | file through a template, a hash of the file as its ETag | indexed; title, canonical, hreflang and OpenGraph | built |
+| `ssg`, `prerender: true` | `public` or behind required sign-in | any | one document per locale during release preparation, before its first read | file through a template, a hash of the file as its ETag | public pages indexed, sign-in pages marked `noindex` | built |
 | `ssr` | `public` | at least one `public` (mixed or purely public) | on first request, public regions drawn from guest reads and restricted regions left empty until the client store boots | provisional stream: `no-store`; admitted completion: `public, no-cache`, ETag | indexed; title, canonical, hreflang and OpenGraph from rows | built |
 | `ssr` | `private`, or all top-level reads `private`/`folder` | `private`, `folder` | per session under row-level security | `private, no-store` | `noindex` | refused at emit ([pending](../PENDING.md#screens)) |
 | `spa` | `public` or `private` | any | the entry shell; the store takes over | shell only | indexed if `access == "public"` and static; excluded from `sitemap.xml` if `access == "private"` | built |
 
-Public visibility is required for shared caching and is derived from
+Public visibility is required for shared caching of rows and is derived from
 `access.scope`, never declared a second time ([[access]]). The renderer also
 checks coherence and durability: a public request-only `server` read does not
 authorize retaining the document. The implemented admission contract is
@@ -206,44 +206,45 @@ authenticated; a screen whose top-level server reads are all restricted derives
 `access: "private"` and `ssr: "spa"`. Rendering early moves content earlier, not
 interactivity: the client bundle still loads, after the document has painted.
 
-A route whose first view reads rows is rendered with them or not early at all.
-Drawn before its reads land, its lists fill once the shell takes it over and
-push down whatever follows them: golaberto's `/campeonatos` measured a layout
-shift of 0.12 prerendered, and its home 0.74, against 0 for each rendered on
-request. So `#DefaultTerminal` refuses `prerender` on a `private` screen or a
-screen reading any entity the server holds, naming them. A `tab` or `device`
-read is the browser's, and the terminal draws a prerendered document from an
-empty store, so a tab entity's seed arrives with the shell as the server's rows
-do, and a device entity's rows are each reader's own: the terminal's renderer
-refuses a prerendered route with a region that draws nothing until its read
-lands, and draws one that names the row it shows until then (`data-empty-row`)
-from that row, which the reader's own replaces in place. truco's rules are the
-case: they name the variant in force, from a fallback match. Drawing a tab
-entity's seed into the document was the alternative; it buys nothing `ssr` does
-not already draw, and a device read would still need its fallback row.
+Local Caddy defaults to the SPA for `launch`, `launch --watch` and `integrate`.
+Container deployments set `PRONTO_SSR=1` when they include a renderer.
+An acceptance suite that tests SSR can depend on the renderer separately.
+With `PRONTO_SSR=probe` on its local Caddy, only requests explicitly carrying
+`Pronto-Render: streamed` or `Pronto-Render: buffered` exercise SSR.
+Generate records the locale addresses. Release preparation renders those documents before hashing assets.
+An app can mix SSG, request-time SSR and SPA routes. Both rendering modes
+hand their DOM to the browser for adoption. A single navigation uses one
+initial document.
 
-**`ssg`.** `prerender` and `ssg` imply each other, and `prerender` refuses a
-route with a `:param`, because the rows an `/article/:slug` needs do not exist
-when the build runs, a `private` screen, and a route reading rows the server
-holds, as above. The emitter lists `documents<address>/index.html` for
-every address of every prerendered route, in an app no sign-in walls, and
-`write.ts` has the terminal render them (`terminal.surface.documentRenderer`,
-`omnishell render documents`, under the config and lock
-`terminal.surface.documentConfig` names) from the tree it has just written,
-holding what it rendered to the list. Each is the app's entry with the screen in its mount
-as it stands before its first read lands (`data-state="loading"`, no empty
-note), the strip a guest sees, `lang`, `dir`, a `<title>` from the screen's
-`h1`, and its canonical, `hreflang` alternates, `x-default` and OpenGraph.
-Nothing at generate knows the origin those are absolute against, so they are
-spelled after the sitemap's `{{$o}}`, and each document declares it as
-`sitemap.xml` does: the emitter hands both to `write.ts` in the document's
-entry, the terminal renders with the one, and `write.ts` writes the other ahead
-of the document, any other `{{` in it written as the template's own literal of
-it. The door answers them at `/srv<address>/index.html` through Caddy's
-`templates`, so the origin is the deployment's `ORIGIN`, which the door holds
-as `{$ORIGIN}` and never reads off the request: it answers any Host
-([mecha's proxy](https://github.com/bonisoft3/mecha/blob/v0.83.0/docs/proxy.md#the-origin)). In
-development that is `https://localhost:<port>`, on the port the door binds.
+**`ssg`.** Set `ssr: "ssg"` (equivalently `prerender: true`) on a fixed route
+whose initial view is useful without rows. A `:param` has no address at
+release time. A private screen requires app-wide `auth.required` so the
+terminal can enforce sign-in before showing the screen.
+
+The file is public even behind sign-in. Only put words, links and
+`data-empty-row` defaults in it that anyone may read. The terminal draws
+with an empty store. Behind required sign-in it hides the screen and navigation before first paint,
+checks the session and any entry role, then reveals the existing elements
+for the shell to adopt. A reader without a session gets login. No cookie or
+authorization header selects the file. This differs from per-session SSR
+which would render a particular reader's rows on the server.
+
+Keep fixed headings visible during `data-state="loading"`. Size a skeleton
+or scroll area in CSS when arriving rows would move content below them.
+A trailing list may need no reservation. Check both empty and populated
+layouts at phone widths against CLS ≤ 0.1. A minimum height alone cannot
+prove stability. For public lists that dominate the first view, prefer
+`ssr: "ssr"` when possible. Before its rows arrived, golaberto's
+`/campeonatos` shifted 0.12 and its home 0.74, against 0 on request.
+
+The generated shell lists the expected locale paths in `documentAddresses`.
+[Release preparation](https://github.com/bonisoft3/omnishell/blob/v0.83.0/docs/release-preparation-cli.md) checks
+that list against the rendered paths before writing each `<address>/index.html`.
+The document carries the screen in its loading state, the guest navigation,
+`lang`, `dir`, a title from the screen's `h1`, canonical and alternate URLs,
+`x-default` and OpenGraph metadata. Caddy binds absolute URLs to the deployment's
+`ORIGIN` through the same template as the sitemap. The edge adapter binds its
+placeholder when serving the file.
 
 **`ssr`.** A route whose `ssr` is `"ssr"` is answered by the terminal's server
 renderer ([the server terminal](https://github.com/bonisoft3/omnishell/blob/v0.83.0/docs/terminal.md#the-server-terminal)),
@@ -338,7 +339,7 @@ kept document at once, however old.
 - **Navigations from the network first** — a returning reader waits on the
   door for a page the worker holds, and the rows a kept document shows are
   brought current in place anyway.
-- **Holding a prerendered list's space while it loads** — it trades the shift
+- **Requiring a fixed height for every prerendered list** — it trades the shift
   for a later largest paint (2.3 s against 0.8 s on golaberto's
   `/campeonatos`), since what paints first is then the list that lands last.
 - **Rows written into a prerendered document at build or release** — stale at

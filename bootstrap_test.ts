@@ -244,8 +244,6 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
         await Deno.writeTextFile(target, content);
       }
     }
-    // A prerendered route, whose document the writer renders through the
-    // installed omnishell, as it reads markup through it.
     await Deno.writeTextFile(join(app, "program_document.cue"), 'package jsfb\ncode: surface: screens: about: {title: "About", route: "/about", prerender: true, reads: [], writes: [], forms: [], states: ["populated"], files: {handlers: [], adapters: []}}\n');
     await Deno.writeTextFile(join(app, "shell/screens/about.html"), '<section class="screen" data-screen="about"><h1>About</h1></section>\n');
     await Deno.writeTextFile(join(app, "shell/screens/about.css"), "");
@@ -311,7 +309,7 @@ Deno.test("registry bootstrap seeds the default roster, regenerates, and preserv
       const generated = await Deno.readTextFile(join(app, ".say.json"));
       assert(build.files["checks.yaml"].say.generate.rulemap.custom, "real writer lost the consumer rule");
       assert(!generated.includes("../../plugins"), "external writer emitted a monorepo command");
-      assert((await Deno.readTextFile(join(app, ".pronto/documents/about/index.html"))).includes("<h1>About</h1>"), "the installed omnishell rendered no document");
+      assert(JSON.parse(await Deno.readTextFile(join(app, ".pronto/shell/index.json"))).documentAddresses.includes("/about"), "missing release document");
       if (pass === 1) assert(generated === written, "real writer did not settle");
       written = generated;
     }

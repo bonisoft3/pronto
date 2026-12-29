@@ -309,3 +309,28 @@ Deno.test('Cloudflare and container finalization preserve asset layout and templ
     await Deno.remove(container, { recursive: true })
   }
 })
+
+Deno.test('release renders the root over the SPA placeholder before addressing and checks the locale plan', async () => {
+  const entry = '<html><head><base href="/shell/"><meta http-equiv="Content-Security-Policy" content="script-src \'self\'"></head><body><main id="app"></main><script type="module" src="./boot.js"></script></body></html>'
+  const build = (documentAddresses: string[]) => fixture(false, undefined, undefined, undefined, { extra: {
+    'index.html': entry,
+    'shell/index.html': entry,
+    'shell/shell.json': JSON.stringify({
+      app: 'Example', documentAddresses,
+      routes: [{ screen: 'home', path: '/', prerender: true, ssr: 'ssg', nav: { strip: false }, files: { html: 'shell/screens/home.html', css: 'shell/screens/home.css', handlers: [] } }],
+    }),
+    'shell/screens/home.html': '<section class="screen" data-screen="home"><h1>Home</h1></section>',
+    'shell/screens/home.css': 'h1 { color: red }',
+    'omnishell/interpreter/deferred-boot.js': '',
+    'omnishell/interpreter/early-gestures.js': '',
+  } })
+  const { out, document } = await build(['/'])
+  try {
+    assert.equal(document.querySelector('[data-served] h1')?.textContent, 'Home')
+    assert.ok(document.querySelector('script[data-pronto-boot]')?.getAttribute('src')?.includes('_immutable-'))
+    assert.ok(!(await Deno.readTextFile(path.join(out, 'shell/index.html'))).includes('data-served'))
+  } finally {
+    await Deno.remove(out, { recursive: true })
+  }
+  await assert.rejects(build(['/missing']), /expected documents \/missing, rendered \//)
+})

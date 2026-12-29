@@ -4147,14 +4147,14 @@ _traceHeader: include_patterns: ["^traceparent$"]
 					if s.slug != _|_ {slug: s.slug}
 					paths: S._addressOf[n]
 				}
-				if !S.development if s.prerender {
+				if !S.development if s.ssr == "ssg" {
 					prerender: true
 				}
 				if [if S.code.capabilities.auth != _|_ if S.code.capabilities.auth.required {false}, true][0] if s.access == "private" {
 					access: "private"
 				}
 				if s.ssr != _|_ {
-					ssr: [if S.development if s.prerender {"spa"}, s.ssr][0]
+					ssr: [if S.development if s.ssr == "ssg" {"spa"}, s.ssr][0]
 				}
 
 				if s.streamMutationPrefix != _|_ {streamMutationPrefix: s.streamMutationPrefix}
@@ -5107,19 +5107,10 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	_rendererSet:   {for _, s in D.code.surface.screens if s.files.renderers != _|_ for i in s.files.renderers {(i): true}}
 	_unitSet:       {for _, v in D.code.capabilities.vendored for f in v.files {(f): true}}
 	_validationSet: {for _, e in D.code.state.entities for _, v in e.validations {(v.src): true}}
-	// The prerendered screens, each refused where its first view reads rows
-	// the server holds: its document is drawn before any read lands, so those
-	// rows push down whatever follows them when they do, and one rendered on
-	// request draws them in place. A tab or device read is the browser's, and
-	// its region the terminal's renderer judges: one that names the row it
-	// shows until its read lands (data-empty-row) is drawn from it, and one
-	// that draws nothing until then is refused there (render-documents.ts).
 	_prerendered: [
-		for n, s in D.code.surface.screens if s.prerender
-		let rows = list.SortStrings([for e, _ in {for r in s.reads if D.code._entityByTable[r.table] != _|_ let en = D.code._entityByTable[r.table] if D.code.state.entities[en].server {(en): true}} {e}]) {
+		for n, s in D.code.surface.screens if s.ssr == "ssg" {
 			[
-				if len(rows) > 0 {error("screen \(n) is prerendered over rows the server holds (\(strings.Join(rows, ", "))): its document is drawn before they land and moves when they do; declare ssr: \"ssr\" (plugins/pronto/docs/screens.md#how-a-routes-first-document-is-rendered)")},
-				if s.access == "private" {error("screen \(n) is private and declares prerender; a document written at generate is served to everyone")},
+				if !D._walled && s.access == "private" {error("screen \(n) is private and declares ssg without required sign-in")},
 				s,
 			][0]
 		},
@@ -5170,23 +5161,24 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				},
 			]
 			// Every address a prerendered route answers at, in every locale.
-			// An app behind a sign-in serves every address its login wall, so
-			// it renders none.
-			if !D._walled {
-				documents: list.SortStrings([
-					for s in D._prerendered if D.code.meta.i18n == _|_ {s.route},
-					for s in D._prerendered if D.code.meta.i18n != _|_
-					for tag, _ in D.code.meta.i18n.locales {
-						(#address & {route: path: (#localePattern & {screen: s, i18n: D.code.meta.i18n, "tag": tag}).out, i18n: D.code.meta.i18n, "tag": tag}).out
-					},
-				])
-			}
+			documents: list.SortStrings([
+				for s in D._prerendered if D.code.meta.i18n == _|_ {s.route},
+				for s in D._prerendered if D.code.meta.i18n != _|_
+				for tag, _ in D.code.meta.i18n.locales {
+					(#address & {route: path: (#localePattern & {screen: s, i18n: D.code.meta.i18n, "tag": tag}).out, i18n: D.code.meta.i18n, "tag": tag}).out
+				},
+			])
 		}
 	}
 	_walled: [if D.code.capabilities.auth != _|_ if D.code.capabilities.auth.required {true}, false][0]
 }
 
 _pgrollDir: ".pronto/database/pgroll"
+
+#DocumentTemplate: {
+	origin:  "{{$o}}"
+	declare: "{{- $o := placeholder \"http.vars.origin\" -}}"
+}
 
 #DefaultCluster: {
 	let D = self
@@ -5591,7 +5583,12 @@ _pgrollDir: ".pronto/database/pgroll"
 						scripts:   omnishell.#Address.scripts
 						binding: {
 							frames: (#doorFrames & {vendored: D.code.capabilities.vendored, app: D.code.meta.name}).out
-							if _iceServers != null {iceServers: _iceServers}
+							if _iceServers != null {
+								iceServers: _iceServers
+								if len([for _, s in D.code.surface.screens if s.ssr == "ssg" {true}]) > 0 {
+									documents: #DocumentTemplate
+								}
+							}
 						}
 					}
 					let quoted = strings.Replace(json.Marshal(request), "'", "'\\''", -1)
@@ -5691,10 +5688,8 @@ _pgrollDir: ".pronto/database/pgroll"
 			}
 		}
 
-		// The terminal's server half, where a route asks to be rendered on
-		// request (#Screen.ssr; #emit decides which routes may). It reads the
-		// app through the door, so it waits on the door, and the aggregate
-		// waits on it: a launch is up when its documents can be answered.
+		// Releases package the renderer. Local launch serves the SPA and
+		// must not wait for the renderer to sync its tables.
 		if D._rendersOnRequest {
 			surface: targets: {
 				render: bayt.healthcheck.http200 & {
@@ -5770,8 +5765,6 @@ _pgrollDir: ".pronto/database/pgroll"
 						develop: watch: [{action: "sync+restart", path: "../\(omnishell.#Render.entry.source)", target: omnishell.#Render.entry.target}]
 					}
 				}
-				launch: compose: depends_on: render:            {condition: "service_healthy"}
-				caddy: entrypoint: env: PRONTO_UPSTREAM_RENDER: {peer: "render", port: "http"}
 			}
 		}
 	}
@@ -7309,7 +7302,7 @@ _pgrollDir: ".pronto/database/pgroll"
 			let scr = E.code.surface.screens[r.screen]
 			let isRoot = (#address & {route: r}).out == "/"
 			let hasReads = [if scr != _|_ if scr.reads != _|_ {len(scr.reads) > 0}, false][0]
-			let isPrerender = [if scr != _|_ {scr.prerender == true}, false][0]
+			let isPrerender = [if scr != _|_ {scr.ssr == "ssg"}, false][0]
 			let authoredPriority = [
 				if scr != _|_ if scr.priority != _|_ {
 					[
@@ -8511,7 +8504,7 @@ _pgrollDir: ".pronto/database/pgroll"
 				if len(E._onRequest) == 0 {""},
 				"""
 					    @rendered {
-					      expression `{http.request.uri}.matches(\(json.Marshal(_renderedRegexp)))`
+					      expression `("{$PRONTO_SSR:0}" == "1" || ("{$PRONTO_SSR:0}" == "probe" && {http.request.header.Pronto-Render} in ["streamed", "buffered"])) && {http.request.uri}.matches(\(json.Marshal(_renderedRegexp)))`
 					      not file {
 					        root {$PRONTO_SRV_ROOT:/srv}
 					        try_files {path} {path}/index.html
@@ -8546,7 +8539,13 @@ _pgrollDir: ".pronto/database/pgroll"
 					      expression `"{$PRONTO_FILE_MODE:release}" == "development"`
 					    }
 					    rewrite @developmentDocument /\(E.terminal.surface.entry)
-					    @document path \(strings.Join(_documentAt, " "))
+					    @document {
+					      path \(strings.Join(_documentAt, " "))
+					      file {
+					        root {$PRONTO_SRV_ROOT:/srv}
+					        try_files {path}/index.html
+					      }
+					    }
 					    handle @document {
 					      root * {$PRONTO_SRV_ROOT:/srv}
 					      header Cache-Control "no-cache"
@@ -8818,8 +8817,8 @@ _pgrollDir: ".pronto/database/pgroll"
 		// the build cannot write one instead — and `_o` is how a file names it.
 		// Only a file that names an address declares it, so a refusal carries no
 		// unread variable.
-		_origin: "{{- $o := placeholder \"http.vars.origin\" -}}"
-		_o:      "{{$o}}"
+		_origin: #DocumentTemplate.declare
+		_o:      #DocumentTemplate.origin
 		// The brief's page (E._briefHtml): a constant, so it rides as an
 		// emission rather than an authored file and the sweep owns it.
 		"brief.html": {format: "text", text: E._briefHtml}
@@ -8843,14 +8842,6 @@ _pgrollDir: ".pronto/database/pgroll"
 
 					""",
 			][0]
-		}
-		// The terminal renders these, from the files this emission writes
-		// beside them (write.ts): a document is the screen the shell would
-		// draw first, so only the terminal can say what it holds.
-		// Their canonical and alternates are absolute, so each is spelled
-		// after `_o` and declares it, as the sitemap does.
-		for a in E.terminal.surface.documents {
-			".pronto/documents\(strings.TrimSuffix(a, "/"))/index.html": {format: "document", data: {address: a, origin: _o, declare: _origin}}
 		}
 		if E._envelope.sitemap.enabled {
 			"sitemap.xml": {
@@ -8966,7 +8957,9 @@ _pgrollDir: ".pronto/database/pgroll"
 		}
 		".pronto/shell/index.json": {
 			format: "json"
-			data:   E._shellIndex
+			data: E._shellIndex & {
+				if len(E.terminal.surface.documents) > 0 {documentAddresses: E.terminal.surface.documents}
+			}
 		}
 		for t, s in E._shell.schema {
 			".pronto/shell/schema/\(t).json": {

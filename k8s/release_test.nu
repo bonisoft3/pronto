@@ -438,6 +438,8 @@ def test_render_manifests_k3d [] {
 	let app = (resolve-app ($fixtures_dir | path join "sample"))
 	let yaml = (render-manifests $app.cue_path "k3d")
 
+	let caddy = ($yaml | from yaml | where kind == "Deployment" and metadata.name == "sample-caddy" | first | get spec.template.spec.containers.0.env)
+	assert equal ($caddy | where name == PRONTO_SSR | first | get value) "1"
 	assert ($yaml | str contains "kind: Cluster")
 	# Every service runs the app's own compose image: CloudNativePG's stock
 	# postgres lacked the plv8 mecha's database image installs.

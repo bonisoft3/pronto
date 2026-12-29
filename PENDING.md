@@ -382,13 +382,12 @@ no cluster, and belongs in omnishell's `interpreter/lint.ts`; the placeholder
 rule must resolve `param.*`, `{now}`, dotted embeds and `data-empty-row`
 fields, and read a region's own `data-filter` against the enclosing row.
 
-**A route over private or folder reads cannot be rendered on request**, and
-`#emit` refuses `ssr: "ssr"` there and in an app behind a sign-in
-([screens](docs/screens.md#how-a-routes-first-document-is-rendered)). A document
-request carries no credential: the token lives in the browser's localStorage,
-one account per device. Rendering per session needs a cookie session — a new
-auth concept, with CSRF, cross-tab sign-out and changed guest semantics — and
-`private, no-store` would give it no offline value.
+**Per-session rendering is pending.** `#emit` refuses `ssr: "ssr"` behind
+required sign-in or with only restricted top-level server reads. Rendering
+private rows on request would require a server-side identity and cache
+policy for each reader. A fixed route can already use
+[[docs/screens#How a route's first document is rendered|static generation]]
+to show its loading state after sign-in, with all rows left to the client.
 
 **No JSON-LD is rendered from rows.** Mapping an entity to a schema.org type is
 a declaration nothing derives, so it would be a new knob.

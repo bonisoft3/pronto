@@ -1835,14 +1835,9 @@ import (
 	// app does. It needs meta.i18n: a key with no catalogue to answer it is a
 	// reference error out of the emitter, the way a slug's is.
 	label?: string
-	// Written as a document per locale at build, so a crawler receives HTML
-	// rather than a shell that assembles itself. Only a route with no `:param`
-	// can be: the rows a /article/:slug would need do not exist when the build
-	// runs. Its document is drawn before any read lands, so one reading rows
-	// the server holds is refused (#DefaultTerminal), and so is a region that
-	// names no row to show until then (omnishell's render-documents.ts).
+	// All readers receive the same loading state. A :param has no concrete
+	// address at generate time.
 	prerender: *false | bool
-	if S.prerender {route: =~"^[^:]*$"}
 	priority?:   number & >=0.0 & <=1.0
 	changefreq?: "always" | "hourly" | "daily" | "weekly" | "monthly" | "yearly" | "never"
 
@@ -1852,7 +1847,7 @@ import (
 	// live region on the screen is restricted, and "public" otherwise.
 	access: "public" | "private"
 	// Rendering strategy:
-	//   ssg: a document per locale written at generate (prerender: true)
+	//   ssg: a document per locale at release preparation (prerender: true)
 	//   ssr: a document rendered with its public rows on request, by the
 	//        terminal's renderer, held until a read that drew it changes
 	//   spa: client-side single page app shell
@@ -3162,7 +3157,7 @@ import (
 					"spa",
 				][0]
 				ssr: *defaultSsr | "spa" | "ssg" | "ssr"
-				if S.ssr == "ssg" {prerender: true}
+				if S.ssr == "ssg" {route: =~"^[^:]*$"}
 			}
 		}
 		// Jessie handlers, bijection surface (ir kind "handler"): `of` is the

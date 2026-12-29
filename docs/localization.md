@@ -120,11 +120,11 @@ choice made in the app or a link someone was handed.
 
 ## Crawlable documents
 
-`prerender: true`, allowed only on a route with no `:param` and no rows the
-server holds ([how a route's first document is
-rendered](screens.md#how-a-routes-first-document-is-rendered)), renders one
-document per locale, and a route rendered on request (`ssr: "ssr"`) one per
-request; each carries `lang`, `dir`, its title in that language, an absolute
+A fixed route with `ssr: "ssg"` or `prerender: true` gets one loading
+document per locale at release. Behind required sign-in each is marked `noindex`
+([[screens#How a route's first document is rendered|first document policy]]).
+A route with `ssr: "ssr"` renders on request. Each document carries
+`lang`, `dir`, its title in that language, an absolute
 canonical, its `hreflang` siblings and `x-default`, absolute against the
 deployment's origin ([mecha's proxy](https://github.com/bonisoft3/mecha/blob/v0.83.0/docs/proxy.md#the-origin))
 — a prerendered one through the door, as the sitemap is. Only a param-less route can be prerendered, because the rows an

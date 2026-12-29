@@ -34,7 +34,7 @@ const ask = (reads: string, field: string) => exported(`(#ssrCase & {reads: [${r
 const note = (extra = "") => `#view & {table: "note", clauses: [{col: "id", op: "eq"}]${extra}}`;
 
 const ssrView = () =>
-  exported("{caddyfile: #ssrView.caddyfile, brief: #ssrView.brief, render: #ssrView.render, statics: #ssrView.statics}", false);
+  exported("{caddyfile: #ssrView.caddyfile, brief: #ssrView.brief, render: #ssrView.render, launch: #ssrView.launch, statics: #ssrView.statics}", false);
 const ssgDefault = () =>
   exported(
     "{origin: #ssgCase.origin, doorEnv: #ssgCase.doorEnv, document: #ssgCase.document, robots: #ssgCase.robots, sitemap: #ssgCase.sitemap, caddyfile: #ssgCase.caddyfile}",
@@ -45,7 +45,9 @@ Deno.test("a public route's addresses reach the renderer, ahead of the entry", a
   const r = await ssrView();
   if (!r.ok) throw new Error(r.out);
   const { caddyfile: out } = JSON.parse(r.out) as { caddyfile: string };
+  if ("render" in JSON.parse(r.out).launch) throw new Error("SPA launch waits for the renderer");
   const rendered = out.indexOf("@rendered {\n      expression");
+  if (!out.includes('"{$PRONTO_SSR:0}" == "1"')) throw new Error("request rendering must require deployment opt-in");
   if (out.indexOf("handle @rendered {\n      reverse_proxy {$PRONTO_UPSTREAM_RENDER:render:8090} {", rendered) < 0) throw new Error(`no renderer route:\n${out}`);
   if (rendered < 0) throw new Error(`no renderer route:\n${out}`);
   if (rendered > out.indexOf("rewrite @route")) throw new Error("the entry's rewrite answers before the renderer does");
@@ -147,7 +149,7 @@ Deno.test("a prerendered document is a template the door answers with the sitema
   const { document: { data }, sitemap, caddyfile } = JSON.parse(ssg.out);
   if (sitemap.split("\n")[0] !== data.declare) throw new Error(`the document declares ${data.declare}, the sitemap ${sitemap.split("\n")[0]}`);
   if (!sitemap.includes(`<loc>${data.origin}/regras</loc>`)) throw new Error(`the document spells the origin ${data.origin}:\n${sitemap}`);
-  const handle = caddyfile.indexOf("@document path /regras /regras/\n    handle @document {");
+  const handle = caddyfile.indexOf("handle @document {");
   const block = caddyfile.slice(handle, caddyfile.indexOf("\n    }\n", handle));
   // Through the asset's `templated`, the crawler files' route: a bare
   // `templates` deleted the file's ETag, so every revalidation of an unchanged
@@ -180,26 +182,23 @@ Deno.test("the door advertises h3 on its published host port over both TCP and U
   }
 });
 
-// A prerendered document is drawn before any read lands, so rows the server
-// holds fill its empty lists once the shell takes it over and push down what
-// follows them: golaberto's /campeonatos measured a layout shift of 0.12 so.
-Deno.test("a route prerendered over rows the server holds is refused, naming them", async () => {
-  const reads = [note(", nested: true"), "_view"] as const;
-  const results = await Promise.all(
-    reads.map(async (read) => [read, await exported(`(#ssgCase & {reads: [${read}]}).caddyfile`, true)] as const),
-  );
-  for (const [read, { ok, out }] of results) {
-    if (ok) throw new Error(`prerendered over ${read}`);
-    if (!/screen regras is prerendered over rows the server holds \((Note|Goal)\).*declare ssr: "ssr"/s.test(out)) throw new Error(out);
+Deno.test("SSG emits server-backed routes and keeps required sign-in out of the sitemap", async () => {
+  for (const extra of ["reads: [_view]", `walled: true, reads: [${note()}]`]) {
+    const { ok, out } = await exported(`(#ssgCase & {${extra}}).document`, false);
+    if (!ok || JSON.parse(out).addresses[0] !== "/regras") throw new Error(out);
   }
+  const { ok, out } = await exported(`(#ssgCase & {walled: true}).sitemap`, true);
+  if (!ok || out.includes("/regras")) throw new Error(out);
+});
+
+Deno.test("private SSG requires a sign-in gate", async () => {
+  const { ok, out } = await exported(`(#ssgCase & {reads: [${note()}]}).caddyfile`, true);
+  if (ok || !out.includes("without required sign-in")) throw new Error(out);
 });
 
 Deno.test("a route prerendered over the browser's rows is left to the terminal's renderer", async () => {
-  // Its document draws a tab or device region from the row the markup names
-  // for it until its read lands, which only the markup says: the renderer
-  // refuses one that names none (omnishell's document.test.ts).
   const { ok, out } = await exported(`(#ssgCase & {reads: [#view & {table: "draft", clauses: [{col: "id", op: "eq"}]}]}).caddyfile`, true);
-  if (!ok || !out.includes("@document path /regras /regras/")) throw new Error(out);
+  if (!ok || !out.includes("@document {\n      path /regras /regras/")) throw new Error(out);
 });
 
 // The ladder's pages answer with their own policy: the terminal's Trusted Types

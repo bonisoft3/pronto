@@ -23,15 +23,17 @@ import pronto "github.com/bonisoft3/pronto"
 	caddyfile: _files[".pronto/docker/Caddyfile"].text
 	brief:     _files["brief.html"].text
 	render:    _cluster.surface.targets.render
+	launch:    _cluster.surface.targets.launch.compose.depends_on
 	statics:   _cluster.meta.statics
 }
 
 #ssrView: #ssrCase & {reads: [_view]}
 
 // A route rendered before any request (#Screen.prerender): a document per
-// address, which the door answers as a template naming the origin, and
-// refused over rows the server holds.
+// address, which the door answers as a template naming the origin.
 #ssgCase: {
+	walled: *false | bool
+	if walled {_app: capabilities: auth: {required: true, service: "/auth"}}
 	reads: *[] | [...pronto.#Read]
 	_app: (#readCase & {reads: []}).app & {surface: screens: jogo: files: {handlers: [], adapters: []}} & {
 		surface: screens: regras: {
@@ -42,7 +44,8 @@ import pronto "github.com/bonisoft3/pronto"
 			charts:    []
 			forms:     []
 			states:    []
-			prerender: true
+			if walled {ssr: "ssg"}
+			if !walled {prerender: true}
 			files:     {handlers: [], adapters: []}
 		}
 	}
@@ -58,7 +61,7 @@ import pronto "github.com/bonisoft3/pronto"
 		development: _files[".pronto/development/shell.json"].data.routes
 	}
 
-	document: _files[".pronto/documents/regras/index.html"]
+	document: {data: pronto.#DocumentTemplate, addresses: _files[".pronto/shell/index.json"].data.documentAddresses}
 	sitemap:  _files["sitemap.xml"].text
 	robots:   _files["robots.txt"].text
 	door:     ["sh", "-c", _cluster.surface.targets.caddy.entrypoint.dockerfile.do]

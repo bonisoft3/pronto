@@ -60,7 +60,7 @@ Deno.test({ name: "a route rendered on request whose first segment is a :param l
       await docker(["start", await created(["--name", name, "--network", network, "--network-alias", alias, ...args], copies)]);
     };
     await run(`render-${suffix}`, "render", [CADDY], [[`${scratch}/render`, "/etc/caddy/Caddyfile"]]);
-    await run(`door-${suffix}`, "caddy", ["-e", "ELECTRIC_SECRET=test", "-e", "ORIGIN=https://test.example", "-p", "127.0.0.1::8080", CADDY], [[`${scratch}/Caddyfile`, "/etc/caddy/Caddyfile"], [`${scratch}/srv`, "/srv"]]);
+    await run(`door-${suffix}`, "caddy", ["-e", "PRONTO_SSR=1", "-e", "ELECTRIC_SECRET=test", "-e", "ORIGIN=https://test.example", "-p", "127.0.0.1::8080", CADDY], [[`${scratch}/Caddyfile`, "/etc/caddy/Caddyfile"], [`${scratch}/srv`, "/srv"]]);
     const port = (await docker(["port", `door-${suffix}`, "8080"])).trim().split("\n")[0].split(":").pop();
     const url = `http://127.0.0.1:${port}`;
     const get = async (path: string) => {

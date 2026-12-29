@@ -1598,7 +1598,7 @@ _toolchainTrees: {
 						}
 						// Large subset predicates exceed Bandit's HTTP/1 request line bound.
 						caddy: {
-							environment: ["PRONTO_UPSTREAM_ELECTRIC=h2c://127.0.0.1:3002", if _renders {"PRONTO_UPSTREAM_RENDER=127.0.0.1:8090"}, if _blobs {"PRONTO_UPSTREAM_RCLONE_S3=127.0.0.1:3900"}, if _blobs {"PRONTO_UPSTREAM_IMGPROXY=127.0.0.1:8081"}]
+							environment: ["PRONTO_UPSTREAM_ELECTRIC=h2c://127.0.0.1:3002", if _renders {"PRONTO_SSR=1"}, if _renders {"PRONTO_UPSTREAM_RENDER=127.0.0.1:8090"}, if _blobs {"PRONTO_UPSTREAM_RCLONE_S3=127.0.0.1:3900"}, if _blobs {"PRONTO_UPSTREAM_IMGPROXY=127.0.0.1:8081"}]
 							if _blobs {
 								depends_on: {
 									"rclone-s3": condition: "process_healthy"

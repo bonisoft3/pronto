@@ -602,6 +602,7 @@ Deno.test("appliances preserve SSR routes and package the renderer only when dec
   const code = paymentProgram().replace("targets: []", 'targets: ["docker"]');
   const plain = await releaseDocker(code);
   assert(!plain.deps.includes(":render:outs"));
+  assert(!overlayOf(plain).processes.caddy.environment?.includes("PRONTO_SSR=1"));
   assert(!plain.dockerfile.cmd.includes("render"));
   const rd = await releaseDocker(code + '\n_cluster: surface: targets: render: {activate: "", dockerfile: {from: name: "fixture"}, compose: {}}\n');
   assert(rd.deps.includes(":render:outs"));
@@ -610,6 +611,7 @@ Deno.test("appliances preserve SSR routes and package the renderer only when dec
   assert(!rd.dockerfile.epilogue.some((l) => l.includes("RUN awk")));
   assertStringIncludes(rd.dockerfile.epilogue.join("\n"), "caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile");
   const processes = overlayOf(rd).processes;
+  assert(processes.caddy.environment?.includes("PRONTO_SSR=1"));
   assert(processes.caddy.environment?.includes("PRONTO_UPSTREAM_RENDER=127.0.0.1:8090"));
   const render = processes.render;
   assertStringIncludes(render.command, "render-deno");

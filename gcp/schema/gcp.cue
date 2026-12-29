@@ -459,6 +459,7 @@ import (
 							{name: "PRONTO_UPSTREAM_CRUD", value: "127.0.0.1:\(P.crud)"},
 							{name: "PRONTO_UPSTREAM_AUTH", value: "127.0.0.1:\(P.auth)"},
 							{name: "PRONTO_UPSTREAM_ELECTRIC", value: "127.0.0.1:\(P.electric)"},
+							if R.render.enabled {{name: "PRONTO_SSR", value: "1"}},
 							if R.render.enabled {{name: "PRONTO_UPSTREAM_RENDER", value: "127.0.0.1:\(P.render)"}},
 							if R.ticker != _|_ {{name: "PRONTO_UPSTREAM_TICKER", value: "127.0.0.1:\(P.ticker)"}},
 							if R.blobs.enabled {{name: "PRONTO_UPSTREAM_RCLONE_S3", value: "127.0.0.1:\(P.rclone)"}},

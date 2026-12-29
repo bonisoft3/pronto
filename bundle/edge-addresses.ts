@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
-import { extensionless } from './edge-templates.ts'
+import { documents, extensionless } from './edge-templates.ts'
 import { loadShell } from '../load-shell.ts'
 import * as path from 'node:path'
 import { parseHTML } from 'npm:linkedom@0.18.4'
@@ -27,7 +27,7 @@ export interface IceServer {
 export async function prepareAssets(omnishell: string, request: {
   operation: 'check' | 'finalize'
   tree: string
-  binding: { htmlSuffix?: string; iceServers?: IceServer[]; frames?: string[]; nativeBridge?: string; ed25519Pkcs8?: string }
+  binding: { documents?: typeof documents; htmlSuffix?: string; iceServers?: IceServer[]; frames?: string[]; nativeBridge?: string; ed25519Pkcs8?: string }
   previous?: string
 }): Promise<Release | null> {
   const exchange = await Deno.makeTempDir({ prefix: 'pronto-prepare-' })
@@ -73,8 +73,7 @@ export function realmSubdomains(units: Record<string, { isolation?: string; subd
 
 /** The edge's realm frame sources: each realm subdomain's label under the
  * release's domain, which generate never names (omnishell's admitFrames). */
-async function edgeFrames(out: string, domain: string | undefined): Promise<string[]> {
-  const { units } = await loadShell(out, { inlineSeed: false }) as Release['cfg']
+function edgeFrames(units: Release['cfg']['units'], domain: string | undefined): string[] {
   const labels = realmSubdomains(units)
   if (!labels.length) return []
   if (!domain) throw new Error(`realm subdomains ${labels.join(', ')} are hosts under the release's domain, and the release names none`)
@@ -88,9 +87,19 @@ const REALM_POLICY = "sandbox allow-scripts allow-popups allow-popups-to-escape-
  * hints to send each route's preloads as early hints. The terminal config
  * carries the target's ICE servers. */
 export async function addressEdgeAssets(omnishell: string, out: string, { previous, iceServers, domain, nativeBridge, ed25519Pkcs8 }: { previous?: string; iceServers: IceServer[]; domain?: string; nativeBridge?: string; ed25519Pkcs8?: string }): Promise<EdgeHints> {
-  const root = await Deno.readTextFile(path.join(out, 'index.html')).catch(() => null)
-  const rootDocument = root !== null && root !== await Deno.readTextFile(path.join(out, 'shell/index.html'))
-  const release = await prepareAssets(omnishell, { operation: 'finalize', tree: path.resolve(out), binding: { htmlSuffix: '.txt', iceServers, frames: await edgeFrames(out, domain), ...(nativeBridge ? { nativeBridge } : {}), ...(ed25519Pkcs8 ? { ed25519Pkcs8 } : {}) }, ...(previous ? { previous: path.resolve(previous) } : {}) })
+  const { units, documentAddresses } = await loadShell(out, { inlineSeed: false }) as Release['cfg'] & { documentAddresses?: string[] }
+  const index = path.join(out, 'index.html')
+  let root
+  try {
+    root = await Deno.readTextFile(index)
+  } catch (error) {
+    if (!(error instanceof Deno.errors.NotFound)) throw error
+  }
+  const placeholder = root !== undefined && root === await Deno.readTextFile(path.join(out, 'shell/index.html'))
+  const rendersRoot = documentAddresses?.includes('/') ?? false
+  if (rendersRoot && placeholder) await Deno.remove(index)
+  const rootDocument = rendersRoot || (root !== undefined && !placeholder)
+  const release = await prepareAssets(omnishell, { operation: 'finalize', tree: path.resolve(out), binding: { ...(documentAddresses ? { documents } : {}), htmlSuffix: '.txt', iceServers, frames: edgeFrames(units, domain), ...(nativeBridge ? { nativeBridge } : {}), ...(ed25519Pkcs8 ? { ed25519Pkcs8 } : {}) }, ...(previous ? { previous: path.resolve(previous) } : {}) })
   if (!release) throw new Error('Omnishell returned no prepared release')
   const { imports, screens, cfg } = release
   if (!rootDocument) await Deno.copyFile(path.join(out, 'shell/index.html'), path.join(out, 'index.html'))

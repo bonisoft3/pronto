@@ -441,10 +441,10 @@ and languages are the terminal's value formats
 currency and fixed-decimal display use an app renderer granted `Intl` via `surface.endowments`.
 
 A screen opts into a localized address with `slug: "<key>"`, localizes its nav
-word with `label: "<key>"`, and, on a route with no `:param` over no rows the
-server holds, asks for one crawlable document per locale with `prerender:
-true`; a route over public reads
-asks to be rendered with its rows on request with `ssr: "ssr"`
+word with `label: "<key>"`, and can generate a shared loading document per
+locale with `ssr: "ssg"` on a fixed route. Behind required sign-in, keep
+all static text safe for anyone to read ([[docs/screens#How a route's first document is rendered|first document policy]]).
+A route over public reads can render with its rows on request with `ssr: "ssr"`
 ([addresses](docs/localization.md#addresses),
 [crawlable documents](docs/localization.md#crawlable-documents)). An internal
 link names a route rather than a path — `<a data-route="<screen>">`, with

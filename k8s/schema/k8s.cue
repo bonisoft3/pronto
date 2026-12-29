@@ -903,6 +903,7 @@ import (
 								name:  "ORIGIN"
 								value: originValue
 							},
+							if release.render.enabled {{name: "PRONTO_SSR", value: "1"}},
 							for up in list.Concat([["CRUD", "AUTH", "ELECTRIC", "TICKER", "RCLONE_S3", "IMGPROXY", "RENDER"], [for id in release.doors {strings.ToUpper(strings.Replace(id, "-", "_", -1))}], [if release.events != _|_ {"EVENTS"}]]) {name: "PRONTO_UPSTREAM_\(up)", value: "localhost:3500"},
 							{name: "PRONTO_TRACING", value: "on"},
 							// The Gateway, in the cluster's private addresses, is the

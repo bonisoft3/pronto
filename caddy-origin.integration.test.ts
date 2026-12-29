@@ -7,7 +7,7 @@
 //
 // Read from what ships: #ssgCase's emitted Caddyfile, crawler files and the
 // command mecha's cluster starts its caddy with, as compose reads it, over a
-// document as write.ts writes one: the declaration, then the renderer's text
+// document as release preparation writes one: the declaration, then the renderer's text
 // spelled after the origin it was handed.
 
 import { fileURLToPath } from "node:url";
