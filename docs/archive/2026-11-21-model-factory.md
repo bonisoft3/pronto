@@ -1,11 +1,6 @@
----
-type: decision
-title: "The model factory: pronto as the control plane for domain models"
-description: Proposed, not scheduled — post-training of domain specialists (distillation, then RL, under a mixture of experts with frontier models as teachers) run on scattered GPU islands of up to about $1M each plus ordinary CPUs, with pronto coordinating rollouts, experts, teacher spend and releases, and every pronto app serving as its own RL environment.
-status: proposed, not scheduled
----
-
 # The model factory
+
+Status: not scheduled; archived 2026-12-29 by [[../decisions/2026-12-29-incremental-core#Closed|one incremental semantics]] to clear the verification line's map. The argument stands as written.
 
 Pronto has never had a path for heavy training: a frontier run's memory and
 communication patterns belong to one tightly coupled cluster. This record
@@ -13,7 +8,7 @@ argues that the workload a domain business actually runs is a different one.
 Pretraining is a purchase. What remains is distillation, post-training and
 reinforcement learning of specialists, and that work is coordination and
 dependency analysis over small units, which is pronto's ground. It rests on
-[[2026-11-21-time-machine|the time machine]] as its primitive.
+[[../decisions/2026-11-21-time-machine|the time machine]] as its primitive.
 
 ## The unit of compute
 
@@ -42,7 +37,7 @@ what happened. A business building on pronto gets a domain environment as a
 side effect of building its app.
 
 Two refinements come from the same algebra as incremental maintenance.
-Provenance (the semiring view in [[2026-11-21-time-machine|the time machine]])
+Provenance (the semiring view in [[../decisions/2026-11-21-time-machine|the time machine]])
 names which actions produced the rows a reward reads, assigning credit per step
 instead of per episode. An invariant relaxed to its distance from satisfied
 shapes the reward: a near miss scores above a gross violation, while the
@@ -70,7 +65,7 @@ recipe, as an action's is in bayt. Which experts are stale is a view over the
 data ledger and those addresses; a changed shard or teacher retrains only what
 it reaches. Evaluations are verdicts, promotion is a chart transition, and a
 model ships by content with cohorts and rollback, as
-[[2026-10-16-releases-by-content|releases by content]] already ship code.
+[[../decisions/2026-10-16-releases-by-content|releases by content]] already ship code.
 
 ## The teacher as a budgeted effect
 
