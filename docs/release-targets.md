@@ -86,7 +86,8 @@ or `k8s` and is refused elsewhere: k3d is `{target: "k8s", tier: "dev"}`.
 A deployment's configuration is the program's unified with two layers,
 `meta.tiers[<tier>]` and its own `with`. A layer is runtime configuration
 alone, effects' sinks, sign-in (`identity: {providers, broker, passkeys}`),
-`conversions` and its AI models (`ai`), never code, so every deployment of one target runs one asset
+`conversions`, its AI models (`ai`) and how many effects run at once
+(`airlock`), never code, so every deployment of one target runs one asset
 and promoting one changes its configuration alone. Two layers stating one
 fact apart are refused at `generate`, naming both, so each fact has one owner.
 A sink the program states is every deployment's, which a layer may restate
@@ -117,6 +118,17 @@ deployments. A tier routed by a setting is a cloudflare deployment's alone,
 whose dispatcher reads it per call. A dev-tier layer's models are both the
 compose stack's and the host's; the host's own defaults are its machine's
 settings (`AI_HOST_*`), never an app's.
+
+A layer's `airlock: concurrency` lets the deployment's airlock run several
+effects at once, one unless stated; each machine still makes one call at a time
+on a row (mecha's
+[airlock](https://github.com/bonisoft3/mecha/blob/v0.83.0/services/airlock/README.md#several-at-once)).
+A cloudflare deployment is refused it: its edge already runs every due effect
+beside the others.
+
+```cue
+meta: tiers: production: airlock: concurrency: 4
+```
 
 pronto's tier policies are defaults of `meta.tiers`, which an app reads and
 overrides there (`meta: tiers: sandbox: conversions: true`): the dev tier

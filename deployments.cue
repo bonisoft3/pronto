@@ -80,6 +80,9 @@ import (
 	// services/airlock/ai-models.ts); a backend tier routed by a setting
 	// only on cloudflare, whose dispatcher reads its environment per call.
 	ai?: mechaCluster.#AiEdgeOverrides
+	// How many effects its airlock runs at once, one unless stated (mecha's
+	// services/airlock/config.ts MAX_CONCURRENCY).
+	airlock?: concurrency: int & >=1 & <=10
 }
 
 // A running instance of the app beside the dev deployment launch and integrate run.
@@ -131,6 +134,7 @@ import (
 		if layer.effects != _|_ for n, e in layer.effects if e.sink != _|_ for f, v in e.sink {"effects.\(n).sink.\(f)": v}
 		if layer.identity != _|_ for f, v in layer.identity {"identity.\(f)": v}
 		if layer.conversions != _|_ {conversions: layer.conversions}
+		if layer.airlock != _|_ {"airlock.concurrency": layer.airlock.concurrency}
 		if layer.ai != _|_ for m, ts in layer.ai for t, v in ts {"ai.\(m).\(t)": v}
 	}
 }
@@ -321,6 +325,7 @@ import (
 					if v == _|_ {(k): f.defaultVariant}
 				}}}
 				if len(sinks) > 0 {effects: sinks}
+				if r.leaves["airlock.concurrency"] != _|_ {airlock: concurrency: r.leaves["airlock.concurrency"]}
 				if len(C.providers)+len(C.exchanges) > 0 if !list.Contains(C._authless, c.target) {identity: r.identity}
 				if C.conversions {conversions: r.conversions}
 				// Its models: the tiers capabilities.ai declares, and the
@@ -495,6 +500,12 @@ import (
 		}],
 		[for w, l in C._layers if l.conversions != _|_ if !C.conversions {
 			"\(w) sets conversions, but meta.ads.buy declares none"
+		}],
+		[for w, l in C._layers if l.airlock != _|_ if len(C.effects) == 0 {
+			"\(w) sets airlock.concurrency, but the program declares no effect"
+		}],
+		[for cn, r in C._resolved if r.leaves["airlock.concurrency"] != _|_ if list.Contains(["cloudflare", "pages", "deno"], C.deployments[cn].target) {
+			"deployment \(cn) sets airlock.concurrency, which \(C.deployments[cn].target) does not read: state it for the other deployments alone"
 		}],
 		[for _, r in C._resolved for m in r.conflicts {m}],
 		[for cn, r in C._resolved for n, e in r.effects for f in e.restated {

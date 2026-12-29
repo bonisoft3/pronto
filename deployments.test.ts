@@ -725,3 +725,14 @@ app: meta: tiers: sandbox: flags: banner: "blue"
   await refused(snapcards + flags + 'app: meta: tiers: production: flags: banner: "green"', "flag banner has no variant green");
   await refused(snapcards + flags + 'app: meta: tiers: dev: flags: missing: "red"', "unknown flag missing");
 });
+
+Deno.test("a layer says how many effects its deployment runs at once, and no SQL changes with it", async () => {
+  const layer = (concurrency: string, tier = "dev") => `\napp: meta: tiers: ${tier}: airlock: concurrency: ${concurrency}\n`;
+  const machines = async (code: string) => (await emitFiles(code))[".pronto/database/migrations/010_machines.sql"].text;
+  assertEquals((await config(paymentProgram())).deployments.dev.airlock, undefined);
+  assertEquals((await config(paymentProgram() + layer("4"))).deployments.dev.airlock, { concurrency: 4 });
+  assertEquals(await machines(paymentProgram() + layer("4")), await machines(paymentProgram()));
+  await refused(paymentProgram() + layer("11"), "concurrency");
+  const cloudflare = paymentProgram().replace("targets: []", `targets: ["cloudflare"]`);
+  await refused(cloudflare + layer("4", "production"), "deployment cloudflare sets airlock.concurrency, which cloudflare does not read: state it for the other deployments alone");
+});
