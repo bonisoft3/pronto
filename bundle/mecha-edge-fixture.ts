@@ -1,5 +1,5 @@
 // mecha's edge object computing through the machines edge-machines.ts renders
-// from the compute batch machine, in Durable Objects under wrangler dev, on
+// from the compute batch machine, in Durable Objects under Miniflare, on
 // mecha-edge's own test fixture (its seed, drains worker config and assets).
 // Needs libraries/mecha/packages/mecha-pglite/dist.
 import assert from 'node:assert/strict'
