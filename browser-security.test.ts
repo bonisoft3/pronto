@@ -309,6 +309,27 @@ Deno.test("projected emission refuses undeclared, unserved and malformed host-DO
   }
 });
 
+// An app whose program said `hatches: {}` ran hundreds of lines from its boot
+// module, and two of its bugs were in them with every gate green.
+Deno.test("an app's own boot code is a declared hatch with a reason", async () => {
+  const emit = async (change: string) => await cue(["export", "-", "-e", "out", "--out", "json"], paymentProgram().replace(
+    "(pronto.#DefaultTerminal & {code: app}).out", `(pronto.#DefaultTerminal & {code: app${change.includes("BOOT") ? ', boot: "own()"' : ""}}).out`) + change.replace("BOOT", ""));
+  const declared = (name: string, note = "loads a wasm engine") => `\napp: capabilities: hatches: ${name}: {kind: "boot", note: ${JSON.stringify(note)}}\n`;
+
+  const own = await emit(`BOOT${declared("engine")}`);
+  assertEquals(own.success, true, own.stderr);
+  for (const [change, refusal] of [
+    ["BOOT", "which no hatch declares"],
+    [declared("engine"), "boot hatch engine is declared, but the terminal boots its own code"],
+    [`BOOT${declared("engine")}${declared("other")}`, "one boot hatch declares the app's boot code, not 2"],
+    [`BOOT${declared("engine", "")}`, "note"],
+  ]) {
+    const result = await emit(change);
+    assertEquals(result.success, false, change);
+    assertStringIncludes(result.stderr, refusal);
+  }
+});
+
 Deno.test("a Google Ads customer and login are the ten digits Google shows, and nothing looser", async () => {
   const accounts = (customer: string, login: string) => googleTagProgram + `app: meta: ads: buy: google: {customer: ${JSON.stringify(customer)}, login: ${JSON.stringify(login)}}\n`;
   assertEquals((await cue(["export", "-", "-e", "app"], accounts("1234567890", "0987654321"))).success, true);

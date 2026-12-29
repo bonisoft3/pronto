@@ -7373,6 +7373,17 @@ _pgrollDir: ".pronto/database/pgroll"
 		}
 	}
 	development: statics: [for path, _ in E._composedHandlers {file: path, target: "/srv/\(path)"}]
+	// Boot code runs before any screen with the page's whole authority, and no
+	// check reads what it does. The terminal's text is compared, not the `boot`
+	// argument, so unifying the asset directly is held to the same declaration.
+	_bootHatches: list.SortStrings([for hn, h in E.code.capabilities.hatches if h.kind == "boot" {hn}])
+	_customBoot:  E.terminal.surface.assets.boot != omnishell.#Terminal.surface.assets.boot
+	_bootRefusal: [
+		if _customBoot if len(_bootHatches) == 0 {"the terminal boots the app's own code, which no hatch declares: remove it, or declare capabilities.hatches.<name>: {kind: \"boot\", note: \"<why no screen, handler or host-DOM hatch can do it>\"}"},
+		if !_customBoot if len(_bootHatches) > 0 {"boot hatch \(_bootHatches[0]) is declared, but the terminal boots its own code"},
+		if len(_bootHatches) > 1 {"one boot hatch declares the app's boot code, not \(len(_bootHatches)): \(strings.Join(_bootHatches, ", "))"},
+		true,
+	][0] & true
 	files: [string]:      #File
 	checkout: [string]:   #File
 	files: {
@@ -7382,6 +7393,7 @@ _pgrollDir: ".pronto/database/pgroll"
 		if E.code._lifecycleRefusal {}
 		if E.code._screenAccessRefusal {}
 		for _, h in E.code.capabilities.hatches if h.kind == "host-dom" {if E.terminal.capabilities.hostDom != true {_unsupportedHostDom: error("terminal does not offer host-dom")}}
+		if E._bootRefusal {}
 		if E._targetSet["cloudflare"] != _|_ if len(E._validated) > 0 {_unsupportedEdgeValidations: error("cloudflare: server lifecycle validations are not supported on this target")}
 	}
 	// The compose file every closure includes, one per MONOREPO_COMPOSE_MODE

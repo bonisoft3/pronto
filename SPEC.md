@@ -631,6 +631,15 @@ Only the manifest selects executable paths; no markup attribute loads code.
 A release-controlled browser imports the module through its pinned service
 worker; an absent release asset or controller is refused.
 
+**An app's own boot module is a boot hatch.** `#DefaultTerminal`'s `boot`
+replaces the module that starts the shell, and it runs before any screen with
+the page's whole authority. Declare it as
+`capabilities.hatches.<name>: {kind: "boot", note}`, where `note` states why no
+screen, handler or host-DOM hatch can do it. Generation refuses boot code no
+hatch declares, and a declaration without boot code. No check reads what the
+module does: a form's behaviour and a stored row belong to screens, handlers and
+machines, where the gates see them.
+
 **A vendored unit declares its ports.** `capabilities.vendored.<unit>.ports`
 is `reads`, the entities whose rows the unit is handed (the row of the region
 its mount sits in, through `data-prop-*`), and `raises`, the events it may

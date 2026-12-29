@@ -274,7 +274,7 @@ surface: screens: arena: {
 
 ### E. Custom Boot Script Binding (`#Terminal`)
 
-If an application requires custom initialization (e.g. challenge link parsing, custom clipboard helpers, wasm boot loaders):
+If an application requires custom initialization that no screen, handler or host-DOM hatch can do (e.g. an engine no kinetic child can host), declare it as a `boot` hatch whose `note` says why, and bind it:
 
 ```cue
 // In program.cue:
@@ -284,6 +284,8 @@ terminal: (pronto.#DefaultTerminal & {
     "boot": _customBoot
 }).out
 ```
+*Rule:* Boot code no hatch declares is refused at `generate`. Defaults, form behaviour, error messages and stored rows belong in screens, handlers and machines, never in `boot.js`: no gate reads it.
+
 *Rule:* Never hand-edit `shell/boot.js`. Place the source in `boot.js` at the app root, embed it in `program.cue`, and pass `"boot": _customBoot`. `mise x -- ./saytw generate` will emit it permanently.
 
 ### F. Architecture Document, Review Ladder & Cold-Start Checklist (`brief.md` → `ir.html` → `program.cue`)
@@ -488,7 +490,7 @@ In multiplayer and turn-based games (`truco`, `apexrun`), multi-player coordinat
 | `apps/jsfb` | Single-screen benchmark / pure client fold | `tab` only (`Bench` singleton + `Row` list). Single fold (`shell/handlers/bench.js`) handles create, append, update, swap (`ord` exchange), select (`cls` column), and delete without `<form>` elements. |
 | `apps/apexrun` | Real-time 3D racing & GGRS rollback netcode | `tab` (`run`, `lobby_tab`) + `server` (`high_score`) + mecha actors (`presence`, `challenge`, `duel`). 60Hz deterministic step in isolated Jessie realm (`kinetic-mount.js`) over WebRTC DataChannel. |
 | `apps/truco` | Turn-based card game & 6-chair seating | Mecha actor `truco_match` (`machines/match.js`) validates legal card plays, raises (Truco/Retruco/Vale Quatro), and round tricks; ephemeral tab leases track presence. |
-| `apps/doom` | Wasm runtime + declarative HUD overlay | Custom `boot.js` embedded via `#DefaultTerminal.boot` loads Wasm/WebGL; host-DOM hatch writes `match`, `player`, `frag` tables projected by pure `data-live` HUD markup. |
+| `apps/doom` | Wasm runtime + declarative HUD overlay | The terminal steps the Wasm engine as a kinetic child on the standard boot (`data-kinetic`); its milestones write the rows that pure `data-live` HUD markup projects. |
 | `apps/snapcards` | Offline-first multilingual flashcards | `tab` and `offline` durability (zero server migrations); compile-time localized message catalogues (`messages/pt-BR.json`, `es-LA.json`, `he-IL.json`). |
 | `apps/plausible` | Time-series analytics & rollups | Dual `data-on-mutation` reduce folds aggregate pageviews into daily visitor counts and path popularity in memory; `zone` table evaluates local midnight without `Date`/`Intl`. |
 
@@ -554,12 +556,13 @@ In multiplayer and turn-based games (`truco`, `apexrun`), multi-player coordinat
 ### 5. Custom Boot Script Implementation
 ```diff
 - // WRONG: Editing apps/<app>/shell/boot.js directly (Pronto will overwrite it)
-- // file: apps/apexrun/shell/boot.js
+- // file: apps/<app>/shell/boot.js
 - setupCustomClipboard();
 
 + // RIGHT: Author in apps/<app>/boot.js and bind in program.cue
-+ // file: apps/apexrun/program.cue
++ // file: apps/<app>/program.cue
 + _customBoot: _ @embed(file="boot.js", type=text)
++ code: capabilities: hatches: engine_boot: {kind: "boot", note: "<why no screen, handler or host-DOM hatch can do it>"}
 + terminal: (pronto.#DefaultTerminal & { "code": code, "boot": _customBoot }).out
 ```
 

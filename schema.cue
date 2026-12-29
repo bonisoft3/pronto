@@ -2943,7 +2943,7 @@ import (
 		hatches: [string]~(Name,_): {
 			let H = self
 			ir:   *Name | string
-			kind: "container" | "isolate" | "sql" | "proto" | "host-dom"
+			kind: "container" | "isolate" | "sql" | "proto" | "host-dom" | "boot"
 			note: string
 			edge?: {
 				let E = self
@@ -2996,6 +2996,12 @@ import (
 				files: [string, ...string] & [...(string & =~"^shell/hatches/([A-Za-z0-9_-]+/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*$")]
 			}
 
+			// The app's own boot module in place of the terminal's, whose text
+			// is `#DefaultTerminal`'s `boot`.
+			if H.kind == "boot" {
+				note: !=""
+			}
+
 			// The module the bundle starts from, one of `files`, which hold
 			// everything it imports beside its packages (its deno.json and lock
 			// among them), and the heap the isolate may hold, in MiB, which a
@@ -3018,7 +3024,7 @@ import (
 
 			// A file hatch names its artifacts; host-dom serves them without
 			// removing the terminal CSP or Trusted Types boundary.
-			if H.kind != "container" {
+			if H.kind != "container" if H.kind != "boot" {
 				files!: [string, ...string]
 			}
 		}
