@@ -219,6 +219,8 @@
       }
     }
   }
+  # No cache answers for the gate: mecha's services/proxy/Caddyfile says why.
+  header /electric/* >Cache-Control "private, no-store"
   # A page's live polls as one request (mecha's services/proxy/Caddyfile says
   # why), under Electric's bounds: it waits as a poll does.
   handle /electric/v1/live {

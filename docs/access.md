@@ -426,6 +426,13 @@ company_id IN (SELECT row_id FROM company_reach
 
 The predicate is constant per subject, so a shape is not replaced when a
 grant, a membership or an owner changes: Electric moves the rows in and out.
+A reader who loses a row is sent a move-out, and nothing written to the row
+after it. What was written before stays in the shape's log: a read made by
+hand from an early offset is still sent the rows as they stood while the
+reader held them, then the move-out, until Electric restarts or drops the
+shape. That is Electric's design, and accepted: the reader could read those
+rows then.
+
 An entity that stops sharing says so in an authored migration, which deletes
 its row and those of what is under it from `mecha.reach`: the gate reads a
 stated reach before the floor, and the emitted policies do not withdraw one.
