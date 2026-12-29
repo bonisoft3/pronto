@@ -84,9 +84,8 @@ integration target stamp. A hit skips stack startup. On a miss, Pronto compares
 direct file digests with the previous plan in `.task/bayt/<target>.inputs.json`.
 It reports changed paths, dependency or invocation changes, or a missing
 passing result. The comparison never controls whether a check runs.
-Ordinary PRs save small results in Actions. With `BAYT_TEST_CACHE=all`,
-app jobs also query Depot for missing verdicts. Only successful Trunk and
-main app jobs publish new verdicts there. Forks and act skip Depot.
+CI saves small results in Actions. Apps do not share verdicts through Depot's
+cache: its token exists only on Depot's runners, and CI runs on GitHub's.
 Only main publishes host runtimes, browsers and download caches.
 
 On a target miss, Pronto uses Bayt to fingerprint the shared stack and
@@ -418,13 +417,14 @@ Pull requests, the merge queue and main run `sayt setup`, `sayt build`,
 freshness check compares the app with HEAD after build, including new files
 and excluding `mise.lock`. A local lint run can check uncommitted work.
 
-For each Kubernetes deployment the app runner starts a disposable k3d
-cluster and installs operators during setup and build. Depot Bake and
-image pulls overlap lint and tests. Once the images are ready, the release
-can run alongside host integration. Tier 1 verification and the node and
-pod digest checks require both to pass. Only main publishes reusable image
-fingerprints after verification. Fork PRs and local act runs skip the
-cluster steps.
+Trunk's queue and main also run `sayt release` and `sayt verify` for each
+Kubernetes deployment, in a job of its own named for the verb, such as
+`verify@k8s`. It starts a disposable k3d cluster, installs operators during
+setup and build, releases into it, and runs tier 1 verification and the
+node and pod digest checks. The job is separate because a cluster and the
+app's `integrate@host` suites overload one two-CPU runner. Pull requests
+leave it to the queue. Only main publishes reusable image fingerprints
+after verification.
 
 ## The host tier
 

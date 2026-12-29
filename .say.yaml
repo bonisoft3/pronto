@@ -308,7 +308,8 @@ say:
   # The default compose platform runs its suites before the builtin bakes
   # the compiler against the build context a consumer receives.
   integrate:
-    jobs: 4
+    # Each rule brings up its own stack, and CI's runners have two CPUs.
+    jobs: 2
     runner:
       module: ../bayt/stacks/sayt/rules.nu
       root: ../..

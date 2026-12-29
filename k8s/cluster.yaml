@@ -16,10 +16,12 @@ k3d:
         mirrors:
           "localhost:5001":
             endpoint: ["http://pronto-registry:5000"]
+    # Loopback alone: some GitHub runners have a proxy of their own on
+    # 127.0.0.2:443, which a bind to every address collides with.
     ports:
-    - port: "80:80"
+    - port: "127.0.0.1:80:80"
       nodeFilters: ["server:0"]
-    - port: "443:443"
+    - port: "127.0.0.1:443:443"
       nodeFilters: ["server:0"]
     options:
       k3s:
