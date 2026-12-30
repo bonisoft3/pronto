@@ -62,7 +62,7 @@ async function docker(args: string[]): Promise<string> {
   return new TextDecoder().decode(result.stdout);
 }
 
-// Past encode's 512-byte minimum, so the validator crosses its -gzip suffix.
+// Past the 512-byte minimum glTF is compressed from, so its validator crosses the -gzip suffix too.
 const filler = "x".repeat(600);
 // Each path the door answers, the file behind it, and two contents of one length.
 const FILES: [string, string, (v: string) => string][] = [

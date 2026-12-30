@@ -124,8 +124,11 @@
   redir @alias {$ORIGIN}{uri} 308
   # The interpreter ships as plain ES modules plus a vendored data-plane
   # driver measured in hundreds of KiB; compression at the door is what keeps
-  # a cold cache from paying for that in seconds on a slow link.
-  encode zstd gzip
+  # a cold cache from paying for that in seconds on a slow link. The minimum is
+  # held against a streamed answer's first piece, which says nothing of its size.
+  encode zstd gzip {
+    minimum_length 1
+  }
   # Extend compression without copying Caddy's default MIME list.
   encode zstd gzip {
     match {
