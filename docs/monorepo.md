@@ -417,6 +417,13 @@ Pull requests, the merge queue and main run `sayt setup`, `sayt build`,
 freshness check compares the app with HEAD after build, including new files
 and excluding `mise.lock`. A local lint run can check uncommitted work.
 
+Trunk's queue and main leave out an app job main has already passed on the
+same inputs: Bayt's hash of the app's verbs, platform sources included, the
+app's own tree, and the pipeline files `.github/pronto/passed.nu` names. A file
+an app job reads outside those belongs in that list. A platform change moves
+every app's hash, and only main records a pass. A skipped job also skips that
+commit's fresh battery seed.
+
 Trunk's queue and main also run `sayt release` and `sayt verify` for each
 Kubernetes deployment, in a job of its own named for the verb, such as
 `verify@k8s`. It starts a disposable k3d cluster, installs operators during
