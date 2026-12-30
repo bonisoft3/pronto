@@ -104,9 +104,10 @@ export def ensure-cluster [] {
 	ctlptl apply -f ($k8s_dir | path join "cluster.yaml")
 }
 
-# Ensure operators are installed with verified checksums
+# Ensure operators are installed with verified checksums. The External Secrets
+# webhook alone allows its certificate two minutes to arrive.
 export def ensure-operators [
-	--timeout: string = "90s"
+	--timeout: string = "5m"
 ] {
 	for entry in $OPERATORS {
 		if ($entry.namespace? | is-not-empty) {
