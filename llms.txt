@@ -421,6 +421,7 @@ const indexOf = (r, c) => r * 9 + c;
 ```
 *Fixpoint, Single-Write-Per-Row & Periodic Timer Rules (`data-machine` vs `then`):*
 - **Fixpoint:** A `data-on-mutation` fold wakes whenever its `data-live` table changes. Always compare desired state against existing rows and emit `updates: []` when nothing changed, otherwise the fold will wake itself in an infinite loop.
+- **Browser rows land first:** Updates of `tab` and `device` tables apply at once; `live`, `offline` and `server` ones then go one after another, and a refusal stops those after it. The browser rows stay, so on `refused` a fold undoes its own notes for that write and names what was refused.
 - **At most one `put`/`patch` per `(entity, id)` per fold return:** Within a single `updates` array, the *last* mutation naming a given `(entity, id)` replaces earlier mutations for that row (earlier fields do not merge across separate `patch` objects in the same batch). Always merge all field changes for a row into a single `put` or `patch` object per fold invocation.
 - **Never use handler `then: { delay }` for continuous/periodic timers (capped at 8 steps):** A handler's `then:` chain is depth-bounded to `STEPS = 8` (`handler chain did not settle in 8 steps`). For continuous countdowns/clocks (e.g. Pomodoro, stopwatch, game clock), use a **`data-machine` with `after`** on a `tab` singleton (`apps/idioms/shell/screens/timer.html`):
   ```html
