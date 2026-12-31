@@ -263,3 +263,15 @@ Deno.test("read reach is a step of its own beside field behaviour", async () => 
   const targets = await cue(["export", "-", "-e", "_cluster.surface.targets", "--out", "json"], behaved);
   assert(targets.success, targets.stderr);
 });
+
+// A program with declared migrations and a container target of its own: the migrate step's
+// epilogue must still read read_reach as a concrete string.
+Deno.test("the migrate step's epilogue stays concrete beside declared migrations and a container target", async () => {
+  const program = driveProgram() +
+    `\napp: state: migrations: {"20261210_add": operations: [{sql: {onComplete: true, up: "SELECT 1;"}}]}\n` +
+    `app: capabilities: hatches: vendor: {kind: "container", note: "a container beside the cluster"}\n` +
+    `_cluster: surface: targets: vendor: {activate: "", dockerfile: {from: name: "alpine:3.22"}, compose: {}}\n`;
+  const epilogue = await cue(["export", "-", "-e", "_cluster.surface.targets.migrate.dockerfile.epilogue", "--out", "json"], program);
+  assert(epilogue.success, epilogue.stderr);
+  assertStringIncludes(epilogue.stdout, "company_app_user_select");
+});
