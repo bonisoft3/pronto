@@ -433,6 +433,18 @@ reader held them, then the move-out, until Electric restarts or drops the
 shape. That is Electric's design, and accepted: the reader could read those
 rows then.
 
+Withdrawing access takes time to propagate, and that is accepted too. Measured
+on Electric 1.8.1, a row can still be sent, then taken back, when it is written:
+
+- in the transaction that removes the reader from its group, always;
+- within about 20 ms of that removal, sometimes, and later the further the
+  database is from Electric;
+- after a grant is withdrawn that Electric had not finished loading.
+
+A page holds such a row for a few milliseconds. Removing a row's settled edge
+from the reach table, with the write or before it, sent nothing. No reader who
+never had access was sent a row.
+
 An entity that stops sharing says so in an authored migration, which deletes
 its row and those of what is under it from `mecha.reach`: the gate reads a
 stated reach before the floor, and the emitted policies do not withdraw one.
