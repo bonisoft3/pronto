@@ -167,7 +167,7 @@ Deno.test("release files retain content validators by default", async () => {
   const { caddyfile } = JSON.parse(ssg.out) as { caddyfile: string };
   const servers = caddyfile.split("\n").filter((l) => /^\s*file_server\b/.test(l));
   if (!caddyfile.includes("import files-{$PRONTO_FILE_MODE:release}")) throw new Error("release validators are not the default");
-  if (servers.length !== 2 || !/\(files-release\) \{\n\s*file_server \{\n\s*etag_file_extensions \.etag\n\s*hide \*\.etag\n/.test(caddyfile)) throw new Error(`release file serving lost its content validator:\n${caddyfile}`);
+  if (servers.length !== 2 || !/\(files-release\) \{\n\s*file_server \{\n\s*precompressed br zstd\n\s*etag_file_extensions \.etag\n\s*hide \*\.etag\n/.test(caddyfile)) throw new Error(`release file serving lost its content validator:\n${caddyfile}`);
 });
 
 Deno.test("the door advertises h3 on its published host port over both TCP and UDP", async () => {

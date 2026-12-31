@@ -23,6 +23,7 @@
 
 import { fileURLToPath } from "node:url";
 import { get as httpGet } from "node:http";
+import zlib from "node:zlib";
 import { created } from "./docker-copy.ts";
 
 const dir = fileURLToPath(new URL("./testdata/emit/render", import.meta.url));
@@ -210,6 +211,120 @@ for (const development of [false, true]) Deno.test({ name: development
     const slash = await get(`${url}/regras/`);
     if (slash.status !== 200 || slash.body !== (development ? ENTRY("bbbb") : FILES.at(-1)![2]("bbbb"))) fail("the SSG trailing slash spelling chose the wrong document");
     if (development && await docker(["inspect", "-f", "{{.State.StartedAt}}", name]) !== started) fail("direct file edits restarted the development door");
+  } finally {
+    await docker(["rm", "-f", name]);
+    await Deno.remove(scratch, { recursive: true });
+  }
+} });
+
+Deno.test({ name: "release door serves precompressed br/zstd sidecars with valid ETags and keeps standalone .gz accessible", sanitizeOps: false, sanitizeResources: false, fn: async () => {
+  const command = door.map((arg) => arg.replaceAll("$$", "$"));
+  const scratch = await Deno.makeTempDir({ prefix: "caddy-precomp-" });
+  const name = `caddy-precomp-${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+  const rawGet = (url: string, headers: Record<string, string>) =>
+    new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: Uint8Array }>((resolve, reject) => {
+      httpGet(url, { headers }, (res) => {
+        const chunks: Uint8Array[] = [];
+        res.on("data", (chunk: Uint8Array) => chunks.push(chunk));
+        res.on("error", reject);
+        res.on("end", () => {
+          const total = chunks.reduce((n, c) => n + c.length, 0);
+          const body = new Uint8Array(total);
+          let off = 0;
+          for (const c of chunks) { body.set(c, off); off += c.length; }
+          resolve({ status: res.statusCode ?? 0, headers: res.headers, body });
+        });
+      }).on("error", reject);
+    });
+  try {
+    const sha256Hex = async (bytes: Uint8Array) =>
+      [...new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)))].map((n) => n.toString(16).padStart(2, "0")).join("");
+    const jsText = `export const payload = "${"a".repeat(900)}";\n`;
+    const jsBytes = new TextEncoder().encode(jsText);
+    const plainText = `export const plain = "${"b".repeat(900)}";\n`;
+    const plainBytes = new TextEncoder().encode(plainText);
+    const chunkName = `_immutable-${await sha256Hex(jsBytes)}-chunk.js`;
+    const plainName = `_immutable-${await sha256Hex(plainBytes)}-plain.js`;
+    const brBytes = zlib.brotliCompressSync(jsBytes, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11 } });
+    const zstBytes = zlib.zstdCompressSync(jsBytes, { params: { [zlib.constants.ZSTD_c_compressionLevel]: 19 } });
+    const gzStandalone = zlib.gzipSync(new TextEncoder().encode("standalone-archive"));
+    await Deno.mkdir(`${scratch}/omnishell/interpreter`, { recursive: true });
+    await Deno.mkdir(`${scratch}/srv/assets`, { recursive: true });
+    await Deno.writeFile(`${scratch}/omnishell/interpreter/${chunkName}`, jsBytes);
+    await Deno.writeFile(`${scratch}/omnishell/interpreter/${chunkName}.br`, brBytes);
+    await Deno.writeFile(`${scratch}/omnishell/interpreter/${chunkName}.zst`, zstBytes);
+    await Deno.writeFile(`${scratch}/omnishell/interpreter/${plainName}`, plainBytes);
+    await Deno.writeFile(`${scratch}/srv/assets/archive.gz`, gzStandalone);
+    await Deno.writeTextFile(`${scratch}/Caddyfile`, caddyfile + '\n:9001 {\n respond "{http.request.header.Cookie}"\n}\n');
+    await Deno.writeTextFile(`${scratch}/mime.types`, "application/octet-stream glb gltf bin\n");
+    const tree: [string, string][] = [[`${scratch}/srv`, "/srv"], [`${scratch}/omnishell`, "/omnishell"]];
+    await docker(["start", await created(["--name", name, ...["AUTH", "CRUD", "ELECTRIC", "IMGPROXY", "TICKER"].flatMap(hop => ["-e", `PRONTO_UPSTREAM_${hop}=127.0.0.1:9001`]), "-e", "ELECTRIC_SECRET=test", "-e", "ORIGIN=https://test.example", "-p", "127.0.0.1::8080", CADDY, ...command], [[`${scratch}/Caddyfile`, "/etc/caddy/Caddyfile"], [`${scratch}/mime.types`, "/etc/mime.types"], ...tree])]);
+    const port = (await docker(["port", name, "8080"])).trim().split("\n")[0].split(":").pop();
+    const url = `http://127.0.0.1:${port}`;
+    for (let i = 0; i < 40; i++) {
+      const up = await fetch(`${url}/health`).then((r) => r.text().then(() => r.ok), () => false);
+      if (up) break;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    const assertImmutableVary = (label: string, headers: Record<string, string | string[] | undefined>) => {
+      const cc = String(headers["cache-control"] ?? "");
+      if (!cc.includes("immutable")) fail(`${label}: expected immutable Cache-Control, got ${JSON.stringify(cc)}`);
+      const vary = String(headers["vary"] ?? "").toLowerCase();
+      if (!vary.includes("accept-encoding")) fail(`${label}: expected Vary: Accept-Encoding, got ${JSON.stringify(vary)}`);
+    };
+    const chunkUrl = `${url}/omnishell/interpreter/${chunkName}`;
+    const etagByEnc: Record<string, string> = {};
+    const identity = await rawGet(chunkUrl, { "Accept-Encoding": "identity" });
+    if (identity.status !== 200) fail(`identity: expected 200, got ${identity.status}`);
+    if (identity.headers["content-encoding"] !== undefined) fail(`identity: unexpected content-encoding ${identity.headers["content-encoding"]}`);
+    assertImmutableVary("identity", identity.headers);
+    const identityEtag = String(identity.headers["etag"] ?? "");
+    if (!/^"[0-9a-f]{64}"$/.test(identityEtag)) fail(`identity: unexpected etag ${JSON.stringify(identityEtag)}`);
+    etagByEnc.identity = identityEtag;
+    for (const [enc, decode] of [
+      ["br", (b: Uint8Array) => zlib.brotliDecompressSync(b)],
+      ["zstd", (b: Uint8Array) => zlib.zstdDecompressSync(b)],
+    ] as const) {
+      const res = await rawGet(chunkUrl, { "Accept-Encoding": enc });
+      if (res.status !== 200) fail(`${enc}: expected 200, got ${res.status}`);
+      if (res.headers["content-encoding"] !== enc) fail(`${enc}: expected content-encoding ${enc}, got ${res.headers["content-encoding"]}`);
+      assertImmutableVary(enc, res.headers);
+      const decoded = new TextDecoder().decode(decode(res.body));
+      if (decoded !== jsText) fail(`${enc}: decompressed payload mismatch`);
+      const etag = String(res.headers["etag"] ?? "");
+      if (!/^"[0-9a-f]{64}"$/.test(etag)) fail(`${enc}: unexpected etag ${JSON.stringify(etag)}`);
+      etagByEnc[enc] = etag;
+      const again = await rawGet(chunkUrl, { "Accept-Encoding": enc, "If-None-Match": etag });
+      if (again.status !== 304) fail(`${enc}: expected 304 for ${etag}, got ${again.status}`);
+    }
+    if (new Set(Object.values(etagByEnc)).size !== 3) {
+      fail(`expected three distinct ETags for identity/br/zstd, got ${JSON.stringify(etagByEnc)}`);
+    }
+    // Cross-encoding validators must miss and return 200.
+    const crossBrToZstd = await rawGet(chunkUrl, { "Accept-Encoding": "zstd", "If-None-Match": etagByEnc.br });
+    if (crossBrToZstd.status !== 200) fail(`cross br->zstd expected 200, got ${crossBrToZstd.status}`);
+    const crossIdToBr = await rawGet(chunkUrl, { "Accept-Encoding": "br", "If-None-Match": etagByEnc.identity });
+    if (crossIdToBr.status !== 200) fail(`cross identity->br expected 200, got ${crossIdToBr.status}`);
+    // q=0 disables an encoding.
+    const qZstd = await rawGet(chunkUrl, { "Accept-Encoding": "br;q=0, zstd;q=1" });
+    if (qZstd.status !== 200 || qZstd.headers["content-encoding"] !== "zstd") {
+      fail(`q=0 zstd selection failed: status=${qZstd.status} enc=${qZstd.headers["content-encoding"]}`);
+    }
+    const qIdentity = await rawGet(chunkUrl, { "Accept-Encoding": "br;q=0, zstd;q=0, gzip;q=0" });
+    if (qIdentity.status !== 200 || qIdentity.headers["content-encoding"] !== undefined) {
+      fail(`all q=0 expected identity, got status=${qIdentity.status} enc=${qIdentity.headers["content-encoding"]}`);
+    }
+    // Un-precompressed immutable files fall back to dynamic compression.
+    const plainRes = await rawGet(`${url}/omnishell/interpreter/${plainName}`, { "Accept-Encoding": "zstd" });
+    if (plainRes.status !== 200 || plainRes.headers["content-encoding"] !== "zstd") {
+      fail(`dynamic fallback expected 200 zstd, got status=${plainRes.status} enc=${plainRes.headers["content-encoding"]}`);
+    }
+    if (new TextDecoder().decode(zlib.zstdDecompressSync(plainRes.body)) !== plainText) {
+      fail("dynamic fallback payload mismatch");
+    }
+    assertImmutableVary("dynamic-plain", plainRes.headers);
+    const standalone = await rawGet(`${url}/assets/archive.gz`, {});
+    if (standalone.status !== 200) fail(`standalone .gz expected 200, got ${standalone.status}`);
   } finally {
     await docker(["rm", "-f", name]);
     await Deno.remove(scratch, { recursive: true });

@@ -5585,6 +5585,7 @@ _pgrollDir: ".pronto/database/pgroll"
 						scripts:   omnishell.#Address.scripts
 						binding: {
 							frames: (#doorFrames & {vendored: D.code.capabilities.vendored, app: D.code.meta.name}).out
+							precompress: true
 							if _iceServers != null {
 								iceServers: _iceServers
 								if len([for _, s in D.code.surface.screens if s.ssr == "ssg" {true}]) > 0 {

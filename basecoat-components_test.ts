@@ -240,7 +240,7 @@ code: {
  state: entities: Booking: {id:"0x9234567890abcdef", table:"booking", durability:"tab", fields:[{ordinal:1,name:"id",type:"string",pk:true},{ordinal:2,name:"date",type:"string"},{ordinal:3,name:"room",type:"string"},{ordinal:4,name:"price",type:"string"},{ordinal:5,name:"code",type:"string"},{ordinal:6,name:"tab",type:"string"},{ordinal:7,name:"layout",type:"string"},{ordinal:8,name:"city",type:"string"},{ordinal:9,name:"faq",type:"string"},{ordinal:10,name:"pin",type:"string"},{ordinal:11,name:"opened",type:"string"},{ordinal:12,name:"alert_opened",type:"string"},{ordinal:13,name:"drawer_opened",type:"string"},{ordinal:14,name:"deployment",type:"string"},{ordinal:15,name:"teams",type:"string"},{ordinal:16,name:"open_panels",type:"string"},{ordinal:17,name:"node",type:"string"},{ordinal:18,name:"color",type:"string"},{ordinal:19,name:"travel_dates",type:"string"},{ordinal:20,name:"trace",type:"string"},{ordinal:21,name:"archive_phase",type:"string"}], seed:[{id:"main",archive_phase:"draft",trace:"[]",travel_dates:"[]",node:"null",color:${
 				JSON.stringify(JSON.stringify("#ff0000"))
 			},teams:"[]",open_panels:"[]",date:"",room:"",price:"50",code:"",tab:"one",layout:"50",city:"",faq:"first-detail",pin:"off",opened:"false",alert_opened:"false",drawer_opened:"false",deployment:"idle"}]}
- surface: screens: away: {daisyui:true,commands:archive:{source:"archive-confirm",target:"archive-machine"}}
+ surface: screens: away: {commands:archive:{source:"archive-confirm",target:"archive-machine"}}
  surface: preferences: "data-pref-pin": {table:"booking",id:"main",field:"pin",values:["on","off"]}
  surface: interactions: trace: {kind:"sdk-control", control:"waterfall", screen:"discover",element:"trace",input:{table:"booking",id:"main",field:"trace"}}
  surface: interactions: options: {kind:"basecoat-control",control:"dropdown-menu",screen:"discover",element:"options",commands:{pin:{source:"pin-item",target:"pin-machine"}}}
@@ -311,7 +311,7 @@ code: {
 		);
 		await Deno.writeTextFile(
 			join(shell, "screens/away.html"),
-			'<section class="screen" data-screen="away"><button shortcut="mod+k" popovertarget="help-panel">Help</button><div popover id="help-panel"><button autofocus popovertarget="help-panel" popovertargetaction="hide">Inside help</button></div><a id="back-link" data-route="discover">Return</a>' + await Deno.readTextFile(new URL("./testdata/native-catalog/daisyui.html", import.meta.url)) + "</section>",
+			'<section class="screen" data-screen="away"><button shortcut="mod+k" popovertarget="help-panel">Help</button><div popover id="help-panel"><button autofocus popovertarget="help-panel" popovertargetaction="hide">Inside help</button></div><a id="back-link" data-route="discover">Return</a>' + await Deno.readTextFile(new URL("./testdata/native-catalog/native-controls.html", import.meta.url)) + "</section>",
 		);
 		for (const screen of ["discover", "away"]) {
 			await Deno.writeTextFile(join(shell, "screens", screen + ".css"), "");
@@ -1063,9 +1063,6 @@ code: {
 			});
 			assert.equal(await stored(), "2028-03-05");
 			const destinations = page.getByRole("button", {name:"Destinations"});
-			const themeSize = (el: Element) => getComputedStyle(el).getPropertyValue("--size-field").trim();
-			assert.equal(await destinations.evaluate(themeSize), "0.25rem");
-			assert.equal(await destinations.evaluate(el => getComputedStyle(el).getPropertyValue("--btn-p").trim()), "1rem");
 			const beforePopover = await snapshot();
 			await destinations.press("Enter");
 			await expect(page.locator("#destinations")).toBeVisible();
@@ -1074,10 +1071,10 @@ code: {
 			await page.keyboard.press("Escape");
 			await expect(page.locator("#destinations")).toBeHidden();
 			await expect(destinations).toBeFocused();
-			const disclosure = page.locator("details.collapse");
+			const disclosure = page.locator("#booking-details");
 			await disclosure.locator("summary").press("Space");
 			await expect(disclosure).toHaveAttribute("open", "");
-			await expect(disclosure.locator(".badge")).toBeVisible();
+			await expect(disclosure.locator("span")).toBeVisible();
 			await disclosure.locator("summary").press("Enter");
 			await expect(disclosure).not.toHaveAttribute("open", "");
 			assert.deepEqual(await snapshot(), beforePopover);
@@ -1137,7 +1134,6 @@ code: {
 			assert.equal((await booking()).archive_phase, "draft");
 			await page.locator("#back-link").click();
 			await expect(date).toHaveValue("2028-03-05");
-			assert.equal(await page.locator("#deploy-again").evaluate(themeSize), "");
 			await pinButton.click();
 			await expect.poll(pinState).toBe("on");
 			await expect(range).toHaveAttribute("data-range-initialized", "true");

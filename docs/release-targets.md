@@ -279,7 +279,12 @@ script, so the door's policy names its hash.
 The container door builds its tree as a release in a stage of its own, the
 `served` target (`#DefaultCluster`): omnishell's tree, from the workspace or
 an installed app's runtime image, and every static the door serves, each at its
-URL's path, addressed in place (`omnishell.#Address`). The door copies that
+URL's path, addressed in place (`omnishell.#Address`). App and interpreter ES
+modules are bundled and code-split together with `esbuild-wasm` (keeping
+`presenter.js` and declared `role: "presenter"` units standalone because module
+workers do not inherit the page's import map), standalone runtime JS and
+CSS are minified, and container releases precompress `_immutable-*` assets into
+`.br`/`.zst` sidecars served by Caddy's `precompressed br zstd`. The door copies that
 tree and the scripts its documents run, which its `script-src` names as
 `$PRONTO_RELEASE_SCRIPTS`; the renderer takes the entry from it. An edit under
 `launch --watch` rebuilds the door, so the development loop takes a deployment
@@ -595,7 +600,9 @@ tree is addressed and in the development entry. A realm subdomain released
 without a domain is refused.
 
 The public tree is addressed as every target's is ([a release is its
-entry](#a-release-is-its-entry)); Cloudflare's assets take its immutable rules
+entry](#a-release-is-its-entry)), shipping the same bundled and minified tree
+without `.br`/`.zst` sidecars because Cloudflare compresses responses at the
+edge; Cloudflare's assets take its immutable rules
 from the Worker on successful responses, answer `/` from a copy of the entry, and are given addressed
 templates as `.txt`, since they answer `.html` by rules of their own.
 

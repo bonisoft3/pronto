@@ -64,7 +64,7 @@
       }
     ],
     "epilogue": [
-      "RUN set -e; printf '%s' '{\"version\":1,\"operation\":\"finalize\",\"tree\":\"/served\",\"scripts\":\"/served.scripts\",\"binding\":{\"frames\":[]}}' > /prepare-request.json; deno cache --frozen --lock /omnishell/server/deno.lock --config /omnishell/server/deno.json /omnishell/server/prepare.ts && deno run --frozen --cached-only --lock /omnishell/server/deno.lock --config /omnishell/server/deno.json --allow-read --allow-write=/served,/served.scripts,/prepare-result.json /omnishell/server/prepare.ts --request /prepare-request.json --result /prepare-result.json"
+      "RUN set -e; printf '%s' '{\"version\":1,\"operation\":\"finalize\",\"tree\":\"/served\",\"scripts\":\"/served.scripts\",\"binding\":{\"frames\":[],\"precompress\":true}}' > /prepare-request.json; deno cache --frozen --lock /omnishell/server/deno.lock --config /omnishell/server/deno.json /omnishell/server/prepare.ts && deno run --frozen --cached-only --lock /omnishell/server/deno.lock --config /omnishell/server/deno.json --allow-read --allow-write=/served,/served.scripts,/prepare-result.json /omnishell/server/prepare.ts --request /prepare-request.json --result /prepare-result.json"
     ],
     "finalCopy": [
       "/served",

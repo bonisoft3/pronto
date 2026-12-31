@@ -1,0 +1,31 @@
+<button type="button" popovertarget="destinations">Destinations</button>
+<ul id="destinations" popover><li><a data-route="discover">Explore destinations</a></li></ul>
+<details id="booking-details">
+  <summary>Booking details</summary>
+  <div><span>Draft itinerary</span></div>
+</details>
+<div data-live="booking" data-filter="id=eq.main">
+  <form data-entity="booking" data-action="update">
+    <label>Destination <select name="city" data-value="{city}">
+      <option value="">Choose a destination</option><option value="crete">Crete</option><option value="lisbon">Lisbon</option>
+    </select></label>
+  </form>
+  <form data-entity="booking" data-action="update">
+    <fieldset><legend>Destination shortcuts</legend>
+      <label><input type="radio" name="city" value="crete" data-value="{city}">Crete</label>
+      <label><input type="radio" name="city" value="lisbon" data-value="{city}">Lisbon</label>
+    </fieldset>
+  </form>
+</div>
+<button type="button" commandfor="archive-question" command="show-modal">Archive draft</button>
+<dialog id="archive-question" aria-label="Archive draft">
+  <div>
+    <p>Archive this draft?</p>
+    <div>
+      <button type="button" commandfor="archive-question" command="close">Cancel</button>
+      <button type="button" id="archive-confirm" commandfor="archive-question" command="close">Archive</button>
+    </div>
+  </div>
+</dialog>
+<div id="archive-machine" data-live="booking" data-filter="id=eq.main"
+  data-machine='{"field":"archive_phase","initial":"draft","states":{"draft":{"on":{"command-archive":"archived"}},"archived":{}}}'></div>

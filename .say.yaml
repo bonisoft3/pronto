@@ -279,17 +279,14 @@ say:
         priority: -1
         cmds:
           - do: "deno test --config deno.json --allow-read negotiation_test.ts"
-      # daisyUI's theme contract graded against #Design and emit.cue through
-      # cue probes over this package; docs/design-tokens.md is its finding.
-      design-tokens:
-        unit: {seeded: false}
-        priority: -1
-        cmds:
-          - do: "deno test --no-config --allow-read --allow-run=cue design-tokens.test.ts"
       links:
         priority: -1
         cmds:
           - do: "deno test --no-config --allow-read links_test.ts"
+      design-schema:
+        priority: -1
+        cmds:
+          - do: "mise exec -- deno test --no-config --allow-read --allow-run=cue design-schema_test.ts"
       favicon:
         unit: {seeded: false}
         priority: -1

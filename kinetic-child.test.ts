@@ -205,7 +205,7 @@ Deno.test("each release target writes its own ICE servers, and a dev or CI stack
   const servedRelease = data(".pronto/bayt/targets/served-release.json");
   const servedSource = data(".pronto/bayt/targets/served-source.json");
   const releaseDocker = data(".pronto/bayt/targets/release-docker.json");
-  assertEquals(preparation(served).binding, { frames: [] });
+  assertEquals(preparation(served).binding, { frames: [], precompress: true });
   assertEquals(preparation(servedRelease).binding.iceServers, google);
   for (const target of [served, servedRelease]) {
     assertEquals(target.deps, [":served-source:outs"]);

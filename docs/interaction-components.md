@@ -1314,21 +1314,16 @@ For a bound control, the adapter reads and subscribes to the declared row. The p
 
 App declarations select reviewed profiles and restricted callbacks. The mount, DOM and store objects belong to the trusted terminal implementation.
 
-## daisyUI and native HTML controls
-
-Set `daisyui: true` on the screen. Pronto packages the daisyUI 5.8.3 light theme, all 61 component stylesheets and the four daisyUI utility sheets in upstream cascade order. The shared stylesheet scopes those styles to opted-in screens. The stylesheet adds no JavaScript or host-DOM hatch. The [[../daisyui-components_test.ts|roster test]] checks one rendered style per component family both inside and outside the opted-in screen.
+## Native HTML controls
 
 Use native elements for keyboard behavior. A button can open a popover, Tab reaches its links, and Escape dismisses it. A summary toggles a disclosure, a select accepts type-ahead, and arrow keys move within a radio group. The form submits the browser’s committed change. Rebinding the row updates both controls silently. A styled list of links uses normal tab order. A composite menu with roving arrow-key focus needs a controller that implements that interaction.
-
-CSS coverage includes the upstream calendar skins. Cally, React DayPicker and Vanilla Calendar Pro each require a separate runtime. The package also leaves theme switching, Tailwind’s general utilities, document resets and page-wide scroll rules to the surrounding app. Use an existing Pronto binding or machine when a snippet needs stored progress, a running timer or an application action.
 
 A popover or dialog can open and dismiss entirely in the browser. To persist a choice, bind the select to a row with the usual update form and `data-value`. To send a machine event from a native button, declare a screen command on the owning screen.
 
 ```cue
 surface: screens: away: {
-    daisyui: true
     commands: archive: {source: "archive-confirm", target: "archive-machine"}
 }
 ```
 
-The archive confirmation button uses `type="button" commandfor="archive-question" command="close"` inside that dialog. The machine handles `command-archive`. A cancel button can use the same native close attributes without a command mapping. A plain button is also a supported source. The source and machine must each have a unique static ID on the screen. The markup checker validates ownership, the event and any deferred completion mapping at build time. See [[../testdata/native-catalog/daisyui.html|the packaged HTML examples]].
+The archive confirmation button uses `type="button" commandfor="archive-question" command="close"` inside that dialog. The machine handles `command-archive`. A cancel button can use the same native close attributes without a command mapping. A plain button is also a supported source. The source and machine must each have a unique static ID on the screen. The markup checker validates ownership, the event and any deferred completion mapping at build time. See [[../testdata/native-catalog/native-controls.html|the packaged HTML examples]].

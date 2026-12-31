@@ -1802,7 +1802,6 @@ import (
 #Screen: {
 	let S = self
 	basecoat: *false | true
-	daisyui: *false | true
 	commands?: #ComponentCommands
 	vercel: *false | true
 	options?: {
@@ -2422,7 +2421,6 @@ import (
 	_screenShared: {for name, screen in A.surface.screens {
 		let _hasSdkInteraction = len([for _, c in A.surface.interactions if c.screen == name if c.kind == "token-editor" || c.kind == "sdk-combobox" || c.kind == "sdk-calendar" || c.kind == "sdk-control" {c}]) > 0
 		(name): list.Concat([screen.files.shared, [
-			if screen.daisyui if !list.Contains(screen.files.shared, "shell/shared/daisyui-native.css") {"shell/shared/daisyui-native.css"},
 			if screen.basecoat if !list.Contains(screen.files.shared, "shell/shared/basecoat-native.css") {"shell/shared/basecoat-native.css"},
 			if screen.options != _|_ if screen.options.vercel != _|_ if !screen.vercel && !_hasSdkInteraction {
 				error("options.vercel.style requires vercel: true or a declared SDK interaction on this screen")

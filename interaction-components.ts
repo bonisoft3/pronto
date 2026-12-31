@@ -1,7 +1,6 @@
 import { parseHTML } from "npm:linkedom@0.18.4";
 import { appendCommitBridge } from "./interaction-bridge.ts";
 import { authoredCueFiles, discoverNativeComponents } from "./native-component-catalogs.ts";
-import { materializeCatalogStyles } from "./catalog-styles.ts";
 import { materializeBasecoat, materializeBasecoatControls } from "./basecoat-components.ts";
 import { copyPageControls, syncSDKStyles, materializeSDKComponents } from "./sdk-components.ts";
 import {
@@ -20,7 +19,6 @@ const escape = (s: string) =>
 	s.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
 export type InteractionInput = {
 	markup: Record<string, { html: string; path: string }>;
-	daisyui: string[];
 	basecoat: string[];
 	vercel: string[];
 	vercelAssets?: string[];
@@ -31,7 +29,7 @@ export type InteractionInput = {
 };
 
 export async function readInteractions(appDir: string, files: string[], pkg?: string, tag?: string): Promise<InteractionInput> {
-	const expression = "{if code.surface.vercelAssets != _|_ {vercelAssets: code.surface.vercelAssets}, markup: {for name, screen in code.surface.screens if screen.markup != _|_ {(name): {html: screen.markup, path: screen.files.html}}}, daisyui: [for name, screen in code.surface.screens if screen.daisyui != _|_ if screen.daisyui {name}], basecoat: [for name, screen in code.surface.screens if screen.basecoat != _|_ if screen.basecoat {name}], vercel: [for name, screen in code.surface.screens if screen.vercel != _|_ if screen.vercel {name}], vercelHeadless: [for name, screen in code.surface.screens if screen.options != _|_ if screen.options.vercel != _|_ if screen.options.vercel.style != _|_ if !screen.options.vercel.style {name}], explicitSdkStyle: [for _, screen in code.surface.screens if screen.files != _|_ if screen.files.shared != _|_ for f in screen.files.shared if f == \"shell/shared/ui-sdk.css\" {f}], interactions: code.surface.interactions, entities: {for name, e in code.state.entities {(name): {if e.id != _|_ {id: e.id}, table: e.table, durability: e.durability, fields: e.fields, seed: e.seed}}}}";
+	const expression = "{if code.surface.vercelAssets != _|_ {vercelAssets: code.surface.vercelAssets}, markup: {for name, screen in code.surface.screens if screen.markup != _|_ {(name): {html: screen.markup, path: screen.files.html}}}, basecoat: [for name, screen in code.surface.screens if screen.basecoat != _|_ if screen.basecoat {name}], vercel: [for name, screen in code.surface.screens if screen.vercel != _|_ if screen.vercel {name}], vercelHeadless: [for name, screen in code.surface.screens if screen.options != _|_ if screen.options.vercel != _|_ if screen.options.vercel.style != _|_ if !screen.options.vercel.style {name}], explicitSdkStyle: [for _, screen in code.surface.screens if screen.files != _|_ if screen.files.shared != _|_ for f in screen.files.shared if f == \"shell/shared/ui-sdk.css\" {f}], interactions: code.surface.interactions, entities: {for name, e in code.state.entities {(name): {if e.id != _|_ {id: e.id}, table: e.table, durability: e.durability, fields: e.fields, seed: e.seed}}}}";
 	// Importing the package avoids evaluating deployment roots during discovery.
 	if (pkg && files[0] === ".") {
 		return await readAppProjection(appDir, pkg, `let code = app.code\nreading: ${expression}`, tag) as InteractionInput;
@@ -99,9 +97,8 @@ export async function materializeInteractions(appDir: string, compiled?: Set<str
 		compiled.add(path);
 	}
 	const generated = !compiled && await discoverNativeComponents(appDir, authored.basecoat, authored.vercel, authored.interactions, hadCatalog, authored.vercelHeadless);
-	const { basecoat, daisyui, vercel, vercelHeadless, explicitSdkStyle, interactions: declared, entities, vercelAssets } = generated ? await readInteractions(appDir, ["."], pkg) : authored;
+	const { basecoat, vercel, vercelHeadless, explicitSdkStyle, interactions: declared, entities, vercelAssets } = generated ? await readInteractions(appDir, ["."], pkg) : authored;
 	await materializeBasecoat(appDir, basecoat);
-	await materializeCatalogStyles(appDir, daisyui, "daisyui");
 	await interactionSchema(appDir, declared, entities);
 	const sdk = sdkControls(declared);
 	if (compiled && (vercel.length || basecoat.length)) {

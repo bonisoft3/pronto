@@ -171,13 +171,9 @@ lands on more than this one ([pending](../PENDING.md#the-design-scale)).
 
 ## Grading the roles
 
-`design-tokens.test.ts` grades daisyUI's 35 themes against pronto's role set,
-with verdicts derived from the schema's export rather than a hand-written
-column, since copying an oracle's columns grades only the fixture's consistency
-with itself. What it finds is what the role set cannot name
-([its finding](design-tokens.md)). What must hold in every app (one scale
+What must hold in every app (one scale
 everywhere, no colour in it, no appearance fork) lives in `invariants.sql` and
-`derive.ts --self-test` instead, because an app's design block is outside this
+`derive.ts --self-test` because an app's design block is outside this
 plugin's CI filter, so a change there would never trigger it.
 
 **Layout is what a vocabulary cannot constrain.** A defect spelled in tokens
