@@ -2395,21 +2395,25 @@ import (
 
 #App: {
 	let A = self
+	let compiledUI = A.capabilities.hatches.native_components != _|_
 	let nativeInteractions = {for name, component in A.surface.interactions if component.kind != "basecoat-control" && component.kind != "token-editor" && component.kind != "sdk-combobox" && component.kind != "sdk-calendar" && component.kind != "sdk-control" {(name): component}}
 	if len(nativeInteractions) > 0 {
 		capabilities: hatches: interactions: {kind: "host-dom", note: "Packaged combobox and multiselect focus, pointer ownership and input-value synchronization; selection remains in normal store and restricted machines.", src: "shell/hatches/interactions.js", files: ["shell/hatches/interactions.js"]}
 	}
 	for name, c in A.surface.interactions if c.kind == "basecoat-control" {
 		surface: screens: (c.screen): basecoat: true
-		capabilities: hatches: "interaction_\(name)": {kind: "host-dom", note: "Screen-scoped Basecoat controller", dom: c.dom, src: "shell/hatches/interaction_\(name).js", files: ["shell/hatches/interaction_\(name).js", "shell/hatches/interaction-adapter.js", if (#BasecoatNativeCommand & c.control) == _|_ {"shell/hatches/basecoat/mount.js"}, if c.commands != _|_ for file in ["action-binding.js","basecoat/command-profile.js","basecoat/selectors.js"] {"shell/hatches/\(file)"}, if c.control == "menubar" {"shell/hatches/basecoat/menubar-focus.js"}, if (#BasecoatNativeCommand & c.control) == _|_ {"shell/hatches/basecoat/\(c.control).js"}, if c.control == "date-picker" {"shell/hatches/basecoat/flatpickr.js"}, if c.output != _|_ && c.control != "date-picker" {"shell/hatches/basecoat/value-binding.js"}, if c.output != _|_ && c.control == "date-picker" for file in ["date-binding.js","calendar-codec.js"] {"shell/hatches/basecoat/\(file)"}]}
+		if !compiledUI {
+			capabilities: hatches: "interaction_\(name)": {kind: "host-dom", note: "Screen-scoped Basecoat controller", dom: c.dom, src: "shell/hatches/interaction_\(name).js", files: ["shell/hatches/interaction_\(name).js", "shell/hatches/interaction-adapter.js", if (#BasecoatNativeCommand & c.control) == _|_ {"shell/hatches/basecoat/mount.js"}, if c.commands != _|_ for file in ["action-binding.js","dom-ownership.js","basecoat/command-profile.js","basecoat/selectors.js"] {"shell/hatches/\(file)"}, if c.control == "menubar" {"shell/hatches/basecoat/menubar-focus.js"}, if (#BasecoatNativeCommand & c.control) == _|_ {"shell/hatches/basecoat/\(c.control).js"}, if c.control == "date-picker" {"shell/hatches/basecoat/flatpickr.js"}, if c.output != _|_ && c.control != "date-picker" {"shell/hatches/basecoat/value-binding.js"}, if c.output != _|_ && c.control == "date-picker" for file in ["date-binding.js","calendar-codec.js"] {"shell/hatches/basecoat/\(file)"}]}
+		}
 	}
-	for name, component in A.surface.interactions if (component.kind == "token-editor" || component.kind == "sdk-combobox" || component.kind == "sdk-calendar" || component.kind == "sdk-control") {
+	for name, component in A.surface.interactions if !compiledUI if (component.kind == "token-editor" || component.kind == "sdk-combobox" || component.kind == "sdk-calendar" || component.kind == "sdk-control") {
 		capabilities: hatches: "interaction_\(name)": {kind: "host-dom", note: "Packaged SDK interaction with declared tab bindings and DOM effects. The SDK owns transient browser interaction.", dom: component.dom, src: "shell/hatches/interaction_\(name).js", files: ["shell/hatches/interaction_\(name).js", if component.kind == "sdk-control" for file in #SDKControlProfiles[component.control].files {file}, if component.kind != "sdk-control" for file in #SDKRuntimeFiles {file}]}
 	}
 	_screenHatches: {for screenName, screen in A.surface.screens {
 		let _packaged = [
+			if compiledUI if list.Contains(A.capabilities.hatches.native_components.files, "shell/hatches/native/\(screenName).html") {"native_components"},
 			if len([for _, c in A.surface.interactions if c.screen == screenName if c.kind != "basecoat-control" && c.kind != "token-editor" && c.kind != "sdk-combobox" && c.kind != "sdk-calendar" && c.kind != "sdk-control" {c.name}]) > 0 {"interactions"},
-			for name, c in A.surface.interactions if c.screen == screenName if (c.kind == "basecoat-control" || c.kind == "token-editor" || c.kind == "sdk-combobox" || c.kind == "sdk-calendar" || c.kind == "sdk-control") {"interaction_\(name)"},
+			for name, c in A.surface.interactions if !compiledUI if c.screen == screenName if (c.kind == "basecoat-control" || c.kind == "token-editor" || c.kind == "sdk-combobox" || c.kind == "sdk-calendar" || c.kind == "sdk-control") {"interaction_\(name)"},
 		]
 		(screenName): list.Concat([screen.hatches, [for h in _packaged if !list.Contains(screen.hatches, h) {h}]])
 	}}

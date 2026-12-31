@@ -155,6 +155,14 @@ function cortexSql(value: unknown): void {
 type Drawing = { program: Program; ir: string };
 const DRAWING = "program: {state: code.state, surface: code.surface, capabilities: code.capabilities, screenHatches: out.screenHatches, if code.flagDefinitions != _|_ {hasFlags: true}}, ir: code.meta.ir.source";
 
+function nativeOutputs(program: Program) {
+  const nativeHatch = program.capabilities.hatches?.native_components;
+  const nativeFiles = new Set<string>(nativeHatch?.src === "shell/hatches/native/components.js" ? nativeHatch.files : []);
+  const nativeScreens = new Set(Object.keys(program.surface.screens).filter(name =>
+    nativeFiles.has("shell/hatches/native/" + name + ".html")));
+  return {nativeFiles, nativeScreens};
+}
+
 /** The emission, and the drawing read in the same evaluation: each export of a
  * program evaluates it whole. */
 async function exportEmission(): Promise<{ emission: Emission; drawing: Drawing }> {
@@ -172,6 +180,33 @@ async function exportEmission(): Promise<{ emission: Emission; drawing: Drawing 
   const checks = await projectSay(appDir, emission.files[".say.json"].data) as { say: Record<string, unknown> };
   const graph = emission.files[".pronto/bayt/project.json"].data as { files: Record<string, { say: Record<string, unknown> }> };
   graph.files["checks.yaml"] = checks;
+  const {nativeFiles, nativeScreens} = nativeOutputs(exportedJson.program);
+  if (nativeScreens.size) {
+    type Target = { deps: string[]; outs: {globs: string[]}; srcs: {globs: string[]}; state: {globs: string[]} };
+    const target = (name: string) => emission.files[".pronto/bayt/targets/" + name + ".json"].data as Target;
+    target("build").outs.globs.push(...nativeFiles);
+    target("build").state.globs.push("shell/hatches/native/.gitignore");
+    const lint = target("lint");
+    lint.deps = lint.deps.map(dep => dep === ":generate" ? ":build:outs" : dep);
+    target("integrate").deps.push(":build:outs");
+    if (emission.files[".pronto/bayt/targets/served-source.json"]) {
+      const served = target("served-source");
+      served.deps.push(":build:outs");
+      served.srcs.globs = served.srcs.globs.filter(file => !nativeFiles.has(file));
+    }
+    const settings = checks.say.build as {do?: string; rulemap?: Record<string, unknown>};
+    const command = "use tools.nu [run-mise]; let pronto = (run-mise where github:bonisoft3/pronto | str trim); run-mise exec -- deno run --config ($pronto | path join deno.json) --allow-read --allow-write=. --allow-run=cue,mise,deno --allow-env ($pronto | path join build-native.ts) .";
+    if (settings.rulemap) settings.rulemap["native-components"] = {priority: -1, cmds: [{do: command}]};
+    else settings.do = settings.do && settings.do !== "null" ? command + "; " + settings.do : command;
+    type Route = {screen: string; files: {html: string}; hatches?: string[]};
+    const development = emission.files[".pronto/development/shell.json"]?.data as {routes: Route[]} | undefined;
+    const routes = [...nativeScreens].map(name => emission.files[".pronto/shell/routes/" + name + ".json"].data as Route);
+    for (const route of [...routes, ...development?.routes ?? []]) {
+      if (!nativeScreens.has(route.screen)) continue;
+      route.files.html = "shell/hatches/native/" + route.screen + ".html";
+      if (!route.hatches?.includes("native_components")) (route.hatches ??= []).push("native_components");
+    }
+  }
   const gates = graph.files["say.yaml"].say;
   const projected = projectGates(checks.say, gates);
   const integration = checks.say.integrate as { rulemap: Record<string, { platform?: string }> };
@@ -204,6 +239,7 @@ async function exportEmission(): Promise<{ emission: Emission; drawing: Drawing 
   };
   for (const s of emission.cluster?.meta?.statics ?? []) {
     if (emission.files[s.file] !== undefined) continue;
+    if (nativeFiles.has(s.file)) continue;
     if ((await ifMissing(Deno.stat(`${appDir}/${s.file}`), null)) === null) {
       fail(`${s.file}: no such file — the cluster serves it from the build context, so it must exist in the app (${owed[s.file] ?? "most often a review ladder file"})`);
     }
@@ -570,6 +606,10 @@ await generate();
 
 async function drawIr(drawn: Drawing | undefined): Promise<boolean> {
   const { program, ir } = drawn ?? await exportDrawing();
+  for (const screen of nativeOutputs(program).nativeScreens) {
+    const hatches = (program.screenHatches ??= {})[screen] ??= [];
+    if (!hatches.includes("native_components")) hatches.push("native_components");
+  }
   const facts = await readFactFiles(appDir);
   return await renderIr(appDir, ir, program, facts as Parameters<typeof renderIr>[3]);
 }

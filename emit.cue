@@ -3883,7 +3883,6 @@ _traceHeader: include_patterns: ["^traceparent$"]
 	// Development admits declared capabilities before markup first uses them.
 	_collections: {
 		if !S.development {for t, n in S.code.#collections {(t): n}}
-		for _, component in S.code.surface.interactions for table in [if component.state != _|_ {component.state.table}, if component.options != _|_ {component.options.table}, if component.output != _|_ {component.output.table}, if component.query != _|_ {component.query.table}, if component.input != _|_ {component.input.table}] {(table): S.code._entityByTable[table]}
 		for _, p in S.code.surface.preferences {(p.table): S.code._entityByTable[p.table]}
 		if S.development {for n, e in S.code.state.entities {(e.table): n}}
 	}
@@ -4181,7 +4180,9 @@ _traceHeader: include_patterns: ["^traceparent$"]
 				if len(S.code._screenHatches[n]) > 0 {hatches: S.code._screenHatches[n]}
 				if s.commands != _|_ {commands: s.commands}
 				files: {
-					for k, v in s.files if k != "handlers" && k != "adapters" && k != "shared" {(k): v}
+					for k, v in s.files if k != "handlers" && k != "adapters" && k != "shared" {
+						(k): [if k == "html" if list.Contains(S.code._screenHatches[n], "native_components") {"shell/hatches/native/\(n).html"}, v][0]
+					}
 					shared: S.code._screenShared[n]
 					if !S.development {adapters: s.files.adapters, handlers: s.files.handlers}
 					if S.development {
@@ -5548,12 +5549,13 @@ _pgrollDir: ".pronto/database/pgroll"
 				srcs: globs: [for s in own {s.file}]
 				dockerfile: {
 					from: name: omnishell.#Address.image
-					workdir:   "/app"
+					if D.code.capabilities.hatches.native_components == _|_ {workdir: "/app"}
 					finalCopy: [omnishell.#Address.tree, omnishell.#Address.home]
 					copy:      [{from: {name: omnishell.#RuntimeImage}, srcs: ["/"], dst: omnishell.#Address.home}]
 					let place = [for s in list.Concat([runtime, own]) {
 						let source = [
 							if strings.HasPrefix(s.target, "/omnishell/") {"\(omnishell.#Address.home)/\(strings.TrimPrefix(s.target, "/omnishell/"))"},
+							if D.code.capabilities.hatches.native_components != _|_ {s.file},
 							"/app/\(s.file)",
 						][0]
 						let url = [

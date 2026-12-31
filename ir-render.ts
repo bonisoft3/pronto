@@ -70,7 +70,7 @@ export type Program = {
   };
   surface: { screens: Record<string, Screen> };
   screenHatches?: Record<string, string[]>;
-  capabilities: { auth?: unknown; vendored?: Record<string, Unit>; hatches?: Record<string, { ir: string; kind: string; note: string }> };
+  capabilities: { auth?: unknown; vendored?: Record<string, Unit>; hatches?: Record<string, { ir: string; kind: string; note: string; src?: string; files?: string[] }> };
 };
 
 /** What a chip explains of itself on hover; one sentence each. */

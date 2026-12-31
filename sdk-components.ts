@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
 import {
+	appendAdmission,
 	appendCommitBridge,
 	clearCommandOwners,
 	markCommandOwner,
@@ -9,7 +10,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseHTML } from "npm:linkedom@0.18.4";
 import { terminalPath } from "./derive.ts";
-import { ifMissing } from "./missing.ts";
+import { entries, ifMissing } from "./missing.ts";
 import { controlProfilesCue } from "./sdk-control-profiles.ts";
 import { compileCalendarUnavailable } from "./sdk-capabilities.ts";
 import {
@@ -368,6 +369,26 @@ async function copySDKFile(source: string, destination: string) {
 	}
 }
 
+function pageFiles(assets: {controls: Record<string, {files: string[]}>}, pageControls: readonly string[]) {
+	const selectedAssets = new Set<string>();
+	for (const control of pageControls) {
+		if (!Object.hasOwn(assets.controls, control)) throw Error("Unknown Vercel page control: " + control);
+		for (const file of assets.controls[control].files) {
+			if (file.startsWith("ui-sdk/")) selectedAssets.add(file);
+		}
+	}
+	return selectedAssets;
+}
+
+export async function copyPageControls(runtime: string, appDir: string, controls: readonly string[]) {
+	const assets = JSON.parse(await Deno.readTextFile(join(runtime, "asset-manifest.json")));
+	for (const file of pageFiles(assets, controls)) {
+		const target = join(appDir, "shell/hatches", file);
+		await Deno.mkdir(dirname(target), {recursive: true});
+		await copySDKFile(join(runtime, file), target);
+	}
+}
+
 async function copySDKStyles(runtime: string, appDir: string) {
 	await Deno.mkdir(join(appDir, "shell/shared"), { recursive: true });
 	await copySDKFile(
@@ -386,6 +407,26 @@ async function removeGeneratedSDKStyles(runtime: string, appDir: string) {
 	}
 }
 
+export async function syncSDKStyles(
+	runtime: string, appDir: string, screens: string[], headless: ReadonlySet<string>,
+	pageStyles: boolean, preserveShared: boolean,
+) {
+	const styled = new Set(screens.filter(screen => !headless.has(screen)));
+	if (pageStyles || styled.size) await copySDKStyles(runtime, appDir);
+	else if (!preserveShared) await removeGeneratedSDKStyles(runtime, appDir);
+	const dir = join(appDir, "shell/screens");
+	for (const entry of await entries(dir)) {
+		if (!entry.isFile || !entry.name.endsWith(".css")) continue;
+		const screen = entry.name.slice(0, -4);
+		const file = join(dir, entry.name);
+		const source = await Deno.readTextFile(file);
+		const css = source.replaceAll(styleImport, "");
+		const charset = /^(?:\uFEFF)?@charset\s+"[^"]*";\s*/i.exec(css)?.[0] ?? "";
+		const next = styled.has(screen) ? charset + styleImport + css.slice(charset.length) : css;
+		if (source !== next) await Deno.writeTextFile(file, next);
+	}
+}
+
 export async function materializeSDKComponents(
 	appDir: string,
 	declarations: Record<string, unknown>,
@@ -394,6 +435,7 @@ export async function materializeSDKComponents(
 	pageControls: readonly string[] = [],
 	headlessScreens: readonly string[] = [],
 	preserveSharedStyles = false,
+	sourceApp = appDir,
 ) {
 	const headless = new Set(headlessScreens);
 	const owners = new Map<string, string>();
@@ -465,8 +507,8 @@ export async function materializeSDKComponents(
 		for (const { document } of authoredScreens) {
 			validateSDKMarkupCoverage(document, [], knownTags);
 		}
-		if (nativeScreens.some((screen) => !headless.has(screen))) await copySDKStyles(runtime, appDir);
-		else if (!preserveSharedStyles) await removeGeneratedSDKStyles(runtime, appDir);
+		if (appDir === sourceApp) await syncSDKStyles(runtime, appDir, [], headless,
+			nativeScreens.some(screen => !headless.has(screen)), preserveSharedStyles);
 		await clearGeneratedStyles(appDir, declarations, headless);
 		return;
 	}
@@ -591,7 +633,7 @@ export async function materializeSDKComponents(
 		validateSDKMarkupCoverage(document, roots, knownTags);
 	}
 	await clearGeneratedStyles(appDir, declarations, headless);
-	const base = await Deno.realPath(appDir);
+	const base = await Deno.realPath(sourceApp);
 	const entitiesByTable = new Map(
 		Object.values(entities).map((entity) => [entity.table, entity]),
 	);
@@ -601,13 +643,7 @@ export async function materializeSDKComponents(
 		for (const element of elements) validateOpenBinding(element, elements, openedTags, entitiesByTable);
 	}
 	await Deno.mkdir(join(appDir, "shell/hatches"), { recursive: true });
-	const selectedAssets = new Set<string>();
-	for (const control of pageControls) {
-		if (!Object.hasOwn(assets.controls, control)) throw Error("Unknown Vercel page control: " + control);
-		for (const file of assets.controls[control].files) {
-			if (file.startsWith("ui-sdk/")) selectedAssets.add(file);
-		}
-	}
+	const selectedAssets = pageFiles(assets, pageControls);
 	for (const declaration of Object.values(declarations)) {
 		const spec = declaration as SDKComponent;
 		if (spec.kind === "sdk-control") {
@@ -651,26 +687,10 @@ export async function materializeSDKComponents(
 		await Deno.mkdir(dirname(destination), { recursive: true });
 		await copySDKFile(join(runtime, file), destination);
 	}
-	const needsStyles = pageControls.length > 0 ||
-		nativeScreens.some((screen) => !headless.has(screen)) ||
-		Object.values(declarations).some((value) => !headless.has((value as SDKComponent).screen));
-	if (needsStyles) await copySDKStyles(runtime, appDir);
-	else if (!preserveSharedStyles) await removeGeneratedSDKStyles(runtime, appDir);
-	for (
-		const screen of new Set(
-			Object.values(declarations).map((value) =>
-				(value as SDKComponent).screen
-			),
-		)
-	) {
-		if (headless.has(screen)) continue;
-		const file = join(appDir, "shell/screens", `${screen}.css`);
-		const css = (await Deno.readTextFile(file)).replaceAll(styleImport, "");
-		const charset = /^(?:\uFEFF)?@charset\s+"[^"]*";\s*/i.exec(css)?.[0] ?? "";
-		await Deno.writeTextFile(
-			file,
-			`${charset}${styleImport}${css.slice(charset.length)}`,
-		);
+	if (appDir === sourceApp) {
+		const screens = Object.values(declarations).map(value => (value as SDKComponent).screen);
+		await syncSDKStyles(runtime, appDir, screens, headless, pageControls.length > 0 ||
+			nativeScreens.some(screen => !headless.has(screen)), preserveSharedStyles);
 	}
 	for (const [name, declaration] of Object.entries(declarations)) {
 		const authored = declaration as SDKComponent;
@@ -1557,26 +1577,7 @@ export async function materializeSDKComponents(
 			);
 		}
 		if (!stateless) {
-			const admission = document.createElement("div");
-			admission.hidden = true;
-			admission.setAttribute("data-token-editor-generated", name);
-			admission.setAttribute("data-live", output!.table);
-			admission.setAttribute(
-				"data-filter",
-				`id=eq.${encodeURIComponent(spec.output!.id)}&limit=1`,
-			);
-			section.append(admission);
-			if (combobox && spec.query) {
-				const queryAdmission = document.createElement("div");
-				queryAdmission.hidden = true;
-				queryAdmission.setAttribute("data-token-editor-generated", name);
-				queryAdmission.setAttribute("data-live", spec.query.table);
-				queryAdmission.setAttribute(
-					"data-filter",
-					`id=eq.${encodeURIComponent(spec.query.id)}&limit=1`,
-				);
-				section.append(queryAdmission);
-			}
+			if (readOnly) appendAdmission(section, name, spec.output!, "data-token-editor-generated");
 			const error = document.createElement("p");
 			error.id = errorId;
 			error.setAttribute("data-token-editor-generated", name);
@@ -1683,6 +1684,7 @@ export async function materializeSDKComponents(
 				JSON.stringify(contract)
 			}${profile?.notifications ? ",mountNotifications" : ""});\n`,
 		);
+		if (sourceApp !== appDir) continue;
 		const irPath = join(appDir, "ir.html"),
 			ir = await Deno.readTextFile(irPath),
 			hatch = `interaction_${name}`;

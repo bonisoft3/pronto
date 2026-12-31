@@ -91,6 +91,17 @@ export function appendCommitBridge(
 		bridge.append(queryInput);
 	}
 	section.append(bridge);
+	appendAdmission(section, name, output, marker);
+	if (options.query) appendAdmission(section, name, options.query, marker);
+}
+
+export function appendAdmission(section: Element, name: string, binding: InteractionOutput, marker: string) {
+	const admission = section.ownerDocument.createElement("div");
+	admission.hidden = true;
+	admission.setAttribute(marker, name);
+	admission.setAttribute("data-live", binding.table);
+	admission.setAttribute("data-filter", "id=eq." + encodeURIComponent(binding.id) + "&limit=1");
+	section.append(admission);
 }
 
 export function clearCommandOwners(

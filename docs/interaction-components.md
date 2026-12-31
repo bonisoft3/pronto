@@ -15,8 +15,8 @@ use an item's upstream `value`. For example, `commands: rename: {value:
 The value is local to the component. Existing `source` declarations still use
 screen IDs.
 
-On a Vercel-enabled screen, paste the component HTML and generate. For these
-two profiles generation reports each missing action in turn, with the screen,
+On a Vercel-enabled screen, paste the component HTML and run `sayt build`. For these
+two profiles the build reports each missing action in turn, with the screen,
 component ID and item value. Add the command map to an interaction for that
 component and rerun. A disabled item needs no command. For a menu item
 whose only action is dismissal, declare `close-on-select="true"` explicitly.
@@ -100,7 +100,7 @@ Use a letter or digit with Control, Meta or Alt, optionally with Shift. `mod` re
 
 A transition that only changes the machine row succeeds when the store accepts its write. A guard that declines the event produces a declined outcome. Existing commands such as `pin` need only their source and target.
 
-A command that starts an effect, timer or state-scoped observer declares the two machine states that settle the invocation. Generation resolves the source and target and emits the declared mapping. Run `omnishell check markup .` after generation. It checks the emitted command against its machine, following relative targets, raised events and immediate transitions. A missing mapping is a lint error even when generation succeeds.
+A command that starts an effect, timer or state-scoped observer declares the two machine states that settle the invocation. The build resolves the source and target and emits the declared mapping. Run `omnishell check markup .` after `sayt build`. It checks the emitted command against its machine, following relative targets, raised events and immediate transitions. A missing mapping is a lint error even when generation succeeds.
 
 ```cue
 commands: deploy: {
@@ -162,7 +162,15 @@ bundle does not replace generation, identity and lint gates.
 
 ## Authoring with a native library
 
-To keep generated IDs, ownership and machine wiring out of your edits, use the existing screen `markup` field with `vercel: true` or `basecoat: true`. With `@extern(embed)` in the CUE file, set for example `markup: _ @embed(file="shell/views/workers.html", type=text)`. Edit that HTML and run generate. Pronto discovers the controls there and writes the compiled screen to `shell/screens/workers.html`. See [eSocial](https://github.com/bonisoft3/pronto/blob/main/apps/esocial2/program.cue).
+To keep generated IDs, ownership and machine wiring out of your edits, use the existing screen `markup` field with `vercel: true` or `basecoat: true`. With `@extern(embed)` in the CUE file, set for example `markup: _ @embed(file="shell/views/workers.html", type=text)`. Edit that HTML and run `sayt build`. The following stages share one route manifest.
+
+- `generate` assembles the screen source in `shell/screens/workers.html`, derives machine reads and writes, and mints durable entity identities. It declares the build outputs for each screen.
+- `build` links the assembled markup to `surface.interactions`. It writes the compiled HTML, a shared controller module and `ownership.json` under `shell/hatches/native/`. The directory belongs to the build. Never edit or commit its contents.
+- `release` renders documents from the compiled screens and reads DOM ownership from `ownership.json` without running browser controllers. The browser loads the same screen markup and controller IDs.
+
+Give controls an explicit ID whenever another declaration, a machine, a test, or another element refers to them. Anonymous IDs are local to the compiled screen and can change when markup is reordered. In repeated rows, use an authored `data-sdk-repeated` marker for an explicit binding. A component ID has no entry in `identity.json`.
+
+See [eSocial](https://github.com/bonisoft3/pronto/blob/main/apps/esocial2/program.cue).
 
 Enable a library on the screen where you use its markup. A screen can enable both. To use Vercel UI headless without its default stylesheet, add `options: vercel: style: false` alongside `vercel: true` (or on a screen with declared SDK interactions); it keeps discovery, validation, JS assets, hatches and repeated-row `data-slot` projection while leaving all styling to the screen CSS.
 
@@ -212,7 +220,7 @@ With Vercel, use the pinned UI SDK’s custom elements. The compiler recognizes 
 <ui-separator orientation="vertical"></ui-separator>
 ```
 
-Generation discovers static roots inside the route’s screen section, retains explicit IDs and supplies missing IDs. It derives the route’s controller declarations and asset list from the markup. Use explicit IDs for components referenced by other elements. The [[../testdata/native-catalog/program.cue|packaged test declaration]] enables both libraries. The Basecoat controls below accept an optional `output` with a tab-local string field. Keep ordinary Basecoat markup and give the bound root an explicit ID.
+The build discovers static roots inside the route’s screen section, retains explicit IDs and supplies missing IDs. It derives the route’s controller declarations and asset list from the markup. Use explicit IDs for components referenced by other elements. The [[../testdata/native-catalog/program.cue|packaged test declaration]] enables both libraries. The Basecoat controls below accept an optional `output` with a tab-local string field. Keep ordinary Basecoat markup and give the bound root an explicit ID.
 
 | Control | Row value |
 | --- | --- |
@@ -752,7 +760,7 @@ fixed-position backdrop/content geometry and a visible focus indicator. The SDK
 supplies focus containment, restoration, Escape and outside dismissal; do not
 add application listeners for those behaviors. Omnishell owns the authored
 option list, and generation supplies its bounded read and the declared output
-bridge. Generation marks SDK-owned dialog buttons with the selected host hatch;
+bridge. The build marks SDK-owned dialog buttons with the selected host hatch;
 ordinary buttons still need normal Pronto wiring. The dialog content receives
 `data-host-modal` naming the selected hatch, so SDK modal management is not
 applied a second time by the shell. No application JavaScript

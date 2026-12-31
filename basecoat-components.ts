@@ -32,6 +32,7 @@ type Declaration = {
 	triggers?: string[];
 	arrows?: { src: string };
 	output?: InteractionOutput;
+	query?: InteractionOutput;
 	state?: { table: string; id: string };
 	kind: string;
 	screen: string;
@@ -42,6 +43,7 @@ export async function materializeBasecoatControls(
 	app: string,
 	declarations: Record<string, Declaration>,
 	entities: Record<string, { table: string; seed?: Record<string, unknown>[] }>,
+	sourceApp = app,
 ) {
 	const entries = Object.entries(declarations).filter(([, spec]) =>
 		spec.kind === "basecoat-control"
@@ -222,15 +224,6 @@ export async function materializeBasecoatControls(
 				spec.output,
 				"data-basecoat-generated",
 			);
-			const admission = document.createElement("div");
-			admission.hidden = true;
-			admission.setAttribute("data-basecoat-generated", name);
-			admission.setAttribute("data-live", spec.output.table);
-			admission.setAttribute(
-				"data-filter",
-				"id=eq." + encodeURIComponent(spec.output.id) + "&limit=1",
-			);
-			section.append(admission);
 			dirty.add(spec.screen);
 			const args = [name, spec.element, spec.output].map((value) =>
 				JSON.stringify(value)
@@ -256,8 +249,8 @@ export async function materializeBasecoatControls(
 		} else if (spec.control === "menubar") {
 			let policy = await Deno.readTextFile(join(runtime, "menubar-arrows.js"));
 			if (spec.arrows) {
-				const path = await Deno.realPath(join(app, spec.arrows.src));
-				const inside = relative(await Deno.realPath(app), path);
+				const path = await Deno.realPath(join(sourceApp, spec.arrows.src));
+				const inside = relative(await Deno.realPath(sourceApp), path);
 				if (
 					!/^shell\/callbacks\/[a-z][a-z0-9_-]*\.js$/.test(spec.arrows.src) ||
 					inside.startsWith("..") || isAbsolute(inside)
@@ -314,10 +307,9 @@ export async function materializeBasecoatControls(
 		join(out, "interaction-adapter.js"),
 	);
 	if (modules.has("command-profile")) {
-		await Deno.copyFile(
-			join(runtime, "../../interpreter/action-binding.js"),
-			join(out, "action-binding.js"),
-		);
+		for (const file of ["action-binding.js", "dom-ownership.js"]) {
+			await Deno.copyFile(join(runtime, "../../interpreter", file), join(out, file));
+		}
 	}
 	for (const module of modules) {
 		await Deno.copyFile(

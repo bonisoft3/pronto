@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseHTML } from "npm:linkedom@0.18.4";
 import { interactionSchema } from "./interaction-schema.ts";
-import { controlCodecURL, materializeSDKComponents } from "./sdk-components.ts";
+import { controlCodecURL, materializeSDKComponents, syncSDKStyles } from "./sdk-components.ts";
 
 const runtime = fileURLToPath(new URL("../omnishell", import.meta.url));
 const screen =
@@ -3322,6 +3322,33 @@ Deno.test("standalone page assets select pinned modules without a screen control
 		await materializeSDKComponents(subject.app, {}, {}, [], ["button"]);
 		await assert.rejects(Deno.stat(file), Deno.errors.NotFound);
 		await assert.rejects(materializeSDKComponents(subject.app, {}, {}, [], ["../custom"]), /Unknown Vercel page control/);
+	} finally {
+		await Deno.remove(subject.root, { recursive: true });
+	}
+});
+
+Deno.test("compiled screens remove only generated SDK styles when switching to headless", async () => {
+	const subject = await fixture();
+	try {
+		const css = join(subject.app, "shell/screens/compose.css");
+		const shared = join(subject.app, "shell/shared/ui-sdk.css");
+		const original = await Deno.readTextFile(css);
+		const sync = (headless: string[], preserve = false) =>
+			syncSDKStyles(join(runtime, "components/ui-sdk"), subject.app, ["compose"], new Set(headless), false, preserve);
+		await sync([]);
+		await sync([]);
+		assert.equal((await Deno.readTextFile(css)).match(/pronto:ui-sdk-style/g)?.length, 1);
+		await syncSDKStyles(join(runtime, "components/ui-sdk"), subject.app, [], new Set(), false, true);
+		assert.equal(await Deno.readTextFile(css), original);
+		await sync([]);
+		await sync(["compose"], true);
+		assert.equal(await Deno.readTextFile(css), original);
+		await Deno.stat(shared);
+		await sync(["compose"]);
+		await assert.rejects(Deno.stat(shared), Deno.errors.NotFound);
+		await Deno.writeTextFile(shared, ".local {}");
+		await sync(["compose"]);
+		assert.equal(await Deno.readTextFile(shared), ".local {}");
 	} finally {
 		await Deno.remove(subject.root, { recursive: true });
 	}

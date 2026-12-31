@@ -1,7 +1,9 @@
+import { parseHTML } from "npm:linkedom@0.18.4";
+import { appendCommitBridge } from "./interaction-bridge.ts";
 import { authoredCueFiles, discoverNativeComponents } from "./native-component-catalogs.ts";
 import { materializeCatalogStyles } from "./catalog-styles.ts";
 import { materializeBasecoat, materializeBasecoatControls } from "./basecoat-components.ts";
-import { materializeSDKComponents } from "./sdk-components.ts";
+import { copyPageControls, syncSDKStyles, materializeSDKComponents } from "./sdk-components.ts";
 import {
 	bindGroupTables,
 	bindMachineLeaves,
@@ -16,7 +18,7 @@ import { GENERATED_HTML_HEADER, readAppProjection, terminalPath } from "./derive
 import { pathToFileURL } from "node:url";
 const escape = (s: string) =>
 	s.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
-type InteractionInput = {
+export type InteractionInput = {
 	markup: Record<string, { html: string; path: string }>;
 	daisyui: string[];
 	basecoat: string[];
@@ -28,16 +30,17 @@ type InteractionInput = {
 	entities: Parameters<typeof materializeSDKComponents>[2];
 };
 
-async function readInteractions(appDir: string, files: string[], pkg?: string): Promise<InteractionInput> {
+export async function readInteractions(appDir: string, files: string[], pkg?: string, tag?: string): Promise<InteractionInput> {
 	const expression = "{if code.surface.vercelAssets != _|_ {vercelAssets: code.surface.vercelAssets}, markup: {for name, screen in code.surface.screens if screen.markup != _|_ {(name): {html: screen.markup, path: screen.files.html}}}, daisyui: [for name, screen in code.surface.screens if screen.daisyui != _|_ if screen.daisyui {name}], basecoat: [for name, screen in code.surface.screens if screen.basecoat != _|_ if screen.basecoat {name}], vercel: [for name, screen in code.surface.screens if screen.vercel != _|_ if screen.vercel {name}], vercelHeadless: [for name, screen in code.surface.screens if screen.options != _|_ if screen.options.vercel != _|_ if screen.options.vercel.style != _|_ if !screen.options.vercel.style {name}], explicitSdkStyle: [for _, screen in code.surface.screens if screen.files != _|_ if screen.files.shared != _|_ for f in screen.files.shared if f == \"shell/shared/ui-sdk.css\" {f}], interactions: code.surface.interactions, entities: {for name, e in code.state.entities {(name): {if e.id != _|_ {id: e.id}, table: e.table, durability: e.durability, fields: e.fields, seed: e.seed}}}}";
-	// Discovery can exclude a stale generated catalog. Only the complete package can be imported.
+	// Importing the package avoids evaluating deployment roots during discovery.
 	if (pkg && files[0] === ".") {
-		return await readAppProjection(appDir, pkg, `let code = app.code\nreading: ${expression}`) as InteractionInput;
+		return await readAppProjection(appDir, pkg, `let code = app.code\nreading: ${expression}`, tag) as InteractionInput;
 	}
 	const output = await new Deno.Command("cue", {
 		args: [
 			"export",
 			...files,
+			...(tag ? ["-t", tag] : []),
 			"-e",
 			expression,
 			"--out",
@@ -53,9 +56,23 @@ async function readInteractions(appDir: string, files: string[], pkg?: string): 
 	return JSON.parse(new TextDecoder().decode(output.stdout));
 }
 
+export async function readAuthoredInteractions(appDir: string, pkg?: string) {
+	const { files, tag } = await authoredCueFiles(appDir);
+	return await readInteractions(appDir, files, pkg, tag);
+}
+
+export function sdkControls(declared: InteractionInput["interactions"]) {
+	return Object.fromEntries(Object.entries(declared).filter(([, spec]) =>
+		["token-editor", "sdk-combobox", "sdk-calendar", "sdk-control"].includes(spec.kind)
+	));
+}
+
 export async function materializeInteractions(appDir: string, compiled?: Set<string>, pkg?: string) {
-	const files = await authoredCueFiles(appDir);
-	const authored = await readInteractions(appDir, files, pkg);
+	const { files, generated: hadCatalog, tag } = await authoredCueFiles(appDir);
+	if (compiled && hadCatalog) {
+		await Deno.remove(join(appDir, "program_native_components.cue"));
+	}
+	const authored = await readInteractions(appDir, compiled ? ["."] : files, pkg, compiled ? undefined : tag);
 	// Standalone markup audits supply assembled files. The writer owns CUE screen emissions.
 	if (compiled) for (const name of new Set<string>([...authored.vercel, ...authored.basecoat])) {
 		if (!Object.hasOwn(authored.markup, name)) continue;
@@ -63,28 +80,43 @@ export async function materializeInteractions(appDir: string, compiled?: Set<str
 		const { path, html } = authored.markup[name];
 		if (path !== "shell/screens/" + name + ".html") throw Error("Native markup needs shell/screens/" + name + ".html");
 		await Deno.mkdir(join(appDir, "shell/screens"), { recursive: true });
-		await Deno.writeTextFile(join(appDir, path), GENERATED_HTML_HEADER + html);
+		// The markup reader must see the writes of declared machines before identity assignment.
+		const bindings = Object.entries(authored.interactions).filter(([, spec]) =>
+			spec.screen === name && spec.state && spec.output && !["combobox", "multiselect"].includes(spec.kind)
+		);
+		let source = html;
+		if (bindings.length) {
+			const { document } = parseHTML(html);
+			const section = document.querySelector("section.screen");
+			if (!section) throw Error("Missing screen section in " + path);
+			for (const [key, spec] of bindings) {
+				const marker = spec.kind === "basecoat-control" ? "data-basecoat-generated" : "data-token-editor-generated";
+				appendCommitBridge(section as unknown as Element, key, spec.state!, spec.output!, marker, { query: spec.query });
+			}
+			source = document.toString();
+		}
+		await Deno.writeTextFile(join(appDir, path), GENERATED_HTML_HEADER + source);
 		compiled.add(path);
 	}
-	const generated = await discoverNativeComponents(appDir, authored.basecoat, authored.vercel, authored.interactions, files[0] !== ".", authored.vercelHeadless);
-	const { basecoat, daisyui, vercel, vercelHeadless, explicitSdkStyle, interactions: declared, entities } = generated ? await readInteractions(appDir, ["."], pkg) : authored;
+	const generated = !compiled && await discoverNativeComponents(appDir, authored.basecoat, authored.vercel, authored.interactions, hadCatalog, authored.vercelHeadless);
+	const { basecoat, daisyui, vercel, vercelHeadless, explicitSdkStyle, interactions: declared, entities, vercelAssets } = generated ? await readInteractions(appDir, ["."], pkg) : authored;
 	await materializeBasecoat(appDir, basecoat);
 	await materializeCatalogStyles(appDir, daisyui, "daisyui");
-	await materializeBasecoatControls(appDir, declared, entities);
 	await interactionSchema(appDir, declared, entities);
-	await materializeSDKComponents(
-		appDir,
-		Object.fromEntries(
-			Object.entries(declared).filter(([, spec]: any) =>
-				["token-editor", "sdk-combobox", "sdk-calendar", "sdk-control"].includes(spec.kind)
-			),
-		),
-		entities,
-		vercel,
-		authored.vercelAssets,
-		vercelHeadless,
-		explicitSdkStyle.length > 0,
-	);
+	const sdk = sdkControls(declared);
+	if (compiled && (vercel.length || basecoat.length)) {
+		const runtime = await terminalPath("components/ui-sdk", appDir);
+		if (vercelAssets?.length) await copyPageControls(runtime, appDir, vercelAssets);
+		await syncSDKStyles(runtime, appDir, [...vercel, ...Object.values(sdk).map(spec => spec.screen)],
+			new Set(vercelHeadless), !!vercelAssets?.length, explicitSdkStyle.length > 0);
+	} else {
+		await materializeBasecoatControls(appDir, declared, entities);
+		await materializeSDKComponents(appDir, sdk, entities, vercel, vercelAssets, vercelHeadless, explicitSdkStyle.length > 0);
+	}
+	return materializeWidgets(appDir, declared, entities);
+}
+
+async function materializeWidgets(appDir: string, declared: InteractionInput["interactions"], entities: InteractionInput["entities"]) {
 	const interactions = Object.fromEntries(
 		Object.entries(declared).filter(([, spec]: any) =>
 			!["basecoat-control", "token-editor", "sdk-combobox", "sdk-calendar", "sdk-control"].includes(spec.kind)

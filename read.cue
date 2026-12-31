@@ -44,6 +44,7 @@ import "list"
 	// on every projection. A table outside it has no collection, so a read
 	// embedding one is computed by the server.
 	#collections: {
+		for _, component in A.surface.interactions for table in [if component.state != _|_ {component.state.table}, if component.options != _|_ {component.options.table}, if component.output != _|_ {component.output.table}, if component.query != _|_ {component.query.table}, if component.input != _|_ {component.input.table}] if A._entityByTable[table] != _|_ {(table): A._entityByTable[table]}
 		for _, tables in A._screenCollections for t, entity in tables {(t): entity}
 		if A.capabilities.auth != _|_ if A.capabilities.auth.self != _|_ if A.capabilities.auth.self.name != _|_ {
 			(A.capabilities.auth.self.name.table): A._entityByTable[A.capabilities.auth.self.name.table]

@@ -7,7 +7,19 @@ import { requireRowChoice, requireRowForm } from "./sdk-markup-coverage.ts";
 
 const file = "program_native_components.cue";
 const header = "// Generated from library-native screen markup by Pronto.\n";
-type Owner = { screen: string; element?: string; repeated?: string; control?: string };
+const discoveryTag = "pronto_catalog_discovery";
+const catalogHeader = header + "@if(!" + discoveryTag + ")\n";
+type Owner = {
+	screen: string;
+	element?: string;
+	repeated?: string;
+	control?: string;
+	targets?: Record<string, string>;
+	commands?: Record<string, { source?: string; target: string }>;
+	dialog?: {element: string};
+	mentions?: {element: string};
+	triggers?: string[];
+};
 type Profile = {
 	tag: string;
 	entry: string;
@@ -42,11 +54,14 @@ export async function authoredCueFiles(app: string) {
 			!entry.name.endsWith("_test.cue")
 		) files.push(entry.name);
 	}
-	if (!generated) return ["."];
-	if (!(await Deno.readTextFile(join(app, file))).startsWith(header)) {
+	if (!generated) return { files: ["."], generated };
+	const source = await Deno.readTextFile(join(app, file));
+	if (!source.startsWith(header)) {
 		throw Error(file + " is authored by the app");
 	}
-	return files.sort();
+	// A catalog from an older release has no exclusion tag until the next write.
+	if (!source.startsWith(catalogHeader)) return { files: files.sort(), generated };
+	return { files: ["."], generated, tag: discoveryTag };
 }
 
 // Each stamped row needs a distinct disclosure. Native details keeps its
@@ -131,16 +146,45 @@ function walkSection(root: Element) {
 	return entries;
 }
 
-export async function discoverNativeComponents(
+// An anonymous control must never satisfy a reference just because it happens
+// to receive the next ordinal on this build.
+function privateNameCheck(section: Element, name: string, explicit: Record<string, Owner>) {
+	const refs = new Set<string>();
+	const repeated = new Set<string>();
+	for (const { element } of walkSection(section)) {
+		for (const attr of ["aria-controls", "aria-labelledby", "aria-describedby", "aria-owns", "aria-activedescendant", "commandfor", "popovertarget", "for", "form", "list"]) {
+			for (const id of element.getAttribute(attr)?.split(/\s+/) ?? []) refs.add(id);
+		}
+		const href = element.getAttribute("href");
+		if (href?.startsWith("#")) refs.add(href.slice(1));
+	}
+	for (const spec of Object.values(explicit)) {
+		if (spec.screen !== name) continue;
+		if (spec.repeated) repeated.add(spec.repeated);
+		for (const id of [spec.element, spec.dialog?.element, spec.mentions?.element, ...spec.triggers ?? [], ...Object.values(spec.targets ?? {})]) {
+			if (id) refs.add(id);
+		}
+		for (const { source, target } of Object.values(spec.commands ?? {})) {
+			if (source) refs.add(source);
+			refs.add(target);
+		}
+	}
+	return (id: string, row = false) => {
+		if ((row ? repeated : refs).has(id)) {
+			throw Error(name + ": expected one authored element with " + (row ? "data-sdk-repeated=" : "id=") + id);
+		}
+		return id;
+	};
+}
+
+export async function linkNativeComponents(
 	app: string,
 	basecoat: string[],
 	vercel: string[],
 	explicit: Record<string, Owner>,
-	hadGenerated: boolean,
 	vercelHeadless: readonly string[] = [],
 ) {
 	const screens = new Set([...basecoat, ...vercel]);
-	if (!screens.size && !hadGenerated) return false;
 	const generated: Record<string, object> = {};
 	const profiles: Record<string, Profile> = vercel.length
 		? (await import(
@@ -172,6 +216,7 @@ export async function discoverNativeComponents(
 		if (!section) {
 			throw Error("Native component catalog needs its screen section: " + name);
 		}
+		const privateName = privateNameCheck(section, name, explicit);
 		for (const invoker of section.querySelectorAll('[command="--notify"]')) {
 			const target = document.getElementById(invoker.getAttribute("commandfor") ?? "");
 			const recognized = target && (
@@ -325,7 +370,7 @@ export async function discoverNativeComponents(
 					do {
 						id = "pronto-" + control + "-" + ++ordinal;
 					} while (document.getElementById(id));
-					element.id = id;
+					element.id = privateName(id);
 					changed = true;
 				}
 				if (
@@ -348,7 +393,7 @@ export async function discoverNativeComponents(
 						if (!button.id) {
 							let n = triggers.length + 1;
 							while (document.getElementById(element.id + "-trigger-" + n)) n++;
-							button.id = element.id + "-trigger-" + n;
+							button.id = privateName(element.id + "-trigger-" + n);
 							changed = true;
 						}
 						triggers.push(button.id);
@@ -402,7 +447,7 @@ export async function discoverNativeComponents(
 							marker = `pronto-${control}-row-${++ordinal}`;
 						} while (usedMarkers.has(marker));
 						usedMarkers.add(marker);
-						element.setAttribute("data-sdk-repeated", marker);
+						element.setAttribute("data-sdk-repeated", privateName(marker, true));
 						changed = true;
 					}
 					if (
@@ -432,6 +477,15 @@ export async function discoverNativeComponents(
 		}
 		if (changed) await Deno.writeTextFile(path, document.toString());
 	}
+	return generated;
+}
+
+// The standalone markup audits exercise CUE packages without a Sayt build.
+export async function discoverNativeComponents(
+	app: string, basecoat: string[], vercel: string[], explicit: Record<string, Owner>,
+	hadGenerated: boolean, vercelHeadless: readonly string[] = [],
+) {
+	const generated = await linkNativeComponents(app, basecoat, vercel, explicit, vercelHeadless);
 	if (!Object.keys(generated).length) {
 		if (hadGenerated) await Deno.remove(join(app, file));
 		return hadGenerated;
@@ -439,7 +493,7 @@ export async function discoverNativeComponents(
 	const source = await Deno.readTextFile(join(app, "program.cue"));
 	const pkg = /^package\s+(\w+)/m.exec(source)?.[1];
 	if (!pkg) throw Error("Expected CUE package in program.cue");
-	const text = header + "package " + pkg + "\ncode: surface: interactions: " +
+	const text = catalogHeader + "package " + pkg + "\ncode: surface: interactions: " +
 		JSON.stringify(generated, null, 2) + "\n";
 	if (!hadGenerated || text !== await Deno.readTextFile(join(app, file))) {
 		await Deno.writeTextFile(join(app, file), text);

@@ -1,5 +1,5 @@
 import { rejects } from "node:assert/strict";
-import { materializeInteractions } from "./interaction-components.ts";
+import { materializeInteractions, readAuthoredInteractions } from "./interaction-components.ts";
 import { dirname, join } from "node:path";
 import { readDerivation } from "./derive.ts";
 import { jessieFacts } from "./jessie.ts";
@@ -165,3 +165,29 @@ code: surface: {
     await assertClean(app);
   });
 });
+
+for (const [name, guard, deployment] of [
+  ["legacy", "", ""],
+  ["guarded", "@if(!pronto_catalog_discovery)\n", 'deployment: "unused" & "conflict"'],
+]) {
+  Deno.test(`discovery excludes a stale ${name} catalog`, async () => {
+    await fixture("app", "example.com/components", async (app) => {
+      await Deno.writeTextFile(join(app, "screens.cue"), `package sample
+code: state: entities: Item: seed: []
+code: surface: interactions: {}
+${deployment}
+`);
+      const catalog = join(app, "program_native_components.cue");
+      await Deno.writeTextFile(catalog, `// Generated from library-native screen markup by Pronto.
+${guard}package sample
+code: surface: interactions: stale: _|_
+`);
+      const input = await readAuthoredInteractions(app, "sample");
+      assert(!Object.keys(input.interactions).length, "build read stale controls");
+      await materializeInteractions(app, new Set(), "sample");
+      await rejects(Deno.stat(catalog), Deno.errors.NotFound);
+      await Deno.remove(join(app, "screens.cue"));
+      await assertClean(app);
+    });
+  });
+}

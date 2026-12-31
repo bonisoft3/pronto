@@ -449,13 +449,13 @@ export async function packageImportPath(appDir: string, pkg: string): Promise<st
 }
 
 /** Importing the app leaves unreferenced deployment roots unevaluated. */
-export async function readAppProjection(appDir: string, pkg: string, body: string): Promise<unknown> {
+export async function readAppProjection(appDir: string, pkg: string, body: string, tag?: string): Promise<unknown> {
   const importPath = await packageImportPath(appDir, pkg);
   // Write permissions are scoped to the caller's spelling, including Windows short paths.
   const observer = await Deno.makeTempDir({ dir: appDir, prefix: ".pronto-derive-" });
   try {
     await Deno.writeTextFile(join(observer, "input.cue"), `package ${pkg === "pronto_derivation" ? "pronto_derivation_reader" : "pronto_derivation"}\nimport app ${JSON.stringify(importPath)}\n${body}\n`);
-    return await cueJson(observer, ["export", ".", "-e", "reading", "--out", "json"]);
+    return await cueJson(observer, ["export", ".", ...(tag ? ["-t", tag] : []), "-e", "reading", "--out", "json"]);
   } finally {
     await Deno.remove(observer, { recursive: true });
   }
@@ -623,6 +623,7 @@ export async function derive(appDir: string, prepareSurface?: (appDir: string, p
   // read off it rather than added to the expression above.
   const { surface, state, meta: appMeta } = exp.program as unknown as {
     surface: {
+      interactions?: Record<string, {kind: string; screen: string}>;
       splash?: { html: string; css: string };
       screens: Record<string, { ir: string; route: string; markup?: string; vercel?: boolean; basecoat?: boolean; forms?: { id: string; entity: string }[]; files: { html: string; css: string; renderers?: string[] } }>;
       handlers?: Record<string, { ir: string; src: string }>;
@@ -1209,7 +1210,16 @@ export async function derive(appDir: string, prepareSurface?: (appDir: string, p
   }
   const ladder = [...new Set([...irFragments, ...irImages, ...journalFiles])].sort();
 
-  await Deno.writeTextFile(`${appDir}/program_derived.cue`, renderDerived(pkg, screens, available, notes, accepts, ladder));
+  const nativeScreens = Object.entries(surface.screens).filter(([, s]) => s.vercel || s.basecoat).map(([name]) => name);
+  if (nativeScreens.length) for (const c of Object.values(surface.interactions ?? {})) {
+    if (!["combobox", "multiselect"].includes(c.kind) && !nativeScreens.includes(c.screen)) nativeScreens.push(c.screen);
+  }
+  nativeScreens.sort();
+  const native = nativeScreens.length ? '\ncode: capabilities: hatches: native_components: ' + JSON.stringify({
+    kind: "host-dom", note: "Compiled screen controls", src: "shell/hatches/native/components.js",
+    files: ["shell/hatches/native/components.js", "shell/hatches/native/ownership.json", ...nativeScreens.map(name => "shell/hatches/native/" + name + ".html")],
+  }) + "\n" : "";
+  await Deno.writeTextFile(`${appDir}/program_derived.cue`, renderDerived(pkg, screens, available, notes, accepts, ladder) + native);
   const scanned = appCss.map(({ path, css }) => ({ path, ...scanStylesheet(css) }));
   const appTokens = scanned.map(({ path, tokens }) => ({ path, tokens }));
   const literals = scanned.map(({ path, literals, exceptions }) => ({ path, literals, exceptions }));
@@ -1375,7 +1385,7 @@ export async function derive(appDir: string, prepareSurface?: (appDir: string, p
       if (entry.isFile && entry.name.endsWith(".svg")) images.push(`.pronto/ir/${entry.name}`);
     }
     const nextLadder = [...new Set([...irFragments, ...images, ...journalFiles])].sort();
-    await Deno.writeTextFile(`${appDir}/program_derived.cue`, renderDerived(pkg, screens, available, notes, accepts, nextLadder));
+    await Deno.writeTextFile(`${appDir}/program_derived.cue`, renderDerived(pkg, screens, available, notes, accepts, nextLadder) + native);
     const refreshed = new Set([exp.ir, ...irFragments, "program_derived.cue"]);
     for (const artifact of artifacts) {
       if (refreshed.has(artifact.path)) artifact.sha256 = await sha(artifact.path);
