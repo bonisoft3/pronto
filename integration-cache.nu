@@ -97,21 +97,23 @@ def "main plan" [target: string, ...suites: string] {
     let groups = ($outer.src_groups | each {|g|
         $g | update paths ($g.paths | where {|p| $p != '[t]ests/**' and not ($p | str starts-with 'tests/') and not ($p | str starts-with './tests/') })
     })
-    let stack_base = ($outer | update invocation (without-env $outer SCREEN_GENERATED_FUEL) | update src_groups $groups | update paths ($groups | get paths | flatten | uniq))
+    let stack_base = ($outer | update invocation (without-env $outer SCREEN_GENERATED_FUEL REPLAY_FUEL) | update src_groups $groups | update paths ($groups | get paths | flatten | uniq))
     let snapshot = $".task/bayt/($target).inputs.json"
     let prior = if not $bypass and ($snapshot | path exists) { open --raw $snapshot | from json } else { {} }
     let stack_seeded = (manifest-fingerprint $stack_base | select hash inputs memo)
-    let stack_unseeded = (manifest-fingerprint ($stack_base | update invocation (without-env $outer BATTERY_SEED SCREEN_GENERATED_FUEL)) --memo $stack_seeded.memo).hash
+    let stack_unseeded = (manifest-fingerprint ($stack_base | update invocation (without-env $outer BATTERY_SEED SCREEN_GENERATED_FUEL REPLAY_FUEL)) --memo $stack_seeded.memo).hash
     let meta = if (".bayt/integration-checks.json" | path exists) {
         open --raw .bayt/integration-checks.json | from json
     } else { {} }
     mut memo = $stack_seeded.memo
     mut results = []
-    let fuel = ($env.SCREEN_GENERATED_FUEL? | default '')
     for suite in $checks {
         # Compose carries the environment declared by build.checks on both paths.
         let screen = ($suite == 'visual' or (open (suite-manifest $target $suite) | get -o compose.environment.SCREEN_GENERATED_FUEL) != null)
-        let seeded = ($screen and $fuel not-in ['' 'max' '0']) or ($meta | get -o $suite | get -o seeded | default {
+        let fuel = if $screen { [($env.SCREEN_GENERATED_FUEL? | default '')] } else if $suite == 'replay' and ('tests/replay.json' | path exists) {
+            [($env.REPLAY_FUEL? | default '')]
+        } else { [] }
+        let seeded = (($fuel | is-not-empty) and $fuel.0 not-in ['' 'max' '0']) or ($meta | get -o $suite | get -o seeded | default {
             match $suite {
                 replay => ('tests/replay.json' | path exists)
                 visual => (glob 'tests/visual*.ts' | is-not-empty)
@@ -123,7 +125,7 @@ def "main plan" [target: string, ...suites: string] {
         let fp = (manifest-fingerprint $suite_data.resolved --memo $memo)
         $memo = $fp.memo
         let runner = $fp.hash
-        let key = ([$target $suite $runner] ++ (if $screen { [$fuel] } else { [] }) | to json -r | hash sha256)
+        let key = ([$target $suite $runner] ++ $fuel | to json -r | hash sha256)
         if $bypass { forget-test $key }
         $results ++= [{suite: $suite, hash: $key, stack: $stack_hash, inputs: ($fp.inputs | merge $suite_data.inputs)}]
     }

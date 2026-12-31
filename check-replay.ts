@@ -15,6 +15,7 @@
 // Findings print as {severity, path, message} JSON (SPEC.md lint format);
 // exit 1 when any error is reported.
 
+import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { exists } from "./missing.ts";
@@ -99,6 +100,17 @@ export function fixtureDefinitions(value: unknown): UpgradeFixture[] {
     }
   }
   return value;
+}
+
+export function retainedUpgrades<T extends { name: string }>(fixtures: T[], fuel: string | undefined, seed: string): T[] {
+  if (!fuel || fuel === "max") return fixtures;
+  if (!/^\d+$/.test(fuel) || !Number.isSafeInteger(Number(fuel))) throw new Error("REPLAY_FUEL must be a nonnegative integer or max");
+  const ranked = fixtures.map(({ name }) => ({
+    name,
+    rank: createHash("sha256").update(JSON.stringify([seed, name])).digest("hex"),
+  }));
+  const selected = new Set(ranked.sort((a, b) => a.rank.localeCompare(b.rank)).slice(0, Number(fuel)).map(f => f.name));
+  return fixtures.filter(f => selected.has(f.name));
 }
 
 async function loadFixtures(appDir: string): Promise<UpgradeFixture[]> {
@@ -1748,7 +1760,7 @@ export type Migrator = { entrypoint?: string[]; command?: string[]; env?: Record
  * against the catalog of the database it just bootstrapped. `rowMachines` are
  * the program's row machines, whose guards and expressions are held to the
  * same rule, their time read through machine_clock(). */
-export async function replayDatabase({ appDir, published, env, migrator, fixtures = [], migrations, actors, rowMachines, clearEnv = false }: {
+export async function replayDatabase({ appDir, published, env, migrator, fixtures: upgrades = [], migrations, actors, rowMachines, clearEnv = false }: {
   appDir: string; published: Published; env: Record<string, string>; migrator?: Migrator; fixtures?: UpgradeFixture[]; migrations?: string[]; actors?: string;
   rowMachines?: Record<string, unknown>; clearEnv?: boolean;
 }): Promise<Finding[]> {
@@ -1934,7 +1946,7 @@ export async function replayDatabase({ appDir, published, env, migrator, fixture
       }
     }
     if (!published.pgroll) {
-      if (fixtures.length) throw new Error("retained fixtures require a migration runner");
+      if (upgrades.length) throw new Error("retained fixtures require a migration runner");
       return finish(findings);
     }
     const { dir: rawDir, baseline } = published.pgroll;
@@ -1944,6 +1956,11 @@ export async function replayDatabase({ appDir, published, env, migrator, fixture
       if (await isRegularFile(dir, entry)) entries.push(entry.name);
     }
     const declared = pgrollMigrations(entries.join("\n"));
+    for (const { through } of upgrades) {
+      if (!declared.includes(through)) throw new Error(`retained fixture names unknown migration ${through}`);
+    }
+    const fixtures = retainedUpgrades(upgrades, env.REPLAY_FUEL, env.BATTERY_SEED || env.GITHUB_SHA || "");
+    if (upgrades.length) console.error(`replay: ${fixtures.length}/${upgrades.length} retained upgrades`, fixtures.map(f => f.name));
     const entrypoint = migrator?.entrypoint ?? (env.PRONTO_MIGRATE_SH ? [env.PRONTO_MIGRATE_SH.endsWith(".nu") ? "nu" : "bash", env.PRONTO_MIGRATE_SH] : ["/migrate.sh"]);
     const command = migrator?.command ?? [dir, baseline];
     if (!Array.isArray(entrypoint) || !Array.isArray(command) || !entrypoint.length) throw new Error("migration runner must have an executable entrypoint");
@@ -2007,7 +2024,6 @@ export async function replayDatabase({ appDir, published, env, migrator, fixture
       const url = `postgres://${encodeURIComponent(user)}:${encodeURIComponent(env.POSTGRES_PASSWORD)}@127.0.0.1:${port}/${db}?sslmode=disable`;
       const runEnv = { ...pgEnv, ...migrator?.env, DATABASE_URL: url };
       if (through !== undefined) {
-        if (!declared.includes(through)) throw new Error(`retained fixture names unknown migration ${through}`);
         if (!command.includes(dir)) throw new Error("migration runner command does not expose its migration directory");
         const subset = await Deno.makeTempDir({ prefix: "pronto-replay-migrations-" });
         try {
@@ -2122,7 +2138,7 @@ export async function replayDatabase({ appDir, published, env, migrator, fixture
       }
       if (!(freshResult as PromiseFulfilledResult<boolean>).value) return finish(findings);
     }
-    if (!fixtures.length) findings.push({ severity: "advisory", path: "tests/replay.json", message: "fresh bootstrap and migration restart checked; no retained-data upgrade fixtures are declared" });
+    if (!fixtures.length) findings.push({ severity: "advisory", path: "tests/replay.json", message: "fresh bootstrap and migration restart checked; no retained-data upgrades ran" });
     return finish(findings);
   };
 

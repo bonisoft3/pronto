@@ -207,7 +207,12 @@ _toolchainTrees: {
 		BATTERY_SEED: "${BATTERY_SEED:-}"
 		SCREEN_GENERATED_FUEL: "${SCREEN_GENERATED_FUEL:-}"
 	}
+	_replayEnv: {
+		BATTERY_SEED: "${BATTERY_SEED:-}"
+		REPLAY_FUEL:  "${REPLAY_FUEL:-}"
+	}
 	_integrationEnv: [
+		if B.cluster.capabilities.server {"REPLAY_FUEL"},
 		"BATTERY_SEED", "SCREEN_GENERATED_FUEL", "MECHA_GENERATED_FUEL", "CORTEX_FAST_GENERATED_FUEL",
 		"HOST_GENERATED_FUEL", "HOST_BATTERY_PROFILE", "HOST_WORKERS", "CASE_FILTER",
 		"MECHA_Z3_EXECUTABLE", "DUCKDB_EXTENSIONS_DIR", "MECHA_SQL_SOURCE", "PRONTO_DIR", "OMNISHELL_DIR", "MECHA_DIR",
@@ -1231,6 +1236,7 @@ _toolchainTrees: {
 						env: {
 							for k, v in B.cluster.surface.targets[schema.target].compose.environment {(k): v}
 							if schema.pgroll != _|_ for k, v in B.cluster.surface.targets[schema.pgroll.target].compose.environment if k != "DATABASE_URL" {(k): v}
+							for k, v in B._replayEnv {(k): v}
 							PRONTO_REPLAY_PG_ARGS: json.Marshal(mecha.#PostgresArgs)
 							PGHOST:                {peer: schema.target, port: "pg", part: "host"}
 							PGPORT:                {peer: schema.target, port: "pg", part: "port"}
@@ -1241,6 +1247,7 @@ _toolchainTrees: {
 				"ci-replay": {
 					activate: ""
 					taskfile: incremental: false
+					compose: build: args: B._replayEnv
 					deps: list.Concat([
 						[B._base, ":\(schema.target)"],
 						[if schema.pgroll != _|_ {":\(schema.pgroll.target)"}],
@@ -1262,6 +1269,7 @@ _toolchainTrees: {
 							[if schema.pgroll != _|_ {{from: {ref: ":\(schema.pgroll.target)"}, srcs: [schema.pgroll.dir], dst: schema.pgroll.dir}}],
 						])
 						preamble: [
+							for k in list.SortStrings([for k, _ in B._replayEnv {k}]) for line in ["ARG \(k)", "ENV \(k)=$\(k)"] {line},
 							"USER root",
 							"ENV PATH=/root/.local/bin:/root/.local/share/mise/shims:/root/.local/share/lazybox/bin:$PATH",
 							"ENV MISE_TRUSTED_CONFIG_PATHS=/monorepo",

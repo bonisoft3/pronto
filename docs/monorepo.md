@@ -111,26 +111,35 @@ setting up its fixtures. Passing arguments bypasses per-check reuse.
 
 ## Exploration budgets
 
-Ordinary PRs give each Omnishell property 15 extra draws and each screen
-matrix eight extra pairs. Authored variations use the same budgets.
-Pass only optional inputs to `generatedCases` from
-`@bonisoft3/omnishell/test/generated-fuel.ts`. It samples without replacement
-and returns cases in declaration order. Declare the suite seeded and include
-`OMNISHELL_GENERATED_FUEL` in its environment. For screen variations pass
-`generatedFuel("SCREEN_GENERATED_FUEL")` as the budget instead.
+The same selectors run locally and in CI. Unset or `max` runs the entire
+battery. A finite budget adds cases to its mandatory checks. At a given
+`BATTERY_SEED`, increasing fuel retains earlier cases. A sampled verdict
+cannot satisfy a full run.
 
-To reproduce that policy locally, set
-`OMNISHELL_GENERATED_FUEL=15`, `SCREEN_GENERATED_FUEL=8` and the same
-`BATTERY_SEED`. Trunk, main and manual runs use `max` for both. With
-neither variable set, local runs use the full portfolios too. A sampled
-pass cannot satisfy the full run.
+| Budget | Ordinary PR | Always exercised |
+| --- | ---: | --- |
+| `OMNISHELL_GENERATED_FUEL` | 15 | One draw per module, declared examples and guard witnesses |
+| `SCREEN_GENERATED_FUEL` | 8 | First visual route at every width |
+| `REPLAY_FUEL` | 1 | Fresh bootstrap and migration restart |
 
-At zero, every module keeps a draw, declared examples and guard witnesses.
-Mutation output discovery retains its full search. If a sample compares
-no histories the full comparison runs. Visual checks retain phone and
-laptop on every route and all widths on the first route. Named acceptance
-cases remain mandatory. Golaberto uses the same policy for its screen
-range. Other acceptance drivers choose their own cases.
+Trunk, main and manual runs use full fuel. To reproduce a sample locally,
+set those budgets and the same `BATTERY_SEED`. Mutation output discovery
+keeps its full search. A sample comparing no histories expands to the
+full comparison.
+
+The visual battery spends one unit per additional route and viewport
+pair. Golaberto independently uses the screen budget for authored browser
+scenarios, keeping a live chances read and an editor save at zero. Pass
+optional cases to `generatedCases` from
+`@bonisoft3/omnishell/test/generated-fuel.ts` with
+`generatedFuel("SCREEN_GENERATED_FUEL")`. It samples without replacement
+and returns cases in declaration order. For a unit suite using the default
+draw budget, declare the suite seeded and include
+`OMNISHELL_GENERATED_FUEL` in its environment.
+
+Replay spends one unit per retained upgrade in `tests/replay.json`.
+It checks the fixture definitions, SQL file availability and migration
+names even when the upgrade itself is outside the sample.
 
 When using `screenMatrix` in a custom browser check, declare
 `BATTERY_SEED` and `SCREEN_GENERATED_FUEL` in `build.checks.<name>.env`
@@ -160,8 +169,8 @@ in the common inputs. Set `unit.seeded: false` only when the entire
 group is independent of the exploration seed. See Golaberto's
 `machine-coverage.cue` and `program_checks.cue`.
 
-The visual matrix uses the seed when sampling extra pairs, even for an
-unseeded fixture. Full visual and migration replay checks ignore it.
+Sampling visual pairs and retained upgrades uses the seed even when the
+fixture itself is unseeded. Full runs follow the fixture declaration.
 A `tests/visual*.ts` fixture or `tests/replay.json` makes its check
 seeded by default. Set `build.fixtureSeeds.visual` or
 `build.fixtureSeeds.replay` to `false` only if the fixture and its helpers

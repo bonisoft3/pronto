@@ -4,7 +4,7 @@
 
 import { assertEquals, assertThrows } from "jsr:@std/assert@1";
 import { fileURLToPath } from "node:url";
-import { bootstrapScript, failedBootstrapStep, initdbTouchesShared, locate, pgrollMigrations, plain, fixtureDefinitions, replacementFindings, compareCatalogs, isDynamicClusterInitdb, isMechaMigrator, jsonHasClusterDdl, scanBootstrapPsql, sqlHasClusterDdl, stripPgEnv, touchesShared, type Column } from "./check-replay.ts";
+import { retainedUpgrades, bootstrapScript, failedBootstrapStep, initdbTouchesShared, locate, pgrollMigrations, plain, fixtureDefinitions, replacementFindings, compareCatalogs, isDynamicClusterInitdb, isMechaMigrator, jsonHasClusterDdl, scanBootstrapPsql, sqlHasClusterDdl, stripPgEnv, touchesShared, type Column } from "./check-replay.ts";
 
 type Row = { step: number; mig: string; rel: number; tbl: string; col: string; typ: string; ordinal: number };
 type Finding = { severity: string; path: string | null; message: string };
@@ -540,4 +540,20 @@ Deno.test("isMechaMigrator verifies real mecha scripts and rejects spoofed or cu
   } finally {
     await Deno.remove(tmp, { recursive: true });
   }
+});
+
+Deno.test("replay fuel selects a repeatable nested set in declaration order", () => {
+  const rows = ["a", "b", "c", "d", "e"].map(name => ({ name }));
+  const pick = (fuel: string | undefined, seed = "a") => retainedUpgrades(rows, fuel, seed);
+  assertEquals(pick(undefined), rows);
+  assertEquals(pick("max"), rows);
+  assertEquals(pick("0"), []);
+  for (let n = 1; n <= rows.length; n++) {
+    const selected = pick(String(n));
+    assertEquals(selected.length, n);
+    assertEquals(rows.filter(row => selected.includes(row)), selected);
+    assertEquals(selected.filter(row => pick(String(n - 1)).includes(row)), pick(String(n - 1)));
+  }
+  assertEquals(pick("2").some(row => !pick("2", "b").includes(row)), true);
+  assertThrows(() => pick("-1"), Error, "REPLAY_FUEL");
 });

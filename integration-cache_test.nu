@@ -10,13 +10,13 @@ def fixture [name: string, globs: list<string>] {
         name: $name, dir: ".", cmds: $cmds
         compose: {environment: (if $name == 'check-first' { {SCREEN_GENERATED_FUEL: '${SCREEN_GENERATED_FUEL:-}'} } else { {} })}
         chainedDeps: (if $name == 'check-first' { [{name: browser, dir: "."}] } else { [] })
-        srcs: {globs: $globs, exclude: [], env: (if $outer { [BATTERY_SEED SCREEN_GENERATED_FUEL] } else { [] })}
+        srcs: {globs: $globs, exclude: [], env: (if $outer { [BATTERY_SEED SCREEN_GENERATED_FUEL REPLAY_FUEL] } else { [] })}
         outs: {globs: []}
     } | to json | save -f $".bayt/bayt.($name).json"
 }
 
 def main [] {
-    hide-env -i SCREEN_GENERATED_FUEL BAYT_CACHE_BATCH BAYT_CACHE_URL BAYT_CACHE_TOKEN
+    hide-env -i SCREEN_GENERATED_FUEL REPLAY_FUEL BAYT_CACHE_BATCH BAYT_CACHE_URL BAYT_CACHE_TOKEN
     let runtime = ("../bayt/runtime" | path expand)
     let script = ("integration-cache.nu" | path expand)
     let work = (mktemp -d)
@@ -127,6 +127,14 @@ def main [] {
         {replay: {seeded: false}, visual: {seeded: false}, "check-first": {seeded: true}, "check-second": {seeded: false}} | to json | save -f .bayt/integration-checks.json
         do $record (do $plan $target)
         assert equal (do $plan $target).hits [replay check-first check-second visual]
+        with-env {REPLAY_FUEL: '1'} {
+            let sampled = (do $plan $target)
+            assert equal $sampled.hits [check-first check-second visual]
+            do $record $sampled
+            with-env {BATTERY_SEED: '99'} { assert equal (do $plan $target).hits [check-second visual] }
+            with-env {REPLAY_FUEL: 'max'} { assert equal (do $plan $target).hits [check-first check-second visual] }
+        }
+        do $record (do $plan $target)
         with-env {SCREEN_GENERATED_FUEL: '3'} {
             let bounded = (do $plan $target)
             assert equal $bounded.hits [replay check-second]
