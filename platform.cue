@@ -107,6 +107,15 @@ let _externalImports = "path join | open | get imports | transpose k v | where {
 			...
 		}
 	}
+	// Compose runs the suite rules inside integrate-action. Host runs them
+	// after its stack verdict, so only the individual suite keys apply there.
+	let integrationInputs = {for _, t in L.tests if t.verb == "integrate" for key in t.env {(key): true}}
+	if len(integrationInputs) > 0 {
+		targets: "integrate-action": {
+			cmd: builtin: srcs: env: list.SortStrings([for key, _ in integrationInputs {key}])
+			...
+		}
+	}
 	for name, t in L.tests {
 		let private = [for f in t.srcs if f.private != _|_ {f.private}]
 		let suiteTarget = "\(t.verb)-\(name)"

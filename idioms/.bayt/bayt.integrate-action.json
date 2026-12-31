@@ -21,6 +21,7 @@
   "srcs": {
     "env": [
       "BATTERY_SEED",
+      "SCREEN_GENERATED_FUEL",
       "MECHA_GENERATED_FUEL",
       "CORTEX_FAST_GENERATED_FUEL",
       "HOST_GENERATED_FUEL",

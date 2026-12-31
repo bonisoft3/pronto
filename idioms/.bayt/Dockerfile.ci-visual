@@ -82,6 +82,10 @@ ARG MONOREPO_COMPOSE_MODE
 ENV MONOREPO_COMPOSE_MODE=$MONOREPO_COMPOSE_MODE
 ARG BAYT_RUNTIME
 ENV BAYT_RUNTIME=$BAYT_RUNTIME
+ARG BATTERY_SEED
+ENV BATTERY_SEED=$BATTERY_SEED
+ARG SCREEN_GENERATED_FUEL
+ENV SCREEN_GENERATED_FUEL=$SCREEN_GENERATED_FUEL
 COPY --from=libraries_mecha-activepieces-image_bayt /monorep[o] /monorepo/
 COPY --from=libraries_mecha-activepieces-image_srcs /monorep[o] /monorepo/
 COPY --from=libraries_mecha-airlock-image_bayt /monorep[o] /monorepo/

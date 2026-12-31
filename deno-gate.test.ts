@@ -29,6 +29,7 @@ async function probe(tier: string, exit: number) {
         process: await can({name:"run",command:"deno"}),
         inherited: Deno.env.has("PRIVATE_PROBE"),
         seed: Deno.env.get("BATTERY_SEED"),
+        draws: Deno.env.get("OMNISHELL_GENERATED_FUEL"), screens: Deno.env.get("SCREEN_GENERATED_FUEL"),
       };
       await Deno.writeTextFile(report + "/suite.json", JSON.stringify(result));
       await Deno.writeTextFile(Deno.args[0], "{}");
@@ -36,7 +37,7 @@ async function probe(tier: string, exit: number) {
     `);
     const result = await new Deno.Command(Deno.execPath(), {
       cwd: root,
-      env: { PRIVATE_PROBE: "hidden", BATTERY_SEED: "42" },
+      env: { PRIVATE_PROBE: "hidden", BATTERY_SEED: "42", OMNISHELL_GENERATED_FUEL: "0", SCREEN_GENERATED_FUEL: "8" },
       args: ["run", "--no-config", "--cached-only", "--no-prompt", "--deny-net", "--allow-read", "--allow-write",
         "--allow-env", "--allow-run=deno", launcher, tier, "run", "--no-config", "probe.ts", "@report/check.json", String(exit)],
     }).output();
@@ -47,7 +48,7 @@ async function probe(tier: string, exit: number) {
     await assertRejects(() => Deno.stat(tmp), Deno.errors.NotFound);
     assertEquals(permissions, {
       denied: true, loopback: tier === "integrate", database: tier === "integrate",
-      external: false, memory: true, hostname: false, process: false, inherited: false, seed: "42",
+      external: false, memory: true, hostname: false, process: false, inherited: false, seed: "42", draws: "0", screens: "8",
     });
     return tmp;
   } finally {

@@ -13,6 +13,7 @@
       "srcs": {
         "env": [
           "BATTERY_SEED",
+          "SCREEN_GENERATED_FUEL",
           "MECHA_GENERATED_FUEL",
           "CORTEX_FAST_GENERATED_FUEL",
           "HOST_GENERATED_FUEL",
@@ -94,7 +95,9 @@
     },
     "environment": {
       "APP_URL": "https://caddy:8443",
-      "SETTLE_TIMEOUT_MS": "50000"
+      "SETTLE_TIMEOUT_MS": "50000",
+      "BATTERY_SEED": "${BATTERY_SEED:-}",
+      "SCREEN_GENERATED_FUEL": "${SCREEN_GENERATED_FUEL:-}"
     },
     "ports": [],
     "volumes": []
@@ -185,6 +188,7 @@
       "srcs": {
         "env": [
           "BATTERY_SEED",
+          "SCREEN_GENERATED_FUEL",
           "MECHA_GENERATED_FUEL",
           "CORTEX_FAST_GENERATED_FUEL",
           "HOST_GENERATED_FUEL",

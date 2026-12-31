@@ -61,12 +61,23 @@ file travels with the checkout so the first test run has the same rules
 as later runs. SQL replay checks the Mecha reports explicitly and
 regenerates missing evidence even when the producing rule has a stamp.
 
-The monorepo CI workflow sets `BATTERY_SEED` to
-`repo-<repository ID>-pr-<PR number>` for every revision of an ordinary pull request.
-This keeps exploration reproducible and lets unchanged seeded rules reuse
-a previous success. With shared results enabled, Trunk validation and main
-use the checked-out Git tree ID so identical trees share seeded results.
-An explicit `BATTERY_SEED` Actions variable overrides the default.
+Ordinary PRs, Trunk and main share a regression seed,
+`repo-<repository ID>-regression-v1`. Set the `BATTERY_SEED` Actions variable
+to rotate it. To explore independently, run the `ci` workflow manually.
+An empty seed uses the run ID. Supply that same value to replay it.
+Seeded Bayt targets and the app pass markers include the resolved seed.
+
+Main can reuse a successful Trunk validation of the same Git tree and
+seed for two days. Rerunning main bypasses
+whole-tree reuse and retains the normal per-app and Bayt caches.
+Trunk supersedes ordinary PR runs for matching heads in its batch.
+
+Only Trunk runs the Windows stack and Pronto’s edge and Cloudflare compatibility
+checks. It also runs Pronto distribution and Bayt healthchecks when their
+inputs change. A direct push to main or a manual CI run bypasses these checks.
+Trunk publishes Bayt results and app verdicts. GitHub scopes Actions cache
+writes to the queue PR, so main-scoped caches such as Playwright browsers
+are refreshed only when the corresponding jobs run on main.
 
 CI restores the Bayt stack’s rule stamps from `.task/bayt/units` together with the
 two Mecha coverage reports used for replay. A successful rule can be
@@ -98,10 +109,35 @@ order, so a shared check must be able to run without any earlier check
 setting up its fixtures. Passing arguments bypasses per-check reuse.
 `--no-cache` or `BAYT_CACHE_ENABLED=false` clears matching local check results.
 
-By default, host runs can reuse stamps across revisions of the same PR.
-Runs on main and in the merge queue use the commit as the seed,
-so only reruns of the same commit can reuse their stamp. See
-[[compiler#The ladder]] for the gate order.
+## Exploration budgets
+
+Ordinary PRs give each Omnishell property 15 extra draws and each screen
+matrix eight extra pairs. Authored variations use the same budgets.
+Pass only optional inputs to `generatedCases` from
+`@bonisoft3/omnishell/test/generated-fuel.ts`. It samples without replacement
+and returns cases in declaration order. Declare the suite seeded and include
+`OMNISHELL_GENERATED_FUEL` in its environment. For screen variations pass
+`generatedFuel("SCREEN_GENERATED_FUEL")` as the budget instead.
+
+To reproduce that policy locally, set
+`OMNISHELL_GENERATED_FUEL=15`, `SCREEN_GENERATED_FUEL=8` and the same
+`BATTERY_SEED`. Trunk, main and manual runs use `max` for both. With
+neither variable set, local runs use the full portfolios too. A sampled
+pass cannot satisfy the full run.
+
+At zero, every module keeps a draw, declared examples and guard witnesses.
+Mutation output discovery retains its full search. If a sample compares
+no histories the full comparison runs. Visual checks retain phone and
+laptop on every route and all widths on the first route. Named acceptance
+cases remain mandatory. Golaberto uses the same policy for its screen
+range. Other acceptance drivers choose their own cases.
+
+When using `screenMatrix` in a custom browser check, declare
+`BATTERY_SEED` and `SCREEN_GENERATED_FUEL` in `build.checks.<name>.env`
+as in Golaberto. Only the built-in visual check and checks declaring
+the screen budget invalidate their integration stamps when it changes.
+
+See [[compiler#The ladder]] for the gate order.
 
 Checks outside `#TestSuites` share the gate’s inputs by default.
 For rules that exercise compiled output, use
@@ -124,7 +160,8 @@ in the common inputs. Set `unit.seeded: false` only when the entire
 group is independent of the exploration seed. See Golaberto's
 `machine-coverage.cue` and `program_checks.cue`.
 
-The built-in visual and migration replay checks ignore `BATTERY_SEED`.
+The visual matrix uses the seed when sampling extra pairs, even for an
+unseeded fixture. Full visual and migration replay checks ignore it.
 A `tests/visual*.ts` fixture or `tests/replay.json` makes its check
 seeded by default. Set `build.fixtureSeeds.visual` or
 `build.fixtureSeeds.replay` to `false` only if the fixture and its helpers

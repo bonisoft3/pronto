@@ -314,9 +314,11 @@
               ],
               "unit": {
                 "deps": false,
-                "env": [],
+                "env": [
+                  "OMNISHELL_GENERATED_FUEL"
+                ],
                 "files": [],
-                "seeded": false,
+                "seeded": true,
                 "srcs": [
                   ".mise.toml",
                   "mise.lock",

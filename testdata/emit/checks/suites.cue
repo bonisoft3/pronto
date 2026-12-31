@@ -36,13 +36,15 @@ _testSuites: pronto.#TestSuites & {
 		}
 	}
 }
+integrationGateEnv: _testSuites.targets."integrate-action".cmd.builtin.srcs.env & ["PORT"]
+
 _suiteRender: bayt.#render & {
 	project: {
 		name:     "suites"
 		dir:      "."
 		activate: ""
 		targets: {
-			for name, target in _testSuites.targets if name != "test" {
+			for name, target in _testSuites.targets if name != "test" && name != "integrate-action" {
 				(name): target
 			}
 			"test-sql": outs: globs: ["sql.out"]
@@ -51,9 +53,10 @@ _suiteRender: bayt.#render & {
 	depManifests: {}
 }
 
-terminalBatteryOptions: [for name in ["machines", "battery"] {
-	len(_terminal.surface.checks[name].unit.env) & 0
-}]
+terminalBatteryOptions: {
+	machines: _terminal.surface.checks.machines.unit.env & []
+	battery:  _terminal.surface.checks.battery.unit.env & ["OMNISHELL_GENERATED_FUEL"]
+}
 
 sqlBatteryWithoutMachines: [for c in [
 	{durability: "live", scope: "private", expected: true},

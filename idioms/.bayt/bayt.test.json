@@ -320,6 +320,9 @@
   "cmds": [
     {
       "srcs": {
+        "env": [
+          "OMNISHELL_GENERATED_FUEL"
+        ],
         "globs": [
           "**",
           ".bayt/checks.yaml",

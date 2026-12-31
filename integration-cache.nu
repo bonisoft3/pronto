@@ -4,10 +4,10 @@ use fingerprint.nu [resolve-manifest manifest-fingerprint masks-dep-input enviro
 
 def main [] { help main }
 
-def unseeded-invocation [resolved: record]: nothing -> list<string> {
+def without-env [resolved: record, ...omit: string]: nothing -> list<string> {
     let names = ($resolved.env_names? | default [])
-    if 'BATTERY_SEED' not-in $names { return $resolved.invocation }
-    let kept = ($names | where {|n| $n != 'BATTERY_SEED' })
+    let kept = ($names | where {|n| $n not-in $omit })
+    if $kept == $names { return $resolved.invocation }
     let base = ($resolved.invocation | drop 1)
     if ($kept | is-empty) { return $base }
     let defaults = ($resolved.assignments? | default {})
@@ -42,7 +42,7 @@ def suite-inputs [target: string, suite: string, stack_hash: string, seeded: boo
     })
     let extra = if ($companion | is-not-empty) and ($companion != $manifest) and ($companion | path exists) {
         let comp = (resolve-manifest $companion)
-        let comp = if $seeded { $comp } else { $comp | update invocation (unseeded-invocation $comp) }
+        let comp = if $seeded { $comp } else { $comp | update invocation (without-env $comp BATTERY_SEED) }
         manifest-fingerprint $comp --memo $memo | select inputs hash
     } else { {inputs: {}} }
     let runner = (resolve-manifest $manifest)
@@ -57,7 +57,7 @@ def suite-inputs [target: string, suite: string, stack_hash: string, seeded: boo
             | update src_groups ($runner.src_groups | append $extra_group)
             | update paths ($runner.paths | append $extra_paths | uniq))
     } else { $runner }
-    let inv = if $seeded { $runner.invocation } else { unseeded-invocation $runner }
+    let inv = if $seeded { $runner.invocation } else { without-env $runner BATTERY_SEED }
     let companion_hash = if $extra.hash? != null { [$extra.hash] } else { [] }
     {
         resolved: ($runner | update invocation ($inv | append $stack_hash | append $companion_hash))
@@ -97,19 +97,21 @@ def "main plan" [target: string, ...suites: string] {
     let groups = ($outer.src_groups | each {|g|
         $g | update paths ($g.paths | where {|p| $p != '[t]ests/**' and not ($p | str starts-with 'tests/') and not ($p | str starts-with './tests/') })
     })
-    let stack_base = ($outer | update src_groups $groups | update paths ($groups | get paths | flatten | uniq))
+    let stack_base = ($outer | update invocation (without-env $outer SCREEN_GENERATED_FUEL) | update src_groups $groups | update paths ($groups | get paths | flatten | uniq))
     let snapshot = $".task/bayt/($target).inputs.json"
     let prior = if not $bypass and ($snapshot | path exists) { open --raw $snapshot | from json } else { {} }
     let stack_seeded = (manifest-fingerprint $stack_base | select hash inputs memo)
-    let stack_unseeded = (manifest-fingerprint ($stack_base | update invocation (unseeded-invocation $outer)) --memo $stack_seeded.memo).hash
+    let stack_unseeded = (manifest-fingerprint ($stack_base | update invocation (without-env $outer BATTERY_SEED SCREEN_GENERATED_FUEL)) --memo $stack_seeded.memo).hash
     let meta = if (".bayt/integration-checks.json" | path exists) {
         open --raw .bayt/integration-checks.json | from json
     } else { {} }
     mut memo = $stack_seeded.memo
     mut results = []
+    let fuel = ($env.SCREEN_GENERATED_FUEL? | default '')
     for suite in $checks {
-        # App fixtures can consume the seed even though the built-in checks do not.
-        let seeded = ($meta | get -o $suite | get -o seeded | default {
+        # Compose carries the environment declared by build.checks on both paths.
+        let screen = ($suite == 'visual' or (open (suite-manifest $target $suite) | get -o compose.environment.SCREEN_GENERATED_FUEL) != null)
+        let seeded = ($screen and $fuel not-in ['' 'max' '0']) or ($meta | get -o $suite | get -o seeded | default {
             match $suite {
                 replay => ('tests/replay.json' | path exists)
                 visual => (glob 'tests/visual*.ts' | is-not-empty)
@@ -121,7 +123,7 @@ def "main plan" [target: string, ...suites: string] {
         let fp = (manifest-fingerprint $suite_data.resolved --memo $memo)
         $memo = $fp.memo
         let runner = $fp.hash
-        let key = ([$target $suite $runner] | to json -r | hash sha256)
+        let key = ([$target $suite $runner] ++ (if $screen { [$fuel] } else { [] }) | to json -r | hash sha256)
         if $bypass { forget-test $key }
         $results ++= [{suite: $suite, hash: $key, stack: $stack_hash, inputs: ($fp.inputs | merge $suite_data.inputs)}]
     }

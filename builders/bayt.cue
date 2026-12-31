@@ -203,8 +203,12 @@ _toolchainTrees: {
 
 	_integrationSetup: #"if '--no-cache' in $args { $env.BAYT_CACHE_ENABLED = 'false' }; if ($env.BATTERY_SEED? | is-empty) and ($env.GITHUB_SHA? | is-not-empty) { $env.BATTERY_SEED = $env.GITHUB_SHA }; "#
 	_hostChecks: #"use config.nu [load-config]; use rulemap.nu [run-rules]; with-env { SAYT_CONFIG: '.bayt/checks.yaml' } { let config = (load-config --config $env.SAYT_CONFIG | update say.integrate.platform host); run-rules $config integrate ...$args }"#
+	_visualEnv: {
+		BATTERY_SEED: "${BATTERY_SEED:-}"
+		SCREEN_GENERATED_FUEL: "${SCREEN_GENERATED_FUEL:-}"
+	}
 	_integrationEnv: [
-		"BATTERY_SEED", "MECHA_GENERATED_FUEL", "CORTEX_FAST_GENERATED_FUEL",
+		"BATTERY_SEED", "SCREEN_GENERATED_FUEL", "MECHA_GENERATED_FUEL", "CORTEX_FAST_GENERATED_FUEL",
 		"HOST_GENERATED_FUEL", "HOST_BATTERY_PROFILE", "HOST_WORKERS", "CASE_FILTER",
 		"MECHA_Z3_EXECUTABLE", "DUCKDB_EXTENSIONS_DIR", "MECHA_SQL_SOURCE", "PRONTO_DIR", "OMNISHELL_DIR", "MECHA_DIR",
 	]
@@ -1052,6 +1056,8 @@ _toolchainTrees: {
 			}
 		}
 		targets: {
+			test: cmd: builtin: srcs: env: ["OMNISHELL_GENERATED_FUEL"]
+
 			// The app's pinned toolchain, and in the monorepo the runtime's tree,
 			// which mise.local.toml names (_toolchain).
 			"setup": sayt.setup & mise.install & B._toolchain & {
@@ -1183,6 +1189,7 @@ _toolchainTrees: {
 					// the Caddyfile's door), whose certificate Caddy's own CA signs.
 					environment: {
 						APP_URL: "https://caddy:8443"
+						for k, v in B._visualEnv {(k): v}
 						// A screen settles once its guest and its reads have
 						// answered, each inside its door's bound.
 						let door = resilience.resilience.timeouts.door
@@ -1211,6 +1218,7 @@ _toolchainTrees: {
 			"ci-visual": sayt.ci & B._ciTask & B._runner & {
 				#closure: "integrate"
 				#check:   "visual"
+				_env:     B._visualEnv
 				deps:     list.Concat([[":integrate:srcs", ":integrate:bayt"], B._stackSrcs])
 			}
 			if B.cluster.capabilities.server {
