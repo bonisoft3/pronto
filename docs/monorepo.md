@@ -285,7 +285,7 @@ in the local SQL report and compares them during native replay.
 - `list` checks the visible keys and labels before and after screen creates.
   Kandor checks the current organization and the switch destinations.
   Both screen kinds declare ordered CSS regions and use a fact view in
-  `tests/mecha-seed.sql`. See [libraries/mecha/docs/machine-testing](https://github.com/bonisoft3/mecha/blob/v0.84.1/docs/machine-testing.md).
+  `tests/mecha-seed.sql`. See [libraries/mecha/docs/machine-testing](https://github.com/bonisoft3/mecha/blob/v0.84.2/docs/machine-testing.md).
 - `insert` checks scoped string uniqueness. Kandor declares
   `{kind: "insert", entity: "Machine", scope: "organization_id", field: "name"}`.
   Each input is `[sameScope, sameValue]` with binary flags. The result is the

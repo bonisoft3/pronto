@@ -5,7 +5,7 @@ services:
       additional_contexts:
         idioms-launch: service:idioms-launch
         plugins_omnishell-runtime-image: >-
-          ${MONOREPO_COMPOSE_MODE:-docker-image://bonitao/omnishell:0.84.2@sha256:e9cc03b80e3289ac3959efb328845d388511a93829db3e845b6be0f299c8f912}${MONOREPO_COMPOSE_MODE:+:plugins_omnishell-runtime-image}
+          ${MONOREPO_COMPOSE_MODE:-docker-image://bonitao/omnishell:0.85.0@sha256:93aa0b40b1147d6bd168fa621c38462959a2c970908536adec6e052353a74da3}${MONOREPO_COMPOSE_MODE:+:plugins_omnishell-runtime-image}
       context: ".."
       dockerfile: .bayt/Dockerfile.integrate
       target: integrate
