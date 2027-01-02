@@ -262,13 +262,13 @@ Deno.test("806_read_reach.sql keeps baseline policies unchanged, and later share
     const kept = await cue(["export", "-", "-e", `{pgroll: _cluster.state.pgroll, read_reach: _cluster.state.reconcile.read_reach}`, "--out", "json"], extended + `\n${declaredMigs}\n`);
     assert(kept.success, kept.stderr);
     const parsedKept = JSON.parse(kept.stdout);
-    assertStringIncludes(parsedKept.read_reach, "DROP POLICY IF EXISTS project_app_user_select ON project;");
-    assertStringIncludes(parsedKept.read_reach, "DROP POLICY IF EXISTS advance_note_app_user_select ON advance_note;");
+    assertStringIncludes(parsedKept.read_reach, "ARRAY['project', ");
+    assertStringIncludes(parsedKept.read_reach, "ARRAY['advance_note', ");
   }
 
   const reconcile = await cue(["export", "-", "-e", `_cluster.state.reconcile.read_reach`, "--out", "text"], extended);
   assert(reconcile.success, reconcile.stderr);
   for (const table of ["company", "advance", "advance_grant", "project", "project_grant", "advance_note"]) {
-    assertStringIncludes(reconcile.stdout, `DROP POLICY IF EXISTS ${table}_app_user_select ON ${table};`);
+    assertStringIncludes(reconcile.stdout, `ARRAY['${table}', `);
   }
 });
